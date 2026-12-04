@@ -476,3 +476,9 @@ OPDEF(JSOP_ENUMCONSTELEM, 214,"enumconstelem",NULL,   1,  3,  0,  3,  JOF_BYTE|J
  * which must be moved down when the block pops.
  */
 OPDEF(JSOP_LEAVEBLOCKEXPR,215,"leaveblockexpr",NULL,  3,  0,  0,  1,  JOF_UINT16)
+
+/* RetroZilla (card 048): nullish coalescing a ?? b (2 operands -> 1). */
+OPDEF(JSOP_NULLISH,   216,"nullish",    "??",         1,  2,  1,  10, JOF_BYTE)
+/* RetroZilla (card 048): value forms of || and && for logical assignment. */
+OPDEF(JSOP_LORVAL,    217,"orval",      "||",         1,  2,  1,  4,  JOF_BYTE)
+OPDEF(JSOP_LANDVAL,   218,"andval",     "&&",         1,  2,  1,  4,  JOF_BYTE)

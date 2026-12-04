@@ -5017,7 +5017,11 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
         }
 
         pn2 = pn->pn_kid1;
-        switch (pn2->pn_type) {
+        if (!pn2) {
+          /* RetroZilla (card 048): catch {} — no binding, just drop it */
+          if (js_Emit1(cx, cg, JSOP_POP) < 0)
+              return JS_FALSE;
+        } else switch (pn2->pn_type) {
 #if JS_HAS_DESTRUCTURING
           case TOK_RB:
           case TOK_RC:
@@ -5512,6 +5516,93 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
         CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, jmp);
         if (!js_SetSrcNoteOffset(cx, cg, noteIndex, 0, jmp - beq))
             return JS_FALSE;
+        break;
+
+      /* RetroZilla (card 048): a ?? b — evaluate b only when a is null or
+         undefined.  Stack: [l] DUP DUP VOID EQ -> [l, (l==undefined)]; IFEQ
+         jumps to the keep-left landing when l is not nullish.  JSOP_VOID is
+         used instead of JSOP_NULL so the obj register is preserved (loose ==
+         treats null == undefined). */
+      case TOK_NULLISH:
+        if (!js_EmitTree(cx, cg, pn->pn_left))
+            return JS_FALSE;
+        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
+            return JS_FALSE;
+        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
+            return JS_FALSE;
+        if (js_Emit1(cx, cg, JSOP_VOID) < 0)
+            return JS_FALSE;
+        if (js_Emit1(cx, cg, JSOP_EQ) < 0)
+            return JS_FALSE;
+        beq = EmitJump(cx, cg, JSOP_IFEQ, 0);
+        if (beq < 0)
+            return JS_FALSE;
+        if (js_Emit1(cx, cg, JSOP_POP) < 0)
+            return JS_FALSE;
+        if (!js_EmitTree(cx, cg, pn->pn_right))
+            return JS_FALSE;
+        CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, beq);
+        break;
+
+      /* RetroZilla (card 048): one optional-chain link (a?.b / a?.[k] /
+         a?.() / later links of a chain).  Self-contained: when the base is
+         null or undefined, jump to a local landing that yields undefined;
+         otherwise evaluate the link and jump to the end. */
+      case TOK_OPTCHAIN:
+        if (pn->pn_arity == PN_NAME)
+            pn2 = pn->pn_expr;
+        else if (pn->pn_arity == PN_BINARY)
+            pn2 = pn->pn_left;
+        else
+            pn2 = pn->pn_head;      /* call: callee */
+        if (!js_EmitTree(cx, cg, pn2))
+            return JS_FALSE;
+        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
+            return JS_FALSE;
+        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
+            return JS_FALSE;
+        /* JSOP_VOID (not JSOP_NULL) so the obj register survives for a
+           following PUSHOBJ; loose == treats null == undefined. */
+        if (js_Emit1(cx, cg, JSOP_VOID) < 0)
+            return JS_FALSE;
+        if (js_Emit1(cx, cg, JSOP_EQ) < 0)
+            return JS_FALSE;
+        beq = EmitJump(cx, cg, JSOP_IFNE, 0);
+        if (beq < 0)
+            return JS_FALSE;
+        if (pn->pn_arity == PN_NAME) {
+            ale = js_IndexAtom(cx, pn->pn_atom, &cg->atomList);
+            if (!ale)
+                return JS_FALSE;
+            EMIT_ATOM_INDEX_OP(pn->pn_op, ALE_INDEX(ale));
+        } else if (pn->pn_arity == PN_BINARY) {
+            if (!js_EmitTree(cx, cg, pn->pn_right))
+                return JS_FALSE;
+            if (js_Emit1(cx, cg, pn->pn_op) < 0)
+                return JS_FALSE;
+        } else {
+            /* call: callee already emitted; push obj register, then args */
+            uintN callArgc;
+            if (js_Emit1(cx, cg, JSOP_PUSHOBJ) < 0)
+                return JS_FALSE;
+            for (pn2 = pn->pn_head->pn_next; pn2; pn2 = pn->pn_next) {
+                if (!js_EmitTree(cx, cg, pn2))
+                    return JS_FALSE;
+            }
+            callArgc = pn->pn_count - 1;
+            if (js_Emit3(cx, cg, pn->pn_op, ARGC_HI(callArgc),
+                         ARGC_LO(callArgc)) < 0)
+                return JS_FALSE;
+        }
+        jmp = EmitJump(cx, cg, JSOP_GOTO, 0);
+        if (jmp < 0)
+            return JS_FALSE;
+        /* nullish landing: stack holds the base value; VOID replaces it
+           with undefined (JSOP_VOID pops one operand and pushes undefined). */
+        CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, beq);
+        if (js_Emit1(cx, cg, JSOP_VOID) < 0)
+            return JS_FALSE;
+        CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, jmp);
         break;
 
       case TOK_OR:

@@ -139,6 +139,9 @@ typedef enum JSTokenType {
     TOK_BODY = 84,                      /* synthetic body of function with
                                            destructuring formal parameters */
     TOK_RESERVED,                       /* reserved keywords */
+    /* RetroZilla (card 048): optional chaining and nullish coalescing */
+    TOK_OPTCHAIN,                       /* optional chaining operator (?.) */
+    TOK_NULLISH,                        /* nullish coalescing operator (??) */
     TOK_LIMIT                           /* domain size */
 } JSTokenType;
 
