@@ -2,11 +2,11 @@ ID: 036
 TITLE: Implement CSS gradients, background-size, and object-fit
 PRIORITY: P1
 AREA: layout/base
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/036-gradients-bgsize-objectfit
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -40,3 +40,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; high visual impact for modern sites on Win95/98.
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test/rz-css-gradients-bgsize rc=124 (alive); run_modern_tests.py 19 PASS / 0 FAIL / 1 SKIP.
