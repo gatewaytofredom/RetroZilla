@@ -2,11 +2,11 @@ ID: 059
 TITLE: Add bilinear image downscaling and decoded surface memory caps
 PRIORITY: P2
 AREA: modules/libpr0n
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/059-gfx-scaling-memcap
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
