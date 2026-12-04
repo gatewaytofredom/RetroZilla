@@ -2,11 +2,11 @@ ID: 057
 TITLE: Fill modern Canvas 2D API gaps and window.devicePixelRatio
 PRIORITY: P2
 AREA: content/canvas
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/057-canvas-2d-modern
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 

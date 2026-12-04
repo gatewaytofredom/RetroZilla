@@ -98,6 +98,8 @@ interface nsIDOMWindowInternal : nsIDOMWindow2
   
   /* [replaceable] */
            attribute long                        innerWidth;
+           /* RetroZilla (card 057) */
+           readonly attribute float             devicePixelRatio;
            attribute long                        innerHeight;
            attribute long                        outerWidth;
            attribute long                        outerHeight;

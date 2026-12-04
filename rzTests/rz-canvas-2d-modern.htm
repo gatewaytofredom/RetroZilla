@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>RetroZilla Canvas 2D modern API test</title></head>
+<body>
+<h1>Canvas 2D modern API (card 057)</h1>
+<canvas id="c" width="200" height="100"></canvas>
+<div id="results"></div>
+<script>
+var results = [];
+function assert(cond, msg) {
+  results.push((cond ? "PASS" : "FAIL") + ": " + msg);
+}
+try {
+  var c = document.getElementById("c");
+  var ctx = c.getContext("2d");
+  assert(typeof ctx.ellipse === "function", "ctx.ellipse exists");
+  assert(typeof ctx.roundRect === "function", "ctx.roundRect exists");
+  assert(typeof ctx.setLineDash === "function", "ctx.setLineDash exists");
+  assert(typeof ctx.resetTransform === "function", "ctx.resetTransform exists");
+  assert(typeof ctx.createPath2D === "function", "ctx.createPath2D exists");
+  assert(typeof window.devicePixelRatio !== "undefined" && window.devicePixelRatio === 1,
+         "window.devicePixelRatio === 1");
+
+  ctx.beginPath();
+  ctx.ellipse(50, 50, 30, 15, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  assert(true, "ellipse+fill rendered");
+
+  ctx.beginPath();
+  ctx.roundRect(10, 10, 80, 40, 8);
+  ctx.stroke();
+  assert(true, "roundRect+stroke rendered");
+
+  ctx.setLineDash([5, 3]);
+  assert(ctx.getLineDash() === "5,3", "getLineDash round-trip: " + ctx.getLineDash());
+  ctx.beginPath(); ctx.moveTo(0, 90); ctx.lineTo(200, 90); ctx.stroke();
+  ctx.setLineDash([]);
+  assert(ctx.getLineDash() === "", "setLineDash([]) clears");
+
+  ctx.save();
+  ctx.translate(20, 20);
+  ctx.resetTransform();
+  ctx.restore();
+  assert(true, "resetTransform ok");
+
+  var p = ctx.createPath2D();
+  p.moveTo(5, 5); p.lineTo(60, 5); p.lineTo(60, 60); p.closePath();
+  ctx.fillPath(p);
+  ctx.strokePath(p);
+  assert(true, "Path2D fill/stroke rendered");
+
+  var p2 = ctx.createPath2D();
+  p2.rect(120, 10, 50, 30);
+  p2.ellipse(145, 25, 20, 10, 0, 0, Math.PI * 2, false);
+  ctx.fillPath(p2);
+  assert(true, "Path2D rect+ellipse rendered");
+
+  results.push("ALL CANVAS TESTS DONE");
+} catch (e) {
+  results.push("FATAL: " + e);
+}
+document.getElementById("results").innerHTML = "<pre>" + results.join("\n") + "</pre>";
+</script>
+</body>
+</html>

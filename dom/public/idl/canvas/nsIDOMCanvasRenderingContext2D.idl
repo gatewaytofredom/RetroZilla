@@ -54,6 +54,8 @@ interface nsIDOMCanvasPattern : nsISupports
 {
 };
 
+interface nsIDOMPath2D;
+
 [scriptable, uuid(ab27f42d-e1e1-4ef6-9c83-059a81da479b)]
 interface nsIDOMCanvasRenderingContext2D : nsISupports
 {
@@ -69,6 +71,8 @@ interface nsIDOMCanvasRenderingContext2D : nsISupports
   void scale(in float x, in float y);
   void rotate(in float angle);
   void translate(in float x, in float y);
+  /* RetroZilla (card 057): ES6 additions */
+  void resetTransform();
 
   // compositing
   attribute float globalAlpha; /* default 1.0 -- opaque */
@@ -86,6 +90,9 @@ interface nsIDOMCanvasRenderingContext2D : nsISupports
   attribute DOMString lineCap; /* "butt", "round", "square" (default) */
   attribute DOMString lineJoin; /* "round", "bevel", "miter" (default) */
   attribute float miterLimit; /* default 10 */
+  /* RetroZilla (card 057): dashed lines */
+  void setLineDash([array, size_is(aCount)] in float aDash, in unsigned long aCount);
+  DOMString getLineDash();
 
   // shadows
   attribute float shadowOffsetX;
@@ -109,6 +116,14 @@ interface nsIDOMCanvasRenderingContext2D : nsISupports
   void arcTo(in float x1, in float y1, in float x2, in float y2, in float radius);
   void arc(in float x, in float y, in float r, in float startAngle, in float endAngle, in boolean clockwise);
   void rect(in float x, in float y, in float w, in float h);
+  /* RetroZilla (card 057): ES6 path additions */
+  void ellipse(in float x, in float y, in float radiusX, in float radiusY, in float rotation, in float startAngle, in float endAngle, in boolean clockwise);
+  void roundRect(in float x, in float y, in float w, in float h, in float radius);
+  /* RetroZilla (card 057): Path2D (created via createPath2D; the global
+     Path2D constructor needs script-namespace wiring outside this card) */
+  nsIDOMPath2D createPath2D();
+  void fillPath(in nsIDOMPath2D aPath);
+  void strokePath(in nsIDOMPath2D aPath);
 
   void fill();
   void stroke();
