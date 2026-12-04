@@ -2,11 +2,11 @@ ID: 039
 TITLE: Implement ES6 destructuring assignment and default parameters
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/039-destructuring-defaults
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 

@@ -1272,6 +1272,49 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                 item = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rhs, tc);
                 if (!item)
                     return NULL;
+                /* RetroZilla (card 039): default for a destructuring formal
+                   parameter, e.g. function f([a] = []) -- the anonymous
+                   positional parameter defaults when undefined. */
+                if (js_MatchToken(cx, ts, TOK_ASSIGN)) {
+                    JSParseNode *def, *get1, *get2, *num, *voidN, *cond, *tern, *item2;
+                    def = AssignExpr(cx, ts, tc);
+                    if (!def)
+                        return NULL;
+                    get1 = NewParseNode(cx, ts, PN_NAME, tc);
+                    get2 = NewParseNode(cx, ts, PN_NAME, tc);
+                    num  = NewParseNode(cx, ts, PN_NULLARY, tc);
+                    voidN = NewParseNode(cx, ts, PN_UNARY, tc);
+                    if (!get1 || !get2 || !num || !voidN)
+                        return NULL;
+                    num->pn_type = TOK_NUMBER;
+                    num->pn_dval = 0;
+                    voidN->pn_type = TOK_UNARYOP;
+                    voidN->pn_op = JSOP_VOID;
+                    voidN->pn_kid = num;
+                    get1->pn_type = TOK_NAME;
+                    get1->pn_op = JSOP_GETARG;
+                    get1->pn_atom = cx->runtime->atomState.emptyAtom;
+                    get1->pn_slot = slot;
+                    get1->pn_expr = NULL;
+                    get2->pn_type = TOK_NAME;
+                    get2->pn_op = JSOP_GETARG;
+                    get2->pn_atom = cx->runtime->atomState.emptyAtom;
+                    get2->pn_slot = slot;
+                    get2->pn_expr = NULL;
+                    cond = NewBinary(cx, TOK_EQOP, JSOP_NEW_EQ, get1, voidN, tc);
+                    tern = NewParseNode(cx, ts, PN_TERNARY, tc);
+                    if (!cond || !tern)
+                        return NULL;
+                    tern->pn_type = TOK_HOOK;
+                    tern->pn_op = JSOP_NOP;
+                    tern->pn_kid1 = cond;
+                    tern->pn_kid2 = def;
+                    tern->pn_kid3 = get2;
+                    item2 = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, tern, tc);
+                    if (!item2)
+                        return NULL;
+                    item = item2;
+                }
                 if (!list) {
                     list = NewParseNode(cx, ts, PN_LIST, tc);
                     if (!list)
@@ -1285,8 +1328,72 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 #endif /* JS_HAS_DESTRUCTURING */
 
               case TOK_NAME:
-                if (!data.binder(cx, &data, CURRENT_TOKEN(ts).t_atom, tc))
-                    return NULL;
+                {
+                    JSAtom *paramAtom = CURRENT_TOKEN(ts).t_atom;
+                    jsint paramSlot = (jsint) fun->nargs;
+                    if (!data.binder(cx, &data, paramAtom, tc))
+                        return NULL;
+                    /* RetroZilla (card 039): default parameter x = expr.
+                       Synthesize  x = (x === void 0) ? expr : x  and prepend
+                       it to the body via the same list used for destructuring
+                       formals. */
+                    if (js_MatchToken(cx, ts, TOK_ASSIGN)) {
+                        JSParseNode *def, *get1, *get2, *num, *voidN;
+                        JSParseNode *cond, *tern, *lhs;
+                        def = AssignExpr(cx, ts, tc);
+                        if (!def)
+                            return NULL;
+                        get1 = NewParseNode(cx, ts, PN_NAME, tc);
+                        get2 = NewParseNode(cx, ts, PN_NAME, tc);
+                        lhs  = NewParseNode(cx, ts, PN_NAME, tc);
+                        num  = NewParseNode(cx, ts, PN_NULLARY, tc);
+                        voidN = NewParseNode(cx, ts, PN_UNARY, tc);
+                        if (!get1 || !get2 || !lhs || !num || !voidN)
+                            return NULL;
+                        num->pn_type = TOK_NUMBER;
+                        num->pn_dval = 0;
+                        voidN->pn_type = TOK_UNARYOP;
+                        voidN->pn_op = JSOP_VOID;
+                        voidN->pn_kid = num;
+                        get1->pn_type = TOK_NAME;
+                        get1->pn_op = JSOP_GETARG;
+                        get1->pn_atom = paramAtom;
+                        get1->pn_slot = paramSlot;
+                        get1->pn_expr = NULL;
+                        get2->pn_type = TOK_NAME;
+                        get2->pn_op = JSOP_GETARG;
+                        get2->pn_atom = paramAtom;
+                        get2->pn_slot = paramSlot;
+                        get2->pn_expr = NULL;
+                        lhs->pn_type = TOK_NAME;
+                        lhs->pn_op = JSOP_SETARG;
+                        lhs->pn_atom = paramAtom;
+                        lhs->pn_slot = paramSlot;
+                        lhs->pn_expr = NULL;
+                        cond = NewBinary(cx, TOK_EQOP, JSOP_NEW_EQ, get1, voidN, tc);
+                        if (!cond)
+                            return NULL;
+                        tern = NewParseNode(cx, ts, PN_TERNARY, tc);
+                        if (!tern)
+                            return NULL;
+                        tern->pn_type = TOK_HOOK;
+                        tern->pn_op = JSOP_NOP;
+                        tern->pn_kid1 = cond;
+                        tern->pn_kid2 = def;
+                        tern->pn_kid3 = get2;
+                        item = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, tern, tc);
+                        if (!item)
+                            return NULL;
+                        if (!list) {
+                            list = NewParseNode(cx, ts, PN_LIST, tc);
+                            if (!list)
+                                return NULL;
+                            list->pn_type = TOK_COMMA;
+                            PN_INIT_LIST(list);
+                        }
+                        PN_APPEND(list, item);
+                    }
+                }
                 break;
 
               default:
@@ -2159,6 +2266,10 @@ CheckDestructuring(JSContext *cx, BindData *data,
                 }
             }
 
+            /* RetroZilla (card 039): unwrap a default-value wrapper. */
+            if (pn->pn_type == TOK_ASSIGN && pn->pn_op == JSOP_NOP)
+                pn = pn->pn_left;
+
             /* Nullary comma is an elision; binary comma is an expression.*/
             if (pn->pn_type != TOK_COMMA || pn->pn_arity != PN_NULLARY) {
                 if (pn->pn_type == TOK_RB || pn->pn_type == TOK_RC) {
@@ -2190,6 +2301,9 @@ CheckDestructuring(JSContext *cx, BindData *data,
         while (lhs) {
             JS_ASSERT(lhs->pn_type == TOK_COLON);
             pn = lhs->pn_right;
+            /* RetroZilla (card 039): unwrap a default-value wrapper. */
+            if (pn->pn_type == TOK_ASSIGN && pn->pn_op == JSOP_NOP)
+                pn = pn->pn_left;
             if (!data) {
                 /* Skip parenthesization if not in a variable declaration. */
                 while (pn->pn_type == TOK_RP)
@@ -5574,9 +5688,11 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 
         afterComma = JS_FALSE;
         for (;;) {
+            JSBool keyWasName;
             ts->flags |= TSF_KEYWORD_IS_NAME;
             tt = js_GetToken(cx, ts);
             ts->flags &= ~TSF_KEYWORD_IS_NAME;
+            keyWasName = (tt == TOK_NAME);
             switch (tt) {
               case TOK_NUMBER:
                 pn3 = NewParseNode(cx, ts, PN_NULLARY, tc);
@@ -5647,6 +5763,64 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             }
 #endif
             if (tt != TOK_COLON) {
+                /* RetroZilla (card 039): shorthand {a} means {a: a}. */
+                if (keyWasName && tt == TOK_ASSIGN) {
+                    /* RetroZilla (card 039): shorthand default {a = d}. */
+                    JSParseNode *def, *wrapped;
+                    def = AssignExpr(cx, ts, tc);
+                    if (!def)
+                        return NULL;
+                    pn2 = NewParseNode(cx, ts, PN_NAME, tc);
+                    if (!pn2)
+                        return NULL;
+                    pn2->pn_type = TOK_NAME;
+                    pn2->pn_op = JSOP_NAME;
+                    pn2->pn_atom = pn3->pn_atom;
+                    pn2->pn_slot = -1;
+                    pn2->pn_attrs = 0;
+                    pn2->pn_expr = NULL;
+                    wrapped = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, pn2, def, tc);
+                    if (!wrapped)
+                        return NULL;
+                    {
+                        JSParseNode *colon = NewBinary(cx, TOK_COLON, JSOP_NOP, pn3, wrapped, tc);
+                        if (!colon)
+                            return NULL;
+                        PN_APPEND(pn, colon);
+                    }
+                    tt = js_GetToken(cx, ts);
+                    if (tt == TOK_RC)
+                        goto end_obj_init;
+                    if (tt != TOK_COMMA) {
+                        js_ReportCompileErrorNumber(cx, ts,
+                                                    JSREPORT_TS | JSREPORT_ERROR,
+                                                    JSMSG_CURLY_AFTER_LIST);
+                        return NULL;
+                    }
+                    afterComma = JS_TRUE;
+                    continue;
+                }
+                if (keyWasName && (tt == TOK_COMMA || tt == TOK_RC)) {
+                    pn2 = NewParseNode(cx, ts, PN_NAME, tc);
+                    if (!pn2)
+                        return NULL;
+                    pn2->pn_type = TOK_NAME;
+                    pn2->pn_op = JSOP_NAME;
+                    pn2->pn_atom = pn3->pn_atom;
+                    pn2->pn_slot = -1;
+                    pn2->pn_attrs = 0;
+                    pn2->pn_expr = NULL;
+                    {
+                        JSParseNode *colon = NewBinary(cx, TOK_COLON, JSOP_NOP, pn3, pn2, tc);
+                        if (!colon)
+                            return NULL;
+                        PN_APPEND(pn, colon);
+                    }
+                    if (tt == TOK_RC)
+                        goto end_obj_init;
+                    afterComma = JS_TRUE;
+                    continue;
+                }
                 js_ReportCompileErrorNumber(cx, ts,
                                             JSREPORT_TS | JSREPORT_ERROR,
                                             JSMSG_COLON_AFTER_ID);
