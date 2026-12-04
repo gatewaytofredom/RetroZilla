@@ -13,6 +13,7 @@
 #include "jsobj.h"
 #include "jsstr.h"
 #include "jsarray.h"
+#include "jsgc.h"
 #include "jsmap.h"
 
 static JSClass js_MapClass = {
@@ -645,21 +646,383 @@ set_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     return JS_TRUE;
 }
 
+/* ---- RetroZilla (card 044): WeakMap / WeakSet with ephemeron-style GC ---- */
+
+typedef struct WeakStore {
+    jsval           *keys;      /* not traced: weak by omission */
+    jsval           *vals;      /* marked only when the key is marked */
+    uint32          count;
+    uint32          cap;
+    struct WeakStore *next;
+} WeakStore;
+
+static WeakStore *weakStoreList = NULL;
+
+static JSClass js_WeakMapClass = {
+    "WeakMap",
+    JSCLASS_HAS_PRIVATE | JSCLASS_HAS_RESERVED_SLOTS(1),
+    JS_PropertyStub,
+    JS_PropertyStub,
+    JS_PropertyStub,
+    JS_PropertyStub,
+    JS_EnumerateStub,
+    JS_ResolveStub,
+    JS_ConvertStub,
+    NULL                /* finalize set below */
+};
+
+static JSClass js_WeakSetClass = {
+    "WeakSet",
+    JSCLASS_HAS_PRIVATE | JSCLASS_HAS_RESERVED_SLOTS(1),
+    JS_PropertyStub,
+    JS_PropertyStub,
+    JS_PropertyStub,
+    JS_PropertyStub,
+    JS_EnumerateStub,
+    JS_ResolveStub,
+    JS_ConvertStub,
+    NULL
+};
+
+static void
+weak_store_finalize(JSContext *cx, JSObject *obj)
+{
+    WeakStore *ws, **pp;
+    ws = (WeakStore *) JS_GetPrivate(cx, obj);
+    if (!ws)
+        return;
+    JS_SetPrivate(cx, obj, NULL);
+    for (pp = &weakStoreList; *pp; pp = &(*pp)->next) {
+        if (*pp == ws) {
+            *pp = ws->next;
+            break;
+        }
+    }
+    if (ws->keys)
+        JS_free(cx, ws->keys);
+    if (ws->vals)
+        JS_free(cx, ws->vals);
+    JS_free(cx, ws);
+}
+
+static WeakStore *
+weak_store_get(JSContext *cx, JSObject *obj)
+{
+    WeakStore *ws;
+    ws = (WeakStore *) JS_GetPrivate(cx, obj);
+    if (!ws) {
+        JS_ReportError(cx, "WeakMap/WeakSet method called on incompatible receiver");
+        return NULL;
+    }
+    return ws;
+}
+
+static JSBool
+weak_store_ensure(JSContext *cx, WeakStore *ws)
+{
+    if (ws->count == ws->cap) {
+        uint32 ncap = ws->cap ? ws->cap * 2 : 8;
+        jsval *nk = (jsval *) JS_realloc(cx, ws->keys, ncap * sizeof(jsval));
+        jsval *nv;
+        if (!nk)
+            return JS_FALSE;
+        ws->keys = nk;
+        nv = (jsval *) JS_realloc(cx, ws->vals, ncap * sizeof(jsval));
+        if (!nv)
+            return JS_FALSE;
+        ws->vals = nv;
+        ws->cap = ncap;
+    }
+    return JS_TRUE;
+}
+
+/* Called from js_GC (jsgc.c) after the mark phase, before sweep:
+   fixpoint-mark values of entries whose keys are marked, then drop
+   entries whose keys are dead. */
+void
+js_WeakCollectionsGC(JSContext *cx)
+{
+    WeakStore *ws;
+    for (ws = weakStoreList; ws; ws = ws->next) {
+        uint32 i, n;
+        int changed;
+        /* Ephemeron fixpoint: a live key keeps its value alive; a value may
+           in turn keep its key alive, so iterate until stable. */
+        do {
+            changed = 0;
+            for (i = 0; i < ws->count; i++) {
+                jsval k = ws->keys[i];
+                jsval v = ws->vals[i];
+                if (JSVAL_IS_OBJECT(k) && JSVAL_IS_GCTHING(v)) {
+                    uint8 *kflags = js_GetGCThingFlags(JSVAL_TO_GCTHING(k));
+                    if (kflags && (*kflags & GCF_MARK)) {
+                        uint8 *vflags = js_GetGCThingFlags(JSVAL_TO_GCTHING(v));
+                        if (vflags && !(*vflags & GCF_MARK)) {
+                            js_MarkGCThing(cx, JSVAL_TO_GCTHING(v));
+                            changed = 1;
+                        }
+                    }
+                }
+            }
+        } while (changed);
+        /* Drop entries whose keys died. */
+        n = 0;
+        for (i = 0; i < ws->count; i++) {
+            jsval k = ws->keys[i];
+            if (JSVAL_IS_OBJECT(k)) {
+                uint8 *kflags = js_GetGCThingFlags(JSVAL_TO_GCTHING(k));
+                if (kflags && !(*kflags & GCF_MARK))
+                    continue;       /* dead key: drop the entry */
+            }
+            ws->keys[n] = ws->keys[i];
+            ws->vals[n] = ws->vals[i];
+            n++;
+        }
+        ws->count = n;
+    }
+}
+
+static JSBool
+weakmap_set_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                   jsval *rval)
+{
+    WeakStore *ws;
+    jsval key, val;
+    uint32 i;
+    ws = weak_store_get(cx, obj);
+    if (!ws)
+        return JS_FALSE;
+    key = argc > 0 ? argv[0] : JSVAL_VOID;
+    val = argc > 1 ? argv[1] : JSVAL_VOID;
+    if (!JSVAL_IS_OBJECT(key)) {
+        JS_ReportError(cx, "WeakMap key must be an object");
+        return JS_FALSE;
+    }
+    for (i = 0; i < ws->count; i++) {
+        if (ws->keys[i] == key) {
+            ws->vals[i] = val;
+            *rval = OBJECT_TO_JSVAL(obj);
+            return JS_TRUE;
+        }
+    }
+    if (!weak_store_ensure(cx, ws))
+        return JS_FALSE;
+    ws->keys[ws->count] = key;
+    ws->vals[ws->count] = val;
+    ws->count++;
+    *rval = OBJECT_TO_JSVAL(obj);
+    return JS_TRUE;
+}
+
+static JSBool
+weakmap_get_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                   jsval *rval)
+{
+    WeakStore *ws;
+    uint32 i;
+    ws = weak_store_get(cx, obj);
+    if (!ws)
+        return JS_FALSE;
+    if (argc > 0)
+        for (i = 0; i < ws->count; i++)
+            if (ws->keys[i] == argv[0]) {
+                *rval = ws->vals[i];
+                return JS_TRUE;
+            }
+    *rval = JSVAL_VOID;
+    return JS_TRUE;
+}
+
+static JSBool
+weakmap_has_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                   jsval *rval)
+{
+    WeakStore *ws;
+    uint32 i;
+    ws = weak_store_get(cx, obj);
+    if (!ws)
+        return JS_FALSE;
+    if (argc > 0)
+        for (i = 0; i < ws->count; i++)
+            if (ws->keys[i] == argv[0]) {
+                *rval = JSVAL_TRUE;
+                return JS_TRUE;
+            }
+    *rval = JSVAL_FALSE;
+    return JS_TRUE;
+}
+
+static JSBool
+weakmap_delete_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                      jsval *rval)
+{
+    WeakStore *ws;
+    uint32 i, j;
+    ws = weak_store_get(cx, obj);
+    if (!ws)
+        return JS_FALSE;
+    if (argc > 0)
+        for (i = 0; i < ws->count; i++)
+            if (ws->keys[i] == argv[0]) {
+                for (j = i; j + 1 < ws->count; j++) {
+                    ws->keys[j] = ws->keys[j + 1];
+                    ws->vals[j] = ws->vals[j + 1];
+                }
+                ws->count--;
+                *rval = JSVAL_TRUE;
+                return JS_TRUE;
+            }
+    *rval = JSVAL_FALSE;
+    return JS_TRUE;
+}
+
+static JSBool
+weakset_add_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                   jsval *rval)
+{
+    WeakStore *ws;
+    jsval key;
+    uint32 i;
+    ws = weak_store_get(cx, obj);
+    if (!ws)
+        return JS_FALSE;
+    key = argc > 0 ? argv[0] : JSVAL_VOID;
+    if (!JSVAL_IS_OBJECT(key)) {
+        JS_ReportError(cx, "WeakSet value must be an object");
+        return JS_FALSE;
+    }
+    for (i = 0; i < ws->count; i++)
+        if (ws->keys[i] == key) {
+            *rval = OBJECT_TO_JSVAL(obj);
+            return JS_TRUE;
+        }
+    if (!weak_store_ensure(cx, ws))
+        return JS_FALSE;
+    ws->keys[ws->count] = key;
+    ws->vals[ws->count] = JSVAL_VOID;
+    ws->count++;
+    *rval = OBJECT_TO_JSVAL(obj);
+    return JS_TRUE;
+}
+
+static JSBool
+weakset_has_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                   jsval *rval)
+{
+    WeakStore *ws;
+    uint32 i;
+    ws = weak_store_get(cx, obj);
+    if (!ws)
+        return JS_FALSE;
+    if (argc > 0)
+        for (i = 0; i < ws->count; i++)
+            if (ws->keys[i] == argv[0]) {
+                *rval = JSVAL_TRUE;
+                return JS_TRUE;
+            }
+    *rval = JSVAL_FALSE;
+    return JS_TRUE;
+}
+
+static JSBool
+weakset_delete_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                      jsval *rval)
+{
+    WeakStore *ws;
+    uint32 i, j;
+    ws = weak_store_get(cx, obj);
+    if (!ws)
+        return JS_FALSE;
+    if (argc > 0)
+        for (i = 0; i < ws->count; i++)
+            if (ws->keys[i] == argv[0]) {
+                for (j = i; j + 1 < ws->count; j++) {
+                    ws->keys[j] = ws->keys[j + 1];
+                    ws->vals[j] = ws->vals[j + 1];
+                }
+                ws->count--;
+                *rval = JSVAL_TRUE;
+                return JS_TRUE;
+            }
+    *rval = JSVAL_FALSE;
+    return JS_TRUE;
+}
+
+static JSBool
+weak_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                 jsval *rval, JSClass *clasp)
+{
+    JSObject *m, *proto;
+    WeakStore *ws;
+    jsval pv;
+    if (OBJ_GET_CLASS(cx, obj) == clasp && JS_GetPrivate(cx, obj))
+        m = obj;
+    else {
+        proto = NULL;
+        if (cx->fp && cx->fp->fun) {
+            JSObject *fo = JS_GetFunctionObject(cx->fp->fun);
+            if (fo && JS_GetProperty(cx, fo, "prototype", &pv) &&
+                JSVAL_IS_OBJECT(pv))
+                proto = JSVAL_TO_OBJECT(pv);
+        }
+        m = js_NewObject(cx, clasp, proto, NULL);
+        if (!m)
+            return JS_FALSE;
+    }
+    if (!JS_GetPrivate(cx, m)) {
+        ws = (WeakStore *) JS_malloc(cx, sizeof(WeakStore));
+        if (!ws)
+            return JS_FALSE;
+        ws->keys = NULL;
+        ws->vals = NULL;
+        ws->count = 0;
+        ws->cap = 0;
+        ws->next = weakStoreList;
+        weakStoreList = ws;
+        if (!JS_SetPrivate(cx, m, ws))
+            return JS_FALSE;
+    }
+    *rval = OBJECT_TO_JSVAL(m);
+    return JS_TRUE;
+}
+
+static JSBool
+weakmap_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                    jsval *rval)
+{
+    return weak_constructor(cx, obj, argc, argv, rval, &js_WeakMapClass);
+}
+
+static JSBool
+weakset_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                    jsval *rval)
+{
+    return weak_constructor(cx, obj, argc, argv, rval, &js_WeakSetClass);
+}
+
 /* ---- registration ---- */
 
 JSBool
 js_InitMapSetClass(JSContext *cx, JSObject *obj)
 {
-    JSFunction *mapFn, *setFn, *entriesFn;
-    JSObject *mapProto, *setProto;
+    JSFunction *mapFn, *setFn, *entriesFn, *weakFn;
+    JSObject *mapProto, *setProto, *weakProto;
     jsval pv, fv;
     jsid itId, sizeId;
+
+    js_WeakMapClass.finalize = weak_store_finalize;
+    js_WeakSetClass.finalize = weak_store_finalize;
 
     mapFn = JS_DefineFunction(cx, obj, "Map", map_constructor, 0, 0);
     if (!mapFn)
         return JS_FALSE;
     setFn = JS_DefineFunction(cx, obj, "Set", set_constructor, 0, 0);
     if (!setFn)
+        return JS_FALSE;
+    weakFn = JS_DefineFunction(cx, obj, "WeakMap", weakmap_constructor, 0, 0);
+    if (!weakFn)
+        return JS_FALSE;
+    if (!JS_DefineFunction(cx, obj, "WeakSet", weakset_constructor, 0, 0))
         return JS_FALSE;
 
     if (!JS_GetProperty(cx, JS_GetFunctionObject(mapFn), "prototype", &pv) ||
@@ -712,6 +1075,29 @@ js_InitMapSetClass(JSContext *cx, JSObject *obj)
         return JS_FALSE;
     if (!OBJ_DEFINE_PROPERTY(cx, setProto, sizeId, JSVAL_VOID,
                              set_size_getter, NULL, 0, NULL))
+        return JS_FALSE;
+
+    /* WeakMap.prototype */
+    if (!JS_GetProperty(cx, JS_GetFunctionObject(weakFn), "prototype", &pv) ||
+        !JSVAL_IS_OBJECT(pv))
+        return JS_FALSE;
+    weakProto = JSVAL_TO_OBJECT(pv);
+    if (!JS_DefineFunction(cx, weakProto, "set", weakmap_set_native, 2, 0) ||
+        !JS_DefineFunction(cx, weakProto, "get", weakmap_get_native, 1, 0) ||
+        !JS_DefineFunction(cx, weakProto, "has", weakmap_has_native, 1, 0) ||
+        !JS_DefineFunction(cx, weakProto, "delete", weakmap_delete_native, 1, 0))
+        return JS_FALSE;
+
+    /* WeakSet.prototype */
+    if (!JS_GetProperty(cx, obj, "WeakSet", &pv) || !JSVAL_IS_OBJECT(pv))
+        return JS_FALSE;
+    if (!JS_GetProperty(cx, JSVAL_TO_OBJECT(pv), "prototype", &fv) ||
+        !JSVAL_IS_OBJECT(fv))
+        return JS_FALSE;
+    weakProto = JSVAL_TO_OBJECT(fv);
+    if (!JS_DefineFunction(cx, weakProto, "add", weakset_add_native, 1, 0) ||
+        !JS_DefineFunction(cx, weakProto, "has", weakset_has_native, 1, 0) ||
+        !JS_DefineFunction(cx, weakProto, "delete", weakset_delete_native, 1, 0))
         return JS_FALSE;
     return JS_TRUE;
 }

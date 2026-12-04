@@ -64,6 +64,9 @@
 #include "jsexn.h"
 #include "jsfun.h"
 #include "jsgc.h"
+
+/* RetroZilla (card 044): weak collection ephemeron hook, defined in jsmap.c */
+extern void js_WeakCollectionsGC(JSContext *cx);
 #include "jsinterp.h"
 #include "jsiter.h"
 #include "jslock.h"
@@ -3007,6 +3010,10 @@ restart:
 
     /* Finalize iterator states before the objects they iterate over. */
     CloseIteratorStates(cx);
+
+    /* RetroZilla (card 044): mark WeakMap/WeakSet values whose keys survived,
+       and drop entries with dead keys, while GCF_MARK flags are still valid. */
+    js_WeakCollectionsGC(cx);
 
     /*
      * Sweep phase.
