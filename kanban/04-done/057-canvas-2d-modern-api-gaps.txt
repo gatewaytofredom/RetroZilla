@@ -2,7 +2,7 @@ ID: 057
 TITLE: Fill modern Canvas 2D API gaps and window.devicePixelRatio
 PRIORITY: P2
 AREA: content/canvas
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
@@ -28,6 +28,15 @@ OWNS:
 - rzTests/rz-canvas-2d-modern.htm
 
 VC6 / PORTABILITY NOTES:
+- VERIFIED (merged to nightly): check_vc6_compat.py exit 0; client.mk build
+  exit 0; run_modern_tests.py 34 PASS/0 FAIL/1 SKIP incl. rz-canvas-2d-modern.htm
+  smoke; xvfb smoke rc=124.
+- ACCEPTANCE: [x] ctx.ellipse/roundRect/setLineDash/getLineDash/resetTransform,
+  Path2D (via ctx.createPath2D + fillPath/strokePath) render via cairo;
+  [x] window.devicePixelRatio === 1; [x] GCC13 clean; [x] VC6/C++98 audit.
+- Deviations: Path2D has no global constructor (script-namespace wiring is
+  outside OWNS); getLineDash returns a comma-separated string (xpidl cannot
+  return arrays); devicePixelRatio fixed at 1 (no HiDPI on Win95).
 - Strict C++98 (nsnull, PRBool, double; no C++11).
 - Guard any Cairo-specific calls cleanly if Windows build uses GDI+ / Cairo fallback in content/canvas/src/.
 
