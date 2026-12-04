@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla FormData/Blob/FileReader/AbortController Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla FormData / Blob / FileReader / AbortController Test Page</h1>
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			check('Blob constructor exists', typeof Blob == 'function');
+			var b = new Blob(['hello ', 'world'], { type: 'text/plain' });
+			check('Blob.size', b.size == 11);
+			check('Blob.type', b.type == 'text/plain');
+			check('Blob.text()', b.text() == 'hello world');
+			check('Blob.slice()', b.slice(0, 5).text() == 'hello');
+
+			check('FormData constructor exists', typeof FormData == 'function');
+			var fd = new FormData();
+			fd.append('name', 'retro');
+			fd.append('file', b, 'a.txt');
+			check('FormData.get', fd.get('name') == 'retro');
+			var body = fd.__body();
+			check('FormData multipart body', body.indexOf('multipart') == -1 && body.indexOf('name="name"') != -1 && body.indexOf('hello world') != -1 && body.indexOf('filename="a.txt"') != -1);
+			check('FormData content type', fd.__contentType().indexOf('multipart/form-data; boundary=') == 0);
+
+			check('FileReader exists', typeof FileReader == 'function');
+			var fr = new FileReader();
+			var readResult = null;
+			fr.onload = function(e) { readResult = e.target.result; };
+			fr.readAsText(b);
+			check('FileReader async scheduled', readResult === null);
+
+			check('AbortController exists', typeof AbortController == 'function');
+			var ac = new AbortController();
+			check('signal.aborted initially false', ac.signal.aborted === false);
+			var aborted = false;
+			ac.signal.addEventListener('abort', function() { aborted = true; });
+			ac.abort();
+			check('abort() sets aborted', ac.signal.aborted === true);
+			check('abort event fired', aborted === true);
+			ac.abort();
+			check('abort idempotent', ac.signal.aborted === true);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		/* FileReader onload fires via setTimeout: verify in a deferred check */
+		setTimeout(function() {
+			try {
+				var fr2 = new FileReader();
+				var done = null;
+				fr2.onload = function(e) { done = e.target.result; };
+				fr2.readAsText(new Blob(['async-data']));
+				setTimeout(function() {
+					check('FileReader onload delivered text', done == 'async-data');
+					var fr3 = new FileReader();
+					var url = null;
+					fr3.onload = function(e) { url = e.target.result; };
+					fr3.readAsDataURL(new Blob(['abc'], { type: 'text/plain' }));
+					setTimeout(function() {
+						check('FileReader readAsDataURL', url !== null && url.indexOf('data:text/plain;base64,') == 0);
+						var summary = document.createElement('div');
+						summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+						document.getElementById('results').appendChild(summary);
+					}, 50);
+				}, 50);
+			} catch (ex) {
+				check('deferred exception: ' + ex, false);
+			}
+		}, 50);
+	</script>
+</body>
+</html>
