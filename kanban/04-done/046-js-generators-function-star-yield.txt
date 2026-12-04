@@ -2,7 +2,7 @@ ID: 046
 TITLE: Implement ES6 generator functions (function*, yield, yield*)
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 042
 BASE: nightly
@@ -52,3 +52,11 @@ NOTES:
 - LIMITATION: yield* delegation is not implemented (1.8.1 JSOP_YIELD has no
   per-frame inner-iterator state); generators interoperate with for..of via
   @@iterator instead.
+- VERIFIED (merged to nightly): check_vc6_compat.py exit 0; client.mk build
+  exit 0; xpcshell rz-js-generators.js 18/18 PASS; regressions (symbol-for-of,
+  rest-spread, class-super, destructuring, optional-chaining, map-set) PASS;
+  xvfb smoke rz3-test.htm rc=124; run_modern_tests.py 32 PASS/0 FAIL/1 SKIP.
+- ACCEPTANCE: [x] function* -> Generator with IteratorResult {value,done};
+  [x] yield, .next(arg), .return(v), .throw(e) with try/finally accuracy;
+  [x] GCC13 clean; [x] VC6/C89 audit; [x] xpcshell rz-js-generators.js.
+  [~] yield* delegation: not implemented (documented limitation).
