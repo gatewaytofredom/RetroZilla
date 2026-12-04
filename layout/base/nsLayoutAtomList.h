@@ -151,6 +151,7 @@ LAYOUT_ATOM(overflowOutOfFlowsProperty, "OverflowOutOfFlowsProperty")      // ns
 LAYOUT_ATOM(overflowPlaceholdersProperty, "OverflowPlaceholdersProperty")  // nsFrameList*
 LAYOUT_ATOM(rowUnpaginatedHeightProperty, "RowUnpaginatedHeightProperty")  // nscoord*
 LAYOUT_ATOM(spaceManagerProperty, "SpaceManagerProperty")      // the space manager for a block
+LAYOUT_ATOM(stickyOffsetProperty, "StickyOffsetProperty")      // RetroZilla: last applied sticky offset (nsPoint)
 LAYOUT_ATOM(tableBCProperty, "TableBCProperty")                // table border collapsing info (e.g. damage area, table border widths)
 LAYOUT_ATOM(viewProperty, "ViewProperty")                      
 
