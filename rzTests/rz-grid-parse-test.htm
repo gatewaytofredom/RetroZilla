@@ -13,7 +13,11 @@
 		var el = document.getElementById("out");
 		var line = document.createElement("div");
 		line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
-		if (!cond) line.style.color = "red";
+		if (!cond) {
+			line.style.color = "red";
+			el.appendChild(line);
+			throw new Error("Assertion failed: " + msg);
+		}
 		el.appendChild(line);
 	}
 	function runTests() {
