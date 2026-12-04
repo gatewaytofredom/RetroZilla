@@ -1,0 +1,37 @@
+ID: 064
+TITLE: Integrate pbrowser/pjs test suites into automated runner
+PRIORITY: P1
+AREA: testing
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/064-test-runner
+CREATED: 2026-12-04
+UPDATED: 2026-12-05
+
+GOAL:
+Create scripts/run_modern_tests.py to run RetroZilla's rzTests/ suite, applicable JS tests from ../pjs/tests/ (via xpcshell), and HTML/CSS reftests from ../pbrowser/tests/reftests/ (via headless xvfb-run), emitting a clean pass/fail/expected-skip report.
+
+CONTEXT / FILES:
+- scripts/check_vc6_compat.py
+- rzTests/README.txt
+- ../pbrowser/tests/reftests/
+- ../pjs/tests/
+
+OWNS:
+- scripts/run_modern_tests.py (new)
+- rzTests/README.txt
+
+VC6 / PORTABILITY NOTES:
+- Python 3 standard library only (no external pip dependencies).
+- Handle intermittent xvfb/GTK bus-error retries cleanly and never mask real assertion failures.
+
+ACCEPTANCE CRITERIA:
+- [ ] python3 scripts/run_modern_tests.py runs xpcshell JS tests and headless rzTests/ smoke pages
+- [ ] Imports/executes compatible ../pjs/tests/ and ../pbrowser/tests/reftests/ cases with clear summary output
+- [ ] Exits non-zero on regression and 0 when expected baseline passes
+- [ ] Passes code review and leaves no stray temp files in the repo
+
+NOTES:
+- Wave 4; accelerates orchestrator verification across all Wave 4–6+ cards.
