@@ -22,13 +22,9 @@
 #include <string.h>
 #include <time.h>
 
-#ifndef _MSC_VER // [
-#error "Use this header only with Microsoft Visual C++ compilers!"
-#endif // _MSC_VER ]
-
-#if _MSC_VER >= 1800 // [ VS2013 (VC12) provides inttypes.h
+#if !defined(_MSC_VER) || _MSC_VER >= 1800
 #include <inttypes.h>
-#else // _MSC_VER >= 1800 ][
+#else /* _MSC_VER < 1800 */
 
 #if _MSC_VER > 1000
 #pragma once

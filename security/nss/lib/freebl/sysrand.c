@@ -23,7 +23,10 @@ static size_t rng_systemFromNoise(unsigned char *dest, size_t maxLen);
  * Normal RNG_SystemRNG() isn't available, use the system noise to collect
  * the required amount of entropy.
  */
-static size_t 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
+static size_t
 rng_systemFromNoise(unsigned char *dest, size_t maxLen) 
 {
    size_t retBytes = maxLen;

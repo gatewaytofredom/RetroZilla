@@ -107,3 +107,17 @@ PR_IMPLEMENT(PRIntn) PR_PutEnv(const char *string)
     return (PR_SetEnv(string) == PR_SUCCESS) ? PR_TRUE : PR_FALSE;
 }
 #endif
+
+#if defined(XP_UNIX)
+#include <unistd.h>
+#endif
+
+PR_IMPLEMENT(char*) PR_GetEnvSecure(const char *var)
+{
+#if defined(XP_UNIX)
+    if (getuid() != geteuid() || getgid() != getegid()) {
+        return NULL;
+    }
+#endif
+    return PR_GetEnv(var);
+}

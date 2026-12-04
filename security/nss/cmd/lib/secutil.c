@@ -22,9 +22,35 @@
 #include <stdarg.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <time.h>
 
 #ifdef XP_UNIX
 #include <unistd.h>
+#endif
+
+/*
+ * PR_FormatTime is wrapped in NO_NSPR_10_SUPPORT in NSPR, but NSS cmd tools
+ * need it. Provide a local implementation using strftime.
+ */
+#ifdef NO_NSPR_10_SUPPORT
+static PRUint32
+secu_FormatTime(char *buf, int buflen, const char *fmt, const PRExplodedTime *tm)
+{
+    struct tm stdTm;
+
+    stdTm.tm_sec = tm->tm_sec;
+    stdTm.tm_min = tm->tm_min;
+    stdTm.tm_hour = tm->tm_hour;
+    stdTm.tm_mday = tm->tm_mday;
+    stdTm.tm_mon = tm->tm_month;
+    stdTm.tm_year = tm->tm_year - 1900;
+    stdTm.tm_wday = tm->tm_wday;
+    stdTm.tm_yday = tm->tm_yday;
+    stdTm.tm_isdst = tm->tm_params.tp_dst_offset ? 1 : 0;
+
+    return strftime(buf, buflen, fmt, &stdTm);
+}
+#define PR_FormatTime secu_FormatTime
 #endif
 
 /* for SEC_TraverseNames */

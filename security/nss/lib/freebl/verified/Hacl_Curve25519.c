@@ -159,7 +159,7 @@ static void
 Hacl_Bignum_Fmul_mul_shift_reduce_(FStar_UInt128_t *output, uint64_t *input, uint64_t *input21)
 {
     uint32_t i;
-    uint64_t input2i;
+    uint64_t input2i_final;
     {
         uint64_t input2i = input21[0U];
         Hacl_Bignum_Fproduct_sum_scalar_multiplication_(output, input, input2i);
@@ -181,8 +181,8 @@ Hacl_Bignum_Fmul_mul_shift_reduce_(FStar_UInt128_t *output, uint64_t *input, uin
         Hacl_Bignum_Fmul_shift_reduce(input);
     }
     i = (uint32_t)4U;
-    input2i = input21[i];
-    Hacl_Bignum_Fproduct_sum_scalar_multiplication_(output, input, input2i);
+    input2i_final = input21[i];
+    Hacl_Bignum_Fproduct_sum_scalar_multiplication_(output, input, input2i_final);
 }
 
 inline static void

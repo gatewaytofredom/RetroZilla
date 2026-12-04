@@ -453,7 +453,11 @@ nsLayoutUtils::GetDOMEventCoordinatesRelativeTo(nsIDOMEvent* aDOMEvent, nsIFrame
   float p2t = aFrame->GetPresContext()->PixelsToTwips();
   nsPoint mousePt(NSIntPixelsToTwips(GUIEvent->refPoint.x, p2t),
                   NSIntPixelsToTwips(GUIEvent->refPoint.y, p2t));
-  return mousePt + widgetToView + (-frameView->GetOffsetTo(view)) +  viewToFrame;
+  nsPoint offset = mousePt + widgetToView + viewToFrame;
+  if (frameView && view) {
+    offset += (-frameView->GetOffsetTo(view));
+  }
+  return offset;
 }
 
 // Combine aNewBreakType with aOrigBreakType, but limit the break types
@@ -523,6 +527,8 @@ nsLayoutUtils::TranslateWidgetToView(nsPresContext* aPresContext,
 {
   nsIView* baseView = nsIView::GetViewFor(aWidget);
   if (!baseView)
+    return nsPoint(NS_UNCONSTRAINEDSIZE, NS_UNCONSTRAINEDSIZE);
+  if (!aView)
     return nsPoint(NS_UNCONSTRAINEDSIZE, NS_UNCONSTRAINEDSIZE);
   nsPoint viewToWidget;
   nsIWidget* wid = baseView->GetNearestWidget(&viewToWidget);

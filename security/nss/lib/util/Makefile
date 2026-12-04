@@ -18,6 +18,9 @@ include manifest.mn
 
 include $(CORE_DEPTH)/coreconf/config.mk
 
+# PR_FormatTime is needed by sectime.c but is disabled by NO_NSPR_10_SUPPORT
+DEFINES := $(filter-out -DNO_NSPR_10_SUPPORT,$(DEFINES))
+
 #######################################################################
 # (3) Include "component" configuration information. (OPTIONAL)       #
 #######################################################################

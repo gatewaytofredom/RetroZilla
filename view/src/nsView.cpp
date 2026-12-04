@@ -846,18 +846,31 @@ void nsIView::List(FILE* out, PRInt32 aIndent) const
 nsPoint nsIView::GetOffsetTo(const nsIView* aOther) const
 {
   nsPoint offset(0, 0);
-  const nsIView* v;
-  for (v = this; v != aOther && v; v = v->GetParent()) {
-    offset += v->GetPosition();
+  const nsIView* v = this;
+
+  // Handle NULL aOther case upfront
+  if (!aOther) {
+    while (v) {
+      offset += v->GetPosition();
+      v = v->GetParent();
+    }
+    return offset;
   }
 
+  // Walk up the tree until we find aOther or reach NULL
+  while (v && v != aOther) {
+    offset += v->GetPosition();
+    v = v->GetParent();
+  }
+
+  // If we didn't find aOther in the ancestor chain
   if (v != aOther) {
-    // Looks like aOther wasn't an ancestor of |this|.  So now we have
-    // the root-VM-relative position of |this| in |offset|.  Convert back
-    // to the coordinates of aOther
-    while (aOther) {
-      offset -= aOther->GetPosition();
-      aOther = aOther->GetParent();
+    // aOther wasn't an ancestor of |this|.
+    // Walk up from aOther to root, subtracting positions
+    const nsIView* other = aOther;
+    while (other && other != v) {
+      offset -= other->GetPosition();
+      other = other->GetParent();
     }
   }
 

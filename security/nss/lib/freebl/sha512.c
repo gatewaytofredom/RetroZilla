@@ -927,10 +927,13 @@ SHA512_Compress(SHA512Context *ctx)
 {
 #if defined(IS_LITTLE_ENDIAN)
   {
+/* t1 is only needed for the generic SHA_HTONLL fallback macro */
+#if !defined(_MSC_VER) && !(defined(__GNUC__) && (defined(__x86_64__) || defined(__x86_64)))
 #if defined(HAVE_LONG_LONG)
     PRUint64 t1;
 #else
     PRUint32 t1;
+#endif
 #endif
     BYTESWAP8(W[0]);
     BYTESWAP8(W[1]);
@@ -1223,10 +1226,16 @@ SHA512_End(SHA512Context *ctx, unsigned char *digest,
 {
 #if defined(HAVE_LONG_LONG)
     unsigned int inBuf  = (unsigned int)ctx->sizeLo & 0x7f;
-    PRUint64 t1;
 #else
     unsigned int inBuf  = (unsigned int)ctx->sizeLo.lo & 0x7f;
+#endif
+/* t1 is only needed for the generic SHA_HTONLL fallback macro */
+#if defined(IS_LITTLE_ENDIAN) && !defined(_MSC_VER) && !(defined(__GNUC__) && (defined(__x86_64__) || defined(__x86_64)))
+#if defined(HAVE_LONG_LONG)
+    PRUint64 t1;
+#else
     PRUint32 t1;
+#endif
 #endif
     unsigned int padLen = (inBuf < 112) ? (112 - inBuf) : (112 + 128 - inBuf);
     PRUint64 lo;
@@ -1268,10 +1277,13 @@ void
 SHA512_EndRaw(SHA512Context *ctx, unsigned char *digest,
               unsigned int *digestLen, unsigned int maxDigestLen)
 {
+/* t1 is only needed for the generic SHA_HTONLL fallback macro */
+#if defined(IS_LITTLE_ENDIAN) && !defined(_MSC_VER) && !(defined(__GNUC__) && (defined(__x86_64__) || defined(__x86_64)))
 #if defined(HAVE_LONG_LONG)
     PRUint64 t1;
 #else
     PRUint32 t1;
+#endif
 #endif
     PRUint64 h[8];
     unsigned int len;

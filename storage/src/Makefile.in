@@ -49,6 +49,7 @@ MODULE_NAME      = mozStorageModule
 FORCE_STATIC_LIB = 1
 GRE_MODULE       = 1
 LIBXUL_LIBRARY = 1
+VISIBILITY_FLAGS =
 
 REQUIRES = xpcom \
            intl \

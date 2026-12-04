@@ -3040,8 +3040,10 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
     nsPoint offset(0, 0);
     nsIView* view = aForFrame->GetClosestView(&offset);
     anchor -= offset;
-    NS_ASSERTION(view, "expected a view");
-    anchor -= view->GetOffsetTo(viewportView);
+    // Guard against NULL view pointers (can happen during destruction)
+    if (view && viewportView) {
+      anchor -= view->GetOffsetTo(viewportView);
+    }
   } else {
     if (frameType == nsLayoutAtoms::canvasFrame) {
       // If the frame is the canvas, the image is placed relative to

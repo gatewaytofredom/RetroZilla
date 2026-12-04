@@ -55,38 +55,38 @@ static const sslSocketOps ssl_secure_ops = { /* SSL. */
 ** default settings for socket enables
 */
 static sslOptions ssl_defaults = {
-    { siBuffer, NULL, 0 }, /* nextProtoNego */
-    1 << 16,
-    MAX_FRAGMENT_LENGTH + 1,
-    PR_TRUE,    /* useSecurity        */
-    PR_FALSE,   /* useSocks           */
-    PR_FALSE,   /* requestCertificate */
-    2,          /* requireCertificate */
-    PR_FALSE,   /* handshakeAsClient  */
-    PR_FALSE,   /* handshakeAsServer  */
-    PR_FALSE,   /* enableSSL2         */ /* now defaults to off in NSS 3.13 */
-    PR_FALSE,   /* unusedBit9         */
-    PR_FALSE,   /* unusedBit10        */
-    PR_FALSE,   /* noCache            */
-    PR_FALSE,   /* fdx                */
-    PR_FALSE,   /* v2CompatibleHello  */ /* now defaults to off in NSS 3.13 */
-    PR_TRUE,    /* detectRollBack     */
-    PR_FALSE,   /* noStepDown         */
-    PR_FALSE,   /* bypassPKCS11       */
-    PR_FALSE,   /* noLocks            */
-    PR_FALSE,   /* enableSessionTickets */
-    PR_FALSE,   /* enableDeflate      */
-    2,          /* enableRenegotiation (default: requires extension) */
-    PR_FALSE,   /* requireSafeNegotiation */
-    PR_FALSE,   /* enableFalseStart   */
-    PR_TRUE,    /* cbcRandomIV        */
-    PR_FALSE,   /* enableOCSPStapling */
-    PR_TRUE,    /* enableNPN          */
-    PR_FALSE,   /* enableALPN         */
-    PR_TRUE,    /* reuseServerECDHEKey */
-    PR_FALSE,   /* enableFallbackSCSV */
-    PR_TRUE,    /* enableServerDhe */
-    PR_FALSE    /* enableExtendedMS    */
+    { siBuffer, NULL, 0 },      /* nextProtoNego */
+    0xFFFF,                     /* recordSizeLimit */
+    MAX_FRAGMENT_LENGTH + 1,    /* maxEarlyDataSize */
+    PR_TRUE,                    /* useSecurity */
+    PR_FALSE,                   /* useSocks */
+    PR_FALSE,                   /* requestCertificate */
+    2,                          /* requireCertificate */
+    PR_FALSE,                   /* handshakeAsClient */
+    PR_FALSE,                   /* handshakeAsServer */
+    PR_FALSE,                   /* noCache */
+    PR_FALSE,                   /* fdx */
+    PR_TRUE,                    /* detectRollBack */
+    PR_FALSE,                   /* noLocks */
+    PR_FALSE,                   /* enableSessionTickets */
+    PR_FALSE,                   /* enableDeflate */
+    2,                          /* enableRenegotiation */
+    PR_FALSE,                   /* requireSafeNegotiation */
+    PR_FALSE,                   /* enableFalseStart */
+    PR_TRUE,                    /* cbcRandomIV */
+    PR_FALSE,                   /* enableOCSPStapling */
+    PR_FALSE,                   /* enableALPN */
+    PR_TRUE,                    /* reuseServerECDHEKey */
+    PR_FALSE,                   /* enableFallbackSCSV */
+    PR_TRUE,                    /* enableServerDhe */
+    PR_FALSE,                   /* enableExtendedMS */
+    PR_FALSE,                   /* enableSignedCertTimestamps */
+    PR_FALSE,                   /* requireDHENamedGroups */
+    PR_FALSE,                   /* enable0RttData */
+    PR_FALSE,                   /* enableTls13CompatMode */
+    PR_FALSE,                   /* enableDtlsShortHeader */
+    PR_FALSE,                   /* enableHelloDowngradeCheck */
+    PR_FALSE                    /* enableV2CompatibleHello */
 };
 
 /*

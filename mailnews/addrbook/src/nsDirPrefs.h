@@ -309,8 +309,8 @@ nsresult DIR_DeleteServer (DIR_Server *);
 nsresult DIR_DeleteServerFromList (DIR_Server *);
 nsresult DIR_DeleteServerList(nsVoidArray *wholeList);
 
-#define DIR_POS_APPEND                     0x80000000
-#define DIR_POS_DELETE                     0x80000001
+#define DIR_POS_APPEND                     ((PRInt32)0x80000000)
+#define DIR_POS_DELETE                     ((PRInt32)0x80000001)
 PRBool	DIR_SetServerPosition(nsVoidArray *wholeList, DIR_Server *server, PRInt32 position);
 
 /* These two routines should be called to initialize and save 

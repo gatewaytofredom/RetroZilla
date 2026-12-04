@@ -521,7 +521,8 @@ morkRowObject::AliasCellYarn(
     if ( mRowObject_Store && mRowObject_Row)
     {
       morkAtom* atom = mRowObject_Row->GetColumnAtom(ev, inColumn);
-      atom->AliasYarn(outYarn);
+      if ( atom )
+        atom->AliasYarn(outYarn);
       // note nil atom works and sets yarn correctly
     }
     outErr = ev->AsErr();

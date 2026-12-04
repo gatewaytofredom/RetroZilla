@@ -152,6 +152,16 @@ NSPR_API(PRStatus) PR_SetEnv(const char *string);
 NSPR_API(PRIntn) PR_PutEnv(const char *string);
 #endif
 
+/*
+** PR_GetEnvSecure() -- get a security-sensitive environment variable
+**
+** Description:
+** PR_GetEnvSecure() is similar to PR_GetEnv(), but it returns NULL
+** if the program was run with elevated privileges (e.g., setuid or
+** setgid on Unix) and the environment variable might be untrusted.
+*/
+NSPR_API(char*) PR_GetEnvSecure(const char *var);
+
 PR_END_EXTERN_C
 
 #endif /* prenv_h___ */

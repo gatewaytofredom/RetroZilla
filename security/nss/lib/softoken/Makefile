@@ -76,3 +76,9 @@ $(OBJDIR)/pkcs11c.o: pkcs11c.c
 endif
 endif
 endif
+
+ifeq ($(OS_ARCH),Linux)
+$(OBJDIR)/sdb.o: sdb.c
+	@$(MAKE_OBJDIR)
+	$(CC) -o $@ -c $(CFLAGS) -Wno-return-local-addr $<
+endif

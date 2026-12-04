@@ -39,12 +39,12 @@
 #ifndef gtkmozembed_h
 #define gtkmozembed_h
 
+#include <stddef.h>
+#include <gtk/gtk.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
-
-#include <stddef.h>
-#include <gtk/gtk.h>
 #ifdef MOZILLA_CLIENT
 #include "nscore.h"
 #ifdef _IMPL_GTKMOZEMBED

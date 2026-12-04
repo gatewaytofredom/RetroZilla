@@ -38,11 +38,11 @@
 #ifndef gtkmozembedprivate_h
 #define gtkmozembedprivate_h
 
+#include "gtkmozembed.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
-
-#include "gtkmozembed.h"
 
 /* signals */
 

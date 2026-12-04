@@ -67,7 +67,9 @@
 
 #ifdef MOZ_WIDGET_GTK2
 #include <pango/pango.h>
+#ifdef MOZ_ENABLE_COREXFONTS
 #include <pango/pangox.h>
+#endif
 #include <pango/pango-fontmap.h>
 #endif
 

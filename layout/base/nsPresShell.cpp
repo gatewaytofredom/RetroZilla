@@ -6203,6 +6203,11 @@ PresShell::HandleEvent(nsIView         *aView,
     return NS_OK;
   }
 
+  // Guard against NULL view pointer
+  if (!aView) {
+    return NS_OK;
+  }
+
   nsIFrame* frame = NS_STATIC_CAST(nsIFrame*, aView->GetClientData());
 
   // if this event has no frame, we need to retarget it at a parent
@@ -6492,7 +6497,9 @@ PresShell::HandleEventInternal(nsEvent* aEvent, nsIView *aView,
   if (aView) {
     nsIView* rootView;
     mViewManager->GetRootView(rootView);
-    offsetOfaView = aView->GetOffsetTo(rootView);
+    if (rootView) {
+      offsetOfaView = aView->GetOffsetTo(rootView);
+    }
   }
 
   if (!NS_EVENT_NEEDS_FRAME(aEvent) || GetCurrentEventFrame()) {
@@ -6574,7 +6581,9 @@ PresShell::HandleEventInternal(nsEvent* aEvent, nsIView *aView,
             nsIView* frameView;
             nsPoint pt;
             mCurrentEventFrame->GetOffsetFromView(pt, &frameView);
-            offset = frameView->GetOffsetTo(rootView) - offsetOfaView;
+            if (frameView && rootView) {
+              offset = frameView->GetOffsetTo(rootView) - offsetOfaView;
+            }
           }
   
           // Transform aEvent->point from aView's coordinate system to

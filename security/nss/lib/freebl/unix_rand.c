@@ -859,6 +859,15 @@ ReadFileOK(char *dir, char *file)
     return S_ISREG(stat_buf.st_mode) ? PR_TRUE : PR_FALSE;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
+static void
+rng_systemJitter(void)
+{
+    usleep(1);
+}
+
 size_t
 RNG_SystemRNG(void *dest, size_t maxLen)
 {
