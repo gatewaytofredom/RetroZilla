@@ -2970,6 +2970,65 @@ static PRBool AttrMatchesValue(const nsAttrSelector* aAttrSelector,
   }
 }
 
+// Parse the canonical "A,B" An+B string stored by the parser for
+// :nth-child() and friends.
+static PRBool RZParseStoredAnB(const PRUnichar* aStr, PRInt32& aA, PRInt32& aB)
+{
+  if (!aStr) return PR_FALSE;
+  nsCAutoString s = NS_ConvertUTF16toUTF8(aStr);
+  PRInt32 comma = s.FindChar(',');
+  if (kNotFound == comma) return PR_FALSE;
+  nsCAutoString aPart(Substring(s, 0, comma));
+  nsCAutoString bPart(Substring(s, comma + 1));
+  PRInt32 err;
+  aA = aPart.ToInteger(&err);
+  if (NS_OK != err) return PR_FALSE;
+  aB = bPart.ToInteger(&err);
+  if (NS_OK != err) return PR_FALSE;
+  return PR_TRUE;
+}
+
+// Does 1-based sibling index aIndex match An+B (i.e. is there an integer
+// n >= 0 with A*n + B == aIndex)?
+static PRBool RZMatchAnB(PRInt32 aA, PRInt32 aB, PRInt32 aIndex)
+{
+  if (0 == aA) return aIndex == aB;
+  PRInt32 diff = aIndex - aB;
+  if (diff % aA != 0) return PR_FALSE;
+  return (diff / aA) >= 0;
+}
+
+// Compute the 1-based index of data.mContent among its significant sibling
+// elements, counting from the start or from the end, optionally restricted
+// to siblings of the same type (tag + namespace).
+static PRInt32 RZSiblingIndex(RuleProcessorData& data, PRBool aFromEnd,
+                              PRBool aOfType, PRBool& aFound)
+{
+  aFound = PR_FALSE;
+  nsIContent* parent = data.mParentContent;
+  if (!parent) return 0;
+  PRInt32 count = 0;
+  PRInt32 n = (PRInt32)parent->GetChildCount();
+  PRInt32 index = aFromEnd ? n - 1 : 0;
+  PRInt32 step = aFromEnd ? -1 : 1;
+  while (index >= 0 && index < n) {
+    nsIContent* child = parent->GetChildAt((PRUint32)index);
+    if (child && IsSignificantChild(child, PR_FALSE, PR_FALSE)) {
+      if (!aOfType ||
+          (child->Tag() == data.mContentTag &&
+           child->GetNameSpaceID() == data.mNameSpaceID)) {
+        count++;
+        if (child == data.mContent) {
+          aFound = PR_TRUE;
+          return count;
+        }
+      }
+    }
+    index += step;
+  }
+  return 0;
+}
+
 #define STATE_CHECK(_state)                                  \
   ((aStateMask & (_state)) ||                                \
    (localTrue == (0 != (data.mEventState & (_state)))))
@@ -2990,6 +3049,9 @@ static PRBool SelectorMatches(RuleProcessorData &data,
   PRBool localFalse = 0 < aNegationIndex;
   PRBool localTrue = 0 == aNegationIndex;
   PRBool result = localTrue;
+  // set when the selector carries :is()/:where(), whose argument list is
+  // stored in mNegations but must be matched positively (not as negations)
+  PRBool hasMatchAllPseudo = PR_FALSE;
 
   // Do not perform the test if aNegationIndex==1
   // because it then contains only negated IDs, classes, attributes and pseudo-
@@ -3246,6 +3308,55 @@ static PRBool SelectorMatches(RuleProcessorData &data,
          data.mContent->GetNameSpaceID() == kNameSpaceID_None) ? localTrue :
                                                                  localFalse;
     }
+    else if (nsCSSPseudoClasses::nthChild == pseudoClass->mAtom ||
+             nsCSSPseudoClasses::nthLastChild == pseudoClass->mAtom ||
+             nsCSSPseudoClasses::nthOfType == pseudoClass->mAtom ||
+             nsCSSPseudoClasses::nthLastOfType == pseudoClass->mAtom) {
+      PRBool fromEnd =
+        nsCSSPseudoClasses::nthLastChild == pseudoClass->mAtom ||
+        nsCSSPseudoClasses::nthLastOfType == pseudoClass->mAtom;
+      PRBool ofType =
+        nsCSSPseudoClasses::nthOfType == pseudoClass->mAtom ||
+        nsCSSPseudoClasses::nthLastOfType == pseudoClass->mAtom;
+      PRInt32 anA = 0, anB = 0;
+      PRBool found = PR_FALSE;
+      result = localFalse;
+      if (RZParseStoredAnB(pseudoClass->mString, anA, anB)) {
+        PRInt32 idx = RZSiblingIndex(data, fromEnd, ofType, found);
+        if (found && RZMatchAnB(anA, anB, idx)) {
+          result = localTrue;
+        }
+      }
+    }
+    else if (nsCSSPseudoClasses::focusWithin == pseudoClass->mAtom) {
+      // matches if the element or any of its ancestors has focus
+      result = localFalse;
+      PRInt32 state = 0;
+      nsIContent* c = data.mContent;
+      while (c) {
+        data.mPresContext->EventStateManager()->GetContentState(c, state);
+        if (state & NS_EVENT_STATE_FOCUS) {
+          result = localTrue;
+          break;
+        }
+        c = c->GetParent();
+      }
+    }
+    else if (nsCSSPseudoClasses::is == pseudoClass->mAtom ||
+             nsCSSPseudoClasses::where == pseudoClass->mAtom) {
+      // :is() / :where() match if ANY selector in the argument list matches;
+      // the list is stored in mNegations chained through mNext
+      hasMatchAllPseudo = PR_TRUE;
+      result = localFalse;
+      nsCSSSelector* item = aSelector->mNegations;
+      while (item) {
+        if (SelectorMatches(data, item, aStateMask, aAttribute, 0)) {
+          result = localTrue;
+          break;
+        }
+        item = item->mNext;
+      }
+    }
     else {
       NS_ERROR("CSS parser parsed a pseudo-class that we do not handle");
       result = PR_FALSE;  // unknown pseudo class
@@ -3394,7 +3505,7 @@ static PRBool SelectorMatches(RuleProcessorData &data,
   }
   
   // apply SelectorMatches to the negated selectors in the chain
-  if (result && (nsnull != aSelector->mNegations)) {
+  if (result && (nsnull != aSelector->mNegations) && !hasMatchAllPseudo) {
     result = SelectorMatches(data, aSelector->mNegations, aStateMask,
                              aAttribute, aNegationIndex+1);
   }

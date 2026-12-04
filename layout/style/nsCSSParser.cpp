@@ -2502,6 +2502,62 @@ CSSParserImpl::ParseAttributeSelector(PRInt32&       aDataMask,
 }
 
 //
+// Parse an "An+B" micro-syntax argument (e.g. "2n+1", "-n+3", "odd", "5")
+// into its A and B coefficients.  Used by :nth-child() and friends.
+//
+static PRBool RZParseAnB(const nsAString& aArg, PRInt32& aA, PRInt32& aB)
+{
+  nsAutoString arg(aArg);
+  ToLowerCase(arg);
+  arg.StripWhitespace();
+  if (arg.Equals(NS_LITERAL_STRING("odd"))) {
+    aA = 2; aB = 1;
+    return PR_TRUE;
+  }
+  if (arg.Equals(NS_LITERAL_STRING("even"))) {
+    aA = 2; aB = 0;
+    return PR_TRUE;
+  }
+  PRInt32 nPos = arg.FindChar(PRUnichar('n'));
+  nsCAutoString aPart, bPart;
+  PRInt32 err;
+  if (kNotFound == nPos) {
+    // plain integer: "5" means 0n+5
+    aPart = NS_ConvertUTF16toUTF8(arg);
+    aB = aPart.ToInteger(&err);
+    if (NS_OK != err) return PR_FALSE;
+    aA = 0;
+    return PR_TRUE;
+  }
+  aPart = NS_ConvertUTF16toUTF8(Substring(arg, 0, nPos));
+  bPart = NS_ConvertUTF16toUTF8(Substring(arg, nPos + 1));
+  if (aPart.IsEmpty() || aPart.EqualsLiteral("+")) {
+    aA = 1;
+  }
+  else if (aPart.EqualsLiteral("-")) {
+    aA = -1;
+  }
+  else {
+    aA = aPart.ToInteger(&err);
+    if (NS_OK != err) return PR_FALSE;
+  }
+  if (bPart.IsEmpty()) {
+    aB = 0;
+  }
+  else {
+    // B must be a signed integer: "+3" or "-2"
+    if (bPart.Length() < 2) return PR_FALSE;
+    char sign = bPart.CharAt(0);
+    if ('+' != sign && '-' != sign) return PR_FALSE;
+    nsCAutoString digits(Substring(bPart, 1));
+    aB = digits.ToInteger(&err);
+    if (NS_OK != err) return PR_FALSE;
+    if ('-' == sign) aB = -aB;
+  }
+  return PR_TRUE;
+}
+
+//
 // Parse pseudo-classes and pseudo-elements
 //
 CSSParserImpl::nsSelectorParsingStatus
@@ -2569,7 +2625,13 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
        isTree ||
 #endif
        nsCSSPseudoClasses::notPseudo == pseudo ||
-       nsCSSPseudoClasses::lang == pseudo)) { // There are no other function pseudos
+       nsCSSPseudoClasses::lang == pseudo ||
+       nsCSSPseudoClasses::nthChild == pseudo ||
+       nsCSSPseudoClasses::nthLastChild == pseudo ||
+       nsCSSPseudoClasses::nthOfType == pseudo ||
+       nsCSSPseudoClasses::nthLastOfType == pseudo ||
+       nsCSSPseudoClasses::is == pseudo ||
+       nsCSSPseudoClasses::where == pseudo)) { // There are no other function pseudos
     REPORT_UNEXPECTED_TOKEN(PEPseudoSelNonFunc);
     UngetToken();
     return eSelectorParsingStatus_Error;
@@ -2605,6 +2667,149 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
       if (eSelectorParsingStatus_Continue != parsingStatus) {
         return parsingStatus;
       }
+    }
+    else if (nsCSSPseudoClasses::nthChild == pseudo ||
+             nsCSSPseudoClasses::nthLastChild == pseudo ||
+             nsCSSPseudoClasses::nthOfType == pseudo ||
+             nsCSSPseudoClasses::nthLastOfType == pseudo) {
+      // :nth-*() takes an An+B argument; store it canonically as "A,B"
+      if (! ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+        REPORT_UNEXPECTED_TOKEN(PEPseudoSelNonFunc);
+        return eSelectorParsingStatus_Error;
+      }
+      nsAutoString arg;
+      for (;;) {
+        if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+          REPORT_UNEXPECTED_EOF(PEPseudoSelEOF);
+          return eSelectorParsingStatus_Error;
+        }
+        if (mToken.IsSymbol(')')) {
+          break;
+        }
+        if (eCSSToken_Ident == mToken.mType) {
+          arg.Append(mToken.mIdent);
+        }
+        else if (eCSSToken_Number == mToken.mType) {
+          if (mToken.mIntegerValid) {
+            arg.AppendInt(mToken.mInteger);
+          }
+          else {
+            REPORT_UNEXPECTED_TOKEN(PEPseudoSelBadName);
+            return eSelectorParsingStatus_Error;
+          }
+        }
+        else if (eCSSToken_Dimension == mToken.mType) {
+          if (mToken.mIntegerValid) {
+            arg.AppendInt(mToken.mInteger);
+          }
+          else {
+            REPORT_UNEXPECTED_TOKEN(PEPseudoSelBadName);
+            return eSelectorParsingStatus_Error;
+          }
+          arg.Append(mToken.mIdent);
+        }
+        else if (mToken.IsSymbol('+') || mToken.IsSymbol('-')) {
+          arg.Append(mToken.mSymbol);
+        }
+        else {
+          REPORT_UNEXPECTED_TOKEN(PEPseudoSelBadName);
+          UngetToken();
+          return eSelectorParsingStatus_Error;
+        }
+      }
+      PRInt32 anA = 0, anB = 0;
+      if (! RZParseAnB(arg, anA, anB)) {
+        REPORT_UNEXPECTED_TOKEN(PEPseudoSelBadName);
+        return eSelectorParsingStatus_Error;
+      }
+      char buf[40];
+      PR_snprintf(buf, sizeof(buf), "%ld,%ld", (long)anA, (long)anB);
+      aSelector.AddPseudoClass(pseudo, NS_ConvertASCIItoUTF16(buf).get());
+    }
+    else if (nsCSSPseudoClasses::is == pseudo ||
+             nsCSSPseudoClasses::where == pseudo) {
+      // :is() / :where() take a comma-separated list of compound selectors.
+      // The list is stored in mNegations (chained through mNext) and matched
+      // positively (match if ANY item matches); :where() is identical except
+      // for zero specificity, which is handled at rule level.
+      if (! ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+        REPORT_UNEXPECTED_TOKEN(PEPseudoSelNonFunc);
+        return eSelectorParsingStatus_Error;
+      }
+      for (;;) {
+        if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+          REPORT_UNEXPECTED_EOF(PEPseudoSelEOF);
+          return eSelectorParsingStatus_Error;
+        }
+        nsCSSSelector* newSel = new nsCSSSelector();
+        if (! newSel) {
+          aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+          return eSelectorParsingStatus_Error;
+        }
+        if (! aSelector.mNegations) {
+          aSelector.mNegations = newSel;
+        }
+        else {
+          nsCSSSelector* tail = aSelector.mNegations;
+          while (nsnull != tail->mNext) {
+            tail = tail->mNext;
+          }
+          tail->mNext = newSel;
+        }
+        // parse a compound selector (sequence of simple selectors)
+        PRBool gotAny = PR_FALSE;
+        for (;;) {
+          nsSelectorParsingStatus parsingStatus = eSelectorParsingStatus_Continue;
+          if (eCSSToken_ID == mToken.mType) { // #id
+            parsingStatus = ParseIDSelector(aDataMask, *newSel, aErrorCode);
+            gotAny = PR_TRUE;
+          }
+          else if (mToken.IsSymbol('.')) { // .class
+            parsingStatus = ParseClassSelector(aDataMask, *newSel, aErrorCode);
+            gotAny = PR_TRUE;
+          }
+          else if (mToken.IsSymbol('[')) { // [attribute]
+            parsingStatus = ParseAttributeSelector(aDataMask, *newSel, aErrorCode);
+            gotAny = PR_TRUE;
+          }
+          else if (mToken.IsSymbol(':')) { // :pseudo
+            parsingStatus = ParsePseudoSelector(aDataMask, *newSel, aErrorCode, PR_TRUE);
+            gotAny = PR_TRUE;
+          }
+          else if (eCSSToken_Ident == mToken.mType || mToken.IsSymbol('*')) {
+            // type element or universal selector
+            parsingStatus = ParseTypeOrUniversalSelector(aDataMask, *newSel, aErrorCode, PR_TRUE);
+            gotAny = PR_TRUE;
+          }
+          else {
+            break;
+          }
+          if (eSelectorParsingStatus_Error == parsingStatus) {
+            return parsingStatus;
+          }
+          if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+            REPORT_UNEXPECTED_EOF(PEPseudoSelEOF);
+            return eSelectorParsingStatus_Error;
+          }
+        }
+        if (! gotAny) {
+          REPORT_UNEXPECTED_TOKEN(PEPseudoSelBadName);
+          return eSelectorParsingStatus_Error;
+        }
+        if (mToken.IsSymbol(',')) {
+          if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+            REPORT_UNEXPECTED_EOF(PEPseudoSelEOF);
+            return eSelectorParsingStatus_Error;
+          }
+          continue;
+        }
+        if (mToken.IsSymbol(')')) {
+          break;
+        }
+        REPORT_UNEXPECTED_TOKEN(PEPseudoSelBadName);
+        return eSelectorParsingStatus_Error;
+      }
+      aSelector.AddPseudoClass(pseudo);
     }
     // XXX are there more pseudo classes which accept arguments ?
     else {
@@ -2690,54 +2895,72 @@ CSSParserImpl::ParseNegatedSimpleSelector(PRInt32&       aDataMask,
     return eSelectorParsingStatus_Error;
   }
 
-  if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
-    REPORT_UNEXPECTED_EOF(PENegationEOF);
-    return eSelectorParsingStatus_Error;
-  }
-  if (!aSelector.mNegations) {
-    aSelector.mNegations = new nsCSSSelector();
+  // CSS Selectors Level 4 allows a comma-separated selector list inside
+  // :not(); each item is appended to the nested mNegations chain and all of
+  // them must fail to match for the negation to succeed.
+  PRBool firstItem = PR_TRUE;
+  for (;;) {
+    if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+      REPORT_UNEXPECTED_EOF(PENegationEOF);
+      return eSelectorParsingStatus_Error;
+    }
     if (!aSelector.mNegations) {
-      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      aSelector.mNegations = new nsCSSSelector();
+      if (!aSelector.mNegations) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return eSelectorParsingStatus_Error;
+      }
+    }
+    // ID, class and attribute selectors and pseudo-classes are stored in
+    // the first mNegations attached to a selector; subsequent items of a
+    // comma-separated list each get their own nested mNegations node
+    nsCSSSelector* target = aSelector.mNegations;
+    if (! firstItem) {
+      nsCSSSelector* newSel = new nsCSSSelector();
+      if (!newSel) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return eSelectorParsingStatus_Error;
+      }
+      nsCSSSelector* negations = aSelector.mNegations;
+      while (nsnull != negations->mNegations) {
+        negations = negations->mNegations;
+      }
+      negations->mNegations = newSel;
+      target = newSel;
+    }
+    firstItem = PR_FALSE;
+    nsSelectorParsingStatus parsingStatus;
+    if (eCSSToken_ID == mToken.mType) { // #id
+      parsingStatus = ParseIDSelector(aDataMask, *target, aErrorCode);
+    }
+    else if (mToken.IsSymbol('.')) {    // .class
+      parsingStatus = ParseClassSelector(aDataMask, *target, aErrorCode);
+    }
+    else if (mToken.IsSymbol(':')) {    // :pseudo
+      parsingStatus = ParsePseudoSelector(aDataMask, *target, aErrorCode, PR_TRUE);
+    }
+    else if (mToken.IsSymbol('[')) {    // [attribute
+      parsingStatus = ParseAttributeSelector(aDataMask, *target, aErrorCode);
+    }
+    else {
+      // then it should be a type element or universal selector
+      parsingStatus = ParseTypeOrUniversalSelector(aDataMask, *target, aErrorCode, PR_TRUE);
+    }
+    if (eSelectorParsingStatus_Error == parsingStatus) {
+      REPORT_UNEXPECTED_TOKEN(PENegationBadInner);
+      return parsingStatus;
+    }
+    // either a comma (another selector in the list) or the close parenthesis
+    if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+      REPORT_UNEXPECTED_EOF(PENegationEOF);
       return eSelectorParsingStatus_Error;
     }
-  }
-  // ID, class and attribute selectors and pseudo-classes are stored in
-  // the first mNegations attached to a selector
-  nsSelectorParsingStatus parsingStatus;
-  if (eCSSToken_ID == mToken.mType) { // #id
-    parsingStatus = ParseIDSelector(aDataMask, *aSelector.mNegations, aErrorCode);
-  }
-  else if (mToken.IsSymbol('.')) {    // .class
-    parsingStatus = ParseClassSelector(aDataMask, *aSelector.mNegations, aErrorCode);
-  }
-  else if (mToken.IsSymbol(':')) {    // :pseudo
-    parsingStatus = ParsePseudoSelector(aDataMask, *aSelector.mNegations, aErrorCode, PR_TRUE);
-  }
-  else if (mToken.IsSymbol('[')) {    // [attribute
-    parsingStatus = ParseAttributeSelector(aDataMask, *aSelector.mNegations, aErrorCode);
-  }
-  else {
-    // then it should be a type element or universal selector
-    nsCSSSelector *newSel = new nsCSSSelector();
-    if (!newSel) {
-      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
-      return eSelectorParsingStatus_Error;
+    if (mToken.IsSymbol(',')) {
+      continue;
     }
-    nsCSSSelector* negations = aSelector.mNegations;
-    while (nsnull != negations->mNegations) {
-      negations = negations->mNegations;
+    if (mToken.IsSymbol(')')) {
+      break;
     }
-    // negated type element selectors and universal selectors are stored after the first
-    // mNegations containing only negated IDs, classes, attributes and pseudo-classes
-    negations->mNegations = newSel;
-    parsingStatus = ParseTypeOrUniversalSelector(aDataMask, *newSel, aErrorCode, PR_TRUE);
-  }
-  if (eSelectorParsingStatus_Error == parsingStatus) {
-    REPORT_UNEXPECTED_TOKEN(PENegationBadInner);
-    return parsingStatus;
-  }
-  // close the parenthesis
-  if (!ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
     REPORT_UNEXPECTED_TOKEN(PENegationNoClose);
     return eSelectorParsingStatus_Error;
   }
