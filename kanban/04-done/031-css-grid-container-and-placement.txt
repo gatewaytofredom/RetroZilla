@@ -2,11 +2,11 @@ ID: 031
 TITLE: Implement basic CSS Grid container frame and explicit placement
 PRIORITY: P1
 AREA: layout/generic
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 030
 BASE: nightly
-BRANCH: none
+BRANCH: feat/031-grid-container
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -42,3 +42,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5; depends on 030 (property parsing). Leaves fr/auto/repeat()/gap to 032.
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test/rz-grid-basic-test/rz-grid-parse-test rc=124 (alive); run_modern_tests.py 16 PASS / 0 FAIL / 1 SKIP. fr/auto/repeat()/gap left to 032.
