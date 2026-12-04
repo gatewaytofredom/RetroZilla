@@ -337,6 +337,11 @@ js_InitBlockClass(JSContext *cx, JSObject* obj);
 extern JSObject *
 js_InitObjectClass(JSContext *cx, JSObject *obj);
 
+/* RetroZilla (card 045): install ES2015+ static methods on the Object
+   constructor (Object.assign/keys/values/entries/fromEntries). */
+extern JSBool
+js_InitObjectStaticMethods(JSContext *cx, JSObject *ctor);
+
 /* Select Object.prototype method names shared between jsapi.c and jsobj.c. */
 extern const char js_watch_str[];
 extern const char js_unwatch_str[];

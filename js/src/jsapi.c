@@ -1224,6 +1224,15 @@ js_InitFunctionAndObjectClasses(JSContext *cx, JSObject *obj)
         fun_proto = NULL;
         goto out;
     }
+    /* RetroZilla (card 045): Object static methods (assign/keys/values/
+       entries/fromEntries), also when the prototype was cached. */
+    {
+        JSObject *obj_ctor = JS_GetConstructor(cx, obj_proto);
+        if (obj_ctor && !js_InitObjectStaticMethods(cx, obj_ctor)) {
+            fun_proto = NULL;
+            goto out;
+        }
+    }
 
     /* Function.prototype and the global object delegate to Object.prototype. */
     OBJ_SET_PROTO(cx, fun_proto, obj_proto);

@@ -2264,6 +2264,169 @@ js_InitBlockClass(JSContext *cx, JSObject* obj)
     return proto;
 }
 
+/* RetroZilla (card 045): ES2015+ Object static methods. Strict C89. */
+
+static JSBool obj_assign(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_keys(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_values(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_entries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_fromEntries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+
+/* RetroZilla (card 045): install Object.assign/keys/values/entries/fromEntries
+   on the Object constructor. Called from js_InitFunctionAndObjectClasses so the
+   methods exist even when the Object prototype was cached. */
+JSBool
+js_InitObjectStaticMethods(JSContext *cx, JSObject *ctor)
+{
+    if (!JS_DefineFunction(cx, ctor, "assign", obj_assign, 1, 0) ||
+        !JS_DefineFunction(cx, ctor, "keys", obj_keys, 1, 0) ||
+        !JS_DefineFunction(cx, ctor, "values", obj_values, 1, 0) ||
+        !JS_DefineFunction(cx, ctor, "entries", obj_entries, 1, 0) ||
+        !JS_DefineFunction(cx, ctor, "fromEntries", obj_fromEntries, 1, 0)) {
+        return JS_FALSE;
+    }
+    return JS_TRUE;
+}
+
+static JSBool
+obj_assign(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    JSObject *target, *source, *iter;
+    jsid id;
+    jsval val;
+    uintN i;
+    JSTempValueRooter tvr;
+
+    if (argc < 1 || !js_ValueToObject(cx, argv[0], &target))
+        return JS_FALSE;
+    *rval = argv[0];
+    JS_PUSH_TEMP_ROOT(cx, 1, &val, &tvr);
+    for (i = 1; i < argc; i++) {
+        if (JSVAL_IS_NULL(argv[i]) || JSVAL_IS_VOID(argv[i]))
+            continue;
+        if (!js_ValueToObject(cx, argv[i], &source))
+            return JS_FALSE;
+        iter = JS_NewPropertyIterator(cx, source);
+        if (!iter)
+            return JS_FALSE;
+        while (JS_NextProperty(cx, iter, &id) && !JSVAL_IS_VOID(id)) {
+            if (!js_GetProperty(cx, source, id, &val))
+                return JS_FALSE;
+            if (!js_SetProperty(cx, target, id, &val))
+                return JS_FALSE;
+        }
+    }
+    JS_POP_TEMP_ROOT(cx, &tvr);
+    return JS_TRUE;
+}
+
+static JSBool
+rz_obj_keys_values_entries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                           jsval *rval, int mode)
+{
+    /* mode: 0 = keys, 1 = values, 2 = entries */
+    JSObject *src, *arr, *iter, *pair;
+    jsid id;
+    jsval val, key;
+    jsint n;
+    JSTempValueRooter tvr;
+
+    if (argc < 1 || !js_ValueToObject(cx, argv[0], &src))
+        return JS_FALSE;
+    arr = JS_NewArrayObject(cx, 0, NULL);
+    if (!arr)
+        return JS_FALSE;
+    iter = JS_NewPropertyIterator(cx, src);
+    if (!iter)
+        return JS_FALSE;
+    n = 0;
+    JS_PUSH_TEMP_ROOT(cx, 2, &key, &tvr);
+    while (JS_NextProperty(cx, iter, &id) && !JSVAL_IS_VOID(id)) {
+        if (!JS_IdToValue(cx, id, &key))
+            return JS_FALSE;
+        if (!js_GetProperty(cx, src, id, &val))
+            return JS_FALSE;
+        if (mode == 0) {
+            if (!JS_SetElement(cx, arr, n, &key))
+                return JS_FALSE;
+        } else if (mode == 1) {
+            if (!JS_SetElement(cx, arr, n, &val))
+                return JS_FALSE;
+        } else {
+            pair = JS_NewArrayObject(cx, 2, NULL);
+            if (!pair)
+                return JS_FALSE;
+            if (!JS_SetElement(cx, pair, 0, &key) ||
+                !JS_SetElement(cx, pair, 1, &val))
+                return JS_FALSE;
+            val = OBJECT_TO_JSVAL(pair);
+            if (!JS_SetElement(cx, arr, n, &val))
+                return JS_FALSE;
+        }
+        n++;
+    }
+    JS_POP_TEMP_ROOT(cx, &tvr);
+    *rval = OBJECT_TO_JSVAL(arr);
+    return JS_TRUE;
+}
+
+static JSBool
+obj_keys(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return rz_obj_keys_values_entries(cx, obj, argc, argv, rval, 0);
+}
+
+static JSBool
+obj_values(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return rz_obj_keys_values_entries(cx, obj, argc, argv, rval, 1);
+}
+
+static JSBool
+obj_entries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return rz_obj_keys_values_entries(cx, obj, argc, argv, rval, 2);
+}
+
+static JSBool
+obj_fromEntries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                jsval *rval)
+{
+    JSObject *src, *result, *pair;
+    jsval item, key, val;
+    jsuint length;
+    jsint i;
+    JSTempValueRooter tvr;
+
+    if (argc < 1 || !js_ValueToObject(cx, argv[0], &src))
+        return JS_FALSE;
+    result = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
+    if (!result)
+        return JS_FALSE;
+    if (!js_GetLengthProperty(cx, src, &length))
+        return JS_FALSE;
+    JS_PUSH_TEMP_ROOT(cx, 2, &key, &tvr);
+    for (i = 0; i < (jsint)length; i++) {
+        if (!JS_GetElement(cx, src, i, &item))
+            return JS_FALSE;
+        if (!js_ValueToObject(cx, item, &pair))
+            return JS_FALSE;
+        if (!JS_GetElement(cx, pair, 0, &key) ||
+            !JS_GetElement(cx, pair, 1, &val))
+            return JS_FALSE;
+        {
+            jsid kid;
+            if (!JS_ValueToId(cx, key, &kid))
+                return JS_FALSE;
+            if (!js_SetProperty(cx, result, kid, &val))
+                return JS_FALSE;
+        }
+    }
+    JS_POP_TEMP_ROOT(cx, &tvr);
+    *rval = OBJECT_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
 JSObject *
 js_InitObjectClass(JSContext *cx, JSObject *obj)
 {
