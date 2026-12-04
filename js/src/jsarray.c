@@ -467,6 +467,100 @@ array_convert(JSContext *cx, JSObject *obj, JSType type, jsval *vp)
     return js_TryValueOf(cx, obj, type, vp);
 }
 
+/* RetroZilla (card 040): spread helpers for JSOP_SPREADINIT/SPREADPROP. */
+extern JSBool
+js_SpreadIntoArray(JSContext *cx, JSObject *target, jsval src)
+{
+    JSObject *sobj;
+    jsval v;
+    jsid id;
+    jsuint len, tlen, i;
+    JSBool ok;
+
+    if (JSVAL_IS_NULL(src) || JSVAL_IS_VOID(src))
+        return JS_TRUE;
+    if (JSVAL_IS_STRING(src)) {
+        /* RetroZilla (card 040): spread a string into its chars.  Wrap it
+           in a String object so the indexed chars are ordinary properties. */
+        if (!JS_ValueToObject(cx, src, &sobj))
+            return JS_FALSE;
+        if (!JS_AddRoot(cx, &sobj))
+            return JS_FALSE;
+        if (!js_GetLengthProperty(cx, sobj, &len)) {
+            JS_RemoveRoot(cx, &sobj);
+            return JS_FALSE;
+        }
+        ok = JS_TRUE;
+        for (i = 0; i < len; i++) {
+            id = INT_TO_JSID((jsint)i);
+            if (!OBJ_GET_PROPERTY(cx, sobj, id, &v)) {
+                ok = JS_FALSE;
+                break;
+            }
+            if (!js_GetLengthProperty(cx, target, &tlen)) {
+                ok = JS_FALSE;
+                break;
+            }
+            if (!OBJ_SET_PROPERTY(cx, target, INT_TO_JSID((jsint)tlen), &v)) {
+                ok = JS_FALSE;
+                break;
+            }
+        }
+        JS_RemoveRoot(cx, &sobj);
+        return ok;
+    }
+    if (!JSVAL_IS_OBJECT(src))
+        return JS_TRUE;
+    sobj = JSVAL_TO_OBJECT(src);
+    if (!js_GetLengthProperty(cx, sobj, &len))
+        return JS_FALSE;
+    ok = JS_TRUE;
+    for (i = 0; i < len; i++) {
+        id = INT_TO_JSID((jsint)i);
+        if (!OBJ_GET_PROPERTY(cx, sobj, id, &v))
+            return JS_FALSE;
+        if (!js_GetLengthProperty(cx, target, &tlen))
+            return JS_FALSE;
+        if (!OBJ_SET_PROPERTY(cx, target, INT_TO_JSID((jsint)tlen), &v)) {
+            ok = JS_FALSE;
+            break;
+        }
+    }
+    return ok;
+}
+
+extern JSBool
+js_SpreadIntoObject(JSContext *cx, JSObject *target, jsval src)
+{
+    JSObject *sobj;
+    JSIdArray *ida;
+    jsint i;
+    jsval v;
+    jsid id;
+    JSBool ok;
+
+    if (JSVAL_IS_NULL(src) || JSVAL_IS_VOID(src) || !JSVAL_IS_OBJECT(src))
+        return JS_TRUE;
+    sobj = JSVAL_TO_OBJECT(src);
+    ida = JS_Enumerate(cx, sobj);
+    if (!ida)
+        return JS_FALSE;
+    ok = JS_TRUE;
+    for (i = 0; i < ida->length; i++) {
+        id = ida->vector[i];
+        if (!OBJ_GET_PROPERTY(cx, sobj, id, &v)) {
+            ok = JS_FALSE;
+            break;
+        }
+        if (!OBJ_SET_PROPERTY(cx, target, id, &v)) {
+            ok = JS_FALSE;
+            break;
+        }
+    }
+    JS_DestroyIdArray(cx, ida);
+    return ok;
+}
+
 JSClass js_ArrayClass = {
     "Array",
     JSCLASS_HAS_CACHED_PROTO(JSProto_Array),

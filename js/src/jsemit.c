@@ -3409,6 +3409,9 @@ EmitDestructuringOpsHelper(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
 
     index = 0;
     for (pn2 = pn->pn_head; pn2; pn2 = pn2->pn_next) {
+        /* RetroZilla (card 040): skip object-rest spread markers. */
+        if (pn2->pn_type == TOK_SPREAD)
+            continue;
         /*
          * Duplicate the value being destructured to use as a reference base.
          */
@@ -5560,6 +5563,11 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
          jumps to the keep-left landing when l is not nullish.  JSOP_VOID is
          used instead of JSOP_NULL so the obj register is preserved (loose ==
          treats null == undefined). */
+      /* RetroZilla (card 040): rest parameter array. */
+      case TOK_RESTARG:
+        EMIT_UINT16_IMM_OP(JSOP_RESTARGS, pn->pn_slot);
+        break;
+
       case TOK_NULLISH:
         if (!js_EmitTree(cx, cg, pn->pn_left))
             return JS_FALSE;
@@ -6204,7 +6212,37 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
         }
 #endif /* JS_HAS_GENERATORS */
 
-        for (atomIndex = 0; pn2; atomIndex++, pn2 = pn2->pn_next) {
+        /* RetroZilla (card 040): if any element is spread, all elements are
+           appended at runtime so indices stay correct. */
+        {
+            JSParseNode *sc;
+            JSBool anySpread = JS_FALSE;
+            for (sc = pn2; sc; sc = sc->pn_next) {
+                if (sc->pn_type == TOK_SPREAD)
+                    anySpread = JS_TRUE;
+            }
+            for (atomIndex = 0; pn2; atomIndex++, pn2 = pn2->pn_next) {
+            /* RetroZilla (card 040): spread element appends its items. */
+            if (pn2->pn_type == TOK_SPREAD) {
+                if (!js_EmitTree(cx, cg, pn2->pn_kid))
+                    return JS_FALSE;
+                if (js_Emit1(cx, cg, JSOP_SPREADINIT) < 0)
+                    return JS_FALSE;
+                continue;
+            }
+            if (anySpread) {
+                /* append mode: value then APPENDINIT (no static index) */
+                if (pn2->pn_type == TOK_COMMA) {
+                    if (js_Emit1(cx, cg, JSOP_PUSH) < 0)
+                        return JS_FALSE;
+                } else {
+                    if (!js_EmitTree(cx, cg, pn2))
+                        return JS_FALSE;
+                }
+                if (js_Emit1(cx, cg, JSOP_APPENDINIT) < 0)
+                    return JS_FALSE;
+                continue;
+            }
             if (!EmitNumberOp(cx, atomIndex, cg))
                 return JS_FALSE;
 
@@ -6219,6 +6257,7 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
 
             if (js_Emit1(cx, cg, JSOP_INITELEM) < 0)
                 return JS_FALSE;
+            }
         }
 
         if (pn->pn_extra & PNX_ENDCOMMA) {
@@ -6258,6 +6297,14 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
 #endif
 
         for (; pn2; pn2 = pn2->pn_next) {
+            /* RetroZilla (card 040): object spread copies all properties. */
+            if (pn2->pn_type == TOK_SPREAD) {
+                if (!js_EmitTree(cx, cg, pn2->pn_kid))
+                    return JS_FALSE;
+                if (js_Emit1(cx, cg, JSOP_SPREADPROP) < 0)
+                    return JS_FALSE;
+                continue;
+            }
             /* Emit an index for t[2], else map an atom for t.p or t['%q']. */
             pn3 = pn2->pn_left;
             switch (pn3->pn_type) {
