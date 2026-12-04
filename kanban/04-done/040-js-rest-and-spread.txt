@@ -2,7 +2,7 @@ ID: 040
 TITLE: Implement ES6/ES2018 rest parameters and spread syntax
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 039
 BASE: nightly
@@ -41,4 +41,5 @@ ACCEPTANCE CRITERIA:
 - [ ] Verified via xpcshell with rzTests/rz-js-rest-spread.js
 
 NOTES:
+- VERIFIED: check_vc6_compat nightly..HEAD exit 0; full client.mk build rc=0; xpcshell rz-js-rest-spread.js 21/21 PASS (destructuring 29/29, optional-chaining 31/31 no regressions); xvfb smoke rz3-test.htm rc=124; run_modern_tests.py 28 PASS / 0 FAIL / 1 SKIP rc=0. Merged as 62b15671.
 - Wave 4; depends on 039 (destructuring/params).
