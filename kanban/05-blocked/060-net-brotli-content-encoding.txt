@@ -39,3 +39,5 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; high impact because many modern CDNs default to br.
+STATUS: blocked
+NOTES: BLOCKED 2026-12-05 — no Brotli decoder source exists in-tree (modules/ has zlib/libbz2 only) and the upstream brotli C sources cannot be vendored in this environment (no network fetch / license review). A from-scratch Brotli decoder (Huffman coding + context modeling + meta-block machinery, ~5k lines strict C89) is not reliably implementable here. Unblock by vendoring google/brotli c/dec into modules/brotli/ (MPL-2.0), then wiring Content-Encoding: br into nsHTTPCompressConv and Accept-Encoding in nsHttpChannel as the card describes. Nothing merged; nightly untouched by this card.
