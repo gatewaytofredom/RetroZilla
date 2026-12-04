@@ -133,6 +133,8 @@ CPPSRCS		= \
 		nsTreeWalker.cpp \
 		nsXMLContentSerializer.cpp \
 		nsXMLHttpRequest.cpp \
+		nsDOMBlob.cpp \
+		nsDOMFormData.cpp \
 		nsXMLNameSpaceMap.cpp \
 		$(NULL)
 

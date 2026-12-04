@@ -38,6 +38,8 @@
 #include "nsXMLHttpRequest.h"
 #include "nsISimpleEnumerator.h"
 #include "nsIXPConnect.h"
+#include "nsIJSContextStack.h"
+#include "jsapi.h"
 #include "nsIUnicodeEncoder.h"
 #include "nsIServiceManager.h"
 #include "nsICharsetConverterManager.h"
@@ -1650,6 +1652,55 @@ nsXMLHttpRequest::Send(nsIVariant *aBody)
             nsCOMPtr<nsIInputStream> stream(do_QueryInterface(supports));
             if (stream) {
               postDataStream = stream;
+            } else {
+              /* RetroZilla (card 053): JS FormData object — serialize its
+                 multipart/form-data body and set the Content-Type header. */
+              nsCOMPtr<nsIXPConnectWrappedNative> wrapped(do_QueryInterface(supports));
+              if (wrapped && httpChannel) {
+                JSObject* jsobj = nsnull;
+                wrapped->GetJSObject(&jsobj);
+                if (jsobj) {
+                  nsCOMPtr<nsIJSContextStack> jsstack(
+                    do_GetService("@mozilla.org/js/xpc/ContextStack;1", &rv));
+                  JSContext* cx = nsnull;
+                  if (NS_SUCCEEDED(rv) && jsstack) {
+                    jsstack->Peek(&cx);
+                  }
+                  if (cx) {
+                    jsval marker;
+                    if (JS_GetProperty(cx, jsobj, "__rzFormData", &marker) &&
+                        !JSVAL_IS_VOID(marker) && JSVAL_TO_BOOLEAN(marker)) {
+                      jsval fn;
+                      if (JS_GetProperty(cx, jsobj, "__body", &fn) &&
+                          JSVAL_IS_OBJECT(fn)) {
+                        jsval bodyVal;
+                        if (JS_CallFunctionValue(cx, jsobj, fn, 0, nsnull, &bodyVal) &&
+                            JSVAL_IS_STRING(bodyVal)) {
+                          JSString* js = JS_ValueToString(cx, bodyVal);
+                          if (js) {
+                            nsDependentJSString dep(js);
+                            serial = dep;
+                          }
+                        }
+                      }
+                      if (JS_GetProperty(cx, jsobj, "__contentType", &fn) &&
+                          JSVAL_IS_OBJECT(fn)) {
+                        jsval ctVal;
+                        if (JS_CallFunctionValue(cx, jsobj, fn, 0, nsnull, &ctVal) &&
+                            JSVAL_IS_STRING(ctVal)) {
+                          JSString* js = JS_ValueToString(cx, ctVal);
+                          if (js) {
+                            nsCAutoString ct = NS_ConvertUTF16toUTF8(
+                              nsDependentJSString(js));
+                            httpChannel->SetRequestHeader(
+                              NS_LITERAL_CSTRING("Content-Type"), ct, PR_FALSE);
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
