@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla URL / URLSearchParams Test</title>
+	<script type="text/javascript">
+	function assert(cond, msg) {
+		var el = document.getElementById("out");
+		var line = document.createElement("div");
+		line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+		if (!cond) {
+			line.style.color = "red";
+			el.appendChild(line);
+			throw new Error("Assertion failed: " + msg);
+		}
+		el.appendChild(line);
+	}
+	function runTests() {
+		assert(typeof URL === "function", "URL constructor exists");
+		assert(typeof URLSearchParams === "function", "URLSearchParams constructor exists");
+		var u = new URL("https://example.com:8080/path/to/page?a=1&b=hello%20world#frag");
+		assert(u.protocol === "https:", "protocol (got " + u.protocol + ")");
+		assert(u.host === "example.com:8080", "host (got " + u.host + ")");
+		assert(u.hostname === "example.com", "hostname (got " + u.hostname + ")");
+		assert(u.port === "8080", "port (got " + u.port + ")");
+		assert(u.pathname === "/path/to/page", "pathname (got " + u.pathname + ")");
+		assert(u.search === "?a=1&b=hello%20world", "search (got " + u.search + ")");
+		assert(u.hash === "#frag", "hash (got " + u.hash + ")");
+		assert(u.origin === "https://example.com:8080", "origin (got " + u.origin + ")");
+		assert(u.href === "https://example.com:8080/path/to/page?a=1&b=hello%20world#frag", "href round-trip (got " + u.href + ")");
+		/* relative resolution against base */
+		var r = new URL("../img.png?x=2", "https://example.com/a/b/c.html");
+		assert(r.href === "https://example.com/a/img.png?x=2", "relative resolution (got " + r.href + ")");
+		/* searchParams */
+		var sp = u.searchParams;
+		assert(sp.get("a") === "1", "searchParams.get(a)");
+		assert(sp.get("b") === "hello world", "searchParams decodes percent (got " + sp.get("b") + ")");
+		assert(sp.has("a") && !sp.has("zz"), "searchParams.has");
+		sp.set("a", "42");
+		assert(sp.get("a") === "42", "searchParams.set");
+		sp.append("c", "x");
+		assert(sp.getAll("c").length === 1 && sp.get("c") === "x", "searchParams.append/getAll");
+		sp.delete("b");
+		assert(!sp.has("b"), "searchParams.delete");
+		assert(sp.toString() === "a=42&c=x", "searchParams.toString (got " + sp.toString() + ")");
+		/* URLSearchParams standalone with string init */
+		var sp2 = new URLSearchParams("name=John+Doe&n=1&n=2");
+		assert(sp2.get("name") === "John Doe", "plus decodes to space (got " + sp2.get("name") + ")");
+		assert(sp2.getAll("n").length === 2, "getAll returns both");
+		assert(sp2.toString().indexOf("name=John+Doe") >= 0, "toString encodes space as + (got " + sp2.toString() + ")");
+		/* mutating searchParams updates url.search */
+		sp.set("a", "99");
+		assert(u.search === "?a=99&c=x", "url.search synced (got " + u.search + ")");
+	}
+	</script>
+</head>
+<body onload="runTests()">
+	<h1>URL / URLSearchParams Test (card 050)</h1>
+	<div id="out"></div>
+</body>
+</html>
