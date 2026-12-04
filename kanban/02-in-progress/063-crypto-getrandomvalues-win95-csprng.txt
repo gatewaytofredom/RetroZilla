@@ -1,0 +1,40 @@
+ID: 063
+TITLE: Expose window.crypto.getRandomValues via NSS CSPRNG
+PRIORITY: P1
+AREA: dom/base
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/063-crypto-getrandom
+CREATED: 2026-12-04
+UPDATED: 2026-12-05
+
+GOAL:
+Implement window.crypto.getRandomValues(typedArray) backed by NSS PK11_GenerateRandom (security/nss/lib/pk11wrap/pk11pub.h) in Gecko's existing nsIDOMCrypto / nsGlobalWindow so modern auth, UUID, and crypto libraries work on Win95/98 without falling back to insecure Math.random().
+
+CONTEXT / FILES:
+- dom/public/idl/base/nsIDOMCrypto.idl
+- dom/src/base/nsGlobalWindow.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+- security/nss/lib/pk11wrap/pk11pub.h
+
+OWNS:
+- dom/public/idl/base/nsIDOMCrypto.idl
+- dom/src/base/nsGlobalWindow.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+- rzTests/rz-crypto-getrandomvalues.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (nsnull, PRUint8, PR_TRUE/PR_FALSE).
+- Use NSS PK11_GenerateRandom directly so Win95/NT4 works without Windows XP+ RtlGenRandom/BCryptGenRandom.
+
+ACCEPTANCE CRITERIA:
+- [ ] window.crypto.getRandomValues(new Uint8Array(32)) fills buffer in-place and returns the array
+- [ ] Rejects non-integer / oversized (>65536 bytes) views with QuotaExceededError / TypeError
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-crypto-getrandomvalues.htm
+
+NOTES:
+- Wave 4; builds on existing dom/public/idl/base/nsIDOMCrypto.idl and NSS CSPRNG.
