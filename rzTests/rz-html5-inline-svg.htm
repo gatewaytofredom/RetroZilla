@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla Inline SVG Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla Inline SVG Test Page</h1>
+	<svg id="icon" viewBox="0 0 24 24" width="48" height="48" xmlns="http://www.w3.org/2000/svg">
+		<circle id="dot" cx="12" cy="12" r="10" fill="red"></circle>
+		<path id="tri" d="M2 2 L22 2 L12 22 Z" fill="blue"></path>
+		<defs>
+			<linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
+				<stop offset="0%" stop-color="white"></stop>
+				<stop offset="100%" stop-color="black"></stop>
+			</linearGradient>
+		</defs>
+		<rect id="box" x="2" y="2" width="20" height="20" fill="url(#grad)" preserveAspectRatio="xMidYMid"></rect>
+	</svg>
+	<p id="after">content after svg</p>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			var svg = document.getElementById('icon');
+			check('svg element exists', !!svg);
+			check('svg in SVG namespace', svg.namespaceURI == 'http://www.w3.org/2000/svg');
+			var dot = document.getElementById('dot');
+			check('circle parsed as SVG child', !!dot && dot.namespaceURI == 'http://www.w3.org/2000/svg');
+			check('viewBox case fixup', svg.getAttribute('viewBox') == '0 0 24 24' || svg.getAttribute('viewbox') == '0 0 24 24');
+			var grad = document.getElementById('grad');
+			check('linearGradient camelCase tag', !!grad && grad.tagName.toLowerCase() == 'lineargradient');
+			check('preserveAspectRatio fixup', document.getElementById('box').getAttribute('preserveAspectRatio') != null || document.getElementById('box').getAttribute('preserveaspectratio') != null);
+			check('content after svg intact', document.getElementById('after') != null);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>

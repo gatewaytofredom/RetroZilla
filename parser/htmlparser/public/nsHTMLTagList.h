@@ -153,6 +153,8 @@ HTML_TAG(spacer, Shared)
 HTML_TAG(span, Span)
 HTML_TAG(strike, Span)
 HTML_TAG(strong, Span)
+/* RetroZilla (card 056): inline SVG root element */
+HTML_TAG(svg, Span)
 HTML_TAG(style, Style)
 HTML_TAG(sub, Span)
 HTML_TAG(sup, Span)
