@@ -5401,6 +5401,8 @@ PRBool RZInstallBlobShims(JSContext* aCx, JSObject* aGlobal);
 PRBool RZInstallFormDataShim(JSContext* aCx, JSObject* aGlobal);
 /* RetroZilla (card 054): defined in nsDOMMutationObserver.cpp */
 PRBool RZInstallMutationObserverShim(JSContext* aCx, JSObject* aGlobal);
+/* RetroZilla (card 061): defined in nsDOMFetchTypes.cpp */
+PRBool RZInstallFetchShims(JSContext* aCx, JSObject* aGlobal);
 
 /* RetroZilla (card 050): compare a JSString with an ASCII literal. */
 static PRBool RZStringEqualsAscii(JSString* aStr, const char* aAscii)
@@ -5467,6 +5469,18 @@ nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
       RZStringEqualsAscii(str, "AbortController") ||
       RZStringEqualsAscii(str, "AbortSignal")) {
     if (RZInstallBlobShims(cx, obj)) {
+      *did_resolve = PR_TRUE;
+    }
+    return NS_OK;
+  }
+
+  /* RetroZilla (card 061): fetch / Headers / Request / Response / Promise. */
+  if (RZStringEqualsAscii(str, "fetch") ||
+      RZStringEqualsAscii(str, "Headers") ||
+      RZStringEqualsAscii(str, "Request") ||
+      RZStringEqualsAscii(str, "Response") ||
+      RZStringEqualsAscii(str, "Promise")) {
+    if (RZInstallFetchShims(cx, obj)) {
       *did_resolve = PR_TRUE;
     }
     return NS_OK;

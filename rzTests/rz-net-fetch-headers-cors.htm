@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla fetch / Headers / Request / Response Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla fetch() / Headers / Request / Response Test Page</h1>
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			check('fetch exists', typeof fetch == 'function');
+			check('Headers exists', typeof Headers == 'function');
+			check('Request exists', typeof Request == 'function');
+			check('Response exists', typeof Response == 'function');
+			check('Promise exists', typeof Promise == 'function');
+
+			var h = new Headers({ 'X-Test': 'a' });
+			h.append('x-test', 'b');
+			check('Headers append merges', h.get('X-Test') == 'a, b');
+			check('Headers has', h.has('x-TEST') === true);
+			h['set']('Content-Type', 'text/plain');
+			check('Headers set', h.get('content-type') == 'text/plain');
+			h['delete']('x-test');
+			check('Headers delete', h.has('x-test') === false);
+
+			var r = new Request('rz3-test.htm', { method: 'GET', headers: { 'X-A': '1' } });
+			check('Request url', r.url == 'rz3-test.htm');
+			check('Request method uppercased', r.method == 'GET');
+			check('Request headers', r.headers.get('x-a') == '1');
+
+			var resp = new Response('{"a":1}', { status: 201, statusText: 'Created' });
+			check('Response ok false for 201? (2xx ok)', resp.ok === true && resp.status == 201);
+			resp.json().then(function(j) {
+				check('Response.json()', j.a == 1);
+				return resp.text();
+			}).then(function(t) {
+				check('Response.text()', t == '{"a":1}');
+				/* fetch the test page itself (same-origin) */
+				return fetch('rz3-test.htm');
+			}).then(function(fr) {
+				check('fetch resolves Response', fr && typeof fr.status == 'number');
+				check('fetch ok', fr.ok === true);
+				return fr.text();
+			}).then(function(body) {
+				check('fetch text body contains title', body.indexOf('RetroZilla') != -1);
+				var summary = document.createElement('div');
+				summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+				document.getElementById('results').appendChild(summary);
+			})['catch'](function(ex) {
+				check('fetch chain exception: ' + ex, false);
+			});
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+	</script>
+</body>
+</html>
