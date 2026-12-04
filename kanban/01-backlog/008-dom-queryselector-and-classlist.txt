@@ -1,0 +1,37 @@
+ID: 008
+TITLE: Implement document.querySelector and querySelectorAll basics
+PRIORITY: P2
+AREA: content/base
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 001
+BASE: master
+BRANCH: feat/dom-queryselector
+CREATED: 2026-12-03
+UPDATED: 2026-12-03
+
+GOAL:
+Add `querySelector(selectors)` and `querySelectorAll(selectors)` on `Document` and `Element` (reusing Gecko 1.8.1's existing CSS selector parser + `nsCSSStyleSheet` selector matcher) so modern scripts that query DOM nodes work without failing immediately.
+
+CONTEXT / FILES:
+- dom/public/idl/core/nsIDOMNSHTMLDocument.idl (or new nsIDOMNodeSelector.idl)
+- content/base/src/nsDocument.cpp
+- content/base/src/nsGenericElement.cpp
+- layout/style/nsCSSParser.cpp (ParseSelectorString)
+- layout/style/nsCSSStyleSheet.cpp (SelectorMatches)
+
+OWNS:
+- dom/public/idl/core/nsIDOMNodeSelector.idl (new)
+- content/base/src/nsDocument.cpp
+- content/base/src/nsGenericElement.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98; follow XPCOM IDL (`xpidl`) conventions and `NS_INTERFACE_MAP_ENTRY` registration.
+
+ACCEPTANCE CRITERIA:
+- [ ] `document.querySelector` / `querySelectorAll` and `element.querySelector` / `querySelectorAll` work for tag, `#id`, `.class`, `[attr]`, descendant, child, and comma-separated selectors
+- [ ] Invalid selectors throw `DOMException(SYNTAX_ERR)`
+- [ ] Compiles cleanly on Linux GCC 13 and passes VC6 portability audit
+
+NOTES:
+- Can run in parallel with `js/src/` and `modules/libpr0n/` cards.

@@ -35,3 +35,6 @@ $RECYCLE.BIN/
 
 #object directories
 obj-*/
+
+__pycache__/
+*.pyc

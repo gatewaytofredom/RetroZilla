@@ -1,0 +1,36 @@
+ID: 007
+TITLE: Add WebP image decoder to modules/libpr0n
+PRIORITY: P2
+AREA: modules/libpr0n
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 001
+BASE: master
+BRANCH: feat/img-webp-decoder
+CREATED: 2026-12-03
+UPDATED: 2026-12-03
+
+GOAL:
+Add native `image/webp` decoding to Gecko 1.8.1's image library (`modules/libpr0n/`) so modern sites serving WebP images render them instead of showing broken image icons.
+
+CONTEXT / FILES:
+- modules/libpr0n/decoders/png/ (reference decoder implementation)
+- modules/libpr0n/decoders/jpeg/
+- modules/libpr0n/build/nsImageModule.cpp
+- modules/libpr0n/src/imgLoader.cpp (MIME type sniffing: `RIFF....WEBP`)
+
+OWNS:
+- modules/libpr0n/decoders/webp/ (new)
+- modules/libpr0n/build/nsImageModule.cpp
+- modules/libpr0n/src/imgLoader.cpp
+
+VC6 / PORTABILITY NOTES:
+- Must compile under both GCC 13 (Linux) and VC6 (C89/C++98) — either vendor a C89-compatible libwebp subset or guard SIMD intrinsics for VC6.
+
+ACCEPTANCE CRITERIA:
+- [ ] Lossy and lossless static `.webp` images render via `<img src="...webp">` and CSS `background-image`
+- [ ] Sniffing handles `RIFF....WEBP` magic bytes even when server sends generic MIME type
+- [ ] Compiles cleanly on Linux GCC 13 and passes VC6 portability audit
+
+NOTES:
+- File-disjoint from `js/src/`, `layout/style/`, and `parser/htmlparser/`.

@@ -1,0 +1,38 @@
+ID: 001
+TITLE: Enable native Linux Ubuntu 24.04 (GCC 13) build and smoke test
+PRIORITY: P0
+AREA: build
+STATUS: done
+CLAIMED_BY: subagent-001
+DEPENDS_ON: none
+BASE: master
+BRANCH: feat/linux-gcc13-build
+CREATED: 2026-12-03
+UPDATED: 2026-12-04
+
+GOAL:
+Get full RetroZilla (and standalone SpiderMonkey js shell) compiling and running cleanly on Ubuntu 24.04 + GCC 13.3.0 so all subsequent modernization work has a fast local build & test loop, while keeping Win95/VC6 builds intact.
+
+CONTEXT / FILES:
+- configure.in
+- client.mk
+- mozconfig-suite.txt
+- Reference: https://github.com/arne-cl/RetroZilla-Linux (commits 450e6415, 7b07b1b1, fff88340, 5013401f)
+
+OWNS:
+- mozconfig-linux.txt (new)
+- Build/portability fixes guarded for GCC 13 / Linux 6.x
+
+VC6 / PORTABILITY NOTES:
+- Every Linux/GCC fix must preserve Windows/VC6 builds (#ifdef XP_UNIX / #ifdef __GNUC__ where appropriate).
+
+ACCEPTANCE CRITERIA:
+- [x] `make -f client.mk configure && make -f client.mk build` succeeds on Ubuntu 24.04 / GCC 13.3.0
+- [x] Produces working `obj-linux-release/dist/bin/retrozilla` binary
+- [x] Loads `rzTests/rz3-test.htm` and a simple HTTP page without crashing
+- [x] No Win32/VC6 regressions introduced (`scripts/check_vc6_compat.py --diff-range master..HEAD` passed with 0 errors/warnings)
+
+NOTES:
+- This unblocks all subsequent orchestrator verification gates.
+- Built on Linux 7.0.0-44-generic (Ubuntu 24.04, GCC 13.3.0). Commit: `c1c78cbf` on `feat/linux-gcc13-build`.
+- `obj-linux-release/dist/bin/xpcshell` built and verified (`xpcshell ok: 4`). Standalone `js` shell is not a target of `js/src/Makefile.in` (can be built via `js/src/Makefile.ref` if needed as a follow-up).
