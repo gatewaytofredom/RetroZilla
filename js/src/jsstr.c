@@ -2220,6 +2220,207 @@ str_sub(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
 }
 #endif /* JS_HAS_STR_HTML_HELPERS */
 
+/* RetroZilla (card 045): ES2015+ String.prototype methods.
+   Strict C89: all locals declared at top of block. */
+
+static JSBool
+str_search_helper(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                  jsval *rval, int mode)
+{
+    /* mode: 0 = includes, 1 = startsWith, 2 = endsWith */
+    JSString *str, *search;
+    jsdouble pos;
+    jsint len, slen, start, i, j;
+    const jschar *chars, *schars;
+    JSBool found;
+
+    str = js_ValueToString(cx, OBJECT_TO_JSVAL(obj));
+    if (!str)
+        return JS_FALSE;
+    argv[-1] = STRING_TO_JSVAL(str);
+    search = js_ValueToString(cx, argc > 0 ? argv[0] : JSVAL_VOID);
+    if (!search)
+        return JS_FALSE;
+    pos = 0;
+    if (argc > 1 && !JSVAL_IS_VOID(argv[1])) {
+        if (!js_ValueToNumber(cx, argv[1], &pos))
+            return JS_FALSE;
+    }
+    len = (jsint)JSSTRING_LENGTH(str);
+    slen = (jsint)JSSTRING_LENGTH(search);
+    start = js_DoubleToInteger(pos);
+    if (start < 0)
+        start = 0;
+    if (start > len)
+        start = len;
+    if (mode == 2) { /* endsWith: search end position, default len */
+        if (argc <= 1 || JSVAL_IS_VOID(argv[1]))
+            start = len;
+        if (start > len)
+            start = len;
+        if (start - slen < 0) {
+            *rval = JSVAL_FALSE;
+            return JS_TRUE;
+        }
+        start = start - slen;
+    }
+    chars = JS_GetStringChars(str);
+    schars = JS_GetStringChars(search);
+    found = JS_FALSE;
+    if (slen == 0) {
+        found = JS_TRUE;
+    } else if (mode == 1) { /* startsWith */
+        if (start + slen <= len) {
+            found = JS_TRUE;
+            for (j = 0; j < slen; j++) {
+                if (chars[start + j] != schars[j]) {
+                    found = JS_FALSE;
+                    break;
+                }
+            }
+        }
+    } else { /* includes or endsWith scan */
+        for (i = start; i + slen <= len; i++) {
+            found = JS_TRUE;
+            for (j = 0; j < slen; j++) {
+                if (chars[i + j] != schars[j]) {
+                    found = JS_FALSE;
+                    break;
+                }
+            }
+            if (found)
+                break;
+        }
+    }
+    *rval = BOOLEAN_TO_JSVAL(found);
+    return JS_TRUE;
+}
+
+static JSBool
+str_includes(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return str_search_helper(cx, obj, argc, argv, rval, 0);
+}
+
+static JSBool
+str_startsWith(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return str_search_helper(cx, obj, argc, argv, rval, 1);
+}
+
+static JSBool
+str_endsWith(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return str_search_helper(cx, obj, argc, argv, rval, 2);
+}
+
+static JSBool
+str_repeat(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    JSString *str, *result;
+    jsdouble count;
+    jsint len, n, i;
+
+    str = js_ValueToString(cx, OBJECT_TO_JSVAL(obj));
+    if (!str)
+        return JS_FALSE;
+    argv[-1] = STRING_TO_JSVAL(str);
+    if (argc < 1 || !js_ValueToNumber(cx, argv[0], &count))
+        return JS_FALSE;
+    if (count < 0 || count != count || count > 1000000) {
+        JS_ReportError(cx, "invalid count for String.prototype.repeat");
+        return JS_FALSE;
+    }
+    n = js_DoubleToInteger(count);
+    len = (jsint)JSSTRING_LENGTH(str);
+    if (n == 0 || len == 0) {
+        *rval = STRING_TO_JSVAL(js_NewStringCopyN(cx, (const jschar *)"", 0, 0));
+        return JS_TRUE;
+    }
+    result = str;
+    for (i = 1; i < n; i++) {
+        result = js_ConcatStrings(cx, result, str);
+        if (!result)
+            return JS_FALSE;
+    }
+    *rval = STRING_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
+static JSBool
+str_pad_helper(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+               jsval *rval, JSBool padStart)
+{
+    JSString *str, *pad;
+    jsdouble target;
+    jsint len, padlen, need, i;
+    const jschar *chars, *pchars;
+    jschar *buf;
+    JSString *result;
+
+    str = js_ValueToString(cx, OBJECT_TO_JSVAL(obj));
+    if (!str)
+        return JS_FALSE;
+    argv[-1] = STRING_TO_JSVAL(str);
+    if (argc < 1 || !js_ValueToNumber(cx, argv[0], &target))
+        return JS_FALSE;
+    pad = NULL;
+    if (argc > 1 && !JSVAL_IS_VOID(argv[1])) {
+        pad = js_ValueToString(cx, argv[1]);
+        if (!pad)
+            return JS_FALSE;
+    }
+    len = (jsint)JSSTRING_LENGTH(str);
+    target = js_DoubleToInteger(target);
+    if (target < 0)
+        target = 0;
+    if ((jsint)target <= len) {
+        *rval = STRING_TO_JSVAL(str);
+        return JS_TRUE;
+    }
+    need = (jsint)target - len;
+    padlen = pad ? (jsint)JSSTRING_LENGTH(pad) : 1;
+    if (padlen == 0) {
+        *rval = STRING_TO_JSVAL(str);
+        return JS_TRUE;
+    }
+    buf = (jschar *)JS_malloc(cx, (size_t)target * sizeof(jschar));
+    if (!buf)
+        return JS_FALSE;
+    chars = JS_GetStringChars(str);
+    pchars = pad ? JS_GetStringChars(pad) : NULL;
+    if (padStart) {
+        for (i = 0; i < need; i++)
+            buf[i] = pchars ? pchars[i % padlen] : (jschar)' ';
+        for (i = 0; i < len; i++)
+            buf[need + i] = chars[i];
+    } else {
+        for (i = 0; i < len; i++)
+            buf[i] = chars[i];
+        for (i = 0; i < need; i++)
+            buf[len + i] = pchars ? pchars[i % padlen] : (jschar)' ';
+    }
+    result = JS_NewUCString(cx, buf, (size_t)target);
+    if (!result) {
+        JS_free(cx, buf);
+        return JS_FALSE;
+    }
+    *rval = STRING_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
+static JSBool
+str_padStart(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return str_pad_helper(cx, obj, argc, argv, rval, JS_TRUE);
+}
+
+static JSBool
+str_padEnd(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return str_pad_helper(cx, obj, argc, argv, rval, JS_FALSE);
+}
+
 static JSFunctionSpec string_methods[] = {
 #if JS_HAS_TOSOURCE
     {"quote",               str_quote,              0,JSFUN_GENERIC_NATIVE|
@@ -2233,6 +2434,19 @@ static JSFunctionSpec string_methods[] = {
     {"substring",           str_substring,          2,JSFUN_GENERIC_NATIVE|
                                                       JSFUN_THISP_PRIMITIVE,0},
     {"toLowerCase",         str_toLowerCase,        0,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    /* RetroZilla (card 045): ES2015+ string methods */
+    {"includes",            str_includes,           1,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"startsWith",          str_startsWith,         1,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"endsWith",            str_endsWith,           1,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"repeat",              str_repeat,             1,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"padStart",            str_padStart,           1,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"padEnd",              str_padEnd,             1,JSFUN_GENERIC_NATIVE|
                                                       JSFUN_THISP_PRIMITIVE,0},
     {"toUpperCase",         str_toUpperCase,        0,JSFUN_GENERIC_NATIVE|
                                                       JSFUN_THISP_PRIMITIVE,0},
