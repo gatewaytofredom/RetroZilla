@@ -404,6 +404,31 @@ interface nsIDOMCSS2Properties : nsISupports
 
            attribute DOMString        zIndex;
                                         // raises(DOMException) on setting
+
+           /* RetroZilla: CSS Grid (card 030) */
+           attribute DOMString        gridTemplateColumns;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        gridTemplateRows;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        gridColumn;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        gridRow;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        gridGap;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        gap;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        rowGap;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        columnGap;
+                                        // raises(DOMException) on setting
 };
 
 [scriptable, uuid(06b42e9d-61b5-400d-9561-b43f0e9883c0)]

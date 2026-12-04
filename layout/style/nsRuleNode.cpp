@@ -3951,6 +3951,50 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
     pos->mBoxSizing = parentPos->mBoxSizing;
   }
 
+  /* RetroZilla (card 030): CSS Grid parsed values. These are [reset]
+     properties; carry the parsed nsCSSValue (Array for track/line/gap lists)
+     through verbatim so grid layout frames can consume them. */
+  if (eCSSUnit_Inherit == posData.mGridTemplateColumns.GetUnit()) {
+    pos->mGridTemplateColumns = parentPos->mGridTemplateColumns;
+  } else if (eCSSUnit_Null != posData.mGridTemplateColumns.GetUnit()) {
+    pos->mGridTemplateColumns = posData.mGridTemplateColumns;
+  }
+  if (eCSSUnit_Inherit == posData.mGridTemplateRows.GetUnit()) {
+    pos->mGridTemplateRows = parentPos->mGridTemplateRows;
+  } else if (eCSSUnit_Null != posData.mGridTemplateRows.GetUnit()) {
+    pos->mGridTemplateRows = posData.mGridTemplateRows;
+  }
+  if (eCSSUnit_Inherit == posData.mGridColumn.GetUnit()) {
+    pos->mGridColumn = parentPos->mGridColumn;
+  } else if (eCSSUnit_Null != posData.mGridColumn.GetUnit()) {
+    pos->mGridColumn = posData.mGridColumn;
+  }
+  if (eCSSUnit_Inherit == posData.mGridRow.GetUnit()) {
+    pos->mGridRow = parentPos->mGridRow;
+  } else if (eCSSUnit_Null != posData.mGridRow.GetUnit()) {
+    pos->mGridRow = posData.mGridRow;
+  }
+  if (eCSSUnit_Inherit == posData.mGridGap.GetUnit()) {
+    pos->mGridGap = parentPos->mGridGap;
+  } else if (eCSSUnit_Null != posData.mGridGap.GetUnit()) {
+    pos->mGridGap = posData.mGridGap;
+  }
+  if (eCSSUnit_Inherit == posData.mGap.GetUnit()) {
+    pos->mGap = parentPos->mGap;
+  } else if (eCSSUnit_Null != posData.mGap.GetUnit()) {
+    pos->mGap = posData.mGap;
+  }
+  if (eCSSUnit_Inherit == posData.mRowGap.GetUnit()) {
+    pos->mRowGap = parentPos->mRowGap;
+  } else if (eCSSUnit_Null != posData.mRowGap.GetUnit()) {
+    pos->mRowGap = posData.mRowGap;
+  }
+  if (eCSSUnit_Inherit == posData.mColumnGap.GetUnit()) {
+    pos->mColumnGap = parentPos->mColumnGap;
+  } else if (eCSSUnit_Null != posData.mColumnGap.GetUnit()) {
+    pos->mColumnGap = posData.mColumnGap;
+  }
+
   // z-index
   if (! SetCoord(posData.mZIndex, pos->mZIndex, parentPos->mZIndex,
                  SETCOORD_IA, aContext, nsnull, inherited)) {

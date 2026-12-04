@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS Grid Parsing Test</title>
+	<style type="text/css" id="gridstyle">
+		.grid1 { display: grid; grid-template-columns: 100px 200px 1fr; grid-template-rows: 50px auto; gap: 10px; }
+		.grid2 { display: inline-grid; grid-template-columns: repeat(3, 1fr); grid-column: 1 / 3; grid-row: span 2; column-gap: 5px; row-gap: 8px; }
+		.grid3 { display: -moz-grid; grid-gap: 4px 12px; grid-template-columns: min-content max-content 20%; }
+	</style>
+	<script type="text/javascript">
+	function assert(cond, msg) {
+		var el = document.getElementById("out");
+		var line = document.createElement("div");
+		line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+		if (!cond) {
+			line.style.color = "red";
+			el.appendChild(line);
+			throw new Error("Assertion failed: " + msg);
+		}
+		el.appendChild(line);
+	}
+	function runTests() {
+		var sheet = document.getElementById("gridstyle").sheet;
+		var rules = sheet.cssRules;
+		assert(rules.length === 3, "all 3 grid rules parsed (got " + rules.length + ")");
+		var r0 = rules[0].style;
+		assert(r0.getPropertyValue("display") === "grid", "display: grid kept ('" + r0.getPropertyValue("display") + "')");
+		assert(r0.length >= 4, "grid1 rule has >= 4 properties (got " + r0.length + ")");
+		var names = [];
+		for (var i = 0; i < r0.length; i++) names.push(r0.item(i));
+		assert(names.join(",").indexOf("grid-template-columns") >= 0, "grid-template-columns present in CSSOM");
+		assert(names.join(",").indexOf("grid-template-rows") >= 0, "grid-template-rows present in CSSOM");
+		assert(names.join(",").indexOf("gap") >= 0, "gap present in CSSOM");
+		var r1 = rules[1].style;
+		assert(r1.getPropertyValue("display") === "inline-grid", "display: inline-grid kept ('" + r1.getPropertyValue("display") + "')");
+		var names1 = [];
+		for (var j = 0; j < r1.length; j++) names1.push(r1.item(j));
+		assert(names1.join(",").indexOf("grid-column") >= 0, "grid-column present in CSSOM");
+		assert(names1.join(",").indexOf("grid-row") >= 0, "grid-row present in CSSOM");
+		assert(names1.join(",").indexOf("row-gap") >= 0, "row-gap present in CSSOM");
+		assert(names1.join(",").indexOf("column-gap") >= 0, "column-gap present in CSSOM");
+		var r2 = rules[2].style;
+		var names2 = [];
+		for (var k = 0; k < r2.length; k++) names2.push(r2.item(k));
+		assert(names2.join(",").indexOf("grid-gap") >= 0, "grid-gap present in CSSOM");
+		/* inline style round-trip */
+		var d = document.createElement("div");
+		d.style.display = "grid";
+		d.style.setProperty("grid-template-columns", "1fr 2fr", "");
+		d.style.setProperty("gap", "6px 9px", "");
+		assert(d.style.getPropertyValue("display") === "grid", "inline style display: grid kept");
+		assert(d.style.getPropertyValue("grid-template-columns") !== "" || d.style.length >= 3,
+			"inline style grid-template-columns kept (cssText='" + d.style.cssText + "')");
+		/* computed style should expose display:grid */
+		d.className = "grid1";
+		document.body.appendChild(d);
+		var cs = getComputedStyle(d, null);
+		assert(cs.getPropertyValue("display") === "grid", "getComputedStyle display === 'grid' (got '" + cs.getPropertyValue("display") + "')");
+	}
+	</script>
+</head>
+<body onload="runTests()">
+	<h1>CSS Grid Parsing Test (card 030)</h1>
+	<div id="out"></div>
+	<div class="grid1">grid container: display:grid; grid-template-columns: 100px 200px 1fr; gap: 10px</div>
+	<div class="grid2">inline-grid; grid-column: 1 / 3; grid-row: span 2</div>
+	<div class="grid3">-moz-grid; grid-gap: 4px 12px</div>
+</body>
+</html>

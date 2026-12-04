@@ -349,6 +349,16 @@ struct nsCSSPosition : public nsCSSStruct  {
   nsCSSValue  mBoxSizing; // NEW
   nsCSSRect   mOffset;
   nsCSSValue  mZIndex;
+  /* RetroZilla: CSS Grid (card 030). Track/line/gap lists are stored as
+     eCSSUnit_Array nsCSSValue members; single values as plain nsCSSValue. */
+  nsCSSValue  mGridTemplateColumns;
+  nsCSSValue  mGridTemplateRows;
+  nsCSSValue  mGridColumn;
+  nsCSSValue  mGridRow;
+  nsCSSValue  mGridGap;
+  nsCSSValue  mGap;
+  nsCSSValue  mRowGap;
+  nsCSSValue  mColumnGap;
 };
 
 struct nsRuleDataPosition : public nsCSSPosition {
