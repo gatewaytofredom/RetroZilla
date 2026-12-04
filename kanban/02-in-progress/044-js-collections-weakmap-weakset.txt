@@ -2,11 +2,11 @@ ID: 044
 TITLE: Implement ES6 WeakMap and WeakSet with GC mark hooks
 PRIORITY: P2
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 043
 BASE: nightly
-BRANCH: none
+BRANCH: feat/044-weakmap-weakset
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
