@@ -2,13 +2,13 @@ ID: 058
 TITLE: Implement <picture>, <source>, and <img srcset/sizes> selection
 PRIORITY: P1
 AREA: content/html
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/058-picture-srcset (merged, deleted)
 CREATED: 2026-12-04
-UPDATED: 2026-12-04
+UPDATED: 2026-12-05
 
 GOAL:
 Implement <img srcset="..." sizes="..."> candidate URL selection and <picture>/<source media="..." srcset="..."> fallback resolution in nsHTMLImageElement so modern responsive pages pick appropriate image resolutions instead of failing or downloading oversized 4K assets on Win95/98.
@@ -40,3 +40,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; leverages Wave 1 Card 006 media query evaluation.
+
+NOTES:
+- Merged to nightly. VC6 exit 0; full build exit 0; run_modern_tests.py exit 0 (13 PASS / 0 FAIL / 1 SKIP); xvfb smoke on rz-html-picture-srcset.htm + rz3 PASS.
+- Integration points beyond OWNS: nsHTMLAtomList.h (srcset/sizes/picture/source atoms), nsHTMLTags.cpp (unicode names).
