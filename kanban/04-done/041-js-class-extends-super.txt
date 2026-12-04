@@ -2,7 +2,7 @@ ID: 041
 TITLE: Implement ES6 class, extends, super, and static methods
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
@@ -41,4 +41,5 @@ ACCEPTANCE CRITERIA:
 - [ ] Verified via xpcshell with rzTests/rz-js-class-super.js
 
 NOTES:
+- VERIFIED: check_vc6_compat nightly..HEAD exit 0; full client.mk build rc=0; xpcshell rz-js-class-super.js 21/21 PASS (rest-spread 21/21, destructuring 29/29, optional-chaining 31/31 no regressions); xvfb smoke rz3-test.htm rc=124; run_modern_tests.py 29 PASS / 0 FAIL / 1 SKIP rc=0.
 - Wave 4; independent of 039/042 so it can run in parallel.
