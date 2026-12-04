@@ -2519,6 +2519,14 @@ MaybeSuppressDrag() {
 }
 
 NS_IMETHODIMP
+nsGlobalWindow::GetDevicePixelRatio(float *aRet)
+{
+  /* RetroZilla (card 057): no HiDPI on the Win95/98 target; report 1. */
+  *aRet = 1.0f;
+  return NS_OK;
+}
+
+NS_IMETHODIMP
 nsGlobalWindow::GetInnerWidth(PRInt32* aInnerWidth)
 {
   FORWARD_TO_OUTER(GetInnerWidth, (aInnerWidth), NS_ERROR_NOT_INITIALIZED);

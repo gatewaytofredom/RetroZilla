@@ -39,8 +39,12 @@
 #define _USE_MATH_DEFINES
 #endif
 #include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 #include "prmem.h"
+#include "prprf.h"
 
 #include "nsIServiceManager.h"
 
@@ -49,6 +53,7 @@
 #include "nsIDOMDocument.h"
 #include "nsIDocument.h"
 #include "nsIDOMCanvasRenderingContext2D.h"
+#include "nsIDOMPath2D.h"
 #include "nsICanvasRenderingContextInternal.h"
 #include "nsPresContext.h"
 #include "nsIPresShell.h"
@@ -212,6 +217,11 @@ static PRBool FloatValidate (double f1, double f2, double f3, double f4, double 
 
 static PRBool FloatValidate (double f1, double f2, double f3, double f4, double f5, double f6) {
     VALIDATE(f1); VALIDATE(f2); VALIDATE(f3); VALIDATE(f4); VALIDATE(f5); VALIDATE(f6);
+    return PR_TRUE;
+}
+/* RetroZilla (card 057): 7-arg overload for Ellipse */
+static PRBool FloatValidate (double f1, double f2, double f3, double f4, double f5, double f6, double f7) {
+    VALIDATE(f1); VALIDATE(f2); VALIDATE(f3); VALIDATE(f4); VALIDATE(f5); VALIDATE(f6); VALIDATE(f7);
     return PR_TRUE;
 }
 
@@ -392,6 +402,10 @@ protected:
     // VC6 sucks
 #define STYLE_MAX 3
 
+    /* RetroZilla (card 057): cached dash pattern (old cairo lacks cairo_get_dash) */
+    double *mDash;
+    PRUint32 mDashCount;
+
     nsresult SetStyleFromVariant(nsIVariant* aStyle, PRInt32 aWhichStyle);
     void StyleColorToString(const nscolor& aColor, nsAString& aStr);
 
@@ -527,7 +541,8 @@ NS_NewCanvasRenderingContext2D(nsIDOMCanvasRenderingContext2D** aResult)
 
 nsCanvasRenderingContext2D::nsCanvasRenderingContext2D()
     : mCanvasElement(nsnull),
-      mSaveCount(0), mCairo(nsnull), mSurface(nsnull), mImageSurfaceData(nsnull), mStyleStack(20)
+      mSaveCount(0), mCairo(nsnull), mSurface(nsnull), mImageSurfaceData(nsnull), mStyleStack(20),
+      mDash(nsnull), mDashCount(0)
 {
 #ifdef MOZ_WIDGET_GTK2
     mSurfacePixmap = None;
@@ -536,6 +551,8 @@ nsCanvasRenderingContext2D::nsCanvasRenderingContext2D()
 
 nsCanvasRenderingContext2D::~nsCanvasRenderingContext2D()
 {
+    if (mDash)
+        NS_Free(mDash);
     Destroy();
 }
 
@@ -3265,5 +3282,212 @@ nsCanvasRenderingContext2D::PutImageData()
         cairo_surface_destroy (imgsurf);
     }
 
+    return NS_OK;
+}
+
+/* ---- RetroZilla (card 057): Path2D and ES6 canvas additions ---- */
+
+class nsPath2D : public nsIDOMPath2D
+{
+public:
+    NS_DECL_ISUPPORTS
+    NS_DECL_NSIDOMPATH2D
+
+    nsPath2D();
+    virtual ~nsPath2D();
+
+    cairo_path_t *CopyPath();
+
+private:
+    cairo_surface_t *mSurf;
+    cairo_t *mCairo;
+};
+
+NS_IMPL_ISUPPORTS1(nsPath2D, nsIDOMPath2D)
+
+nsPath2D::nsPath2D()
+{
+    mSurf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
+    mCairo = cairo_create(mSurf);
+}
+
+nsPath2D::~nsPath2D()
+{
+    if (mCairo)
+        cairo_destroy(mCairo);
+    if (mSurf)
+        cairo_surface_destroy(mSurf);
+}
+
+cairo_path_t *
+nsPath2D::CopyPath()
+{
+    return cairo_copy_path(mCairo);
+}
+
+NS_IMETHODIMP nsPath2D::MoveTo(float x, float y)
+{ cairo_move_to(mCairo, x, y); return NS_OK; }
+NS_IMETHODIMP nsPath2D::LineTo(float x, float y)
+{ cairo_line_to(mCairo, x, y); return NS_OK; }
+NS_IMETHODIMP nsPath2D::ClosePath()
+{ cairo_close_path(mCairo); return NS_OK; }
+NS_IMETHODIMP nsPath2D::QuadraticCurveTo(float cpx, float cpy, float x, float y)
+{ cairo_curve_to(mCairo, cpx, cpy, cpx, cpy, x, y); return NS_OK; }
+NS_IMETHODIMP nsPath2D::BezierCurveTo(float cp1x, float cp1y, float cp2x, float cp2y, float x, float y)
+{ cairo_curve_to(mCairo, cp1x, cp1y, cp2x, cp2y, x, y); return NS_OK; }
+NS_IMETHODIMP nsPath2D::Arc(float x, float y, float r, float startAngle, float endAngle, int ccw)
+{
+    if (ccw)
+        cairo_arc_negative(mCairo, x, y, r, startAngle, endAngle);
+    else
+        cairo_arc(mCairo, x, y, r, startAngle, endAngle);
+    return NS_OK;
+}
+NS_IMETHODIMP nsPath2D::Ellipse(float x, float y, float rx, float ry, float rot, float startAngle, float endAngle, int ccw)
+{
+    cairo_save(mCairo);
+    cairo_translate(mCairo, x, y);
+    cairo_rotate(mCairo, rot);
+    cairo_scale(mCairo, rx, ry);
+    if (ccw)
+        cairo_arc_negative(mCairo, 0, 0, 1, startAngle, endAngle);
+    else
+        cairo_arc(mCairo, 0, 0, 1, startAngle, endAngle);
+    cairo_restore(mCairo);
+    return NS_OK;
+}
+NS_IMETHODIMP nsPath2D::Rect(float x, float y, float w, float h)
+{ cairo_rectangle(mCairo, x, y, w, h); return NS_OK; }
+NS_IMETHODIMP nsPath2D::RoundRect(float x, float y, float w, float h, float r)
+{
+    if (r < 0) r = 0;
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    cairo_move_to(mCairo, x + r, y);
+    cairo_line_to(mCairo, x + w - r, y);
+    cairo_arc(mCairo, x + w - r, y + r, r, -M_PI / 2, 0);
+    cairo_line_to(mCairo, x + w, y + h - r);
+    cairo_arc(mCairo, x + w - r, y + h - r, r, 0, M_PI / 2);
+    cairo_line_to(mCairo, x + r, y + h);
+    cairo_arc(mCairo, x + r, y + h - r, r, M_PI / 2, M_PI);
+    cairo_line_to(mCairo, x, y + r);
+    cairo_arc(mCairo, x + r, y + r, r, M_PI, M_PI * 1.5);
+    cairo_close_path(mCairo);
+    return NS_OK;
+}
+
+NS_IMETHODIMP
+nsCanvasRenderingContext2D::ResetTransform()
+{
+    cairo_identity_matrix(mCairo);
+    return NS_OK;
+}
+
+NS_IMETHODIMP
+nsCanvasRenderingContext2D::Ellipse(float x, float y, float rx, float ry,
+                                     float rot, float startAngle, float endAngle,
+                                     int ccw)
+{
+    if (!FloatValidate(x, y, rx, ry, rot, startAngle, endAngle))
+        return NS_ERROR_DOM_SYNTAX_ERR;
+    cairo_save(mCairo);
+    cairo_translate(mCairo, x, y);
+    cairo_rotate(mCairo, rot);
+    cairo_scale(mCairo, rx, ry);
+    if (ccw)
+        cairo_arc_negative(mCairo, 0, 0, 1, startAngle, endAngle);
+    else
+        cairo_arc(mCairo, 0, 0, 1, startAngle, endAngle);
+    cairo_restore(mCairo);
+    return NS_OK;
+}
+
+NS_IMETHODIMP
+nsCanvasRenderingContext2D::RoundRect(float x, float y, float w, float h, float r)
+{
+    nsPath2D p;
+    cairo_path_t *path;
+    if (!FloatValidate(x, y, w, h, r))
+        return NS_ERROR_DOM_SYNTAX_ERR;
+    if (p.RoundRect(x, y, w, h, r) != NS_OK)
+        return NS_ERROR_FAILURE;
+    path = p.CopyPath();
+    cairo_append_path(mCairo, path);
+    cairo_path_destroy(path);
+    return NS_OK;
+}
+
+NS_IMETHODIMP
+nsCanvasRenderingContext2D::SetLineDash(float *aDash, PRUint32 aCount)
+{
+    double *d = nsnull;
+    PRUint32 i;
+    if (aDash && aCount > 0) {
+        d = (double *) NS_Alloc(aCount * sizeof(double));
+        if (!d)
+            return NS_ERROR_OUT_OF_MEMORY;
+        for (i = 0; i < aCount; i++)
+            d[i] = aDash[i];
+    }
+    cairo_set_dash(mCairo, d, aCount, 0.0);
+    if (mDash)
+        NS_Free(mDash);
+    mDash = d;
+    mDashCount = aCount;
+    return NS_OK;
+}
+
+NS_IMETHODIMP
+nsCanvasRenderingContext2D::GetLineDash(nsAString & aRet)
+{
+    nsAutoString str;
+    PRUint32 i;
+    for (i = 0; i < mDashCount; i++) {
+        char buf[32];
+        if (i)
+            str.Append(NS_LITERAL_STRING(","));
+        PR_snprintf(buf, sizeof(buf), "%g", mDash ? mDash[i] : 0.0);
+        str.Append(NS_ConvertASCIItoUTF16(buf));
+    }
+    aRet = str;
+    return NS_OK;
+}
+
+NS_IMETHODIMP
+nsCanvasRenderingContext2D::CreatePath2D(nsIDOMPath2D **aRet)
+{
+    nsPath2D *p = new nsPath2D();
+    if (!p)
+        return NS_ERROR_OUT_OF_MEMORY;
+    NS_ADDREF(p);
+    *aRet = p;
+    return NS_OK;
+}
+
+NS_IMETHODIMP
+nsCanvasRenderingContext2D::FillPath(nsIDOMPath2D *aPath)
+{
+    nsCOMPtr<nsPath2D> p = do_QueryInterface(aPath);
+    cairo_path_t *path;
+    if (!p)
+        return NS_ERROR_DOM_SYNTAX_ERR;
+    path = p->CopyPath();
+    cairo_append_path(mCairo, path);
+    cairo_fill(mCairo);
+    cairo_path_destroy(path);
+    return NS_OK;
+}
+
+NS_IMETHODIMP
+nsCanvasRenderingContext2D::StrokePath(nsIDOMPath2D *aPath)
+{
+    nsCOMPtr<nsPath2D> p = do_QueryInterface(aPath);
+    cairo_path_t *path;
+    if (!p)
+        return NS_ERROR_DOM_SYNTAX_ERR;
+    path = p->CopyPath();
+    cairo_append_path(mCairo, path);
+    cairo_stroke(mCairo);
+    cairo_path_destroy(path);
     return NS_OK;
 }
