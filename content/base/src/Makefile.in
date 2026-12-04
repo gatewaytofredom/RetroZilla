@@ -134,6 +134,7 @@ CPPSRCS		= \
 		nsXMLContentSerializer.cpp \
 		nsXMLHttpRequest.cpp \
 		nsDOMBlob.cpp \
+		nsDOMMutationObserver.cpp \
 		nsDOMFormData.cpp \
 		nsXMLNameSpaceMap.cpp \
 		$(NULL)
