@@ -65,6 +65,7 @@
 #include "jsfun.h"
 #include "jsgc.h"
 #include "jsinterp.h"
+#include "jsjson.h"
 #include "jslock.h"
 #include "jsmath.h"
 #include "jsnum.h"
@@ -1282,7 +1283,8 @@ JS_InitStandardClasses(JSContext *cx, JSObject *obj)
 #if JS_HAS_GENERATORS
            js_InitIteratorClasses(cx, obj) &&
 #endif
-           js_InitDateClass(cx, obj);
+           js_InitDateClass(cx, obj) &&
+           js_InitJSONClass(cx, obj);
 }
 
 #define ATOM_OFFSET(name)       offsetof(JSAtomState,name##Atom)

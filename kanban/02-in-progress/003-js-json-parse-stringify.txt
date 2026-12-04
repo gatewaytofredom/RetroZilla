@@ -1,0 +1,44 @@
+ID: 003
+TITLE: Implement ES5 JSON.parse and JSON.stringify in SpiderMonkey (#41)
+PRIORITY: P1
+AREA: js/src
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
+DEPENDS_ON: 001
+BASE: master
+BRANCH: feat/js-json-parse-stringify
+CREATED: 2026-12-03
+UPDATED: 2026-12-03
+
+GOAL:
+Implement native `JSON.parse(text[, reviver])` and `JSON.stringify(value[, replacer[, space]])` on the global `JSON` object in SpiderMonkey (`js/src/`), resolving RetroZilla issue #41. Many modern sites and polyfills require native `JSON` to function.
+
+CONTEXT / FILES:
+- js/src/jsapi.c (standard class registration)
+- js/src/jsproto.tbl
+- js/src/jsatom.tbl
+- js/src/Makefile.in
+- js/src/js.mak (Windows VC6 build list!)
+- ../pjs/tests/ (JS conformance tests)
+
+OWNS:
+- js/src/jsjson.h (new)
+- js/src/jsjson.c (new)
+- js/src/jsproto.tbl
+- js/src/jsapi.c
+- js/src/Makefile.in
+- js/src/js.mak
+
+VC6 / PORTABILITY NOTES:
+- STRICT C89 in `.c` files: declare ALL local variables at the top of blocks, use `/* ... */` comments, use SpiderMonkey types (`JSBool`, `jsint`, `jsuint`, `jschar`, `JSString`, `JSObject`, `jsval`).
+- Remember to add `jsjson.c` to BOTH `Makefile.in` (Linux/MSYS) and any Windows `.mak` / VC6 file lists!
+- Properly root temporary `jsval`/`JSString`/`JSObject` values with `JS_AddRoot` or `JS_EnterLocalRootScope` so GC cannot collect them mid-parse/stringify.
+
+ACCEPTANCE CRITERIA:
+- [ ] `JSON.parse` handles objects, arrays, strings (with `\uXXXX` and escapes), numbers, booleans, null, reviver, and throws `SyntaxError` on invalid JSON
+- [ ] `JSON.stringify` handles primitives, arrays, objects, `toJSON()`, replacer (function & array), space indentation, and throws `TypeError` on circular references
+- [ ] Compiles cleanly in strict C89 mode (`-std=c89 -pedantic` check where possible) and passes VC6 audit
+- [ ] Verified with JS test suite covering valid, invalid, Unicode, nested, and circular inputs
+
+NOTES:
+- RetroZilla upstream issue: https://github.com/rn10950/RetroZilla/issues/41

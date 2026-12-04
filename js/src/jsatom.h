@@ -210,6 +210,7 @@ struct JSAtomState {
     /* Less frequently used atoms, pinned lazily by JS_ResolveStandardClass. */
     struct {
         JSAtom          *InfinityAtom;
+        JSAtom          *JSONAtom;
         JSAtom          *NaNAtom;
         JSAtom          *XMLListAtom;
         JSAtom          *decodeURIAtom;

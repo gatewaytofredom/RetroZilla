@@ -80,6 +80,7 @@ CSRCS		= \
 		jsexn.c \
 		jsfun.c \
 		jsgc.c \
+		jsjson.c \
 		jshash.c \
 		jsinterp.c \
 		jsiter.c \
@@ -123,6 +124,7 @@ EXPORTS		= \
 		jsemit.h \
 		jsfun.h \
 		jsgc.h \
+		jsjson.h \
 		jshash.h \
 		jsinterp.h \
 		jsiter.h \
