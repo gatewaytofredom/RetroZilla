@@ -2,13 +2,13 @@ ID: 065
 TITLE: Tune SpiderMonkey GC and PresShell arena profiles for 256MB-1GB+ Win95/98
 PRIORITY: P2
 AREA: js/src+layout
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/065-gc-arena-profiles (merged, deleted)
 CREATED: 2026-12-04
-UPDATED: 2026-12-04
+UPDATED: 2026-12-05
 
 GOAL:
 Add pref-driven SpiderMonkey GC heap growth thresholds (jsgc.c) and Gecko PresShell/frame arena chunk sizing (nsPresShell.cpp) with tuned profiles for 256MB vs. 1GB+ Win95/98 machines so modern JS-heavy apps avoid GC thrashing without exhausting Win9x virtual address space.
@@ -38,3 +38,6 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5; tailored specifically for modern retro rigs with 256MB–1GB+ RAM.
+
+NOTES:
+- Merged to nightly. VC6 exit 0; full build exit 0; xpcshell rz-perf-gc-arena-profile.js all PASS (gc() cycles, heap drops 767360->383680); run_modern_tests.py exit 0 (14 PASS / 0 FAIL / 1 SKIP); xvfb smoke PASS.
