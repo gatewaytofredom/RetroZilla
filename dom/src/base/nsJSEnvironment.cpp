@@ -776,6 +776,23 @@ nsJSContext::nsJSContext(JSRuntime *aRuntime) : mGCOnDestruction(PR_TRUE)
   if (mContext) {
     ::JS_SetContextPrivate(mContext, NS_STATIC_CAST(nsIScriptContext *, this));
 
+    /* RetroZilla (card 065): memory-profile-driven GC heap cap. The
+       "javascript.options.mem.highwater_mb" pref (default 256MB) sets the
+       nominal heap ceiling; jsgc.c additionally clamps at 1.5GB so Win32
+       2GB address space is never exhausted on Win95/98. */
+    {
+      PRInt32 highwaterMB = nsContentUtils::GetIntPref(
+          "javascript.options.mem.highwater_mb", 256);
+      if (highwaterMB < 64)
+        highwaterMB = 64;
+      if (highwaterMB > 1536)
+        highwaterMB = 1536;
+      ::JS_SetGCParameter(aRuntime, JSGC_MAX_BYTES,
+                          (uint32)highwaterMB * 1024 * 1024);
+      ::JS_SetGCParameter(aRuntime, JSGC_MAX_MALLOC_BYTES,
+                          (uint32)highwaterMB * 1024 * 1024 / 2);
+    }
+
     // Make sure the new context gets the default context options
     ::JS_SetOptions(mContext, mDefaultJSOptions);
 
