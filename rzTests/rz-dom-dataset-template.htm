@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla dataset / insertAdjacentHTML / template Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+		#box { border: 1px solid black; padding: 4px; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla dataset / insertAdjacentHTML / template Test Page</h1>
+	<div id="box" data-foo-bar="hello" data-count="7">box</div>
+	<template id="tpl"><span class="tpl-child">inert</span><script type="text/javascript">window.__tplScriptRan = true;</script></template>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			var box = document.getElementById('box');
+			check('dataset.fooBar reads data-foo-bar', box.dataset.fooBar == 'hello');
+			check('dataset.count reads data-count', box.dataset.count == '7');
+			box.dataset.newProp = '42';
+			check('dataset.newProp writes data-new-prop', box.getAttribute('data-new-prop') == '42');
+			box.dataset.fooBar = 'world';
+			check('dataset.fooBar writes back', box.getAttribute('data-foo-bar') == 'world');
+
+			var b = document.getElementById('box');
+			b.insertAdjacentHTML('beforeend', '<span id="i1">one</span>');
+			check('insertAdjacentHTML beforeend', !!document.getElementById('i1'));
+			b.insertAdjacentHTML('afterbegin', '<span id="i2">two</span>');
+			check('insertAdjacentHTML afterbegin', !!document.getElementById('i2'));
+			b.insertAdjacentHTML('beforebegin', '<div id="i3">three</div>');
+			check('insertAdjacentHTML beforebegin', !!document.getElementById('i3'));
+			b.insertAdjacentHTML('afterend', '<div id="i4">four</div>');
+			check('insertAdjacentHTML afterend', !!document.getElementById('i4'));
+
+			var tpl = document.getElementById('tpl');
+			check('template.content is a fragment', !!(tpl.content && tpl.content.nodeType == 11));
+			check('template.content holds children', tpl.content.childNodes.length >= 1);
+			check('template children left live DOM', tpl.childNodes.length == 0);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>
