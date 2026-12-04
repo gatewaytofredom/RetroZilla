@@ -1049,6 +1049,9 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     JSProperty *prop;
     JSFunction *fun;
     JSTreeContext funtc;
+#if JS_HAS_GENERATORS
+    JSBool isGenerator = JS_FALSE;
+#endif
 #if JS_HAS_DESTRUCTURING
     JSParseNode *item, *list = NULL;
 #endif
@@ -1060,6 +1063,14 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     pn = NewParseNode(cx, ts, PN_FUNC, tc);
     if (!pn)
         return NULL;
+
+#if JS_HAS_GENERATORS
+    /* RetroZilla (card 046): ES6 generator function* ... */
+    if (js_PeekToken(cx, ts) == TOK_STAR) {
+        js_GetToken(cx, ts);
+        isGenerator = JS_TRUE;
+    }
+#endif
 
     /* Scan the optional function name into funAtom. */
     ts->flags |= TSF_KEYWORD_IS_NAME;
@@ -1193,6 +1204,10 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 
     /* Initialize early for possible flags mutation via DestructuringExpr. */
     TREE_CONTEXT_INIT(&funtc);
+#if JS_HAS_GENERATORS
+    if (isGenerator)
+        funtc.flags |= TCF_FUN_IS_GENERATOR;
+#endif
 
     /* Now parse formal argument list and compute fun->nargs. */
     MUST_MATCH_TOKEN(TOK_LP, JSMSG_PAREN_BEFORE_FORMAL);
@@ -3872,6 +3887,7 @@ ReturnOrYield(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         pn->pn_kid = NULL;
     }
 
+#if !JS_HAS_GENERATORS
     if ((~tc->flags & (TCF_RETURN_EXPR | TCF_FUN_IS_GENERATOR)) == 0) {
         /* As in Python (see PEP-255), disallow return v; in generators. */
         ReportBadReturn(cx, ts, JSREPORT_ERROR,
@@ -3879,6 +3895,9 @@ ReturnOrYield(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                         JSMSG_BAD_ANON_GENERATOR_RETURN);
         return NULL;
     }
+#endif
+    /* RetroZilla (card 046): ES6 allows return v; in generators (the value
+       becomes the final IteratorResult.value). */
 
     if (JS_HAS_STRICT_OPTION(cx) &&
         (~tc->flags & (TCF_RETURN_EXPR | TCF_RETURN_VOID)) == 0 &&
@@ -5356,6 +5375,20 @@ AssignExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
         return ReturnOrYield(cx, ts, tc, AssignExpr);
     }
     ts->flags &= ~TSF_OPERAND;
+    /* RetroZilla (card 046): the keyword table gates TOK_YIELD on JS 1.7,
+       so inside generator functions also accept 'yield' as a plain name. */
+    if (tc->flags & TCF_FUN_IS_GENERATOR) {
+        tt = js_GetToken(cx, ts);
+        if (tt == TOK_NAME &&
+            CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "yield", 5, 0)) {
+            /* Rewrite the scanned name token as the yield keyword so that
+               ReturnOrYield/NewParseNode see TOK_YIELD. */
+            CURRENT_TOKEN(ts).type = TOK_YIELD;
+            CURRENT_TOKEN(ts).t_op = JSOP_NOP;
+            return ReturnOrYield(cx, ts, tc, AssignExpr);
+        }
+        js_UngetToken(ts);
+    }
 #endif
 
     pn = CondExpr(cx, ts, tc);
