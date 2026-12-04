@@ -2,7 +2,7 @@ ID: 003
 TITLE: Implement ES5 JSON.parse and JSON.stringify in SpiderMonkey (#41)
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 001
 BASE: master
