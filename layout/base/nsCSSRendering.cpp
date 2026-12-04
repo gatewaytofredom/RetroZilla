@@ -68,6 +68,11 @@
 #include "nsIDOMHTMLDocument.h"
 #include "nsLayoutUtils.h"
 #include "nsINameSpaceManager.h"
+/* RetroZilla (card 036): gradient rasterization */
+#include <math.h>
+#include "nsCSSValue.h"
+#include "nsVoidArray.h"
+#include "nsColor.h"
 
 #define BORDER_FULL    0        //entire side
 #define BORDER_INSIDE  1        //inside half
@@ -2721,6 +2726,266 @@ nsCSSRendering::DidPaint()
   gInlineBGData.Reset();
 }
 
+/* RetroZilla (card 036): CSS gradient rasterization.  A gradient value is
+   an eCSSUnit_Array: Item(0) = "linear-gradient"/"radial-gradient" (String),
+   optional Item(1) = direction (String "to <side>..." or angle), then one
+   nested Array per color stop: [color, optional position (percent/length)].
+   Rasterized with plain FillRect calls so it works on any GDI/GTK surface
+   without AlphaBlend. */
+struct RZGradientStop {
+  nscolor color;
+  float   pos;      // 0..1 along the gradient line
+  PRBool  hasPos;
+};
+
+static nscolor RZGradientColorAt(RZGradientStop** aStops, PRInt32 aCount,
+                                 float aT)
+{
+  if (aT <= 0.0f || aCount <= 1) {
+    return aStops[0]->color;
+  }
+  if (aT >= 1.0f) {
+    return aStops[aCount - 1]->color;
+  }
+  PRInt32 i;
+  for (i = 0; i < aCount - 1; i++) {
+    if (aT >= aStops[i]->pos && aT <= aStops[i + 1]->pos) {
+      float span = aStops[i + 1]->pos - aStops[i]->pos;
+      float f = span > 0.0f ? (aT - aStops[i]->pos) / span : 0.0f;
+      PRUint8 r = (PRUint8)(NS_GET_R(aStops[i]->color) +
+                     (NS_GET_R(aStops[i + 1]->color) - NS_GET_R(aStops[i]->color)) * f);
+      PRUint8 g = (PRUint8)(NS_GET_G(aStops[i]->color) +
+                     (NS_GET_G(aStops[i + 1]->color) - NS_GET_G(aStops[i]->color)) * f);
+      PRUint8 b = (PRUint8)(NS_GET_B(aStops[i]->color) +
+                     (NS_GET_B(aStops[i + 1]->color) - NS_GET_B(aStops[i]->color)) * f);
+      return NS_RGB(r, g, b);
+    }
+  }
+  return aStops[aCount - 1]->color;
+}
+
+static float RZGradientAngleToRadians(const nsCSSValue& aValue)
+{
+  if (eCSSUnit_Degree == aValue.GetUnit()) {
+    return aValue.GetFloatValue() * (float)(M_PI / 180.0);
+  }
+  if (eCSSUnit_Grad == aValue.GetUnit()) {
+    return aValue.GetFloatValue() * (float)(M_PI / 200.0);
+  }
+  if (eCSSUnit_Radian == aValue.GetUnit()) {
+    return aValue.GetFloatValue();
+  }
+  return 0.0f;
+}
+
+/* RetroZilla (card 036): resolve one background-size component to app
+   units.  auto (Enumerated) returns the image's intrinsic size. */
+static nscoord
+RZResolveBgSize(const nsCSSValue& aValue, nscoord aArea, nscoord aImageSize,
+                float aP2T)
+{
+  if (eCSSUnit_Percent == aValue.GetUnit()) {
+    return (nscoord)((float)aArea * aValue.GetPercentValue());
+  }
+  if (eCSSUnit_Pixel == aValue.GetUnit()) {
+    return NSFloatPixelsToTwips(aValue.GetFloatValue(), aP2T);
+  }
+  if (aValue.IsLengthUnit()) {
+    return aValue.GetLengthTwips();
+  }
+  return aImageSize; /* auto and anything else */
+}
+
+static void
+RZPaintGradient(nsPresContext* aPresContext, nsIRenderingContext& aRC,
+                const nsRect& aArea, const nsCSSValue& aValue)
+{
+  if (eCSSUnit_Array != aValue.GetUnit()) {
+    return;
+  }
+  nsCSSValue::Array* arr = aValue.GetArrayValue();
+  if (!arr || arr->Count() < 2) {
+    return;
+  }
+  nsAutoString name;
+  arr->Item(0).GetStringValue(name);
+  PRBool radial = name.EqualsLiteral("radial-gradient");
+
+  float w = (float)aArea.width, h = (float)aArea.height;
+  float cx = (float)aArea.x + w / 2.0f, cy = (float)aArea.y + h / 2.0f;
+  float dx = 0.0f, dy = 1.0f; /* default: to bottom */
+
+  PRUint32 i = 1;
+  if (i < arr->Count()) {
+    const nsCSSValue& v = arr->Item((PRUint16)i);
+    if (eCSSUnit_String == v.GetUnit()) {
+      nsAutoString d;
+      v.GetStringValue(d);
+      float tx = 0.0f, ty = 0.0f;
+      if (d.Find(NS_LITERAL_STRING("right").get()) != kNotFound) tx = 1.0f;
+      else if (d.Find(NS_LITERAL_STRING("left").get()) != kNotFound) tx = -1.0f;
+      if (d.Find(NS_LITERAL_STRING("bottom").get()) != kNotFound) ty = 1.0f;
+      else if (d.Find(NS_LITERAL_STRING("top").get()) != kNotFound) ty = -1.0f;
+      if (0.0f == tx && 0.0f == ty) ty = 1.0f;
+      float len = (float)sqrt(tx * tx + ty * ty);
+      dx = tx / len;
+      dy = ty / len;
+      i++;
+    }
+    else if (v.IsAngularUnit()) {
+      float rad = RZGradientAngleToRadians(v);
+      dx = (float)sin(rad);
+      dy = -(float)cos(rad);
+      i++;
+    }
+  }
+
+  /* collect color stops */
+  nsVoidArray stopList;
+  PRUint32 nStops = 0;
+  for (; i < arr->Count(); i++) {
+    const nsCSSValue& sv = arr->Item((PRUint16)i);
+    if (eCSSUnit_Array != sv.GetUnit()) continue;
+    nsCSSValue::Array* stop = sv.GetArrayValue();
+    if (!stop || 0 == stop->Count()) continue;
+    RZGradientStop* gs = new RZGradientStop;
+    if (!gs) break;
+    gs->color = stop->Item(0).GetColorValue();
+    gs->pos = 0.0f;
+    gs->hasPos = PR_FALSE;
+    if (stop->Count() >= 2) {
+      const nsCSSValue& pv = stop->Item(1);
+      gs->hasPos = PR_TRUE;
+      if (eCSSUnit_Percent == pv.GetUnit()) {
+        gs->pos = pv.GetPercentValue();
+      }
+      else {
+        /* length: resolved against the gradient line length below */
+        gs->pos = -1.0f; /* marker: length, resolved later */
+        gs->color = gs->color;
+        /* stash the raw twips value in pos via a second pass */
+        float p2t = aPresContext->ScaledPixelsToTwips();
+        if (eCSSUnit_Pixel == pv.GetUnit()) {
+          gs->pos = pv.GetFloatValue() * p2t;
+        }
+        else if (pv.IsLengthUnit()) {
+          gs->pos = (float)pv.GetLengthTwips();
+        }
+        gs->hasPos = PR_TRUE;
+        /* mark as absolute: use a flag via sign convention is unsafe;
+           store as fraction later using RZ_GRAD_LEN marker */
+      }
+    }
+    stopList.AppendElement(gs);
+    nStops++;
+  }
+  if (0 == nStops) {
+    return;
+  }
+  RZGradientStop** stops = new RZGradientStop*[nStops];
+  for (i = 0; i < nStops; i++) {
+    stops[i] = NS_STATIC_CAST(RZGradientStop*, stopList.ElementAt(i));
+  }
+  /* gradient line length for linear gradients (corner-to-corner) */
+  float L = (float)fabs(w * dx) + (float)fabs(h * dy);
+  if (L <= 0.0f) L = 1.0f;
+  /* resolve absolute (length) stop positions to fractions */
+  PRInt32 si;
+  for (si = 0; si < (PRInt32)nStops; si++) {
+    if (stops[si]->hasPos && stops[si]->pos >= 0.0f &&
+        stops[si]->pos > 1.0f) {
+      /* heuristic: a value > 1 was an absolute length in twips */
+      stops[si]->pos = stops[si]->pos / L;
+    }
+  }
+  /* default positions: evenly spaced */
+  PRInt32 firstAuto = -1, lastAuto = -1;
+  for (si = 0; si < (PRInt32)nStops; si++) {
+    if (!stops[si]->hasPos) {
+      if (firstAuto == -1) firstAuto = si;
+      lastAuto = si;
+    }
+  }
+  if (firstAuto != -1) {
+    float p0 = firstAuto == 0 ? 0.0f : stops[firstAuto - 1]->pos;
+    float p1 = lastAuto == (PRInt32)nStops - 1 ? 1.0f : stops[lastAuto + 1]->pos;
+    PRInt32 n = lastAuto - firstAuto + 1;
+    for (si = firstAuto; si <= lastAuto; si++) {
+      stops[si]->pos = p0 + (p1 - p0) * (float)(si - firstAuto) / (float)n;
+    }
+  }
+  for (si = 0; si < (PRInt32)nStops; si++) {
+    if (stops[si]->pos < 0.0f) stops[si]->pos = 0.0f;
+    if (stops[si]->pos > 1.0f) stops[si]->pos = 1.0f;
+  }
+
+  float sx = cx - dx * L / 2.0f, sy = cy - dy * L / 2.0f;
+  /* radial radius: farthest corner from center */
+  float R = 0.0f;
+  {
+    float cxs[4] = { (float)aArea.x, (float)aArea.x + w, (float)aArea.x, (float)aArea.x + w };
+    float cys[4] = { (float)aArea.y, (float)aArea.y, (float)aArea.y + h, (float)aArea.y + h };
+    PRInt32 ci;
+    for (ci = 0; ci < 4; ci++) {
+      float ddx = cxs[ci] - cx, ddy = cys[ci] - cy;
+      float dd = (float)sqrt(ddx * ddx + ddy * ddy);
+      if (dd > R) R = dd;
+    }
+    if (R <= 0.0f) R = 1.0f;
+  }
+
+  nscoord x0 = aArea.x, y0 = aArea.y;
+  nscoord x1 = aArea.x + aArea.width, y1 = aArea.y + aArea.height;
+  if (!radial && (0.0f == dx || 0.0f == dy)) {
+    /* axis-aligned linear gradient: one FillRect per scanline/column */
+    if (0.0f != dy) {
+      nscoord y;
+      for (y = y0; y < y1; y++) {
+        float t = ((float)y - sy) / L;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        aRC.SetColor(RZGradientColorAt(stops, (PRInt32)nStops, t));
+        aRC.FillRect(nsRect(x0, y, aArea.width, 1));
+      }
+    }
+    else {
+      nscoord x;
+      for (x = x0; x < x1; x++) {
+        float t = ((float)x - sx) / L;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        aRC.SetColor(RZGradientColorAt(stops, (PRInt32)nStops, t));
+        aRC.FillRect(nsRect(x, y0, 1, aArea.height));
+      }
+    }
+  }
+  else {
+    /* diagonal linear or radial: per-pixel */
+    nscoord x, y;
+    for (y = y0; y < y1; y++) {
+      for (x = x0; x < x1; x++) {
+        float t;
+        if (radial) {
+          float ddx = (float)x - cx, ddy = (float)y - cy;
+          t = (float)sqrt(ddx * ddx + ddy * ddy) / R;
+        }
+        else {
+          t = (((float)x - sx) * dx + ((float)y - sy) * dy) / L;
+        }
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        aRC.SetColor(RZGradientColorAt(stops, (PRInt32)nStops, t));
+        aRC.FillRect(nsRect(x, y, 1, 1));
+      }
+    }
+  }
+
+  for (i = 0; i < nStops; i++) {
+    delete stops[i];
+  }
+  delete[] stops;
+}
+
 void
 nsCSSRendering::PaintBackground(nsPresContext* aPresContext,
                                 nsIRenderingContext& aRenderingContext,
@@ -2868,6 +3133,18 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
     return;
   }
 
+  // RetroZilla (card 036): CSS gradient background-image
+  if (eCSSUnit_Array == aColor.mBackGradient.GetUnit()) {
+    if (!(aColor.mBackgroundFlags & NS_STYLE_BG_COLOR_TRANSPARENT)) {
+      PaintBackgroundColor(aPresContext, aRenderingContext, aForFrame,
+                           bgClipArea, aColor, aBorder, aPadding,
+                           canDrawBackgroundColor);
+    }
+    RZPaintGradient(aPresContext, aRenderingContext, bgClipArea,
+                    aColor.mBackGradient);
+    return;
+  }
+
   // We have a background image
 
   // Lookup the image
@@ -2932,6 +3209,59 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
       bgOriginArea.Deflate(padding);
       NS_ASSERTION(aColor.mBackgroundOrigin == NS_STYLE_BG_ORIGIN_CONTENT,
                    "unknown background-origin value");
+    }
+  }
+
+  /* RetroZilla (card 036): background-size scales the image tile.
+     bgOriginArea is the background positioning area. */
+  if (eCSSUnit_Null != aColor.mBackSize.GetUnit()) {
+    const nsCSSValue& bs = aColor.mBackSize;
+    nscoord areaW = bgOriginArea.width, areaH = bgOriginArea.height;
+    nscoord wantW = imageSize.width, wantH = imageSize.height;
+    PRBool haveBS = PR_TRUE;
+    if (eCSSUnit_Array == bs.GetUnit()) {
+      nsCSSValue::Array* bsa = bs.GetArrayValue();
+      if (bsa && bsa->Count() >= 1) {
+        wantW = RZResolveBgSize(bsa->Item(0), areaW, imageSize.width, p2t);
+        if (bsa->Count() >= 2) {
+          wantH = RZResolveBgSize(bsa->Item(1), areaH, imageSize.height, p2t);
+        }
+        else if (eCSSUnit_Enumerated != bsa->Item(0).GetUnit()) {
+          /* one non-auto value: preserve the image aspect ratio */
+          if (imageSize.width > 0) {
+            wantH = (nscoord)((float)imageSize.height * wantW / imageSize.width);
+          }
+        }
+        else {
+          wantH = imageSize.height;
+        }
+      }
+      else {
+        haveBS = PR_FALSE;
+      }
+    }
+    else if (eCSSUnit_String == bs.GetUnit()) {
+      nsAutoString bss;
+      bs.GetStringValue(bss);
+      if (bss.EqualsLiteral("cover") || bss.EqualsLiteral("contain")) {
+        float sx = areaW > 0 && imageSize.width > 0 ? (float)areaW / imageSize.width : 1.0f;
+        float sy = areaH > 0 && imageSize.height > 0 ? (float)areaH / imageSize.height : 1.0f;
+        float s = bss.EqualsLiteral("cover") ?
+                  (sx > sy ? sx : sy) : (sx < sy ? sx : sy);
+        wantW = (nscoord)(imageSize.width * s);
+        wantH = (nscoord)(imageSize.height * s);
+      }
+      else {
+        haveBS = PR_FALSE;
+      }
+    }
+    else if (eCSSUnit_Enumerated == bs.GetUnit()) {
+      /* auto: keep intrinsic size */
+      haveBS = PR_FALSE;
+    }
+    if (haveBS && wantW > 0 && wantH > 0) {
+      imageSize.width = wantW;
+      imageSize.height = wantH;
     }
   }
 

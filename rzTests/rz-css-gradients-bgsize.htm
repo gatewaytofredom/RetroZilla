@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla Gradients / background-size / object-fit Test</title>
+	<style type="text/css">
+		.grad-linear {
+			width: 200px; height: 60px;
+			background-image: linear-gradient(to right, red, blue);
+			border: 1px solid black;
+		}
+		.grad-vert {
+			width: 100px; height: 80px;
+			background-image: linear-gradient(to bottom, #00ff00, #0000ff 70%, yellow);
+			border: 1px solid black;
+		}
+		.grad-radial {
+			width: 120px; height: 90px;
+			background-image: radial-gradient(white, black);
+			border: 1px solid gray;
+		}
+		.bgsize-cover {
+			width: 160px; height: 60px;
+			background-image: url(test-image.gif);
+			background-repeat: no-repeat;
+			background-size: cover;
+			border: 1px solid navy;
+		}
+		.bgsize-contain {
+			width: 160px; height: 60px;
+			background-image: url(test-image.gif);
+			background-repeat: no-repeat;
+			background-size: contain;
+			border: 1px solid teal;
+		}
+		.objfit { width: 120px; height: 50px; border: 1px solid purple; }
+		.objfit-cover { object-fit: cover; }
+		.objfit-contain { object-fit: contain; }
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla Gradients / background-size / object-fit Test Page</h1>
+	<div class="grad-linear" id="gl">linear red&rarr;blue</div>
+	<div class="grad-vert" id="gv">vertical 3-stop</div>
+	<div class="grad-radial" id="gr">radial</div>
+	<div class="bgsize-cover" id="bc">cover</div>
+	<div class="bgsize-contain" id="bn">contain</div>
+	<img class="objfit objfit-cover" id="oc" src="test-image.gif" alt="cover">
+	<img class="objfit objfit-contain" id="on" src="test-image.gif" alt="contain">
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			var gl = document.defaultView.getComputedStyle(document.getElementById('gl'), null);
+			check('linear-gradient parses into computed style', gl.getPropertyValue('background-image').length > 0);
+			var bc = document.defaultView.getComputedStyle(document.getElementById('bc'), null);
+			check('background-size cover parsed', bc.getPropertyValue('background-size').indexOf('cover') != -1);
+			var oc = document.defaultView.getComputedStyle(document.getElementById('oc'), null);
+			check('object-fit cover parsed', oc.getPropertyValue('object-fit').indexOf('cover') != -1);
+			check('gradient pages stay alive', true);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>

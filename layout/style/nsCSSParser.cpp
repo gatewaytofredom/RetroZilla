@@ -342,6 +342,11 @@ protected:
   /* RetroZilla (card 035): transform / transform-origin */
   PRBool ParseTransformList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseTransformOrigin(nsresult& aErrorCode, nsCSSProperty aPropID);
+  /* RetroZilla (card 036): gradients, background-size, object-fit */
+  PRBool ParseBackgroundImage(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseGradientValue(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseBackgroundSize(nsresult& aErrorCode, nsCSSProperty aPropID);
+  PRBool ParseObjectFit(nsresult& aErrorCode, nsCSSProperty aPropID);
   /* RetroZilla (card 034): min()/max()/clamp() and aspect-ratio */
   PRBool ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseAspectRatio(nsresult& aErrorCode, nsCSSProperty aPropID);
@@ -4551,6 +4556,11 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
     return ParseTransformList(aErrorCode, aPropID);
   case eCSSProperty_transform_origin:
     return ParseTransformOrigin(aErrorCode, aPropID);
+  /* RetroZilla (card 036) */
+  case eCSSProperty_background_size:
+    return ParseBackgroundSize(aErrorCode, aPropID);
+  case eCSSProperty_object_fit:
+    return ParseObjectFit(aErrorCode, aPropID);
   case eCSSProperty_row_gap:
   case eCSSProperty_column_gap:
     {
@@ -4733,7 +4743,7 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
     return ParseVariant(aErrorCode, aValue, VARIANT_HCK,
                         nsCSSProps::kBackgroundColorKTable);
   case eCSSProperty_background_image:
-    return ParseVariant(aErrorCode, aValue, VARIANT_HUO, nsnull);
+    return ParseBackgroundImage(aErrorCode, aValue);
   case eCSSProperty__moz_background_inline_policy:
     return ParseVariant(aErrorCode, aValue, VARIANT_HK,
                         nsCSSProps::kBackgroundInlinePolicyKTable);
@@ -6044,6 +6054,362 @@ CSSParserImpl::ParseTransformOrigin(nsresult& aErrorCode, nsCSSProperty aPropID)
     listValue.SetArrayValue(arr, eCSSUnit_Array);
     AppendValue(aPropID, listValue);
   }
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 036): parse a linear-gradient()/radial-gradient() value.
+   Stored as an eCSSUnit_Array: Item(0) = function name (String), then an
+   optional direction item (String "to <side>..." or an angle), then one
+   nested Array per color stop: [color, optional position]. */
+PRBool
+CSSParserImpl::ParseGradientValue(nsresult& aErrorCode, nsCSSValue& aValue)
+{
+  nsVoidArray items;
+  nsCSSValue* name = new nsCSSValue();
+  if (! name) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    return PR_FALSE;
+  }
+  name->SetStringValue(mToken.mIdent, eCSSUnit_String);
+  items.AppendElement(name);
+  if (! ExpectSymbol(aErrorCode, '(', PR_TRUE)) {
+    delete name;
+    return PR_FALSE;
+  }
+  PRBool ok = PR_TRUE;
+  PRBool firstArg = PR_TRUE;
+  for (;;) {
+    if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+      ok = PR_FALSE;
+      break;
+    }
+    if (mToken.IsSymbol(')')) {
+      break;
+    }
+    if (! firstArg) {
+      if (! mToken.IsSymbol(',')) {
+        ok = PR_FALSE;
+        break;
+      }
+      if (! GetToken(aErrorCode, PR_TRUE)) {
+        ok = PR_FALSE;
+        break;
+      }
+      if (mToken.IsSymbol(')')) {
+        break;
+      }
+    }
+    firstArg = PR_FALSE;
+    /* direction? "to <side>+" or an angle, only as the first argument */
+    if (items.Count() == 1 && eCSSToken_Ident == mToken.mType &&
+        mToken.mIdent.LowerCaseEqualsLiteral("to")) {
+      nsCSSValue* dir = new nsCSSValue();
+      nsAutoString dirStr(NS_LITERAL_STRING("to"));
+      if (! dir) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        ok = PR_FALSE;
+        break;
+      }
+      for (;;) {
+        if (! GetToken(aErrorCode, PR_TRUE)) {
+          delete dir;
+          ok = PR_FALSE;
+          break;
+        }
+        if (eCSSToken_Ident != mToken.mType) {
+          UngetToken();
+          break;
+        }
+        nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+        if (eCSSKeyword_top != kw && eCSSKeyword_right != kw &&
+            eCSSKeyword_bottom != kw && eCSSKeyword_left != kw) {
+          UngetToken();
+          break;
+        }
+        dirStr.Append(PRUnichar(' '));
+        dirStr.Append(mToken.mIdent);
+        /* peek: another side keyword or ',' / ')' */
+        if (! GetToken(aErrorCode, PR_TRUE)) {
+          delete dir;
+          ok = PR_FALSE;
+          break;
+        }
+        if (mToken.IsSymbol(',') || mToken.IsSymbol(')')) {
+          UngetToken();
+          break;
+        }
+        UngetToken();
+      }
+      if (! ok) {
+        break;
+      }
+      dir->SetStringValue(dirStr, eCSSUnit_String);
+      items.AppendElement(dir);
+      continue;
+    }
+    if (items.Count() == 1) {
+      /* maybe an angle direction */
+      nsCSSValue probe;
+      if (eCSSToken_Number == mToken.mType || eCSSToken_Dimension == mToken.mType) {
+        UngetToken();
+        if (ParseVariant(aErrorCode, probe, VARIANT_ANGLE, nsnull)) {
+          nsCSSValue* dir = new nsCSSValue(probe);
+          if (! dir) {
+            aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+            ok = PR_FALSE;
+            break;
+          }
+          items.AppendElement(dir);
+          continue;
+        }
+        /* not an angle: fall through to color stop parsing */
+        if (! GetToken(aErrorCode, PR_TRUE)) {
+          ok = PR_FALSE;
+          break;
+        }
+      }
+      else {
+        UngetToken();
+      }
+    }
+    /* color stop: color [position] */
+    nsVoidArray stopItems;
+    nsCSSValue* color = new nsCSSValue();
+    if (! color || ! ParseVariant(aErrorCode, *color, VARIANT_COLOR, nsnull)) {
+      delete color;
+      ok = PR_FALSE;
+      break;
+    }
+    stopItems.AppendElement(color);
+    if (! GetToken(aErrorCode, PR_TRUE)) {
+      ok = PR_FALSE;
+      break;
+    }
+    if (! mToken.IsSymbol(',') && ! mToken.IsSymbol(')')) {
+      UngetToken();
+      nsCSSValue* pos = new nsCSSValue();
+      if (! pos || ! ParseVariant(aErrorCode, *pos, VARIANT_LP, nsnull)) {
+        delete pos;
+        PRInt32 j;
+        for (j = 0; j < stopItems.Count(); j++) {
+          delete NS_STATIC_CAST(nsCSSValue*, stopItems.ElementAt(j));
+        }
+        ok = PR_FALSE;
+        break;
+      }
+      stopItems.AppendElement(pos);
+      if (! GetToken(aErrorCode, PR_TRUE)) {
+        PRInt32 j;
+        for (j = 0; j < stopItems.Count(); j++) {
+          delete NS_STATIC_CAST(nsCSSValue*, stopItems.ElementAt(j));
+        }
+        ok = PR_FALSE;
+        break;
+      }
+    }
+    if (! mToken.IsSymbol(',') && ! mToken.IsSymbol(')')) {
+      PRInt32 j;
+      for (j = 0; j < stopItems.Count(); j++) {
+        delete NS_STATIC_CAST(nsCSSValue*, stopItems.ElementAt(j));
+      }
+      ok = PR_FALSE;
+      break;
+    }
+    UngetToken();
+    PRInt32 nStop = stopItems.Count();
+    nsCSSValue::Array* stopArr = nsCSSValue::Array::Create((PRUint16)nStop);
+    if (! stopArr) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      PRInt32 j;
+      for (j = 0; j < nStop; j++) {
+        delete NS_STATIC_CAST(nsCSSValue*, stopItems.ElementAt(j));
+      }
+      ok = PR_FALSE;
+      break;
+    }
+    PRInt32 j;
+    for (j = 0; j < nStop; j++) {
+      stopArr->Item((PRUint16)j) = *NS_STATIC_CAST(nsCSSValue*, stopItems.ElementAt(j));
+      delete NS_STATIC_CAST(nsCSSValue*, stopItems.ElementAt(j));
+    }
+    nsCSSValue* stop = new nsCSSValue();
+    if (! stop) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    stop->SetArrayValue(stopArr, eCSSUnit_Array);
+    items.AppendElement(stop);
+  }
+  if (! ok) {
+    PRInt32 j;
+    for (j = 0; j < items.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  PRInt32 count = items.Count();
+  nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)count);
+  if (! arr) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    PRInt32 j;
+    for (j = 0; j < count; j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  PRInt32 i;
+  for (i = 0; i < count; i++) {
+    arr->Item((PRUint16)i) = *NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+    delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+  }
+  aValue.SetArrayValue(arr, eCSSUnit_Array);
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 036): background-image accepts url()/none/inherit as
+   before, plus linear-gradient()/radial-gradient(). */
+PRBool
+CSSParserImpl::ParseBackgroundImage(nsresult& aErrorCode, nsCSSValue& aValue)
+{
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Function == mToken.mType &&
+      (mToken.mIdent.LowerCaseEqualsLiteral("linear-gradient") ||
+       mToken.mIdent.LowerCaseEqualsLiteral("radial-gradient"))) {
+    if (! ParseGradientValue(aErrorCode, aValue)) {
+      return PR_FALSE;
+    }
+    return PR_TRUE;
+  }
+  UngetToken();
+  return ParseVariant(aErrorCode, aValue, VARIANT_HUO, nsnull);
+}
+
+/* RetroZilla (card 036): background-size: one or two of auto / cover /
+   contain / length / percent.  cover and contain have no keywords in this
+   tree, so they are stored as String markers. */
+PRBool
+CSSParserImpl::ParseBackgroundSize(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  nsVoidArray items;
+  PRBool ok = PR_TRUE;
+  while (ok && items.Count() < 2) {
+    if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+      ok = PR_FALSE;
+      break;
+    }
+    nsCSSValue* v = new nsCSSValue();
+    if (! v) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    if (eCSSToken_Ident == mToken.mType) {
+      if (mToken.mIdent.LowerCaseEqualsLiteral("cover") ||
+          mToken.mIdent.LowerCaseEqualsLiteral("contain")) {
+        v->SetStringValue(mToken.mIdent, eCSSUnit_String);
+      }
+      else {
+        nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+        if (eCSSKeyword_auto == kw || eCSSKeyword_inherit == kw ||
+            eCSSKeyword__moz_initial == kw) {
+          v->SetIntValue(kw, eCSSUnit_Enumerated);
+        }
+        else {
+          delete v;
+          ok = PR_FALSE;
+          break;
+        }
+      }
+    }
+    else {
+      UngetToken();
+      if (! ParseVariant(aErrorCode, *v, VARIANT_LP, nsnull)) {
+        delete v;
+        ok = PR_FALSE;
+        break;
+      }
+    }
+    items.AppendElement(v);
+    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      break;
+    }
+  }
+  if (! ok || 0 == items.Count()) {
+    PRInt32 j;
+    for (j = 0; j < items.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  PRInt32 count = items.Count();
+  if (1 == count) {
+    nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, items.ElementAt(0));
+    AppendValue(aPropID, *v);
+    delete v;
+  }
+  else {
+    nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)count);
+    if (! arr) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      PRInt32 j;
+      for (j = 0; j < count; j++) {
+        delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(j));
+      }
+      return PR_FALSE;
+    }
+    PRInt32 i;
+    for (i = 0; i < count; i++) {
+      arr->Item((PRUint16)i) = *NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+    }
+    nsCSSValue listValue;
+    listValue.SetArrayValue(arr, eCSSUnit_Array);
+    AppendValue(aPropID, listValue);
+  }
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 036): object-fit: fill / contain / cover / none /
+   scale-down.  fill and none are real keywords; the rest are stored as
+   String markers. */
+PRBool
+CSSParserImpl::ParseObjectFit(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident != mToken.mType) {
+    REPORT_UNEXPECTED_TOKEN(PEValueSyntaxError);
+    UngetToken();
+    return PR_FALSE;
+  }
+  nsCSSValue value;
+  if (mToken.mIdent.LowerCaseEqualsLiteral("cover") ||
+      mToken.mIdent.LowerCaseEqualsLiteral("contain") ||
+      mToken.mIdent.LowerCaseEqualsLiteral("scale-down")) {
+    value.SetStringValue(mToken.mIdent, eCSSUnit_String);
+  }
+  else {
+    nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+    if (eCSSKeyword_fill == kw || eCSSKeyword_none == kw ||
+        eCSSKeyword_inherit == kw || eCSSKeyword__moz_initial == kw) {
+      value.SetIntValue(kw, eCSSUnit_Enumerated);
+    }
+    else {
+      REPORT_UNEXPECTED_TOKEN(PEValueSyntaxError);
+      UngetToken();
+      return PR_FALSE;
+    }
+  }
+  if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  AppendValue(aPropID, value);
   aErrorCode = NS_OK;
   return PR_TRUE;
 }

@@ -193,6 +193,10 @@ struct nsStyleBackground : public nsStyleStruct {
   nscolor mBackgroundColor;       // [reset]
   nsCOMPtr<imgIRequest> mBackgroundImage; // [reset]
 
+  /* RetroZilla (card 036): gradient background-image and background-size */
+  nsCSSValue mBackGradient;       // [reset] eCSSUnit_Array gradient or Null
+  nsCSSValue mBackSize;           // [reset] eCSSUnit_Array or Null
+
   PRBool IsTransparent() const
   {
     return (mBackgroundFlags &
@@ -835,6 +839,10 @@ struct nsStyleDisplay : public nsStyleStruct {
      nsCSSValue arrays (see nsCSSParser.cpp ParseTransformList). */
   nsCSSValue mTransform;        // [reset]
   nsCSSValue mTransformOrigin;  // [reset]
+
+  /* RetroZilla (card 036): object-fit (Enumerated keyword or String
+     marker for cover/contain/scale-down) */
+  nsCSSValue mObjectFit;        // [reset]
 
   PRBool IsBlockLevel() const {return (NS_STYLE_DISPLAY_BLOCK == mDisplay) ||
                                       (NS_STYLE_DISPLAY_LIST_ITEM == mDisplay) ||

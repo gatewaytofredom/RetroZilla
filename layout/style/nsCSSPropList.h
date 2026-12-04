@@ -262,6 +262,8 @@ CSS_PROP_DISPLAY(-moz-appearance, appearance, MozAppearance, Display, mAppearanc
 /* RetroZilla (card 035): CSS 2D transforms */
 CSS_PROP_DISPLAY(transform, transform, Transform, Display, mTransform, eCSSType_Value, nsnull)
 CSS_PROP_DISPLAY(transform-origin, transform_origin, TransformOrigin, Display, mTransformOrigin, eCSSType_Value, nsnull)
+/* RetroZilla (card 036) */
+CSS_PROP_DISPLAY(object-fit, object_fit, ObjectFit, Display, mObjectFit, eCSSType_Value, nsnull)
 CSS_PROP_SHORTHAND(-moz-border-radius, _moz_border_radius, MozBorderRadius)
 CSS_PROP_BORDER(-moz-border-radius-topleft, _moz_border_radius_topLeft, MozBorderRadiusTopleft, Margin, mBorderRadius.mTop, eCSSType_Value, nsnull)
 CSS_PROP_BORDER(-moz-border-radius-topright, _moz_border_radius_topRight, MozBorderRadiusTopright, Margin, mBorderRadius.mRight, eCSSType_Value, nsnull)
@@ -278,6 +280,8 @@ CSS_PROP_BACKGROUND(background-attachment, background_attachment, BackgroundAtta
 CSS_PROP_BACKGROUND(-moz-background-clip, _moz_background_clip, MozBackgroundClip, Color, mBackClip, eCSSType_Value, kBackgroundClipKTable)
 CSS_PROP_BACKGROUND(background-color, background_color, BackgroundColor, Color, mBackColor, eCSSType_Value, kBackgroundColorKTable)
 CSS_PROP_BACKGROUND(background-image, background_image, BackgroundImage, Color, mBackImage, eCSSType_Value, nsnull)
+/* RetroZilla (card 036) */
+CSS_PROP_BACKGROUND(background-size, background_size, BackgroundSize, Color, mBackSize, eCSSType_Value, nsnull)
 CSS_PROP_BACKGROUND(-moz-background-inline-policy, _moz_background_inline_policy, MozBackgroundInlinePolicy, Color, mBackInlinePolicy, eCSSType_Value, kBackgroundInlinePolicyKTable)
 CSS_PROP_BACKGROUND(-moz-background-origin, _moz_background_origin, MozBackgroundOrigin, Color, mBackOrigin, eCSSType_Value, kBackgroundOriginKTable)
 CSS_PROP_SHORTHAND(background-position, background_position, BackgroundPosition)

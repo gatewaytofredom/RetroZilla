@@ -154,7 +154,9 @@ nsCSSColor::nsCSSColor(const nsCSSColor& aCopy)
     mBackPositionY(aCopy.mBackPositionY),
     mBackClip(aCopy.mBackClip),
     mBackOrigin(aCopy.mBackOrigin),
-    mBackInlinePolicy(aCopy.mBackInlinePolicy)
+    mBackInlinePolicy(aCopy.mBackInlinePolicy),
+    /* RetroZilla (card 036) */
+    mBackSize(aCopy.mBackSize)
 
 {
   MOZ_COUNT_CTOR(nsCSSColor);
@@ -518,7 +520,9 @@ nsCSSDisplay::nsCSSDisplay(const nsCSSDisplay& aCopy)
     mBreakAfter(aCopy.mBreakAfter),
     // RetroZilla (card 035)
     mTransform(aCopy.mTransform),
-    mTransformOrigin(aCopy.mTransformOrigin)
+    mTransformOrigin(aCopy.mTransformOrigin),
+    /* RetroZilla (card 036) */
+    mObjectFit(aCopy.mObjectFit)
     // end temp
 {
   MOZ_COUNT_CTOR(nsCSSDisplay);

@@ -1114,7 +1114,10 @@ nsStyleBackground::nsStyleBackground(const nsStyleBackground& aSource)
     mBackgroundXPosition(aSource.mBackgroundXPosition),
     mBackgroundYPosition(aSource.mBackgroundYPosition),
     mBackgroundColor(aSource.mBackgroundColor),
-    mBackgroundImage(aSource.mBackgroundImage)
+    mBackgroundImage(aSource.mBackgroundImage),
+    /* RetroZilla (card 036) */
+    mBackGradient(aSource.mBackGradient),
+    mBackSize(aSource.mBackSize)
 {
 }
 
@@ -1140,6 +1143,8 @@ nsChangeHint nsStyleBackground::CalcDifference(const nsStyleBackground& aOther) 
       (mBackgroundInlinePolicy == aOther.mBackgroundInlinePolicy) &&
       (mBackgroundOrigin == aOther.mBackgroundOrigin) &&
       EqualImages(mBackgroundImage, aOther.mBackgroundImage) &&
+      (mBackGradient == aOther.mBackGradient) &&
+      (mBackSize == aOther.mBackSize) &&
       ((!(mBackgroundFlags & NS_STYLE_BG_X_POSITION_PERCENT) ||
        (mBackgroundXPosition.mFloat == aOther.mBackgroundXPosition.mFloat)) &&
        (!(mBackgroundFlags & NS_STYLE_BG_X_POSITION_LENGTH) ||
@@ -1206,6 +1211,8 @@ nsStyleDisplay::nsStyleDisplay(const nsStyleDisplay& aSource)
   /* RetroZilla (card 035) */
   mTransform = aSource.mTransform;
   mTransformOrigin = aSource.mTransformOrigin;
+  /* RetroZilla (card 036) */
+  mObjectFit = aSource.mObjectFit;
 }
 
 nsChangeHint nsStyleDisplay::CalcDifference(const nsStyleDisplay& aOther) const
@@ -1239,9 +1246,10 @@ nsChangeHint nsStyleDisplay::CalcDifference(const nsStyleDisplay& aOther) const
       || mOpacity != aOther.mOpacity)
     NS_UpdateHint(hint, nsChangeHint_SyncFrameView);
 
-  /* RetroZilla (card 035): transform changes only need a repaint */
+  /* RetroZilla (card 035/036): transform/object-fit changes only need a repaint */
   if (!(mTransform == aOther.mTransform)
-      || !(mTransformOrigin == aOther.mTransformOrigin))
+      || !(mTransformOrigin == aOther.mTransformOrigin)
+      || !(mObjectFit == aOther.mObjectFit))
     NS_UpdateHint(hint, nsChangeHint_RepaintFrame);
 
   return hint;
