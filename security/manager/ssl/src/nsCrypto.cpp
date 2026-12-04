@@ -50,6 +50,7 @@
 #include "prprf.h"
 #include "prmem.h"
 #include "nsDOMCID.h"
+#include "nsDOMError.h"
 #include "nsIDOMWindow.h"
 #include "nsIDOMClassInfo.h"
 #include "nsIDOMDocument.h"
@@ -2065,6 +2066,67 @@ NS_IMETHODIMP
 nsCrypto::Random(PRInt32 aNumBytes, nsAString& aReturn)
 {
   return NS_ERROR_NOT_IMPLEMENTED;
+}
+
+/* RetroZilla (card 063): window.crypto.getRandomValues(arrayLike).
+   Fills the given array-like JS object in place with bytes from the NSS
+   CSPRNG (PK11_GenerateRandom, works on Win95/NT4) and returns the object.
+   Rejects non-object arguments and buffers larger than 65536 bytes. */
+NS_IMETHODIMP
+nsCrypto::GetRandomValues(nsISupports* aArray, nsISupports** aRet)
+{
+  if (!aArray || !aRet)
+    return NS_ERROR_INVALID_ARG;
+  *aRet = nsnull;
+
+  nsCOMPtr<nsIXPConnectWrappedNative> wn = do_QueryInterface(aArray);
+  JSObject* obj = nsnull;
+  if (!wn || NS_FAILED(wn->GetJSObject(&obj)) || !obj)
+    return NS_ERROR_DOM_NOT_OBJECT_ERR; /* TypeError: not an object */
+
+  nsCOMPtr<nsIJSContextStack> stack =
+    do_GetService("@mozilla.org/js/xpc/ContextStack;1");
+  JSContext* cx = nsnull;
+  if (stack)
+    stack->Peek(&cx); /* we are called from script, so a context is current */
+  if (!cx)
+    return NS_ERROR_FAILURE;
+
+  JS_BeginRequest(cx);
+  jsval lenval;
+  PRInt32 len = 0;
+  PRUint8* buf = nsnull;
+  nsresult rv = NS_OK;
+  if (!JS_GetProperty(cx, obj, "length", &lenval) ||
+      !JSVAL_IS_NUMBER(lenval)) {
+    rv = NS_ERROR_DOM_NOT_OBJECT_ERR; /* TypeError: not an array-like object */
+  } else {
+    len = JSVAL_TO_INT(lenval);
+    if (len < 0 || len > 65536) {
+      rv = NS_ERROR_DOM_QUOTA_REACHED; /* QuotaExceededError */
+    } else {
+      buf = new PRUint8[len > 0 ? len : 1];
+      if (!buf) {
+        rv = NS_ERROR_OUT_OF_MEMORY;
+      } else if (len > 0 && PK11_GenerateRandom(buf, len) != SECSuccess) {
+        rv = NS_ERROR_FAILURE;
+      } else {
+        PRInt32 i;
+        for (i = 0; i < len; i++) {
+          jsval v = INT_TO_JSVAL((PRInt32)buf[i]);
+          if (!JS_SetElement(cx, obj, i, &v)) {
+            rv = NS_ERROR_FAILURE;
+            break;
+          }
+        }
+      }
+    }
+  }
+  delete [] buf;
+  JS_EndRequest(cx);
+  if (NS_SUCCEEDED(rv))
+    NS_ADDREF(*aRet = aArray);
+  return rv;
 }
 
 static void

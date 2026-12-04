@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla crypto.getRandomValues Test</title>
+	<script type="text/javascript">
+	function assert(cond, msg) {
+		var el = document.getElementById("out");
+		var line = document.createElement("div");
+		line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+		if (!cond) {
+			line.style.color = "red";
+			el.appendChild(line);
+			throw new Error("Assertion failed: " + msg);
+		}
+		el.appendChild(line);
+	}
+	function runTests() {
+		assert(typeof window.crypto === "object" && window.crypto !== null, "window.crypto exists");
+		assert(typeof window.crypto.getRandomValues === "function", "crypto.getRandomValues is a function");
+		var a = new Array(32);
+		var r = window.crypto.getRandomValues(a);
+		assert(r === a, "getRandomValues returns the same array");
+		assert(a.length === 32, "array length preserved");
+		var ok = true;
+		for (var i = 0; i < 32; i++) {
+			if (typeof a[i] !== "number" || a[i] < 0 || a[i] > 255 || (a[i] % 1) !== 0) ok = false;
+		}
+		assert(ok, "all 32 bytes are integers in [0,255]");
+		/* two calls should (overwhelmingly likely) differ */
+		var b = new Array(32);
+		window.crypto.getRandomValues(b);
+		var same = true;
+		for (var j = 0; j < 32; j++) if (a[j] !== b[j]) same = false;
+		assert(!same, "two 32-byte buffers differ (CSPRNG, not constant)");
+		/* oversized buffer must throw */
+		var threw = false;
+		try { window.crypto.getRandomValues(new Array(70000)); } catch (e) { threw = true; }
+		assert(threw, "getRandomValues(70000) throws (quota)");
+		/* non-array-like must throw */
+		threw = false;
+		try { window.crypto.getRandomValues({}); } catch (e) { threw = true; }
+		assert(threw, "getRandomValues({}) throws (type)");
+	}
+	</script>
+</head>
+<body onload="runTests()">
+	<h1>crypto.getRandomValues Test (card 063)</h1>
+	<div id="out"></div>
+</body>
+</html>
