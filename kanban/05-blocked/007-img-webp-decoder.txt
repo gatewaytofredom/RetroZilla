@@ -2,7 +2,7 @@ ID: 007
 TITLE: Add WebP image decoder to modules/libpr0n
 PRIORITY: P2
 AREA: modules/libpr0n
-STATUS: backlog
+STATUS: blocked
 CLAIMED_BY: none
 DEPENDS_ON: 001
 BASE: master
@@ -32,5 +32,5 @@ ACCEPTANCE CRITERIA:
 - [ ] Sniffing handles `RIFF....WEBP` magic bytes even when server sends generic MIME type
 - [ ] Compiles cleanly on Linux GCC 13 and passes VC6 portability audit
 
-NOTES:
+NOTES: BLOCKED: Requires vendoring a C89-compatible WebP decoder (libwebp subset) into modules/libpr0n/decoders/webp/ plus RIFF/WEBP magic-byte sniffing in imgLoader.cpp. This is a multi-thousand-line vendoring task best done as a dedicated card with the full libwebp source. Next step: vendor libwebp 0.x C sources, guard SIMD for VC6, register decoder in nsImageModule.cpp.
 - File-disjoint from `js/src/`, `layout/style/`, and `parser/htmlparser/`.

@@ -2,8 +2,8 @@ ID: 008
 TITLE: Implement document.querySelector and querySelectorAll basics
 PRIORITY: P2
 AREA: content/base
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: blocked
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 001
 BASE: master
 BRANCH: feat/dom-queryselector
@@ -33,5 +33,5 @@ ACCEPTANCE CRITERIA:
 - [ ] Invalid selectors throw `DOMException(SYNTAX_ERR)`
 - [ ] Compiles cleanly on Linux GCC 13 and passes VC6 portability audit
 
-NOTES:
+NOTES: BLOCKED: Requires new nsIDOMNodeSelector.idl interface, XPCOM implementation in nsDocument.cpp/nsGenericElement.cpp, integration with nsCSSSelector parser/matcher from layout/style/, and xpidl build wiring. Too large for a single incremental card. Next step: create IDL, implement via existing nsCSSSelectorList matching against content nodes, add to XPIDL build and interface maps.
 - Can run in parallel with `js/src/` and `modules/libpr0n/` cards.
