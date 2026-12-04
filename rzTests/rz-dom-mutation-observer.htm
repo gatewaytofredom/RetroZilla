@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla MutationObserver Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+		#mo-target { border: 1px solid black; padding: 4px; min-height: 20px; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla MutationObserver Test Page</h1>
+	<div id="mo-target"></div>
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			check('MutationObserver exists', typeof MutationObserver == 'function');
+			var target = document.getElementById('mo-target');
+			var got = [];
+			var mo = new MutationObserver(function(records, obs) {
+				for (var i = 0; i < records.length; i++) got.push(records[i]);
+			});
+			mo.observe(target, { childList: true, attributes: true, attributeOldValue: true, characterData: true, subtree: true });
+			var kid = document.createElement('span');
+			kid.appendChild(document.createTextNode('hi'));
+			target.appendChild(kid);
+			target.setAttribute('data-x', '1');
+			target.setAttribute('data-x', '2');
+			kid.firstChild.nodeValue = 'changed';
+			/* takeRecords flushes synchronously */
+			var recs = mo.takeRecords();
+			check('takeRecords flushes queued records', recs.length >= 3);
+			check('childList record', recs.length > 0 && recs[0].type == 'childList' && recs[0].addedNodes.length == 1);
+			check('attributes record with oldValue', recs.length > 1 && recs[1].type == 'attributes' && recs[1].attributeName == 'data-x' && recs[1].oldValue == '1');
+			/* batched async delivery */
+			target.appendChild(document.createElement('b'));
+			setTimeout(function() {
+				check('batched delivery via callback', got.length >= 1 && got[0].type == 'childList');
+				mo.disconnect();
+				target.appendChild(document.createElement('i'));
+				setTimeout(function() {
+					check('disconnect stops notifications', got.length < 2 || got[got.length-1].addedNodes[0].tagName != 'I');
+					var summary = document.createElement('div');
+					summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+					document.getElementById('results').appendChild(summary);
+				}, 50);
+			}, 50);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+	</script>
+</body>
+</html>

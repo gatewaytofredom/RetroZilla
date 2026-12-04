@@ -5399,6 +5399,8 @@ PRBool RZInstallDOMShims(JSContext* aCx, JSObject* aGlobal);
 /* RetroZilla (card 053): defined in nsDOMBlob.cpp / nsDOMFormData.cpp */
 PRBool RZInstallBlobShims(JSContext* aCx, JSObject* aGlobal);
 PRBool RZInstallFormDataShim(JSContext* aCx, JSObject* aGlobal);
+/* RetroZilla (card 054): defined in nsDOMMutationObserver.cpp */
+PRBool RZInstallMutationObserverShim(JSContext* aCx, JSObject* aGlobal);
 
 /* RetroZilla (card 050): compare a JSString with an ASCII literal. */
 static PRBool RZStringEqualsAscii(JSString* aStr, const char* aAscii)
@@ -5465,6 +5467,14 @@ nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
       RZStringEqualsAscii(str, "AbortController") ||
       RZStringEqualsAscii(str, "AbortSignal")) {
     if (RZInstallBlobShims(cx, obj)) {
+      *did_resolve = PR_TRUE;
+    }
+    return NS_OK;
+  }
+
+  /* RetroZilla (card 054): MutationObserver constructor. */
+  if (RZStringEqualsAscii(str, "MutationObserver")) {
+    if (RZInstallMutationObserverShim(cx, obj)) {
       *did_resolve = PR_TRUE;
     }
     return NS_OK;
