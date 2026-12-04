@@ -291,6 +291,10 @@ static const PRUnichar sHTMLTagUnicodeName_summary[] =
   {'s', 'u', 'm', 'm', 'a', 'r', 'y', '\0'};
 static const PRUnichar sHTMLTagUnicodeName_time[] =
   {'t', 'i', 'm', 'e', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_picture[] =
+  {'p', 'i', 'c', 't', 'u', 'r', 'e', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_source[] =
+  {'s', 'o', 'u', 'r', 'c', 'e', '\0'};
 
 // static array of unicode tag names
 #define HTML_TAG(_tag, _classname) sHTMLTagUnicodeName_##_tag,
