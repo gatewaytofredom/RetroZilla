@@ -6069,6 +6069,68 @@ interrupt:
             PUSH(cond ? rval : lval);
           END_CASE(JSOP_LANDVAL)
 
+          /* RetroZilla (card 040): spread into array/object literal target. */
+          BEGIN_CASE(JSOP_SPREADINIT)
+            rval = POP();
+            lval = FETCH_OPND(-1);
+            if (!js_SpreadIntoArray(cx, JSVAL_TO_OBJECT(lval), rval)) {
+                ok = JS_FALSE;
+                goto out;
+            }
+          END_CASE(JSOP_SPREADINIT)
+
+          BEGIN_CASE(JSOP_SPREADPROP)
+            rval = POP();
+            lval = FETCH_OPND(-1);
+            if (!js_SpreadIntoObject(cx, JSVAL_TO_OBJECT(lval), rval)) {
+                ok = JS_FALSE;
+                goto out;
+            }
+          END_CASE(JSOP_SPREADPROP)
+
+          /* RetroZilla (card 040): append one value to NEWINIT array. */
+          BEGIN_CASE(JSOP_APPENDINIT)
+            rval = POP();
+            lval = FETCH_OPND(-1);
+            {
+                jsuint alen;
+                if (!js_GetLengthProperty(cx, JSVAL_TO_OBJECT(lval), &alen)) {
+                    ok = JS_FALSE;
+                    goto out;
+                }
+                if (!OBJ_SET_PROPERTY(cx, JSVAL_TO_OBJECT(lval),
+                                      INT_TO_JSID((jsint)alen), &rval)) {
+                    ok = JS_FALSE;
+                    goto out;
+                }
+            }
+          END_CASE(JSOP_APPENDINIT)
+
+          /* RetroZilla (card 040): build array of args from slot to argc. */
+          BEGIN_CASE(JSOP_RESTARGS)
+            {
+                jsuint rslot, i, n;
+                JSObject *arrobj;
+                jsval rv;
+                rslot = GET_UINT16(pc);
+                n = (fp->argc > rslot) ? fp->argc - rslot : 0;
+                arrobj = JS_NewArrayObject(cx, (jsint)n, NULL);
+                if (!arrobj) {
+                    ok = JS_FALSE;
+                    goto out;
+                }
+                rv = OBJECT_TO_JSVAL(arrobj);
+                for (i = 0; i < n; i++) {
+                    if (!OBJ_SET_PROPERTY(cx, arrobj, INT_TO_JSID((jsint)i),
+                                          &fp->argv[rslot + i])) {
+                        ok = JS_FALSE;
+                        goto out;
+                    }
+                }
+                PUSH(rv);
+            }
+          END_CASE(JSOP_RESTARGS)
+
 #ifdef JS_THREADED_INTERP
           L_JSOP_BACKPATCH:
           L_JSOP_BACKPATCH_POP:

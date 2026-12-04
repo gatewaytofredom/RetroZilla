@@ -142,6 +142,9 @@ typedef enum JSTokenType {
     /* RetroZilla (card 048): optional chaining and nullish coalescing */
     TOK_OPTCHAIN,                       /* optional chaining operator (?.) */
     TOK_NULLISH,                        /* nullish coalescing operator (??) */
+    TOK_TRIPLEDOT,                      /* spread/rest operator (...) */
+    TOK_SPREAD,                         /* synthetic node: spread element */
+    TOK_RESTARG,                        /* synthetic node: rest-param array */
     TOK_LIMIT                           /* domain size */
 } JSTokenType;
 

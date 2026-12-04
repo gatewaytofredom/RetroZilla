@@ -1555,11 +1555,16 @@ retry:
         break;
 
       case '.':
+        if (MatchChar(ts, c)) {
+            if (MatchChar(ts, c))
+                tt = TOK_TRIPLEDOT;      /* RetroZilla (card 040): ... */
+            else
 #if JS_HAS_XML_SUPPORT
-        if (MatchChar(ts, c))
-            tt = TOK_DBLDOT;
-        else
+                tt = TOK_DBLDOT;
+#else
+                tt = TOK_ERROR;
 #endif
+        } else
             tt = TOK_DOT;
         break;
 

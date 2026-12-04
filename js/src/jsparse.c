@@ -1327,6 +1327,49 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
               }
 #endif /* JS_HAS_DESTRUCTURING */
 
+              case TOK_TRIPLEDOT:
+                {
+                    /* RetroZilla (card 040): rest parameter ...rest */
+                    JSAtom *paramAtom;
+                    jsint paramSlot;
+                    JSParseNode *lhs, *rest, *item2;
+                    if (!js_MatchToken(cx, ts, TOK_NAME)) {
+                        js_ReportCompileErrorNumber(cx, ts,
+                                                    JSREPORT_TS | JSREPORT_ERROR,
+                                                    JSMSG_MISSING_FORMAL);
+                        return NULL;
+                    }
+                    paramAtom = CURRENT_TOKEN(ts).t_atom;
+                    paramSlot = (jsint) fun->nargs;
+                    if (!data.binder(cx, &data, paramAtom, tc))
+                        return NULL;
+                    /* synthesize: rest = <RESTARGS slot> */
+                    lhs = NewParseNode(cx, ts, PN_NAME, tc);
+                    rest = NewParseNode(cx, ts, PN_NULLARY, tc);
+                    if (!lhs || !rest)
+                        return NULL;
+                    lhs->pn_type = TOK_NAME;
+                    lhs->pn_op = JSOP_SETARG;
+                    lhs->pn_atom = paramAtom;
+                    lhs->pn_slot = paramSlot;
+                    lhs->pn_expr = NULL;
+                    rest->pn_type = TOK_RESTARG;
+                    rest->pn_op = JSOP_RESTARGS;
+                    rest->pn_slot = paramSlot;
+                    item2 = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rest, tc);
+                    if (!item2)
+                        return NULL;
+                    if (!list) {
+                        list = NewParseNode(cx, ts, PN_LIST, tc);
+                        if (!list)
+                            return NULL;
+                        list->pn_type = TOK_COMMA;
+                        PN_INIT_LIST(list);
+                    }
+                    PN_APPEND(list, item2);
+                }
+                break;
+
               case TOK_NAME:
                 {
                     JSAtom *paramAtom = CURRENT_TOKEN(ts).t_atom;
@@ -2299,6 +2342,22 @@ CheckDestructuring(JSContext *cx, BindData *data,
         rhs = NULL;
 
         while (lhs) {
+            /* RetroZilla (card 040): object rest in a pattern binds the name;
+               the rest object itself is not captured (emitter skips it). */
+            if (lhs->pn_type == TOK_SPREAD) {
+                pn = lhs->pn_kid;
+                if (data) {
+                    if (pn->pn_type != TOK_NAME)
+                        goto no_var_name;
+                    ok = BindDestructuringVar(cx, data, pn, tc);
+                } else {
+                    ok = BindDestructuringLHS(cx, pn, tc);
+                }
+                if (!ok)
+                    goto out;
+                lhs = lhs->pn_next;
+                continue;
+            }
             JS_ASSERT(lhs->pn_type == TOK_COLON);
             pn = lhs->pn_right;
             /* RetroZilla (card 039): unwrap a default-value wrapper. */
@@ -4380,7 +4439,26 @@ ArgumentList(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     ts->flags &= ~TSF_OPERAND;
     if (!matched) {
         do {
-            JSParseNode *argNode = AssignExpr(cx, ts, tc);
+            JSParseNode *argNode;
+            ts->flags |= TSF_OPERAND;
+            if (js_PeekToken(cx, ts) == TOK_TRIPLEDOT) {
+                /* RetroZilla (card 040): call spread argument f(...x) */
+                JSParseNode *elt;
+                ts->flags &= ~TSF_OPERAND;
+                js_GetToken(cx, ts);    /* consume ... */
+                elt = AssignExpr(cx, ts, tc);
+                if (!elt)
+                    return JS_FALSE;
+                argNode = NewParseNode(cx, ts, PN_UNARY, tc);
+                if (!argNode)
+                    return JS_FALSE;
+                argNode->pn_type = TOK_SPREAD;
+                argNode->pn_op = JSOP_NOP;
+                argNode->pn_kid = elt;
+            } else {
+                ts->flags &= ~TSF_OPERAND;
+                argNode = AssignExpr(cx, ts, tc);
+            }
             if (!argNode)
                 return JS_FALSE;
 #if JS_HAS_GENERATORS
@@ -4650,6 +4728,83 @@ MemberExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                 return NULL;
             }
             pn2->pn_pos.end = CURRENT_TOKEN(ts).pos.end;
+
+            /* RetroZilla (card 040): call spread — rewrite f(a, ...b) as
+               f.apply(thisArg, [a, ...b]) so the args array is built by the
+               array-literal spread machinery. */
+            {
+                JSParseNode *a, *callee;
+                JSBool hasSpread = JS_FALSE;
+                for (a = pn2->pn_head->pn_next; a; a = a->pn_next) {
+                    if (a->pn_type == TOK_SPREAD)
+                        hasSpread = JS_TRUE;
+                }
+                if (hasSpread) {
+                    JSParseNode *dot, *argsArr, *thisArg, *nullNode;
+                    callee = pn2->pn_head;
+                    dot = NewParseNode(cx, ts, PN_NAME, tc);
+                    argsArr = NewParseNode(cx, ts, PN_LIST, tc);
+                    if (!dot || !argsArr)
+                        return NULL;
+                    dot->pn_type = TOK_DOT;
+                    dot->pn_op = JSOP_GETPROP;
+                    dot->pn_atom = js_Atomize(cx, "apply", 5, 0);
+                    dot->pn_expr = callee;
+                    dot->pn_slot = -1;
+                    dot->pn_attrs = 0;
+                    if (!dot->pn_atom)
+                        return NULL;
+                    /* this: object of a method call, else null.  Copy simple
+                       name objects so the node is not shared (double recycle). */
+                    if ((callee->pn_type == TOK_DOT || callee->pn_type == TOK_LB) &&
+                        ((callee->pn_type == TOK_DOT ? callee->pn_expr : callee->pn_left)
+                         ->pn_type == TOK_NAME)) {
+                        JSParseNode *objExpr = (callee->pn_type == TOK_DOT)
+                                  ? callee->pn_expr : callee->pn_left;
+                        thisArg = NewParseNode(cx, ts, PN_NAME, tc);
+                        if (!thisArg)
+                            return NULL;
+                        thisArg->pn_type = TOK_NAME;
+                        thisArg->pn_op = JSOP_NAME;
+                        thisArg->pn_atom = objExpr->pn_atom;
+                        thisArg->pn_slot = -1;
+                        thisArg->pn_expr = NULL;
+                    } else if (callee->pn_type == TOK_DOT || callee->pn_type == TOK_LB) {
+                        thisArg = (callee->pn_type == TOK_DOT)
+                                  ? callee->pn_expr : callee->pn_left;
+                    } else {
+                        nullNode = NewParseNode(cx, ts, PN_NULLARY, tc);
+                        if (!nullNode)
+                            return NULL;
+                        nullNode->pn_type = TOK_PRIMARY;
+                        nullNode->pn_op = JSOP_NULL;
+                        thisArg = nullNode;
+                    }
+                    /* move the original args (after the callee) into an array */
+                    argsArr->pn_type = TOK_RB;
+                    argsArr->pn_arity = PN_LIST;
+                    if (pn2->pn_head->pn_next) {
+                        argsArr->pn_head = pn2->pn_head->pn_next;
+                        argsArr->pn_tail = pn2->pn_tail;
+                        argsArr->pn_count = pn2->pn_count - 1;
+                        pn2->pn_head->pn_next = NULL;
+                    } else {
+                        PN_INIT_LIST(argsArr);
+                    }
+                    for (a = argsArr->pn_head; a; a = a->pn_next)
+                        a->pn_next = a->pn_next; /* keep chain */
+                    /* terminate the moved chain at the old end */
+                    if (argsArr->pn_head) {
+                        JSParseNode *last = argsArr->pn_head;
+                        while (last->pn_next)
+                            last = last->pn_next;
+                        last->pn_next = NULL;
+                    }
+                    PN_INIT_LIST_1(pn2, dot);
+                    PN_APPEND(pn2, thisArg);
+                    PN_APPEND(pn2, argsArr);
+                }
+            }
         } else {
             js_UngetToken(ts);
             return pn;
@@ -5446,6 +5601,19 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                     /* So CURRENT_TOKEN gets TOK_COMMA and not TOK_LB. */
                     js_MatchToken(cx, ts, TOK_COMMA);
                     pn2 = NewParseNode(cx, ts, PN_NULLARY, tc);
+                } else if (tt == TOK_TRIPLEDOT) {
+                    /* RetroZilla (card 040): array spread element [...x] */
+                    JSParseNode *elt;
+                    js_MatchToken(cx, ts, TOK_TRIPLEDOT);
+                    elt = AssignExpr(cx, ts, tc);
+                    if (!elt)
+                        return NULL;
+                    pn2 = NewParseNode(cx, ts, PN_UNARY, tc);
+                    if (!pn2)
+                        return NULL;
+                    pn2->pn_type = TOK_SPREAD;
+                    pn2->pn_op = JSOP_NOP;
+                    pn2->pn_kid = elt;
                 } else {
                     pn2 = AssignExpr(cx, ts, tc);
                 }
@@ -5693,6 +5861,31 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             tt = js_GetToken(cx, ts);
             ts->flags &= ~TSF_KEYWORD_IS_NAME;
             keyWasName = (tt == TOK_NAME);
+            if (tt == TOK_TRIPLEDOT) {
+                /* RetroZilla (card 040): object spread {...x} */
+                JSParseNode *elt, *spr;
+                elt = AssignExpr(cx, ts, tc);
+                if (!elt)
+                    return NULL;
+                spr = NewParseNode(cx, ts, PN_UNARY, tc);
+                if (!spr)
+                    return NULL;
+                spr->pn_type = TOK_SPREAD;
+                spr->pn_op = JSOP_NOP;
+                spr->pn_kid = elt;
+                PN_APPEND(pn, spr);
+                tt = js_GetToken(cx, ts);
+                if (tt == TOK_RC)
+                    goto end_obj_init;
+                if (tt != TOK_COMMA) {
+                    js_ReportCompileErrorNumber(cx, ts,
+                                                JSREPORT_TS | JSREPORT_ERROR,
+                                                JSMSG_CURLY_AFTER_LIST);
+                    return NULL;
+                }
+                afterComma = JS_TRUE;
+                continue;
+            }
             switch (tt) {
               case TOK_NUMBER:
                 pn3 = NewParseNode(cx, ts, PN_NULLARY, tc);

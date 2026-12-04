@@ -2,11 +2,11 @@ ID: 040
 TITLE: Implement ES6/ES2018 rest parameters and spread syntax
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 039
 BASE: nightly
-BRANCH: none
+BRANCH: feat/040-rest-spread
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
