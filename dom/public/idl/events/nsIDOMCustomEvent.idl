@@ -53,4 +53,10 @@ interface nsIDOMCustomEvent : nsIDOMEvent
   void               setCurrentTarget(in nsIDOMNode target);
   void               setEventPhase(in unsigned short phase);
 
+  /* RetroZilla (card 051): CustomEvent detail and init */
+  readonly attribute nsISupports detail;
+  void               initCustomEvent(in DOMString type,
+                                     in boolean bubbles,
+                                     in boolean cancelable,
+                                     in nsISupports detail);
 };

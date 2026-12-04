@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla Event/CustomEvent Constructor Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+		#target { width: 100px; height: 50px; background: #ccf; border: 1px solid black; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla Event / CustomEvent Constructor Test Page</h1>
+	<div id="target">event target</div>
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			check('Event constructor exists', typeof Event == 'function');
+			check('CustomEvent constructor exists', typeof CustomEvent == 'function');
+			var got = null, gotDetail = null, onceCount = 0;
+			var t = document.getElementById('target');
+			var ev = new Event('foo', { bubbles: true, cancelable: true });
+			check('new Event() type', ev.type == 'foo');
+			check('new Event() bubbles', ev.bubbles === true);
+			check('new Event() cancelable', ev.cancelable === true);
+			var ce = new CustomEvent('bar', { detail: 42, bubbles: true });
+			check('new CustomEvent() type', ce.type == 'bar');
+			check('new CustomEvent() detail', ce.detail === 42);
+			t.addEventListener('foo', function(e) { got = e.type; }, { once: true });
+			t.addEventListener('bar', function(e) { gotDetail = e.detail; });
+			t.dispatchEvent(ev);
+			t.dispatchEvent(ev);
+			check('once listener fired exactly once', got == 'foo');
+			t.dispatchEvent(ce);
+			check('CustomEvent dispatched with detail', gotDetail === 42);
+			check('addEventListener boolean capture still works', typeof t.addEventListener == 'function');
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>

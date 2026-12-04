@@ -1316,3 +1316,142 @@ nsresult NS_NewDOMEvent(nsIDOMEvent** aInstancePtrResult,
 
   return CallQueryInterface(it, aInstancePtrResult);
 }
+
+/* RetroZilla (card 051): nsDOMCustomEvent and the Event / CustomEvent
+   window constructors plus the addEventListener options wrapper. */
+
+nsDOMCustomEvent::nsDOMCustomEvent(nsPresContext* aPresContext, nsEvent* aEvent)
+  : nsDOMEvent(aPresContext, aEvent)
+{
+}
+
+nsDOMCustomEvent::~nsDOMCustomEvent()
+{
+}
+
+NS_IMETHODIMP
+nsDOMCustomEvent::QueryInterface(const nsIID& aIID, void** aInstancePtr)
+{
+  if (aIID.Equals(NS_GET_IID(nsIDOMCustomEvent))) {
+    *aInstancePtr = NS_STATIC_CAST(nsIDOMCustomEvent*, this);
+    NS_ADDREF_THIS();
+    return NS_OK;
+  }
+  return nsDOMEvent::QueryInterface(aIID, aInstancePtr);
+}
+
+NS_IMETHODIMP_(nsrefcnt)
+nsDOMCustomEvent::AddRef()
+{
+  return nsDOMEvent::AddRef();
+}
+
+NS_IMETHODIMP_(nsrefcnt)
+nsDOMCustomEvent::Release()
+{
+  return nsDOMEvent::Release();
+}
+
+NS_IMETHODIMP
+nsDOMCustomEvent::GetDetail(nsISupports** aDetail)
+{
+  NS_ENSURE_ARG_POINTER(aDetail);
+  *aDetail = mDetail;
+  NS_IF_ADDREF(*aDetail);
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsDOMCustomEvent::InitCustomEvent(const nsAString& aType, PRBool aBubbles,
+                                  PRBool aCancelable, nsISupports* aDetail)
+{
+  mDetail = aDetail;
+  return nsDOMEvent::InitEvent(aType, aBubbles, aCancelable);
+}
+
+NS_IMETHODIMP
+nsDOMCustomEvent::SetCurrentTarget(nsIDOMNode* aTarget)
+{
+  nsCOMPtr<nsIDOMEventTarget> target = do_QueryInterface(aTarget);
+  return nsDOMEvent::SetCurrentTarget(target);
+}
+
+NS_IMETHODIMP
+nsDOMCustomEvent::SetEventPhase(PRUint16 aPhase)
+{
+  /* nsDOMEvent derives the phase from the native event; nothing to set */
+  return NS_OK;
+}
+
+nsresult
+nsDOMCustomEvent::Create(nsIDOMCustomEvent** aResult)
+{
+  NS_ENSURE_ARG_POINTER(aResult);
+  nsDOMCustomEvent* it = new nsDOMCustomEvent(nsnull, nsnull);
+  if (!it) {
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
+  return it->QueryInterface(NS_GET_IID(nsIDOMCustomEvent), (void**)aResult);
+}
+
+/* JS snippet evaluated on the window global to install the constructors.
+   Event/CustomEvent build a real nsIDOMEvent via document.createEvent and
+   return it from the constructor (a returned object overrides |this|);
+   CustomEvent additionally carries a |detail| expando.  addEventListener
+   is wrapped to accept an options object ({capture, once, passive}). */
+static const char kRZEventBuiltinsJS[] =
+  "(function(){"
+  "  var w = window;"
+  "  if (!w || w.__rzEventsInstalled) return;"
+  "  w.__rzEventsInstalled = true;"
+  "  var doc = w.document;"
+  "  if (!doc || !doc.createEvent) return;"
+  "  function RZEvent(type, opts){"
+  "    var e = doc.createEvent('Events');"
+  "    var b = false, c = false;"
+  "    if (opts) { b = !!opts.bubbles; c = !!opts.cancelable; }"
+  "    e.initEvent(String(type), b, c);"
+  "    return e;"
+  "  }"
+  "  function RZCustomEvent(type, opts){"
+  "    var e = doc.createEvent('Events');"
+  "    var b = false, c = false, d = null;"
+  "    if (opts) { b = !!opts.bubbles; c = !!opts.cancelable; d = opts.detail; }"
+  "    e.initEvent(String(type), b, c);"
+  "    try { e.detail = d; } catch (ex) {}"
+  "    return e;"
+  "  }"
+  "  w.Event = RZEvent;"
+  "  w.CustomEvent = RZCustomEvent;"
+  "  if (w.addEventListener && !w.__rzAddEL){"
+  "    w.__rzAddEL = w.addEventListener;"
+  "    w.__rzRemoveEL = w.removeEventListener;"
+  "    w.addEventListener = function(type, fn, opts){"
+  "      var capture = false, once = false;"
+  "      if (typeof opts === 'boolean') { capture = opts; }"
+  "      else if (opts) { capture = !!opts.capture; once = !!opts.once; }"
+  "      if (once && fn){"
+  "        var self = this;"
+  "        var wrapped = function(ev){"
+  "          w.__rzRemoveEL.call(self, type, wrapped, capture);"
+  "          return fn.call(self, ev);"
+  "        };"
+  "        return w.__rzAddEL.call(this, type, wrapped, capture);"
+  "      }"
+  "      return w.__rzAddEL.call(this, type, fn, capture);"
+  "    };"
+  "  }"
+  "})();";
+
+PRBool
+nsDOMCustomEvent::InstallEventConstructors(JSContext* aCx, JSObject* aGlobal)
+{
+  if (!aCx || !aGlobal) {
+    return PR_FALSE;
+  }
+  jsval rval;
+  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZEventBuiltinsJS,
+                                sizeof(kRZEventBuiltinsJS) - 1,
+                                "rz-dom-events", 0, &rval);
+  return ok ? PR_TRUE : PR_FALSE;
+}

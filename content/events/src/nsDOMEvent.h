@@ -40,6 +40,7 @@
 
 #include "nsIDOMEvent.h"
 #include "nsIDOMNSEvent.h"
+#include "jsapi.h"
 #include "nsISupports.h"
 #include "nsIPrivateDOMEvent.h"
 #include "nsCOMPtr.h"
@@ -187,5 +188,30 @@ protected:
 
 #define NS_FORWARD_TO_NSDOMEVENT \
   NS_FORWARD_NSIDOMEVENT(nsDOMEvent::)
+
+/* RetroZilla (card 051): nsIDOMCustomEvent implementation with detail. */
+#include "nsIDOMCustomEvent.h"
+
+class nsDOMCustomEvent : public nsDOMEvent,
+                         public nsIDOMCustomEvent
+{
+public:
+  nsDOMCustomEvent(nsPresContext* aPresContext, nsEvent* aEvent);
+  virtual ~nsDOMCustomEvent();
+
+  NS_DECL_ISUPPORTS
+  NS_DECL_NSIDOMCUSTOMEVENT
+  /* forward the nsIDOMEvent half of nsIDOMCustomEvent to nsDOMEvent */
+  NS_FORWARD_TO_NSDOMEVENT
+
+  static nsresult Create(nsIDOMCustomEvent** aResult);
+
+  /* RetroZilla (card 051): install the Event / CustomEvent constructors
+     and the addEventListener options wrapper on a window global object. */
+  static PRBool InstallEventConstructors(JSContext* aCx, JSObject* aGlobal);
+
+protected:
+  nsCOMPtr<nsISupports> mDetail;
+};
 
 #endif // nsDOMEvent_h__

@@ -108,6 +108,7 @@
 #include "nsIDOMChromeWindow.h"
 #include "nsIDOMConstructor.h"
 #include "nsDOMURL.h"
+#include "nsDOMEvent.h"
 
 // DOM core includes
 #include "nsDOMError.h"
@@ -5429,6 +5430,17 @@ nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
   if (RZStringEqualsAscii(str, "URL") ||
       RZStringEqualsAscii(str, "URLSearchParams")) {
     if (nsDOMURL::InstallBuiltins(cx, obj)) {
+      *did_resolve = PR_TRUE;
+    }
+    return NS_OK;
+  }
+
+  /* RetroZilla (card 051): Event / CustomEvent constructors and the
+     addEventListener options wrapper. */
+  if (RZStringEqualsAscii(str, "Event") ||
+      RZStringEqualsAscii(str, "CustomEvent") ||
+      RZStringEqualsAscii(str, "addEventListener")) {
+    if (nsDOMCustomEvent::InstallEventConstructors(cx, obj)) {
       *did_resolve = PR_TRUE;
     }
     return NS_OK;
