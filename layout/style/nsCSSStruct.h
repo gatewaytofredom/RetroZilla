@@ -107,6 +107,8 @@ struct nsCSSColor : public nsCSSStruct  {
   nsCSSValue      mBackClip;
   nsCSSValue      mBackOrigin;
   nsCSSValue      mBackInlinePolicy;
+  /* RetroZilla (card 036) */
+  nsCSSValue      mBackSize;
 };
 
 struct nsRuleDataColor : public nsCSSColor {
@@ -290,6 +292,9 @@ struct nsCSSDisplay : public nsCSSStruct  {
   /* RetroZilla (card 035) */
   nsCSSValue mTransform;
   nsCSSValue mTransformOrigin;
+
+  /* RetroZilla (card 036) */
+  nsCSSValue mObjectFit;
 };
 
 struct nsRuleDataDisplay : public nsCSSDisplay {

@@ -35,6 +35,7 @@
  *
  * ***** END LICENSE BLOCK ***** */
 #include "nsHTMLParts.h"
+#include "nsCSSKeywords.h"
 #include "nsCOMPtr.h"
 #include "nsImageFrame.h"
 #include "nsIImageLoadingContent.h"
@@ -1353,7 +1354,50 @@ nsImageFrame::Paint(nsPresContext*      aPresContext,
           nsRect inner = GetInnerArea();
           nsRect paintArea(inner);
 
-          nscoord offsetY = 0; 
+          /* RetroZilla (card 036): object-fit (cover/contain/scale-down/none)
+             computes a fitted destination rect inside the content area. */
+          PRBool rzObjectFit = PR_FALSE;
+          const nsStyleDisplay* rzDisp = GetStyleDisplay();
+          if (eCSSUnit_Null != rzDisp->mObjectFit.GetUnit() &&
+              mIntrinsicSize.width > 0 && mIntrinsicSize.height > 0 &&
+              inner.width > 0 && inner.height > 0) {
+            float sx = (float)inner.width / mIntrinsicSize.width;
+            float sy = (float)inner.height / mIntrinsicSize.height;
+            float s = 1.0f;
+            PRBool doFit = PR_TRUE;
+            if (eCSSUnit_String == rzDisp->mObjectFit.GetUnit()) {
+              nsAutoString of;
+              rzDisp->mObjectFit.GetStringValue(of);
+              if (of.EqualsLiteral("cover")) {
+                s = sx > sy ? sx : sy;
+              }
+              else if (of.EqualsLiteral("contain")) {
+                s = sx < sy ? sx : sy;
+              }
+              else if (of.EqualsLiteral("scale-down")) {
+                s = sx < sy ? sx : sy;
+                if (s > 1.0f) s = 1.0f;
+              }
+              else {
+                doFit = PR_FALSE; /* "none": intrinsic size */
+              }
+            }
+            else if (eCSSUnit_Enumerated == rzDisp->mObjectFit.GetUnit()) {
+              if (eCSSKeyword_none == rzDisp->mObjectFit.GetIntValue()) {
+                doFit = PR_FALSE;
+              }
+              /* fill: stretch (default behavior) */
+            }
+            if (doFit && s != 1.0f) {
+              nscoord dw = (nscoord)(mIntrinsicSize.width * s);
+              nscoord dh = (nscoord)(mIntrinsicSize.height * s);
+              paintArea = nsRect(inner.x + (inner.width - dw) / 2,
+                                 inner.y + (inner.height - dh) / 2, dw, dh);
+              rzObjectFit = PR_TRUE;
+            }
+          }
+
+          nscoord offsetY = 0;
 
           // if the image is split account for y-offset
           if (mPrevInFlow) {
@@ -1369,7 +1413,17 @@ nsImageFrame::Paint(nsPresContext*      aPresContext,
                      paintArea.y - inner.y + offsetY,
                      paintArea.width,
                      paintArea.height);
-          
+
+            /* RetroZilla (card 036): object-fit source rect */
+            if (rzObjectFit) {
+              float kx = (float)mIntrinsicSize.width / inner.width;
+              float ky = (float)mIntrinsicSize.height / inner.height;
+              r.x = (nscoord)((paintArea.x - inner.x) * kx);
+              r.y = (nscoord)((paintArea.y - inner.y + offsetY) * ky);
+              r.width = (nscoord)(paintArea.width * kx);
+              r.height = (nscoord)(paintArea.height * ky);
+            }
+
             aRenderingContext.DrawImage(imgCon, r, paintArea);
           } else {
             // The computed size is the total size of all the continuations,
@@ -1394,7 +1448,17 @@ nsImageFrame::Paint(nsPresContext*      aPresContext,
 
             // Transform that to image coords
             trans.TransformCoord(&r.x, &r.y, &r.width, &r.height);
-          
+
+            /* RetroZilla (card 036): object-fit source rect */
+            if (rzObjectFit) {
+              float kx = (float)mIntrinsicSize.width / inner.width;
+              float ky = (float)mIntrinsicSize.height / inner.height;
+              r.x = (nscoord)((paintArea.x - inner.x) * kx);
+              r.y = (nscoord)((paintArea.y - inner.y + offsetY) * ky);
+              r.width = (nscoord)(paintArea.width * kx);
+              r.height = (nscoord)(paintArea.height * ky);
+            }
+
 #ifdef DEBUG_decode
             printf("IF draw src (%d,%d,%d,%d) -> dst (%d,%d,%d,%d)\n",
                    r.x, r.y, r.width, r.height, paintArea.x, paintArea.y,

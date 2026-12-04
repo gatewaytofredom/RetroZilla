@@ -2737,6 +2737,10 @@ nsRuleNode::ComputeDisplayData(nsStyleStruct* aStartStruct,
   if (eCSSUnit_Null != displayData.mTransformOrigin.GetUnit()) {
     display->mTransformOrigin = displayData.mTransformOrigin;
   }
+  /* RetroZilla (card 036): object-fit */
+  if (eCSSUnit_Null != displayData.mObjectFit.GetUnit()) {
+    display->mObjectFit = displayData.mObjectFit;
+  }
   if (eCSSUnit_Number == displayData.mOpacity.GetUnit()) {
     display->mOpacity = displayData.mOpacity.GetFloatValue();
     if (display->mOpacity > 1.0f)
@@ -3251,7 +3255,7 @@ nsRuleNode::ComputeBackgroundData(nsStyleStruct* aStartStruct,
     bg->mBackgroundFlags |= NS_STYLE_BG_COLOR_TRANSPARENT;
   }
 
-  // background-image: url (stored as image), none, inherit
+  // background-image: url (stored as image), none, inherit, or gradient
   if (eCSSUnit_Image == colorData.mBackImage.GetUnit()) {
     bg->mBackgroundImage = colorData.mBackImage.GetImageValue();
     bg->mBackgroundFlags &= ~NS_STYLE_BG_IMAGE_NONE;
@@ -3263,8 +3267,20 @@ nsRuleNode::ComputeBackgroundData(nsStyleStruct* aStartStruct,
   else if (eCSSUnit_Inherit == colorData.mBackImage.GetUnit()) {
     inherited = PR_TRUE;
     bg->mBackgroundImage = parentBG->mBackgroundImage;
+    bg->mBackGradient = parentBG->mBackGradient;
     bg->mBackgroundFlags &= ~NS_STYLE_BG_IMAGE_NONE;
     bg->mBackgroundFlags |= (parentFlags & NS_STYLE_BG_IMAGE_NONE);
+  }
+  /* RetroZilla (card 036): gradient function stored as an Array */
+  else if (eCSSUnit_Array == colorData.mBackImage.GetUnit()) {
+    bg->mBackGradient = colorData.mBackImage;
+    bg->mBackgroundImage = nsnull;
+    bg->mBackgroundFlags &= ~NS_STYLE_BG_IMAGE_NONE;
+  }
+
+  /* RetroZilla (card 036): background-size */
+  if (eCSSUnit_Null != colorData.mBackSize.GetUnit()) {
+    bg->mBackSize = colorData.mBackSize;
   }
 
   // background-repeat: enum, inherit
