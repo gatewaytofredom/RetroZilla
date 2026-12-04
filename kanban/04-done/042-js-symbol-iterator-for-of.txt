@@ -2,7 +2,7 @@ ID: 042
 TITLE: Implement Symbol, iterator protocol, and for..of loops
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
