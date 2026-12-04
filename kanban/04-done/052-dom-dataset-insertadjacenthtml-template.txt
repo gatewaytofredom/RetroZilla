@@ -2,11 +2,11 @@ ID: 052
 TITLE: Implement HTMLElement.dataset, insertAdjacentHTML, and <template>
 PRIORITY: P1
 AREA: content/html
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/052-dataset-insertadjacenthtml-template
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -44,3 +44,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; essential for web components, HTMX, Alpine, and modern server-rendered HTML.
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test/rz-dom-dataset-template rc=124 (alive); run_modern_tests.py 21 PASS / 0 FAIL / 1 SKIP. dataset covers existing data-* attrs via getter/setter pairs; template.content moves children to a fragment on first access (scripts already parsed at that point).
