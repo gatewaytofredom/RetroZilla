@@ -42,6 +42,7 @@
 #include "nsAString.h"
 #include "nsCOMArray.h"
 #include "nsIAtom.h"
+#include "nsVoidArray.h"
 class nsPresContext;
 class nsICSSStyleSheet;
 class nsCSSStyleSheet;
@@ -61,12 +62,20 @@ public:
   nsresult AppendAtom(nsIAtom* aMediumAtom) {
     return mArray.AppendObject(aMediumAtom) ? NS_OK : NS_ERROR_OUT_OF_MEMORY;
   }
+  nsresult AppendExpression(const nsAString& aExpr) {
+    return mExpressions.AppendElement((void*)new nsAutoString(aExpr))
+           ? NS_OK : NS_ERROR_OUT_OF_MEMORY;
+  }
 
   nsresult Clone(nsMediaList** aResult);
 
   PRInt32 Count() { return mArray.Count(); }
   nsIAtom* MediumAt(PRInt32 aIndex) { return mArray[aIndex]; }
-  void Clear() { mArray.Clear(); }
+  void Clear() { mArray.Clear(); mExpressions.Clear(); }
+  PRInt32 ExpressionCount() { return mExpressions.Count(); }
+  nsAString& ExpressionAt(PRInt32 aIndex) {
+    return *NS_STATIC_CAST(nsAutoString*, mExpressions[aIndex]);
+  }
 
 protected:
   ~nsMediaList();
@@ -75,6 +84,7 @@ protected:
   nsresult Append(const nsAString & aOldMedium);
 
   nsCOMArray<nsIAtom> mArray;
+  nsVoidArray mExpressions;
   // not refcounted; sheet will let us know when it goes away
   // mStyleSheet is the sheet that needs to be dirtied when this medialist
   // changes

@@ -2,8 +2,8 @@ ID: 006
 TITLE: Implement basic CSS3 @media queries (min-width, max-width, screen)
 PRIORITY: P1
 AREA: layout/style
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 005
 BASE: master
 BRANCH: feat/css-media-queries
