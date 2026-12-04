@@ -3267,6 +3267,9 @@ EmitDestructuringDecls(JSContext *cx, JSCodeGenerator *cg, JSOp prologOp,
         for (pn2 = pn->pn_head; pn2; pn2 = pn2->pn_next) {
             if (pn2->pn_type == TOK_COMMA)
                 continue;
+            /* RetroZilla (card 039): unwrap a default-value wrapper. */
+            if (pn2->pn_type == TOK_ASSIGN && pn2->pn_op == JSOP_NOP)
+                pn2 = pn2->pn_left;
             emitter = (pn2->pn_type == TOK_NAME)
                       ? EmitDestructuringDecl
                       : EmitDestructuringDecls;
@@ -3277,6 +3280,9 @@ EmitDestructuringDecls(JSContext *cx, JSCodeGenerator *cg, JSOp prologOp,
         JS_ASSERT(pn->pn_type == TOK_RC);
         for (pn2 = pn->pn_head; pn2; pn2 = pn2->pn_next) {
             pn3 = pn2->pn_right;
+            /* RetroZilla (card 039): unwrap a default-value wrapper. */
+            if (pn3->pn_type == TOK_ASSIGN && pn3->pn_op == JSOP_NOP)
+                pn3 = pn3->pn_left;
             emitter = (pn3->pn_type == TOK_NAME)
                       ? EmitDestructuringDecl
                       : EmitDestructuringDecls;
@@ -3386,6 +3392,7 @@ EmitDestructuringOpsHelper(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
     jsuint index;
     JSParseNode *pn2, *pn3;
     JSBool doElemOp;
+    ptrdiff_t defbeq;         /* RetroZilla (card 039) */
 
 #ifdef DEBUG
     intN stackDepth = cg->stackDepth;
@@ -3452,6 +3459,29 @@ EmitDestructuringOpsHelper(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
             if (js_Emit1(cx, cg, JSOP_GETELEM) < 0)
                 return JS_FALSE;
             JS_ASSERT(cg->stackDepth == stackDepth + 1);
+        }
+
+        /* RetroZilla (card 039): element with a default value (a = d).
+           Stack holds [base, value]; replace value with the default only
+           when value === undefined (strict). */
+        if (pn3->pn_type == TOK_ASSIGN && pn3->pn_op == JSOP_NOP) {
+            if (js_Emit1(cx, cg, JSOP_DUP) < 0)
+                return JS_FALSE;
+            if (js_Emit1(cx, cg, JSOP_DUP) < 0)
+                return JS_FALSE;
+            if (js_Emit1(cx, cg, JSOP_VOID) < 0)
+                return JS_FALSE;
+            if (js_Emit1(cx, cg, JSOP_NEW_EQ) < 0)
+                return JS_FALSE;
+            defbeq = EmitJump(cx, cg, JSOP_IFEQ, 0);
+            if (defbeq < 0)
+                return JS_FALSE;
+            if (js_Emit1(cx, cg, JSOP_POP) < 0)
+                return JS_FALSE;
+            if (!js_EmitTree(cx, cg, pn3->pn_right))
+                return JS_FALSE;
+            CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, defbeq);
+            pn3 = pn3->pn_left;
         }
 
         /* Nullary comma node makes a hole in the array destructurer. */
@@ -3569,12 +3599,19 @@ static JSBool
 MaybeEmitGroupAssignment(JSContext *cx, JSCodeGenerator *cg, JSOp declOp,
                          JSParseNode *pn, JSOp *pop)
 {
-    JSParseNode *lhs, *rhs;
+    JSParseNode *lhs, *rhs, *lhs2;
 
     JS_ASSERT(pn->pn_type == TOK_ASSIGN);
     JS_ASSERT(*pop == JSOP_POP || *pop == JSOP_POPV);
     lhs = pn->pn_left;
     rhs = pn->pn_right;
+    /* RetroZilla (card 039): defaults need the general destructuring path. */
+    if (lhs->pn_type == TOK_RB) {
+        for (lhs2 = lhs->pn_head; lhs2; lhs2 = lhs2->pn_next) {
+            if (lhs2->pn_type == TOK_ASSIGN && lhs2->pn_op == JSOP_NOP)
+                return JS_TRUE;
+        }
+    }
     if (lhs->pn_type == TOK_RB && rhs->pn_type == TOK_RB &&
         lhs->pn_count <= rhs->pn_count &&
         (rhs->pn_count == 0 ||
