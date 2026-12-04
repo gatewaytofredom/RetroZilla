@@ -2,7 +2,7 @@ ID: 004
 TITLE: Support HTML5 semantic block elements in parser and UA stylesheet
 PRIORITY: P1
 AREA: parser/htmlparser
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 001
 BASE: master
