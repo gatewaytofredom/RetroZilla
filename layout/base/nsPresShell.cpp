@@ -594,6 +594,7 @@ class FrameArena {
 public:
   FrameArena(PRUint32 aArenaSize = 4096);
   ~FrameArena();
+  void ResetChunkSize(PRUint32 aArenaSize);
 
   // Memory management functions
   NS_HIDDEN_(void*) AllocateFrame(size_t aSize);
@@ -625,6 +626,20 @@ FrameArena::FrameArena(PRUint32 aArenaSize)
   PL_INIT_ARENA_POOL(&mPool, "FrameArena", aArenaSize);
 
   // Zero out the recyclers array
+  memset(mRecyclers, 0, sizeof(mRecyclers));
+#endif
+}
+
+/* RetroZilla (card 065): re-size the arena chunk before first use so the
+   "layout.frame_arena.chunk_size" pref can pick a smaller chunk on low-RAM
+   (256MB) Win95/98 profiles. Must be called before any allocation. */
+void
+FrameArena::ResetChunkSize(PRUint32 aArenaSize)
+{
+#if !defined(DEBUG_TRACEMALLOC_FRAMEARENA)
+  if (aArenaSize < 1024)
+    aArenaSize = 1024;
+  PL_INIT_ARENA_POOL(&mPool, "FrameArena", aArenaSize);
   memset(mRecyclers, 0, sizeof(mRecyclers));
 #endif
 }
@@ -1729,6 +1744,18 @@ PresShell::PresShell()
 {
   mIsAccessibilityActive = PR_FALSE;
   mSelection = nsnull;
+  /* RetroZilla (card 065): pref-driven frame arena chunk size. Default 4KB;
+     low-memory profiles (mem.highwater_mb < 512) use 2KB chunks to reduce
+     per-shell waste on 256MB Win95/98 machines. */
+  {
+    PRInt32 chunk = nsContentUtils::GetIntPref("layout.frame_arena.chunk_size", 0);
+    if (chunk == 0) {
+      PRInt32 highwater = nsContentUtils::GetIntPref(
+          "javascript.options.mem.highwater_mb", 256);
+      chunk = (highwater < 512) ? 2048 : 4096;
+    }
+    mFrameArena.ResetChunkSize((PRUint32)chunk);
+  }
 #ifdef MOZ_REFLOW_PERF
   mReflowCountMgr = new ReflowCountMgr();
   mReflowCountMgr->SetPresContext(mPresContext);

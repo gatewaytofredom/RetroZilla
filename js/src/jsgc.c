@@ -381,6 +381,18 @@ ShrinkPtrTable(JSPtrTable *table, const JSPtrTableInfo *info,
 # define METER(x) ((void) 0)
 #endif
 
+/* RetroZilla (card 065): cap the nominal GC heap at 1.5GB so the Win32
+   2GB per-process address space is never exhausted on Win95/98. */
+#define RZ_GC_MAX_BYTES_CAP ((uint32)1536 * 1024 * 1024)
+static void
+rz_ClampGCMaxBytes(JSRuntime *rt)
+{
+    if (rt->gcMaxBytes > RZ_GC_MAX_BYTES_CAP)
+        rt->gcMaxBytes = RZ_GC_MAX_BYTES_CAP;
+    if (rt->gcMaxMallocBytes > RZ_GC_MAX_BYTES_CAP)
+        rt->gcMaxMallocBytes = RZ_GC_MAX_BYTES_CAP;
+}
+
 static JSBool
 NewGCArena(JSRuntime *rt, JSGCArenaList *arenaList)
 {
@@ -390,6 +402,7 @@ NewGCArena(JSRuntime *rt, JSGCArenaList *arenaList)
     uint32 *bytesptr;
 
     /* Check if we are allowed and can allocate a new arena. */
+    rz_ClampGCMaxBytes(rt);
     if (rt->gcBytes >= rt->gcMaxBytes)
         return JS_FALSE;
     a = (JSGCArena *)malloc(GC_ARENA_SIZE);
@@ -2645,6 +2658,10 @@ void
 js_GC(JSContext *cx, JSGCInvocationKind gckind)
 {
     JSRuntime *rt;
+
+    /* RetroZilla (card 065): apply the Win32 address-space heap cap. */
+    if (cx && cx->runtime)
+        rz_ClampGCMaxBytes(cx->runtime);
     JSBool keepAtoms;
     uintN i, type;
     JSContext *iter, *acx;
