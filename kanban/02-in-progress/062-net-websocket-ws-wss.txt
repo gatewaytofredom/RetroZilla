@@ -2,11 +2,11 @@ ID: 062
 TITLE: Implement RFC 6455 WebSocket (ws:// and wss://)
 PRIORITY: P2
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/062-websocket-ws-wss
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
