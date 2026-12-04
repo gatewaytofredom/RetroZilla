@@ -5588,6 +5588,108 @@ CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
     if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
       break;
     }
+    /* RetroZilla (card 032): expand repeat(N, ...) / repeat(auto-fill|auto-fit, ...)
+       in track lists. */
+    if (!aLineMode) {
+      if (! GetToken(aErrorCode, PR_TRUE)) {
+        ok = PR_FALSE;
+        break;
+      }
+      if (eCSSToken_Function == mToken.mType &&
+          mToken.mIdent.LowerCaseEqualsLiteral("repeat")) {
+        if (! ExpectSymbol(aErrorCode, '(', PR_TRUE)) {
+          ok = PR_FALSE;
+          break;
+        }
+        if (! GetToken(aErrorCode, PR_TRUE)) {
+          ok = PR_FALSE;
+          break;
+        }
+        PRInt32 repeatCount = -1;
+        PRBool autoFill = PR_FALSE, autoFit = PR_FALSE;
+        if (eCSSToken_Number == mToken.mType && mToken.mIntegerValid) {
+          repeatCount = mToken.mInteger;
+        }
+        else if (eCSSToken_Ident == mToken.mType) {
+          if (mToken.mIdent.LowerCaseEqualsLiteral("auto-fill")) {
+            autoFill = PR_TRUE;
+          }
+          else if (mToken.mIdent.LowerCaseEqualsLiteral("auto-fit")) {
+            autoFit = PR_TRUE;
+          }
+        }
+        if (repeatCount < 0 && !autoFill && !autoFit) {
+          ok = PR_FALSE;
+          break;
+        }
+        if (! ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
+          ok = PR_FALSE;
+          break;
+        }
+        /* parse the inner comma-separated track list up to ')' */
+        nsVoidArray inner;
+        PRBool innerOk = PR_TRUE;
+        for (;;) {
+          nsCSSValue* iv = new nsCSSValue();
+          if (! iv || ! ParseGridListItem(aErrorCode, *iv, PR_FALSE)) {
+            delete iv;
+            innerOk = PR_FALSE;
+            break;
+          }
+          inner.AppendElement(iv);
+          if (! GetToken(aErrorCode, PR_TRUE)) {
+            innerOk = PR_FALSE;
+            break;
+          }
+          if (mToken.IsSymbol(',')) {
+            continue;
+          }
+          if (mToken.IsSymbol(')')) {
+            break;
+          }
+          innerOk = PR_FALSE;
+          break;
+        }
+        if (innerOk) {
+          PRInt32 innerCount = inner.Count();
+          if (autoFill || autoFit) {
+            /* store a marker plus one copy of the pattern; the frame
+               expands it against the available size */
+            nsCSSValue* marker = new nsCSSValue();
+            if (marker) {
+              marker->SetStringValue(autoFill ? NS_LITERAL_STRING("rz-auto-fill")
+                                              : NS_LITERAL_STRING("rz-auto-fit"),
+                                     eCSSUnit_String);
+              items.AppendElement(marker);
+            }
+            PRInt32 j;
+            for (j = 0; j < innerCount; j++) {
+              nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, inner.ElementAt(j));
+              items.AppendElement(new nsCSSValue(*v));
+            }
+          }
+          else {
+            PRInt32 r, j;
+            for (r = 0; r < repeatCount; r++) {
+              for (j = 0; j < innerCount; j++) {
+                nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, inner.ElementAt(j));
+                items.AppendElement(new nsCSSValue(*v));
+              }
+            }
+          }
+        }
+        PRInt32 j;
+        for (j = 0; j < inner.Count(); j++) {
+          delete NS_STATIC_CAST(nsCSSValue*, inner.ElementAt(j));
+        }
+        if (! innerOk) {
+          ok = PR_FALSE;
+          break;
+        }
+        continue;
+      }
+      UngetToken();
+    }
     item = new nsCSSValue();
     if (! item) {
       aErrorCode = NS_ERROR_OUT_OF_MEMORY;
