@@ -101,6 +101,49 @@ Stretch1(unsigned x1, unsigned x2, unsigned y1, unsigned y2,
     unsigned aDepth - bit depth of image (24, 8, or 1)
 
 **********************************************************/
+/* RetroZilla (card 059): fast fixed-point bilinear downscaling (16.16
+   fixed point, 2x2 tap) used when the destination is smaller than the source
+   in both dimensions; upscales keep the classic nearest-neighbor path. */
+static void
+RectStretchBilinear(unsigned aSrcWidth, unsigned aSrcHeight,
+                    unsigned aDstWidth, unsigned aDstHeight,
+                    unsigned char *aSrcImage, unsigned aSrcStride,
+                    unsigned char *aDstImage, unsigned aDstStride,
+                    unsigned aDepth)
+{
+    unsigned x, y, bpp, b;
+    unsigned char *dst;
+    bpp = (aDepth == 32) ? 4 : 3;
+    for (y = 0; y < aDstHeight; y++) {
+        PRUint32 fy = ((PRUint32)y * (aSrcHeight - 1) * 65536) /
+                      (aDstHeight > 1 ? aDstHeight - 1 : 1);
+        unsigned y0 = fy >> 16;
+        unsigned yfrac = fy & 0xFFFF;
+        unsigned y1 = (y0 + 1 < aSrcHeight) ? y0 + 1 : y0;
+        for (x = 0; x < aDstWidth; x++) {
+            PRUint32 fx = ((PRUint32)x * (aSrcWidth - 1) * 65536) /
+                          (aDstWidth > 1 ? aDstWidth - 1 : 1);
+            unsigned x0 = fx >> 16;
+            unsigned xfrac = fx & 0xFFFF;
+            unsigned x1 = (x0 + 1 < aSrcWidth) ? x0 + 1 : x0;
+            PRUint32 w00 = ((65536u - xfrac) * (65536u - yfrac)) >> 16;
+            PRUint32 w10 = (xfrac * (65536u - yfrac)) >> 16;
+            PRUint32 w01 = ((65536u - xfrac) * yfrac) >> 16;
+            PRUint32 w11 = (xfrac * yfrac) >> 16;
+            unsigned char *s00 = aSrcImage + y0 * aSrcStride + x0 * bpp;
+            unsigned char *s10 = aSrcImage + y0 * aSrcStride + x1 * bpp;
+            unsigned char *s01 = aSrcImage + y1 * aSrcStride + x0 * bpp;
+            unsigned char *s11 = aSrcImage + y1 * aSrcStride + x1 * bpp;
+            dst = aDstImage + y * aDstStride + x * bpp;
+            for (b = 0; b < bpp; b++) {
+                PRUint32 v = (w00 * s00[b] + w10 * s10[b] +
+                              w01 * s01[b] + w11 * s11[b]) >> 16;
+                dst[b] = (unsigned char)(v > 255 ? 255 : v);
+            }
+        }
+    }
+}
+
 NS_GFX_(void)
 RectStretch(unsigned aSrcWidth, unsigned aSrcHeight,
 	    unsigned aDstWidth, unsigned aDstHeight,
@@ -130,6 +173,17 @@ RectStretch(unsigned aSrcWidth, unsigned aSrcHeight,
 //    fprintf(stderr, "RS (%d %d)-(%d %d) (%d %d)-(%d %d) %d %d %d\n",
 //	    xs1, ys1, xs2, ys2, xd1, yd1, xd2, yd2,
 //	    aSrcStride, aDstStride, aDepth);
+
+    /* RetroZilla (card 059): bilinear when downscaling a full rectangle. */
+    if ((aDepth == 32 || aDepth == 24) &&
+        aDstWidth < aSrcWidth && aDstHeight < aSrcHeight &&
+        aStartColumn == 0 && aStartRow == 0 &&
+        aEndColumn == aDstWidth - 1 && aEndRow == aDstHeight - 1) {
+        RectStretchBilinear(aSrcWidth, aSrcHeight, aDstWidth, aDstHeight,
+                            aSrcImage, aSrcStride, aDstImage, aDstStride,
+                            aDepth);
+        return;
+    }
 
     switch (aDepth) {
     case 32:

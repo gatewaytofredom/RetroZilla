@@ -65,6 +65,9 @@ public:
   imgContainer();
   virtual ~imgContainer();
 
+  /* RetroZilla card 059: release decoded frame for mem-cap eviction. */
+  void RZEvictFrame();
+
 private:
   nsIntSize mSize;
   nsCOMPtr<gfxIImageFrame> mFrame;
