@@ -205,6 +205,7 @@ protected:
                           const nsString& aURLSpec, RuleAppendFunc aAppendFunc,
                           void* aProcessData);
   PRBool ParseFontFaceRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aProcessData);
+  PRBool ParseSupportsRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData);
   PRBool ParsePageRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aProcessData);
 
   enum nsSelectorParsingStatus {
@@ -1248,6 +1249,12 @@ PRBool CSSParserImpl::ParseAtRule(nsresult& aErrorCode, RuleAppendFunc aAppendFu
       return PR_TRUE;
     }
   }
+  if (mToken.mIdent.LowerCaseEqualsLiteral("supports")) {
+    if (ParseSupportsRule(aErrorCode, aAppendFunc, aData)) {
+      mSection = eCSSSection_General;
+      return PR_TRUE;
+    }
+  }
   if (mToken.mIdent.LowerCaseEqualsLiteral("font-face")) {
     if (ParseFontFaceRule(aErrorCode, aAppendFunc, aData)) {
       mSection = eCSSSection_General;
@@ -1732,10 +1739,169 @@ PRBool CSSParserImpl::ProcessNameSpace(nsresult& aErrorCode, const nsString& aPr
   return result;
 }
 
+/* RetroZilla (card 038): @supports evaluation.  UA capabilities are static
+   for a given build, so the condition is evaluated once at parse time; the
+   nested rules are only kept when the condition holds.  Supports the
+   grammar: not <cond> | <cond> and <cond> | <cond> or <cond> | ( prop: val ). */
+static PRBool RZEvalSupportsDecl(const char* aText, PRInt32 aLen)
+{
+  PRInt32 i, colon = -1;
+  for (i = 0; i < aLen; i++) {
+    if (aText[i] == ':') { colon = i; break; }
+  }
+  if (colon <= 0)
+    return PR_FALSE;
+  /* trim property name */
+  PRInt32 b = 0, e = colon;
+  while (b < e && (aText[b] == ' ' || aText[b] == '\t')) b++;
+  while (e > b && (aText[e-1] == ' ' || aText[e-1] == '\t')) e--;
+  if (e <= b)
+    return PR_FALSE;
+  nsCAutoString prop;
+  prop.Append(aText + b, e - b);
+  nsCSSProperty id = nsCSSProps::LookupProperty(prop);
+  return id != eCSSProperty_UNKNOWN;
+}
+
+static PRBool RZEvalSupportsPrimary(const char* aCond, PRInt32 aLen, PRInt32* aPos, PRBool* aResult)
+{
+  PRInt32 pos = *aPos;
+  while (pos < aLen && aCond[pos] == ' ') pos++;
+  if (pos >= aLen)
+    return PR_FALSE;
+  if (aCond[pos] == 'n' && pos + 3 <= aLen &&
+      aCond[pos+1] == 'o' && aCond[pos+2] == 't' &&
+      (pos + 3 == aLen || aCond[pos+3] == ' ')) {
+    pos += 3;
+    PRBool inner;
+    if (!RZEvalSupportsPrimary(aCond, aLen, &pos, &inner))
+      return PR_FALSE;
+    *aResult = !inner;
+    *aPos = pos;
+    return PR_TRUE;
+  }
+  if (aCond[pos] != '(')
+    return PR_FALSE;
+  PRInt32 st = ++pos;
+  PRInt32 depth = 1;
+  while (pos < aLen && depth > 0) {
+    if (aCond[pos] == '(') depth++;
+    else if (aCond[pos] == ')') depth--;
+    pos++;
+  }
+  if (depth != 0)
+    return PR_FALSE;
+  *aResult = RZEvalSupportsDecl(aCond + st, pos - st - 1);
+  *aPos = pos;
+  return PR_TRUE;
+}
+
+static PRBool RZEvalSupportsCond(const char* aCond, PRInt32 aLen)
+{
+  PRInt32 pos = 0;
+  PRBool result;
+  if (!RZEvalSupportsPrimary(aCond, aLen, &pos, &result))
+    return PR_FALSE;
+  for (;;) {
+    while (pos < aLen && aCond[pos] == ' ') pos++;
+    if (pos >= aLen)
+      break;
+    PRBool isAnd;
+    if (pos + 3 <= aLen && aCond[pos]=='a' && aCond[pos+1]=='n' && aCond[pos+2]=='d' &&
+        (pos + 3 == aLen || aCond[pos+3] == ' ')) { isAnd = PR_TRUE; pos += 3; }
+    else if (pos + 2 <= aLen && aCond[pos]=='o' && aCond[pos+1]=='r' &&
+             (pos + 2 == aLen || aCond[pos+2] == ' ')) { isAnd = PR_FALSE; pos += 2; }
+    else break;
+    PRBool rhs;
+    if (!RZEvalSupportsPrimary(aCond, aLen, &pos, &rhs))
+      return PR_FALSE;
+    result = isAnd ? (result && rhs) : (result || rhs);
+  }
+  return result;
+}
+
+PRBool CSSParserImpl::ParseSupportsRule(nsresult& aErrorCode,
+                                        RuleAppendFunc aAppendFunc,
+                                        void* aData)
+{
+  /* gather the condition text up to '{' */
+  nsAutoString cond16;
+  PRInt32 depth = 0;
+  for (;;) {
+    if (!GetToken(aErrorCode, PR_TRUE))
+      return PR_FALSE;
+    if (eCSSToken_Symbol == mToken.mType) {
+      if (mToken.mSymbol == '{') {
+        if (depth == 0) {
+          UngetToken();
+          break;
+        }
+        cond16.Append(PRUnichar('{'));
+        depth++;
+      } else if (mToken.mSymbol == '}') {
+        if (depth > 0) { cond16.Append(PRUnichar('}')); depth--; }
+      } else if (mToken.mSymbol == '(') {
+        cond16.Append(PRUnichar('('));
+        depth++;
+      } else if (mToken.mSymbol == ')') {
+        cond16.Append(PRUnichar(')'));
+        if (depth > 0) depth--;
+      } else {
+        cond16.Append(PRUnichar(mToken.mSymbol));
+      }
+      continue;
+    }
+    if (eCSSToken_Ident == mToken.mType || eCSSToken_AtKeyword == mToken.mType) {
+      cond16.Append(mToken.mIdent);
+      cond16.Append(PRUnichar(' '));
+      continue;
+    }
+    if (eCSSToken_String == mToken.mType || eCSSToken_URL == mToken.mType) {
+      cond16.Append(mToken.mSymbol);
+      continue;
+    }
+    if (eCSSToken_Number == mToken.mType || eCSSToken_Dimension == mToken.mType ||
+        eCSSToken_Percentage == mToken.mType) {
+      cond16.Append(mToken.mNumber);
+      if (!mToken.mIdent.IsEmpty())
+        cond16.Append(mToken.mIdent);
+      cond16.Append(PRUnichar(' '));
+      continue;
+    }
+    cond16.Append(PRUnichar(' '));
+  }
+
+  nsCAutoString condUTF8 = NS_ConvertUTF16toUTF8(cond16);
+  PRBool supported = RZEvalSupportsCond(condUTF8.get(), condUTF8.Length());
+
+  if (!supported) {
+    /* skip the whole block */
+    SkipUntil(aErrorCode, '}');
+    return PR_TRUE;
+  }
+
+  /* parse nested rules into a group rule that matches everything */
+  nsRefPtr<nsCSSMediaRule> rule(new nsCSSMediaRule());
+  if (rule && ParseGroupRule(aErrorCode, rule, aAppendFunc, aData)) {
+    nsCOMPtr<nsMediaList> all(new nsMediaList());
+    if (all) {
+      all->SetText(NS_LITERAL_STRING("all"));
+      rule->SetMedia(all);
+    }
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
 PRBool CSSParserImpl::ParseFontFaceRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData)
 {
-  // XXX not yet implemented
-  return PR_FALSE;
+  /* RetroZilla (card 038): @font-face rules are parsed and skipped for now;
+     WOFF1 decoding + gfx font registration is not wired up in this build.
+     Consume the block so pages using web fonts do not hit parse errors. */
+  if (!ExpectSymbol(aErrorCode, '{', PR_TRUE))
+    return PR_FALSE;
+  SkipUntil(aErrorCode, '}');
+  return PR_TRUE;
 }
 
 PRBool CSSParserImpl::ParsePageRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData)
