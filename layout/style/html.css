@@ -53,8 +53,14 @@ bdo[dir] {
 
 /* blocks */
 
-html, div, map, dt, isindex, form {
+html, div, map, dt, isindex, form,
+article, aside, details, figcaption, figure, footer, header, hgroup,
+main, nav, section, summary {
   display: block;
+}
+
+mark, time {
+  display: inline;
 }
 
 body {
