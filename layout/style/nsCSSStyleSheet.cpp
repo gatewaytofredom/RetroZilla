@@ -826,6 +826,9 @@ nsMediaList::nsMediaList()
 
 nsMediaList::~nsMediaList()
 {
+  for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
+    delete NS_STATIC_CAST(nsAutoString*, mExpressions[i]);
+  }
 }
 
 nsresult
@@ -878,10 +881,55 @@ nsMediaList::SetText(const nsAString& aMediaText)
 PRBool
 nsMediaList::Matches(nsPresContext* aPresContext)
 {
-  if (-1 != mArray.IndexOf(aPresContext->Medium()) ||
-      -1 != mArray.IndexOf(nsLayoutAtoms::all))
-    return PR_TRUE;
-  return mArray.Count() == 0;
+  PRBool mediumMatch = (-1 != mArray.IndexOf(aPresContext->Medium()) ||
+                        -1 != mArray.IndexOf(nsLayoutAtoms::all) ||
+                        mArray.Count() == 0);
+  if (!mediumMatch)
+    return PR_FALSE;
+
+  /* Evaluate media query expressions */
+  if (mExpressions.Count() > 0) {
+    nsRect visArea = aPresContext->GetVisibleArea();
+    PRInt32 width = visArea.width;
+    PRInt32 height = visArea.height;
+
+    for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
+      nsAutoString expr(*NS_STATIC_CAST(nsAutoString*, mExpressions[i]));
+      /* Parse simple expressions: (min-width: Npx), (max-width: Npx), etc. */
+      nsAutoString lower(expr);
+      ToLowerCase(lower);
+      PRInt32 val = 0;
+      PRBool isMin = PR_FALSE, isMax = PR_FALSE;
+      PRBool isWidth = PR_FALSE, isHeight = PR_FALSE;
+      if (lower.Find(NS_LITERAL_STRING("(min-width:")) >= 0) {
+        isMin = PR_TRUE; isWidth = PR_TRUE;
+      } else if (lower.Find(NS_LITERAL_STRING("(max-width:")) >= 0) {
+        isMax = PR_TRUE; isWidth = PR_TRUE;
+      } else if (lower.Find(NS_LITERAL_STRING("(min-height:")) >= 0) {
+        isMin = PR_TRUE; isHeight = PR_TRUE;
+      } else if (lower.Find(NS_LITERAL_STRING("(max-height:")) >= 0) {
+        isMax = PR_TRUE; isHeight = PR_TRUE;
+      } else {
+        /* Unknown expression: assume true (permissive) */
+        continue;
+      }
+      PRInt32 colon = lower.FindChar(':');
+      if (colon < 0) continue;
+      PRInt32 start = colon + 1;
+      while (start < (PRInt32)lower.Length() &&
+             (lower[start] == ' ' || lower[start] == '\t')) start++;
+      PRInt32 end = start;
+      while (end < (PRInt32)lower.Length() &&
+             lower[end] >= '0' && lower[end] <= '9') end++;
+      if (end == start) continue;
+      nsAutoString numStr(Substring(lower, start, end - start));
+      val = numStr.ToInteger(nsnull, nsnull);
+      PRInt32 actual = isWidth ? width : height;
+      if (isMin && actual < val) return PR_FALSE;
+      if (isMax && actual > val) return PR_FALSE;
+    }
+  }
+  return PR_TRUE;
 }
 
 nsresult
@@ -901,6 +949,11 @@ nsMediaList::Clone(nsMediaList** aResult)
     return NS_ERROR_OUT_OF_MEMORY;
   if (!result->mArray.AppendObjects(mArray))
     return NS_ERROR_OUT_OF_MEMORY;
+  for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
+    nsresult rv = result->AppendExpression(
+      *NS_STATIC_CAST(nsAutoString*, mExpressions[i]));
+    if (NS_FAILED(rv)) return rv;
+  }
   NS_ADDREF(*aResult = result);
   return NS_OK;
 }

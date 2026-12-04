@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS3 Media Queries Test</title>
+	<style type="text/css">
+		body { font-family: sans-serif; }
+		.box { width: 200px; height: 60px; border: 2px solid black; margin: 4px; }
+		@media screen and (min-width: 400px) {
+			.wide { background: green; }
+		}
+		@media screen and (max-width: 400px) {
+			.narrow { background: red; }
+		}
+		@media (min-width: 1px) {
+			.always { background: blue; color: white; }
+		}
+		@media screen {
+			.screen-only { background: yellow; }
+		}
+	</style>
+</head>
+<body>
+	<h1>CSS3 Media Queries Test</h1>
+	<div class="box wide">min-width:400px → green if wide</div>
+	<div class="box narrow">max-width:400px → red if narrow</div>
+	<div class="box always">min-width:1px → blue always</div>
+	<div class="box screen-only">@media screen → yellow</div>
+</body>
+</html>

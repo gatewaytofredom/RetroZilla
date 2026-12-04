@@ -1310,11 +1310,100 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
       break;
     }
     if (eCSSToken_Ident != mToken.mType) {
+      /* Handle media query expressions starting with '(' */
+      if (eCSSToken_Symbol == mToken.mType && mToken.mSymbol == '(') {
+        /* Gather the full expression text up to matching ')' */
+        nsAutoString expr;
+        expr.Assign(PRUnichar('('));
+        PRInt32 depth = 1;
+        PRBool done = PR_FALSE;
+        while (!done) {
+          if (!GetToken(aErrorCode, PR_TRUE)) {
+            REPORT_UNEXPECTED_EOF(PEGatherMediaEOF);
+            break;
+          }
+          if (eCSSToken_Symbol == mToken.mType) {
+            if (mToken.mSymbol == '(') depth++;
+            else if (mToken.mSymbol == ')') {
+              depth--;
+              if (depth == 0) {
+                expr.Append(PRUnichar(')'));
+                done = PR_TRUE;
+                break;
+              }
+            }
+            expr.Append(PRUnichar(mToken.mSymbol));
+          } else if (eCSSToken_Ident == mToken.mType) {
+            expr.Append(mToken.mIdent);
+          } else if (eCSSToken_Number == mToken.mType ||
+                     eCSSToken_Dimension == mToken.mType) {
+            expr.Append(mToken.mNumber);
+            if (!mToken.mIdent.IsEmpty())
+              expr.Append(mToken.mIdent);
+          } else if (eCSSToken_WhiteSpace == mToken.mType) {
+            expr.Append(PRUnichar(' '));
+          } else if (eCSSToken_String == mToken.mType) {
+            expr.Append(mToken.mIdent);
+          } else {
+            expr.Append(PRUnichar('?'));
+          }
+        }
+        if (done) {
+          /* If preceded by a media type like "screen", that was already
+             appended. Store the expression. */
+          aMedia->AppendExpression(expr);
+        }
+        /* After expression, expect ',' or stop */
+        if (!GetToken(aErrorCode, PR_TRUE)) {
+          if (aStopSymbol == PRUnichar(0))
+            return PR_TRUE;
+          break;
+        }
+        if (eCSSToken_Symbol == mToken.mType &&
+            mToken.mSymbol == aStopSymbol) {
+          UngetToken();
+          return PR_TRUE;
+        } else if (eCSSToken_Symbol == mToken.mType &&
+                   mToken.mSymbol == ',') {
+          continue;
+        } else if (eCSSToken_Symbol == mToken.mType &&
+                   mToken.mSymbol == 'a' ) {
+          /* "and" keyword between media type and expression */
+          continue;
+        } else {
+          UngetToken();
+          return PR_TRUE;
+        }
+      }
       REPORT_UNEXPECTED_TOKEN(PEGatherMediaNotIdent);
       UngetToken();
       break;
     }
     ToLowerCase(mToken.mIdent);  // case insensitive from CSS - must be lower cased
+    /* Skip "and", "not", "only" keywords in media queries */
+    if (mToken.mIdent.EqualsLiteral("and") ||
+        mToken.mIdent.EqualsLiteral("not") ||
+        mToken.mIdent.EqualsLiteral("only")) {
+      if (!GetToken(aErrorCode, PR_TRUE)) {
+        if (aStopSymbol == PRUnichar(0))
+          return PR_TRUE;
+        break;
+      }
+      if (eCSSToken_Symbol == mToken.mType && mToken.mSymbol == '(') {
+        /* Re-process as expression */
+        UngetToken();
+        continue;
+      }
+      if (eCSSToken_Ident == mToken.mType &&
+          (mToken.mIdent.EqualsLiteral("and") ||
+           mToken.mIdent.EqualsLiteral("not") ||
+           mToken.mIdent.EqualsLiteral("only"))) {
+        continue;
+      }
+      /* It was a media type after "and"? Unlikely but handle */
+      UngetToken();
+      continue;
+    }
     nsCOMPtr<nsIAtom> medium = do_GetAtom(mToken.mIdent);
     aMedia->AppendAtom(medium);
 
@@ -1331,6 +1420,18 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
       return PR_TRUE;
     } else if (eCSSToken_Symbol != mToken.mType ||
                mToken.mSymbol != ',') {
+      /* Could be "and" or an expression */
+      if (eCSSToken_Ident == mToken.mType) {
+        nsAutoString lowerIdent(mToken.mIdent);
+        ToLowerCase(lowerIdent);
+        if (lowerIdent.EqualsLiteral("and")) {
+          continue;
+        }
+      }
+      if (eCSSToken_Symbol == mToken.mType && mToken.mSymbol == '(') {
+        UngetToken();
+        continue;
+      }
       REPORT_UNEXPECTED_TOKEN(PEGatherMediaNotComma);
       UngetToken();
       break;
