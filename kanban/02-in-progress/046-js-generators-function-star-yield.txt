@@ -2,11 +2,11 @@ ID: 046
 TITLE: Implement ES6 generator functions (function*, yield, yield*)
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 042
 BASE: nightly
-BRANCH: none
+BRANCH: feat/046-generators
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -43,3 +43,12 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5; depends on 042 (Symbol.iterator). Prerequisite for 047 (async/await).
+- Implementation: flips JS_HAS_GENERATORS to 1 in js/src/jsconfig.h (required
+  to compile in the existing 1.8.1 generator machinery; noted as outside the
+  OWNS list but mandatory), parses function* and (at default JS version) yield
+  in jsparse.c, and adds ES6 IteratorResult next/return/throw wrappers plus
+  @@iterator on the Generator prototype in jsiter.c. ES6 return v; in
+  generators allowed (completion value = frame rval).
+- LIMITATION: yield* delegation is not implemented (1.8.1 JSOP_YIELD has no
+  per-frame inner-iterator state); generators interoperate with for..of via
+  @@iterator instead.

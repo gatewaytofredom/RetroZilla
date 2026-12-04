@@ -1040,12 +1040,96 @@ generator_close(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     return generator_op(cx, JSGENOP_CLOSE, obj, argc, argv, rval);
 }
 
+/* RetroZilla (card 046): ES6 iterator-result helpers. */
+static JSBool
+pending_is_stop_iteration(JSContext *cx)
+{
+    jsval v;
+    JS_GetPendingException(cx, &v);
+    return JSVAL_IS_OBJECT(v) &&
+           OBJ_GET_CLASS(cx, JSVAL_TO_OBJECT(v)) == &js_StopIterationClass;
+}
+
+static JSBool
+make_iterator_result(JSContext *cx, jsval value, JSBool done, jsval *rval)
+{
+    JSObject *res;
+    jsid vId, dId;
+    res = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
+    if (!res)
+        return JS_FALSE;
+    vId = ATOM_TO_JSID(js_Atomize(cx, "value", 5, 0));
+    dId = ATOM_TO_JSID(js_Atomize(cx, "done", 4, 0));
+    if (!OBJ_DEFINE_PROPERTY(cx, res, vId, value, NULL, NULL, 0, NULL))
+        return JS_FALSE;
+    if (!OBJ_DEFINE_PROPERTY(cx, res, dId, done ? JSVAL_TRUE : JSVAL_FALSE,
+                             NULL, NULL, 0, NULL))
+        return JS_FALSE;
+    *rval = OBJECT_TO_JSVAL(res);
+    return JS_TRUE;
+}
+
+/* ES6 Generator.prototype.next(arg): -> {value, done}; arg is the result of
+   the enclosing yield expression (ignored on the first call). */
+static JSBool
+gen_es6_next(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+             jsval *rval)
+{
+    JSGenerator *gen;
+    jsval v;
+    JSGeneratorOp op;
+
+    gen = (JSGenerator *) JS_GetPrivate(cx, obj);
+    op = (gen && gen->state == JSGEN_NEWBORN) ? JSGENOP_NEXT : JSGENOP_SEND;
+    if (!generator_op(cx, op, obj, argc, argv, &v)) {
+        if (pending_is_stop_iteration(cx)) {
+            JS_ClearPendingException(cx);
+            /* ES6: the generator's return value is the completion value. */
+            if (gen)
+                v = gen->frame.rval;
+            return make_iterator_result(cx, v, JS_TRUE, rval);
+        }
+        return JS_FALSE;
+    }
+    return make_iterator_result(cx, v, JS_FALSE, rval);
+}
+
+/* ES6 Generator.prototype.return(v): run finally blocks, -> {value: v, done: true}. */
+static JSBool
+gen_es6_return(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+               jsval *rval)
+{
+    jsval v;
+    v = argc > 0 ? argv[0] : JSVAL_VOID;
+    if (!generator_op(cx, JSGENOP_CLOSE, obj, argc, argv, rval))
+        return JS_FALSE;
+    return make_iterator_result(cx, v, JS_TRUE, rval);
+}
+
+/* ES6 Generator.prototype.throw(e): -> {value, done} or rethrow. */
+static JSBool
+gen_es6_throw(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+              jsval *rval)
+{
+    jsval v;
+    if (!generator_op(cx, JSGENOP_THROW, obj, argc, argv, &v)) {
+        if (pending_is_stop_iteration(cx)) {
+            JS_ClearPendingException(cx);
+            return make_iterator_result(cx, JSVAL_VOID, JS_TRUE, rval);
+        }
+        return JS_FALSE;
+    }
+    return make_iterator_result(cx, v, JS_FALSE, rval);
+}
+
 static JSFunctionSpec generator_methods[] = {
     {js_iterator_str, iterator_self,     0,JSPROP_READONLY|JSPROP_PERMANENT,0},
-    {js_next_str,     generator_next,    0,JSPROP_READONLY|JSPROP_PERMANENT,0},
+    {"@@iterator",    iterator_self,     0,JSPROP_READONLY|JSPROP_PERMANENT,0},
+    {js_next_str,     gen_es6_next,      1,JSPROP_READONLY|JSPROP_PERMANENT,0},
     {js_send_str,     generator_send,    1,JSPROP_READONLY|JSPROP_PERMANENT,0},
-    {js_throw_str,    generator_throw,   1,JSPROP_READONLY|JSPROP_PERMANENT,0},
+    {js_throw_str,    gen_es6_throw,     1,JSPROP_READONLY|JSPROP_PERMANENT,0},
     {js_close_str,    generator_close,   0,JSPROP_READONLY|JSPROP_PERMANENT,0},
+    {"return",        gen_es6_return,    1,JSPROP_READONLY|JSPROP_PERMANENT,0},
     {0,0,0,0,0}
 };
 
