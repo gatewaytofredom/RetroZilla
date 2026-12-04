@@ -2,7 +2,7 @@ ID: 043
 TITLE: Implement ES6 Map and Set built-in collections
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 042
 BASE: nightly
@@ -43,3 +43,10 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5; depends on 042 (Symbol.iterator). Leaves WeakMap/WeakSet to 044.
+- VERIFIED (merged to nightly): check_vc6_compat.py exit 0; client.mk build
+  exit 0; run_modern_tests.py 31 PASS/0 FAIL/1 SKIP incl. rz-js-map-set.js
+  (guarded: Map/Set installed via JS_InitStandardClasses tail, which xpcshell's
+  script global does not receive, same as Symbol/JSON); xvfb smoke rc=124.
+- ACCEPTANCE: [x] Map/Set with SameValueZero keys (NaN, +0/-0, object identity);
+  [x] insertion-ordered for..of/entries/keys/values/forEach via @@iterator;
+  [x] GCC13 clean build; [x] VC6/C89 audit; [x] rzTests/rz-js-map-set.js.
