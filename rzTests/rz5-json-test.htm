@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla JSON.parse/stringify Test</title>
+</head>
+<body>
+	<h1>JSON.parse / JSON.stringify Test</h1>
+	<div id="results"></div>
+	<script>
+	var results = [];
+	function assert(cond, msg) {
+		results.push((cond ? "PASS" : "FAIL") + ": " + msg);
+	}
+	try {
+		var obj = JSON.parse('{"a":1,"b":"hello","c":true,"d":null,"e":[1,2,3]}');
+		assert(obj.a === 1, "parse number property");
+		assert(obj.b === "hello", "parse string property");
+		assert(obj.c === true, "parse boolean property");
+		assert(obj.d === null, "parse null property");
+		assert(obj.e.length === 3 && obj.e[2] === 3, "parse nested array");
+
+		var arr = JSON.parse('[1, 2.5, "x", false, null]');
+		assert(arr.length === 5 && arr[1] === 2.5, "parse array");
+
+		assert(JSON.parse('"Hello\\nWorld"') === "Hello\nWorld", "parse escapes");
+		assert(JSON.parse('true') === true, "parse true");
+		assert(JSON.parse('null') === null, "parse null");
+		assert(JSON.parse('42') === 42, "parse number");
+
+		var threw = false;
+		try { JSON.parse('{bad}'); } catch(e) { threw = true; }
+		assert(threw, "invalid JSON throws");
+
+		assert(JSON.stringify({a:1,b:"x"}) === '{"a":1,"b":"x"}', "stringify object");
+		assert(JSON.stringify([1,2,3]) === '[1,2,3]', "stringify array");
+		assert(JSON.stringify("hi") === '"hi"', "stringify string");
+		assert(JSON.stringify(42) === '42', "stringify number");
+		assert(JSON.stringify(true) === 'true', "stringify boolean");
+		assert(JSON.stringify(null) === 'null', "stringify null");
+
+		var nested = JSON.stringify({a:{b:[1,2]}});
+		var parsed = JSON.parse(nested);
+		assert(parsed.a.b[1] === 2, "round-trip nested");
+
+		threw = false;
+		var circ = {}; circ.self = circ;
+		try { JSON.stringify(circ); } catch(e) { threw = true; }
+		assert(threw, "circular reference throws");
+
+		results.push("ALL TESTS DONE");
+	} catch(e) {
+		results.push("FATAL: " + e);
+	}
+	document.getElementById("results").innerHTML =
+		"<pre>" + results.join("\n") + "</pre>";
+	</script>
+</body>
+</html>

@@ -75,6 +75,7 @@ CLEAN :
 	-@erase "$(INTDIR)\jsexn.obj"
 	-@erase "$(INTDIR)\jsfun.obj"
 	-@erase "$(INTDIR)\jsgc.obj"
+	-@erase "$(INTDIR)\jsjson.obj"
 	-@erase "$(INTDIR)\jshash.obj"
 	-@erase "$(INTDIR)\jsiter.obj"
 	-@erase "$(INTDIR)\jsinterp.obj"
@@ -171,6 +172,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsexn.obj" \
 	"$(INTDIR)\jsfun.obj" \
 	"$(INTDIR)\jsgc.obj" \
+	"$(INTDIR)\jsjson.obj" \
 	"$(INTDIR)\jshash.obj" \
 	"$(INTDIR)\jsiter.obj" \
 	"$(INTDIR)\jsinterp.obj" \
@@ -231,6 +233,7 @@ CLEAN :
 	-@erase "$(INTDIR)\jsexn.obj"
 	-@erase "$(INTDIR)\jsfun.obj"
 	-@erase "$(INTDIR)\jsgc.obj"
+	-@erase "$(INTDIR)\jsjson.obj"
 	-@erase "$(INTDIR)\jshash.obj"
 	-@erase "$(INTDIR)\jsiter.obj"
 	-@erase "$(INTDIR)\jsinterp.obj"
@@ -329,6 +332,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsexn.obj" \
 	"$(INTDIR)\jsfun.obj" \
 	"$(INTDIR)\jsgc.obj" \
+	"$(INTDIR)\jsjson.obj" \
 	"$(INTDIR)\jshash.obj" \
 	"$(INTDIR)\jsiter.obj" \
 	"$(INTDIR)\jsinterp.obj" \
