@@ -153,8 +153,6 @@ HTML_TAG(spacer, Shared)
 HTML_TAG(span, Span)
 HTML_TAG(strike, Span)
 HTML_TAG(strong, Span)
-/* RetroZilla (card 056): inline SVG root element */
-HTML_TAG(svg, Span)
 HTML_TAG(style, Style)
 HTML_TAG(sub, Span)
 HTML_TAG(sup, Span)
@@ -162,8 +160,6 @@ HTML_TAG(table, Table)
 HTML_TAG(tbody, TableSection)
 HTML_TAG(td, TableCell)
 HTML_TAG(textarea, TextArea)
-/* RetroZilla (card 052): HTML5 template element (generic element creator) */
-HTML_TAG(template, Span)
 HTML_TAG(tfoot, TableSection)
 HTML_TAG(th, TableCell)
 HTML_TAG(thead, TableSection)
@@ -184,14 +180,18 @@ HTML_TAG(footer, Div)
 HTML_TAG(header, Div)
 HTML_TAG(hgroup, Div)
 HTML_TAG(main, Div)
-HTML_TAG(mark, Span)
 HTML_TAG(nav, Div)
 HTML_TAG(section, Div)
 HTML_TAG(summary, Div)
+HTML_TAG(mark, Span)
 HTML_TAG(time, Span)
 /* RetroZilla (card 058): <picture> and <source> for responsive images */
 HTML_TAG(picture, Div)
 HTML_TAG(source, Span)
+/* RetroZilla (card 056): inline SVG root element */
+HTML_TAG(svg, Span)
+/* RetroZilla (card 052): HTML5 template element (generic element creator) */
+HTML_TAG(template, Span)
 
 
 /* These are not for tags. But they will be included in the nsHTMLTag

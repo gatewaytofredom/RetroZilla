@@ -1451,6 +1451,26 @@ const nsHTMLElement gHTMLElements[] = {
     /*contain-func*/                    0
   },
   {
+    /*tag*/                             eHTMLTag_svg,
+    /*req-parent excl-parent*/          eHTMLTag_unknown,eHTMLTag_unknown,
+    /*rootnodes,endrootnodes*/          &gRootTags,&gRootTags,
+    /*autoclose starttags and endtags*/ 0,0,0,0,
+    /*parent,incl,exclgroups*/          kInlineEntity, (kSelf|kFlowEntity), kNone,
+    /*special props, prop-range*/       0,kDefaultPropRange,
+    /*special parents,kids,skip*/       0,0,eHTMLTag_unknown,
+    /*contain-func*/                    0
+  },
+  {
+    /*tag*/                             eHTMLTag_template,
+    /*req-parent excl-parent*/          eHTMLTag_unknown,eHTMLTag_unknown,
+    /*rootnodes,endrootnodes*/          &gRootTags,&gRootTags,
+    /*autoclose starttags and endtags*/ 0,0,0,0,
+    /*parent,incl,exclgroups*/          kInlineEntity, (kSelf|kFlowEntity), kNone,
+    /*special props, prop-range*/       0,kDefaultPropRange,
+    /*special parents,kids,skip*/       0,0,eHTMLTag_unknown,
+    /*contain-func*/                    0
+  },
+  {
     /*tag*/                             eHTMLTag_text,
     /*req-parent excl-parent*/          eHTMLTag_unknown,eHTMLTag_unknown,
     /*rootnodes,endrootnodes*/          &gInBody,&gInBody,

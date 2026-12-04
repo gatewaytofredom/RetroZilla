@@ -37,6 +37,18 @@ C99_FOR_DECL = re.compile(
 
 CONFLICT_MARKER = re.compile(r"^(<{7}|={7}|>{7})(\s|$)")
 
+FORBIDDEN_VISTA_APIS = re.compile(
+    r"\b(GetThreadId|GetTickCount64|InitializeConditionVariable|"
+    r"SleepConditionVariableCS|WakeAllConditionVariable|WakeConditionVariable|"
+    r"AcquireSRWLockExclusive|InitOnceExecuteOnce|LCMapStringEx|CompareStringEx)\s*\("
+)
+
+SINGLE_DECLSPEC = re.compile(r"(?<!_)_declspec\s*\(")
+LVALUE_CAST_ASSIGN = re.compile(r"\(\s*FARPROC\s*\)\s*[A-Za-z_]\w*\s*=")
+
+HTML_TAG_LIST_PATH = "parser/htmlparser/public/nsHTMLTagList.h"
+HTML_ELEM_TABLE_PATH = "parser/htmlparser/src/nsElementTable.cpp"
+
 
 def strip_line_comments(line: str) -> str:
     # Strip string literals first so patterns inside strings don't false-positive.
@@ -51,6 +63,47 @@ def strip_line_comments(line: str) -> str:
 
 def run_git(args: list[str]) -> str:
     return subprocess.check_output(["git", *args], text=True, errors="replace")
+
+
+def read_tree_file(diff_args: list[str], path: str) -> str:
+    if diff_args == ["--cached"]:
+        try:
+            return subprocess.check_output(
+                ["git", "show", f":{path}"], text=True, errors="replace", stderr=subprocess.DEVNULL
+            )
+        except subprocess.CalledProcessError:
+            pass
+    elif len(diff_args) == 1 and ".." in diff_args[0]:
+        rev = diff_args[0].split("..")[-1] or "HEAD"
+        try:
+            return subprocess.check_output(
+                ["git", "show", f"{rev}:{path}"], text=True, errors="replace", stderr=subprocess.DEVNULL
+            )
+        except subprocess.CalledProcessError:
+            pass
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def check_html_tag_table(diff_args: list[str], touched_files: set[str], errors: list[str]) -> None:
+    if HTML_TAG_LIST_PATH not in touched_files and HTML_ELEM_TABLE_PATH not in touched_files:
+        return
+    tag_src = read_tree_file(diff_args, HTML_TAG_LIST_PATH)
+    tbl_src = read_tree_file(diff_args, HTML_ELEM_TABLE_PATH)
+    tags = re.findall(r"HTML_TAG\((\w+)\s*,", tag_src)
+    tbl = re.findall(r"/\*tag\*/\s*eHTMLTag_(\w+)", tbl_src)[1:]
+    for i, tag in enumerate(tags):
+        if i >= len(tbl):
+            errors.append(
+                f"{HTML_ELEM_TABLE_PATH}: gHTMLElements[] missing entry for eHTMLTag_{tag} (index {i})"
+            )
+            return
+        if tbl[i] != tag:
+            errors.append(
+                f"{HTML_TAG_LIST_PATH} vs {HTML_ELEM_TABLE_PATH}: tag table mismatch at index {i} "
+                f"(nsHTMLTagList={tag} vs gHTMLElements={tbl[i]})"
+            )
+            return
 
 
 def check_diff(diff_args: list[str]) -> int:
@@ -86,6 +139,9 @@ def check_diff(diff_args: list[str]) -> int:
             errors.append(f"{current_file}: build artifact should not be committed")
             continue
 
+        if current_file.endswith("Makefile.in") and ("-lX11" in line or "-lXrender" in line):
+            warnings.append(f"{current_file}:{lineno}: X11 link flag without checking `ifdef MOZ_X11` guard: {line.strip()}")
+
         if not current_file.endswith(CPP_EXTS):
             continue
 
@@ -95,10 +151,22 @@ def check_diff(diff_args: list[str]) -> int:
         if FORBIDDEN_HEADERS.search(line):
             errors.append(f"{current_file}:{lineno}: non-VC6 header: {line.strip()}")
 
+        if current_file.startswith(("dom/", "content/", "layout/")) and re.search(r'#\s*include\s*[<"]windows\.h[>"]', line):
+            warnings.append(f"{current_file}:{lineno}: `<windows.h>` in DOM/content/layout can collide with XPCOM names (e.g. GetCurrentTime)")
+
         code = strip_line_comments(line)
         for pat, desc in FORBIDDEN_CPP11:
             if pat.search(code):
                 errors.append(f"{current_file}:{lineno}: {desc}: {line.strip()}")
+
+        if FORBIDDEN_VISTA_APIS.search(code):
+            errors.append(f"{current_file}:{lineno}: Vista+ Win32 API breaks Win95/XP (use GetProcAddress): {line.strip()}")
+
+        if SINGLE_DECLSPEC.search(code):
+            warnings.append(f"{current_file}:{lineno}: single-underscore `_declspec(...)` breaks GCC/MinGW (use `__declspec(...)`)")
+
+        if LVALUE_CAST_ASSIGN.search(code):
+            errors.append(f"{current_file}:{lineno}: GCC-incompatible cast-as-lvalue assignment (`(FARPROC)x = ...`)")
 
         if current_file.endswith(C_ONLY_EXTS) and C99_FOR_DECL.search(code):
             errors.append(f"{current_file}:{lineno}: C99 `for`-loop variable declaration in .c file (VC6/C89 requires top-of-block decl)")
@@ -120,6 +188,8 @@ def check_diff(diff_args: list[str]) -> int:
         mk = f"{parent}/Makefile.in" if parent else "Makefile.in"
         if mk not in touched_files:
             warnings.append(f"{src}: newly added source file without matching {mk} update")
+
+    check_html_tag_table(diff_args, touched_files, errors)
 
     for w in warnings:
         print(f"WARN:  {w}", file=sys.stderr)
