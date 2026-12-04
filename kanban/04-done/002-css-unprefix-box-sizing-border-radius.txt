@@ -2,7 +2,7 @@ ID: 002
 TITLE: Unprefix CSS box-sizing and border-radius properties
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 001
 BASE: master
@@ -39,5 +39,5 @@ ACCEPTANCE CRITERIA:
 - [ ] Compiles cleanly on Linux GCC 13 and passes VC6 portability audit
 - [ ] Verified with a test HTML page in `rzTests/`
 
-NOTES:
+NOTES: Merged to nightly as 1ff4fab1. VC6 check 0 errors, full Linux GCC13 build OK, smoke tests (rz3-test.htm + rz4-css-unprefixed.htm) pass, xpcshell OK.
 - Check whether `opacity` is already unprefixed in `nsCSSPropList.h` during inspection.
