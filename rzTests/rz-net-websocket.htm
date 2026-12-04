@@ -1,0 +1,20 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>rz-net-websocket</title></head>
+<body><script>
+var im = document.createElement('img');
+im.src = 'http://127.0.0.1:8792/ws-page-loaded';
+document.body.appendChild(im);
+var out = document.getElementById ? null : null;
+function note(s){ document.title = 'rz-net-websocket ' + s; }
+if (typeof WebSocket === 'undefined') { note('NO-WEBSOCKET'); im.src='http://127.0.0.1:8792/result-NO-WEBSOCKET'; }
+else {
+  note('connecting');
+  try {
+    var ws = new WebSocket('ws://127.0.0.1:8791/echo');
+    im.src = 'http://127.0.0.1:8792/result-ctor-ok-rs' + ws.readyState;
+    ws.onopen = function(){ note('open'); ws.send('hello-retrozilla'); };
+    ws.onmessage = function(ev){ note('message:'+ev.data); im.src='http://127.0.0.1:8792/result-message-'+ev.data; ws.close(); };
+    ws.onerror = function(){ note('error'); im.src='http://127.0.0.1:8792/result-error'; };
+    ws.onclose = function(){ note('closed'); im.src='http://127.0.0.1:8792/result-closed'; };
+  } catch (e) { note('exception:'+e); im.src='http://127.0.0.1:8792/result-exception'; }
+}
+</script></body></html>
