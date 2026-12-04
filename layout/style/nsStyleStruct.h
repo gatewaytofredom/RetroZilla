@@ -691,6 +691,7 @@ struct nsStylePosition : public nsStyleStruct {
   nsCSSValue    mGap;                   // [reset]
   nsCSSValue    mRowGap;                // [reset]
   nsCSSValue    mColumnGap;             // [reset]
+  nsCSSValue    mAspectRatio;           // [reset] RetroZilla (card 034)
 };
 
 struct nsStyleTextReset : public nsStyleStruct {

@@ -463,6 +463,8 @@ CSS_PROP_POSITION(grid-gap, grid_gap, GridGap, Position, mGridGap, eCSSType_Valu
 CSS_PROP_POSITION(gap, gap, Gap, Position, mGap, eCSSType_Value, nsnull)
 CSS_PROP_POSITION(row-gap, row_gap, RowGap, Position, mRowGap, eCSSType_Value, nsnull)
 CSS_PROP_POSITION(column-gap, column_gap, ColumnGap, Position, mColumnGap, eCSSType_Value, nsnull)
+/* RetroZilla (card 034): aspect-ratio, stored as eCSSUnit_Array of 1-2 numbers */
+CSS_PROP_POSITION(aspect-ratio, aspect_ratio, AspectRatio, Position, mAspectRatio, eCSSType_Value, nsnull)
 
 CSS_PROP_XUL(-moz-box-align, box_align, MozBoxAlign, XUL, mBoxAlign, eCSSType_Value, kBoxAlignKTable) // XXX bug 3935
 CSS_PROP_XUL(-moz-box-direction, box_direction, MozBoxDirection, XUL, mBoxDirection, eCSSType_Value, kBoxDirectionKTable) // XXX bug 3935

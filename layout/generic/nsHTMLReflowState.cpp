@@ -2071,6 +2071,33 @@ nsHTMLReflowState::InitConstraints(nsPresContext* aPresContext,
                           aContainingBlockHeight);
     }
   }
+  /* RetroZilla (card 034): aspect-ratio — when one dimension is auto and the
+     other is definite, derive the auto dimension from the ratio. */
+  if (eCSSUnit_Array == mStylePosition->mAspectRatio.GetUnit()) {
+    nsCSSValue::Array* ar = mStylePosition->mAspectRatio.GetArrayValue();
+    if (ar && ar->Count() >= 1 && eCSSUnit_Number == ar->Item(0).GetUnit()) {
+      float num = ar->Item(0).GetFloatValue();
+      float den = 1.0f;
+      if (ar->Count() >= 2 && eCSSUnit_Number == ar->Item(1).GetUnit())
+        den = ar->Item(1).GetFloatValue();
+      if (den > 0.0f && num >= 0.0f) {
+        float ratio = num / den;
+        nsStyleUnit arWUnit = mStylePosition->mWidth.GetUnit();
+        nsStyleUnit arHUnit = mStylePosition->mHeight.GetUnit();
+        if (eStyleUnit_Auto == arHUnit &&
+            mComputedWidth >= 0 &&
+            mComputedWidth != NS_UNCONSTRAINEDSIZE &&
+            mComputedWidth != NS_SHRINKWRAPWIDTH) {
+          mComputedHeight = NSToIntRound(mComputedWidth / ratio);
+        } else if (eStyleUnit_Auto == arWUnit &&
+                   mComputedHeight >= 0 &&
+                   mComputedHeight != NS_AUTOHEIGHT &&
+                   mComputedHeight != NS_UNCONSTRAINEDSIZE) {
+          mComputedWidth = NSToIntRound(mComputedHeight * ratio);
+        }
+      }
+    }
+  }
   // Check for blinking text and permission to display it
   mFlags.mBlinks = (parentReflowState && parentReflowState->mFlags.mBlinks);
   if (!mFlags.mBlinks && BlinkIsAllowed()) {

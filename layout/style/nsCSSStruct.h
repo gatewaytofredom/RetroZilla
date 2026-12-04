@@ -359,6 +359,7 @@ struct nsCSSPosition : public nsCSSStruct  {
   nsCSSValue  mGap;
   nsCSSValue  mRowGap;
   nsCSSValue  mColumnGap;
+  nsCSSValue  mAspectRatio;   /* RetroZilla (card 034) */
 };
 
 struct nsRuleDataPosition : public nsCSSPosition {

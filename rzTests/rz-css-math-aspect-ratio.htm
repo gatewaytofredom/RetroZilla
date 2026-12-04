@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS min/max/clamp + aspect-ratio Test</title>
+	<style type="text/css" id="enystyle">
+		.mathw { width: min(200px, 50%); }
+		.mathw2 { width: max(100px, 20%); }
+		.mathc { width: clamp(50px, 10px, 300px); }
+		.mathc2 { height: clamp(10px, 500px, 80px); }
+		.ar1 { aspect-ratio: 16 / 9; width: 320px; height: auto; background: #396; }
+		.ar2 { aspect-ratio: 2; height: 100px; width: auto; background: #963; }
+	</style>
+	<script type="text/javascript">
+	function assert(cond, msg) {
+		var el = document.getElementById("out");
+		var line = document.createElement("div");
+		line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+		if (!cond) {
+			line.style.color = "red";
+			el.appendChild(line);
+			throw new Error("Assertion failed: " + msg);
+		}
+		el.appendChild(line);
+	}
+	function runTests() {
+		var sheet = document.getElementById("enystyle").sheet;
+		assert(sheet.cssRules.length === 6, "all 6 math/aspect rules parsed (got " + sheet.cssRules.length + ")");
+		var names = [];
+		for (var i = 0; i < sheet.cssRules[0].style.length; i++) names.push(sheet.cssRules[0].style.item(i));
+		assert(names.join(",").indexOf("width") >= 0, "min() width kept in CSSOM");
+		/* computed style: clamp(50px, 10px, 300px) must evaluate to 50px */
+		var d = document.createElement("div");
+		d.className = "mathc";
+		document.body.appendChild(d);
+		var cs = getComputedStyle(d, null);
+		assert(cs.getPropertyValue("width") === "50px", "clamp(50px,10px,300px) computed width === 50px (got '" + cs.getPropertyValue("width") + "')");
+		/* clamp upper bound: clamp(10px, 500px, 80px) height === 80px */
+		var d2 = document.createElement("div");
+		d2.className = "mathc2";
+		document.body.appendChild(d2);
+		var cs2 = getComputedStyle(d2, null);
+		assert(cs2.getPropertyValue("height") === "80px", "clamp(10px,500px,80px) computed height === 80px (got '" + cs2.getPropertyValue("height") + "')");
+		/* aspect-ratio 16/9 with width 320px -> height 180px */
+		var d3 = document.createElement("div");
+		d3.className = "ar1";
+		document.body.appendChild(d3);
+		var cs3 = getComputedStyle(d3, null);
+		assert(cs3.getPropertyValue("height") === "180px", "aspect-ratio 16/9 at width 320px gives height 180px (got '" + cs3.getPropertyValue("height") + "')");
+		/* aspect-ratio 2 with height 100px -> width 200px */
+		var d4 = document.createElement("div");
+		d4.className = "ar2";
+		document.body.appendChild(d4);
+		var cs4 = getComputedStyle(d4, null);
+		assert(cs4.getPropertyValue("width") === "200px", "aspect-ratio 2 at height 100px gives width 200px (got '" + cs4.getPropertyValue("width") + "')");
+	}
+	</script>
+</head>
+<body onload="runTests()">
+	<h1>CSS min()/max()/clamp() + aspect-ratio Test (card 034)</h1>
+	<div id="out"></div>
+	<div class="mathw">width: min(200px, 50%)</div>
+	<div class="mathw2">width: max(100px, 20%)</div>
+	<div class="mathc">width: clamp(50px, 10px, 300px)</div>
+	<div class="mathc2">height: clamp(10px, 500px, 80px)</div>
+	<div class="ar1">aspect-ratio 16/9, width 320px</div>
+	<div class="ar2">aspect-ratio 2, height 100px</div>
+</body>
+</html>
