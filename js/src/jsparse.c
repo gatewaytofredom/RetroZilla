@@ -68,6 +68,7 @@
 #include "jsinterp.h"
 #include "jslock.h"
 #include "jsnum.h"
+#include "jsprf.h"
 #include "jsobj.h"
 #include "jsopcode.h"
 #include "jsparse.h"
@@ -1588,6 +1589,934 @@ FunctionExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
     return FunctionDef(cx, ts, tc, JS_TRUE);
 }
 
+static JSBool BindVarOrConst(JSContext *cx, BindData *data, JSAtom *atom,
+                             JSTreeContext *tc);
+
+/* RetroZilla (card 041): ES6 class declarations/expressions, desugared at
+   parse time to prototype-chain assignments:
+     class Name extends Super { constructor(a){ super(a); } m(){} static s(){} }
+   becomes roughly
+     var Name = function Name(a){ Super.call(this, a); };
+     Name.prototype = {}; Name.prototype.__proto__ = Super.prototype;
+     Name.prototype.constructor = Name;
+     Name.prototype.m = function m(){}; Name.s = function s(){};               */
+
+static JSParseNode *
+ClassNameNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+              JSAtom *atom, JSOp op)
+{
+    JSParseNode *pn = NewParseNode(cx, ts, PN_NAME, tc);
+    if (!pn)
+        return NULL;
+    pn->pn_type = TOK_NAME;
+    pn->pn_op = op;
+    pn->pn_atom = atom;
+    pn->pn_expr = NULL;
+    pn->pn_slot = -1;
+    pn->pn_attrs = 0;
+    return pn;
+}
+
+static JSParseNode *
+ClassDotNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+             JSParseNode *obj, JSAtom *atom)
+{
+    JSParseNode *pn = NewParseNode(cx, ts, PN_NAME, tc);
+    if (!pn)
+        return NULL;
+    pn->pn_type = TOK_DOT;
+    pn->pn_op = JSOP_GETPROP;
+    pn->pn_atom = atom;
+    pn->pn_expr = obj;
+    pn->pn_slot = -1;
+    pn->pn_attrs = 0;
+    return pn;
+}
+
+static JSParseNode *
+ClassThisNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
+{
+    JSParseNode *pn = NewParseNode(cx, ts, PN_NULLARY, tc);
+    if (!pn)
+        return NULL;
+    pn->pn_type = TOK_PRIMARY;
+    pn->pn_op = JSOP_THIS;
+    return pn;
+}
+
+
+/* Deep-copy an expression parse node so the class desugar never shares nodes
+   (RecycleTree assumes the tree is not a DAG). */
+static JSParseNode *
+CloneExprNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+              JSParseNode *pn)
+{
+    JSParseNode *copy, *k, **tailp;
+    if (!pn)
+        return NULL;
+    copy = NewParseNode(cx, ts, pn->pn_arity, tc);
+    if (!copy)
+        return NULL;
+    *copy = *pn;
+    copy->pn_next = NULL;
+    switch (pn->pn_arity) {
+      case PN_LIST:
+        copy->pn_head = NULL;
+        copy->pn_count = 0;
+        tailp = &copy->pn_head;
+        copy->pn_tail = tailp;
+        for (k = pn->pn_head; k; k = k->pn_next) {
+            JSParseNode *kc = CloneExprNode(cx, ts, tc, k);
+            if (!kc)
+                return NULL;
+            *tailp = kc;
+            tailp = &kc->pn_next;
+            copy->pn_count++;
+        }
+        copy->pn_tail = tailp;
+        break;
+      case PN_UNARY:
+        copy->pn_kid = CloneExprNode(cx, ts, tc, pn->pn_kid);
+        if (pn->pn_kid && !copy->pn_kid)
+            return NULL;
+        break;
+      case PN_BINARY:
+        copy->pn_left = CloneExprNode(cx, ts, tc, pn->pn_left);
+        copy->pn_right = CloneExprNode(cx, ts, tc, pn->pn_right);
+        if ((pn->pn_left && !copy->pn_left) || (pn->pn_right && !copy->pn_right))
+            return NULL;
+        break;
+      case PN_TERNARY:
+        copy->pn_kid1 = CloneExprNode(cx, ts, tc, pn->pn_kid1);
+        copy->pn_kid2 = CloneExprNode(cx, ts, tc, pn->pn_kid2);
+        copy->pn_kid3 = CloneExprNode(cx, ts, tc, pn->pn_kid3);
+        if ((pn->pn_kid1 && !copy->pn_kid1) || (pn->pn_kid2 && !copy->pn_kid2) ||
+            (pn->pn_kid3 && !copy->pn_kid3))
+            return NULL;
+        break;
+      case PN_NAME:
+        copy->pn_expr = CloneExprNode(cx, ts, tc, pn->pn_expr);
+        if (pn->pn_expr && !copy->pn_expr)
+            return NULL;
+        break;
+      default:
+        break;
+    }
+    return copy;
+}
+
+/* Rewrite super references in a method body:
+     super(args)      ->  Super.call(this, args)
+     super.m(args)    ->  Super.prototype.m.call(this, args)
+     super.m          ->  Super.prototype.m                                     */
+static JSBool
+RewriteSuperTree(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+                 JSParseNode *pn, JSParseNode *superExpr,
+                 JSAtom *superAtom, JSAtom *prototypeAtom, JSAtom *callAtom,
+                 JSAtom *applyAtom)
+{
+    JSParseNode *k, *dot, *thisN, *callee, *args;
+
+    if (!pn)
+        return JS_TRUE;
+    /* Nested functions have their own super binding; do not descend. */
+    if (pn->pn_type == TOK_FUNCTION)
+        return JS_TRUE;
+
+    if (pn->pn_type == TOK_LP && pn->pn_op == JSOP_CALL && pn->pn_head) {
+        callee = pn->pn_head;
+        if (callee->pn_type == TOK_NAME && callee->pn_arity == PN_NAME &&
+            callee->pn_atom == superAtom) {
+            /* super(args) -> Super.call(this, args) */
+            args = callee->pn_next;
+            superExpr = CloneExprNode(cx, ts, tc, superExpr);
+            dot = ClassDotNode(cx, ts, tc, superExpr, callAtom);
+            thisN = ClassThisNode(cx, ts, tc);
+            if (!dot || !thisN)
+                return JS_FALSE;
+            pn->pn_head = dot;
+            dot->pn_next = thisN;
+            thisN->pn_next = args;
+            pn->pn_count++;
+            if (!args)
+                pn->pn_tail = &thisN->pn_next;
+            return JS_TRUE;
+        }
+        if (callee->pn_type == TOK_DOT && callee->pn_expr &&
+            callee->pn_expr->pn_type == TOK_NAME &&
+            callee->pn_expr->pn_arity == PN_NAME &&
+            callee->pn_expr->pn_atom == superAtom &&
+            callee->pn_atom == applyAtom) {
+            /* super(...args) was desugared to super.apply(null, [args]);
+               rewrite to Super.apply(this, [args]) */
+            args = callee->pn_next;
+            if (args)
+                args = args->pn_next;   /* skip the null thisArg */
+            superExpr = CloneExprNode(cx, ts, tc, superExpr);
+            dot = ClassDotNode(cx, ts, tc, superExpr, applyAtom);
+            thisN = ClassThisNode(cx, ts, tc);
+            if (!dot || !thisN || !superExpr)
+                return JS_FALSE;
+            pn->pn_head = dot;
+            dot->pn_next = thisN;
+            thisN->pn_next = args;
+            if (!args)
+                pn->pn_count = 2;   /* callee + this; original had null+arr */
+            if (!args)
+                pn->pn_tail = &thisN->pn_next;
+            else {
+                JSParseNode *last = args;
+                while (last->pn_next)
+                    last = last->pn_next;
+                pn->pn_tail = &last->pn_next;
+            }
+            return JS_TRUE;
+        }
+        if (callee->pn_type == TOK_DOT && callee->pn_expr &&
+            callee->pn_expr->pn_type == TOK_NAME &&
+            callee->pn_expr->pn_arity == PN_NAME &&
+            callee->pn_expr->pn_atom == superAtom) {
+            /* super.m(args) -> Super.prototype.m.call(this, args) */
+            args = callee->pn_next;
+            superExpr = CloneExprNode(cx, ts, tc, superExpr);
+            dot = ClassDotNode(cx, ts, tc, superExpr, prototypeAtom);
+            if (!dot || !superExpr)
+                return JS_FALSE;
+            callee->pn_expr = dot;
+            dot = ClassDotNode(cx, ts, tc, callee, callAtom);
+            thisN = ClassThisNode(cx, ts, tc);
+            if (!dot || !thisN)
+                return JS_FALSE;
+            pn->pn_head = dot;
+            dot->pn_next = thisN;
+            thisN->pn_next = args;
+            pn->pn_count++;
+            if (!args)
+                pn->pn_tail = &thisN->pn_next;
+            return JS_TRUE;
+        }
+    }
+    if (pn->pn_type == TOK_DOT && pn->pn_expr &&
+        pn->pn_expr->pn_type == TOK_NAME && pn->pn_expr->pn_arity == PN_NAME &&
+        pn->pn_expr->pn_atom == superAtom) {
+        /* super.m -> Super.prototype.m */
+        superExpr = CloneExprNode(cx, ts, tc, superExpr);
+        dot = ClassDotNode(cx, ts, tc, superExpr, prototypeAtom);
+        if (!dot || !superExpr)
+            return JS_FALSE;
+        pn->pn_expr = dot;
+    }
+    switch (pn->pn_arity) {
+      case PN_LIST:
+        for (k = pn->pn_head; k; k = k->pn_next) {
+            if (!RewriteSuperTree(cx, ts, tc, k, superExpr, superAtom,
+                                  prototypeAtom, callAtom, applyAtom))
+                return JS_FALSE;
+        }
+        break;
+      case PN_UNARY:
+        if (!RewriteSuperTree(cx, ts, tc, pn->pn_kid, superExpr, superAtom,
+                              prototypeAtom, callAtom, applyAtom))
+            return JS_FALSE;
+        break;
+      case PN_BINARY:
+        if (!RewriteSuperTree(cx, ts, tc, pn->pn_left, superExpr, superAtom,
+                              prototypeAtom, callAtom, applyAtom) ||
+            !RewriteSuperTree(cx, ts, tc, pn->pn_right, superExpr, superAtom,
+                              prototypeAtom, callAtom, applyAtom))
+            return JS_FALSE;
+        break;
+      case PN_TERNARY:
+        if (!RewriteSuperTree(cx, ts, tc, pn->pn_kid1, superExpr, superAtom,
+                              prototypeAtom, callAtom, applyAtom) ||
+            !RewriteSuperTree(cx, ts, tc, pn->pn_kid2, superExpr, superAtom,
+                              prototypeAtom, callAtom, applyAtom) ||
+            !RewriteSuperTree(cx, ts, tc, pn->pn_kid3, superExpr, superAtom,
+                              prototypeAtom, callAtom, applyAtom))
+            return JS_FALSE;
+        break;
+      case PN_NAME:
+        if (!RewriteSuperTree(cx, ts, tc, pn->pn_expr, superExpr, superAtom,
+                              prototypeAtom, callAtom, applyAtom))
+            return JS_FALSE;
+        break;
+      default:
+        break;
+    }
+
+    return JS_TRUE;
+}
+/* Parse a class method as a function expression node, mirroring the core of
+   FunctionDef (formals incl. destructuring/rest/defaults, then body).  The
+   current token must be '('. */
+static JSParseNode *
+ParseMethodFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+                    JSAtom *funAtom)
+{
+    JSParseNode *pn, *body, *item, *list = NULL;
+    JSTreeContext funtc;
+    JSFunction *fun;
+    JSObject *varobj;
+    JSAtom *objAtom;
+    JSTokenType tt;
+
+    varobj = cx->fp->varobj;
+    fun = js_NewFunction(cx, NULL, NULL, 0, JSFUN_LAMBDA, varobj, funAtom);
+    if (!fun)
+        return NULL;
+    objAtom = js_AtomizeObject(cx, fun->object, 0);
+    if (!objAtom)
+        return NULL;
+    TREE_CONTEXT_INIT(&funtc);
+    pn = NewParseNode(cx, ts, PN_FUNC, tc);
+    if (!pn)
+        return NULL;
+    pn->pn_type = TOK_FUNCTION;
+    MUST_MATCH_TOKEN(TOK_LP, JSMSG_PAREN_BEFORE_FORMAL);
+    if (!js_MatchToken(cx, ts, TOK_RP)) {
+        BindData data;
+
+        data.pn = NULL;
+        data.ts = ts;
+        data.obj = fun->object;
+        data.op = JSOP_NOP;
+        data.binder = BindArg;
+        data.u.arg.fun = fun;
+
+        do {
+            tt = js_GetToken(cx, ts);
+            switch (tt) {
+#if JS_HAS_DESTRUCTURING
+              case TOK_LB:
+              case TOK_LC:
+              {
+                JSParseNode *lhs, *rhs;
+                jsint slot;
+
+                /*
+                 * A destructuring formal parameter turns into one or more
+                 * local variables initialized from properties of a single
+                 * anonymous positional parameter, so here we must tweak our
+                 * binder and its data.
+                 */
+                data.op = JSOP_DEFVAR;
+                data.binder = BindDestructuringArg;
+                data.u.var.clasp = &js_FunctionClass;
+                data.u.var.getter = js_GetLocalVariable;
+                data.u.var.setter = js_SetLocalVariable;
+                data.u.var.attrs = JSPROP_PERMANENT;
+
+                /*
+                 * Temporarily transfer the owneship of the recycle list to
+                 * funtc. See bug 313967.
+                 */ 
+                funtc.nodeList = tc->nodeList;
+                tc->nodeList = NULL;
+                lhs = DestructuringExpr(cx, &data, &funtc, tt);
+                tc->nodeList = funtc.nodeList;
+                funtc.nodeList = NULL;
+                if (!lhs)
+                    return NULL;
+
+                /*
+                 * Restore the formal parameter binder in case there are more
+                 * non-destructuring formals in the parameter list.
+                 */
+                data.binder = BindArg;
+
+                /*
+                 * Adjust fun->nargs to count the single anonymous positional
+                 * parameter that is to be destructured.
+                 */
+                slot = fun->nargs;
+                if (!BumpFormalCount(cx, fun))
+                    return NULL;
+
+                /*
+                 * Synthesize a destructuring assignment from the single
+                 * anonymous positional parameter into the destructuring
+                 * left-hand-side expression and accumulate it in list.
+                 */
+                rhs = NewParseNode(cx, ts, PN_NAME, tc);
+                if (!rhs)
+                    return NULL;
+                rhs->pn_type = TOK_NAME;
+                rhs->pn_op = JSOP_GETARG;
+                rhs->pn_atom = cx->runtime->atomState.emptyAtom;
+                rhs->pn_expr = NULL;
+                rhs->pn_slot = slot;
+                rhs->pn_attrs = 0;
+
+                item = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rhs, tc);
+                if (!item)
+                    return NULL;
+                /* RetroZilla (card 039): default for a destructuring formal
+                   parameter, e.g. function f([a] = []) -- the anonymous
+                   positional parameter defaults when undefined. */
+                if (js_MatchToken(cx, ts, TOK_ASSIGN)) {
+                    JSParseNode *def, *get1, *get2, *num, *voidN, *cond, *tern, *item2;
+                    def = AssignExpr(cx, ts, tc);
+                    if (!def)
+                        return NULL;
+                    get1 = NewParseNode(cx, ts, PN_NAME, tc);
+                    get2 = NewParseNode(cx, ts, PN_NAME, tc);
+                    num  = NewParseNode(cx, ts, PN_NULLARY, tc);
+                    voidN = NewParseNode(cx, ts, PN_UNARY, tc);
+                    if (!get1 || !get2 || !num || !voidN)
+                        return NULL;
+                    num->pn_type = TOK_NUMBER;
+                    num->pn_dval = 0;
+                    voidN->pn_type = TOK_UNARYOP;
+                    voidN->pn_op = JSOP_VOID;
+                    voidN->pn_kid = num;
+                    get1->pn_type = TOK_NAME;
+                    get1->pn_op = JSOP_GETARG;
+                    get1->pn_atom = cx->runtime->atomState.emptyAtom;
+                    get1->pn_slot = slot;
+                    get1->pn_expr = NULL;
+                    get2->pn_type = TOK_NAME;
+                    get2->pn_op = JSOP_GETARG;
+                    get2->pn_atom = cx->runtime->atomState.emptyAtom;
+                    get2->pn_slot = slot;
+                    get2->pn_expr = NULL;
+                    cond = NewBinary(cx, TOK_EQOP, JSOP_NEW_EQ, get1, voidN, tc);
+                    tern = NewParseNode(cx, ts, PN_TERNARY, tc);
+                    if (!cond || !tern)
+                        return NULL;
+                    tern->pn_type = TOK_HOOK;
+                    tern->pn_op = JSOP_NOP;
+                    tern->pn_kid1 = cond;
+                    tern->pn_kid2 = def;
+                    tern->pn_kid3 = get2;
+                    item2 = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, tern, tc);
+                    if (!item2)
+                        return NULL;
+                    item = item2;
+                }
+                if (!list) {
+                    list = NewParseNode(cx, ts, PN_LIST, tc);
+                    if (!list)
+                        return NULL;
+                    list->pn_type = TOK_COMMA;
+                    PN_INIT_LIST(list);
+                }
+                PN_APPEND(list, item);
+                break;
+              }
+#endif /* JS_HAS_DESTRUCTURING */
+
+              case TOK_TRIPLEDOT:
+                {
+                    /* RetroZilla (card 040): rest parameter ...rest */
+                    JSAtom *paramAtom;
+                    jsint paramSlot;
+                    JSParseNode *lhs, *rest, *item2;
+                    if (!js_MatchToken(cx, ts, TOK_NAME)) {
+                        js_ReportCompileErrorNumber(cx, ts,
+                                                    JSREPORT_TS | JSREPORT_ERROR,
+                                                    JSMSG_MISSING_FORMAL);
+                        return NULL;
+                    }
+                    paramAtom = CURRENT_TOKEN(ts).t_atom;
+                    paramSlot = (jsint) fun->nargs;
+                    if (!data.binder(cx, &data, paramAtom, tc))
+                        return NULL;
+                    /* synthesize: rest = <RESTARGS slot> */
+                    lhs = NewParseNode(cx, ts, PN_NAME, tc);
+                    rest = NewParseNode(cx, ts, PN_NULLARY, tc);
+                    if (!lhs || !rest)
+                        return NULL;
+                    lhs->pn_type = TOK_NAME;
+                    lhs->pn_op = JSOP_SETARG;
+                    lhs->pn_atom = paramAtom;
+                    lhs->pn_slot = paramSlot;
+                    lhs->pn_expr = NULL;
+                    rest->pn_type = TOK_RESTARG;
+                    rest->pn_op = JSOP_RESTARGS;
+                    rest->pn_slot = paramSlot;
+                    item2 = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rest, tc);
+                    if (!item2)
+                        return NULL;
+                    if (!list) {
+                        list = NewParseNode(cx, ts, PN_LIST, tc);
+                        if (!list)
+                            return NULL;
+                        list->pn_type = TOK_COMMA;
+                        PN_INIT_LIST(list);
+                    }
+                    PN_APPEND(list, item2);
+                }
+                break;
+
+              case TOK_NAME:
+                {
+                    JSAtom *paramAtom = CURRENT_TOKEN(ts).t_atom;
+                    jsint paramSlot = (jsint) fun->nargs;
+                    if (!data.binder(cx, &data, paramAtom, tc))
+                        return NULL;
+                    /* RetroZilla (card 039): default parameter x = expr.
+                       Synthesize  x = (x === void 0) ? expr : x  and prepend
+                       it to the body via the same list used for destructuring
+                       formals. */
+                    if (js_MatchToken(cx, ts, TOK_ASSIGN)) {
+                        JSParseNode *def, *get1, *get2, *num, *voidN;
+                        JSParseNode *cond, *tern, *lhs;
+                        def = AssignExpr(cx, ts, tc);
+                        if (!def)
+                            return NULL;
+                        get1 = NewParseNode(cx, ts, PN_NAME, tc);
+                        get2 = NewParseNode(cx, ts, PN_NAME, tc);
+                        lhs  = NewParseNode(cx, ts, PN_NAME, tc);
+                        num  = NewParseNode(cx, ts, PN_NULLARY, tc);
+                        voidN = NewParseNode(cx, ts, PN_UNARY, tc);
+                        if (!get1 || !get2 || !lhs || !num || !voidN)
+                            return NULL;
+                        num->pn_type = TOK_NUMBER;
+                        num->pn_dval = 0;
+                        voidN->pn_type = TOK_UNARYOP;
+                        voidN->pn_op = JSOP_VOID;
+                        voidN->pn_kid = num;
+                        get1->pn_type = TOK_NAME;
+                        get1->pn_op = JSOP_GETARG;
+                        get1->pn_atom = paramAtom;
+                        get1->pn_slot = paramSlot;
+                        get1->pn_expr = NULL;
+                        get2->pn_type = TOK_NAME;
+                        get2->pn_op = JSOP_GETARG;
+                        get2->pn_atom = paramAtom;
+                        get2->pn_slot = paramSlot;
+                        get2->pn_expr = NULL;
+                        lhs->pn_type = TOK_NAME;
+                        lhs->pn_op = JSOP_SETARG;
+                        lhs->pn_atom = paramAtom;
+                        lhs->pn_slot = paramSlot;
+                        lhs->pn_expr = NULL;
+                        cond = NewBinary(cx, TOK_EQOP, JSOP_NEW_EQ, get1, voidN, tc);
+                        if (!cond)
+                            return NULL;
+                        tern = NewParseNode(cx, ts, PN_TERNARY, tc);
+                        if (!tern)
+                            return NULL;
+                        tern->pn_type = TOK_HOOK;
+                        tern->pn_op = JSOP_NOP;
+                        tern->pn_kid1 = cond;
+                        tern->pn_kid2 = def;
+                        tern->pn_kid3 = get2;
+                        item = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, tern, tc);
+                        if (!item)
+                            return NULL;
+                        if (!list) {
+                            list = NewParseNode(cx, ts, PN_LIST, tc);
+                            if (!list)
+                                return NULL;
+                            list->pn_type = TOK_COMMA;
+                            PN_INIT_LIST(list);
+                        }
+                        PN_APPEND(list, item);
+                    }
+                }
+                break;
+
+              default:
+                js_ReportCompileErrorNumber(cx, ts,
+                                            JSREPORT_TS | JSREPORT_ERROR,
+                                            JSMSG_MISSING_FORMAL);
+                return NULL;
+            }
+        } while (js_MatchToken(cx, ts, TOK_COMMA));
+
+        MUST_MATCH_TOKEN(TOK_RP, JSMSG_PAREN_AFTER_FORMAL);
+    }
+    MUST_MATCH_TOKEN(TOK_LC, JSMSG_CURLY_BEFORE_BODY);
+    pn->pn_pos.begin = CURRENT_TOKEN(ts).pos.begin;
+
+    /*
+     * Temporarily transfer the owneship of the recycle list to funtc.
+     * See bug 313967.
+     */
+    funtc.nodeList = tc->nodeList;
+    tc->nodeList = NULL;
+    body = FunctionBody(cx, ts, fun, &funtc);
+    tc->nodeList = funtc.nodeList;
+    funtc.nodeList = NULL;
+
+    if (!body)
+        return NULL;
+
+    MUST_MATCH_TOKEN(TOK_RC, JSMSG_CURLY_AFTER_BODY);
+    pn->pn_pos.end = CURRENT_TOKEN(ts).pos.end;
+
+#if JS_HAS_DESTRUCTURING
+    if (list) {
+        if (body->pn_arity != PN_LIST) {
+            JSParseNode *block;
+
+            JS_ASSERT(body->pn_type == TOK_LEXICALSCOPE);
+            JS_ASSERT(body->pn_arity == PN_NAME);
+
+            block = NewParseNode(cx, ts, PN_LIST, tc);
+            if (!block)
+                return NULL;
+            block->pn_type = TOK_BODY;
+            block->pn_pos = body->pn_pos;
+            PN_INIT_LIST_1(block, body);
+
+            body = block;
+        }
+
+        item = NewParseNode(cx, ts, PN_UNARY, tc);
+        if (!item)
+            return NULL;
+
+        item->pn_type = TOK_SEMI;
+        item->pn_pos.begin = item->pn_pos.end = body->pn_pos.begin;
+        item->pn_kid = list;
+        item->pn_next = body->pn_head;
+        body->pn_head = item;
+        if (body->pn_tail == &body->pn_head)
+            body->pn_tail = &item->pn_next;
+        ++body->pn_count;
+    }
+#endif
+
+    if (funtc.flags & TCF_FUN_HEAVYWEIGHT)
+        fun->flags |= JSFUN_HEAVYWEIGHT;
+
+    pn->pn_funAtom = objAtom;
+    pn->pn_op = funAtom ? JSOP_NAMEDFUNOBJ : JSOP_ANONFUNOBJ;
+    pn->pn_body = body;
+    pn->pn_flags = funtc.flags & (TCF_FUN_FLAGS | TCF_HAS_DEFXMLNS);
+    pn->pn_tryCount = funtc.tryCount;
+    TREE_CONTEXT_FINISH(&funtc);
+    return pn;
+}
+
+static JSParseNode *
+ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+           JSBool exprContext)
+{
+    JSAtom *extendsAtom, *staticAtom, *ctorAtom, *superAtom, *prototypeAtom;
+    JSAtom *protoAtom, *callAtom, *applyAtom, *argumentsAtom, *nameAtom;
+    JSParseNode *superExpr, *members, *block, *ctorFn, *pn, *k;
+    JSTokenType tt;
+    JSBool isStatic, isCtor;
+    static jsint classCounter = 0;
+
+    extendsAtom = js_Atomize(cx, "extends", 7, 0);
+    staticAtom = js_Atomize(cx, "static", 6, 0);
+    ctorAtom = js_Atomize(cx, "constructor", 11, 0);
+    superAtom = js_Atomize(cx, "super", 5, 0);
+    prototypeAtom = js_Atomize(cx, "prototype", 9, 0);
+    protoAtom = cx->runtime->atomState.protoAtom;
+    callAtom = js_Atomize(cx, "call", 4, 0);
+    applyAtom = js_Atomize(cx, "apply", 5, 0);
+    argumentsAtom = js_Atomize(cx, "arguments", 9, 0);
+    if (!extendsAtom || !staticAtom || !ctorAtom || !superAtom ||
+        !prototypeAtom || !callAtom || !applyAtom || !argumentsAtom)
+        return NULL;
+
+    /* Optional class name; anonymous classes only in expression context. */
+    tt = js_GetToken(cx, ts);
+    if (tt == TOK_NAME && CURRENT_TOKEN(ts).t_atom != extendsAtom) {
+        nameAtom = CURRENT_TOKEN(ts).t_atom;
+    } else {
+        char nbuf[40];
+        js_UngetToken(ts);
+        if (!exprContext) {
+            js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                        JSMSG_MISSING_FORMAL, "class");
+            return NULL;
+        }
+        JS_snprintf(nbuf, sizeof nbuf, "$class%d", (int)++classCounter);
+        nameAtom = js_Atomize(cx, nbuf, strlen(nbuf), 0);
+        if (!nameAtom)
+            return NULL;
+    }
+
+    /* Optional extends clause. */
+    superExpr = NULL;
+    if (js_PeekToken(cx, ts) == TOK_NAME) {
+        js_GetToken(cx, ts);
+        if (CURRENT_TOKEN(ts).t_atom == extendsAtom) {
+            superExpr = AssignExpr(cx, ts, tc);
+            if (!superExpr)
+                return NULL;
+        } else {
+            js_UngetToken(ts);
+        }
+    }
+
+    MUST_MATCH_TOKEN(TOK_LC, JSMSG_CURLY_BEFORE_BODY);
+
+    members = NewParseNode(cx, ts, PN_LIST, tc);
+    if (!members)
+        return NULL;
+    members->pn_type = TOK_LC;
+    PN_INIT_LIST(members);
+    ctorFn = NULL;
+
+    for (;;) {
+        JSAtom *methodAtom;
+        JSParseNode *methodFn, *nameNode, *base, *lhs, *assign, *semi;
+
+        tt = js_GetToken(cx, ts);
+        if (tt == TOK_RC)
+            break;
+        if (tt == TOK_ERROR)
+            return NULL;
+        isStatic = JS_FALSE;
+        if (tt == TOK_NAME && CURRENT_TOKEN(ts).t_atom == staticAtom) {
+            isStatic = JS_TRUE;
+            tt = js_GetToken(cx, ts);
+            if (tt == TOK_ERROR)
+                return NULL;
+        }
+        if (tt != TOK_NAME && tt != TOK_STRING) {
+            js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                        JSMSG_BAD_FORMAL,
+                                        js_AtomToPrintableString(cx,
+                                            CURRENT_TOKEN(ts).t_atom));
+            return NULL;
+        }
+        methodAtom = CURRENT_TOKEN(ts).t_atom;
+        isCtor = (!isStatic && methodAtom == ctorAtom);
+        methodFn = ParseMethodFunction(cx, ts, tc, methodAtom);
+        if (!methodFn)
+            return NULL;
+        if (superExpr &&
+            !RewriteSuperTree(cx, ts, tc, methodFn->pn_body, superExpr,
+                              superAtom, prototypeAtom, callAtom, applyAtom))
+            return NULL;
+        if (isCtor) {
+            ctorFn = methodFn;
+            continue;
+        }
+        nameNode = ClassNameNode(cx, ts, tc, nameAtom, JSOP_NAME);
+        if (!nameNode)
+            return NULL;
+        if (isStatic) {
+            base = nameNode;
+        } else {
+            base = ClassDotNode(cx, ts, tc, nameNode, prototypeAtom);
+            if (!base)
+                return NULL;
+        }
+        lhs = ClassDotNode(cx, ts, tc, base, methodAtom);
+        if (!lhs)
+            return NULL;
+        lhs->pn_op = JSOP_SETPROP;
+        assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, methodFn, tc);
+        if (!assign)
+            return NULL;
+        semi = NewParseNode(cx, ts, PN_UNARY, tc);
+        if (!semi)
+            return NULL;
+        semi->pn_type = TOK_SEMI;
+        semi->pn_kid = assign;
+        PN_APPEND(members, semi);
+    }
+
+    block = NewParseNode(cx, ts, PN_LIST, tc);
+    if (!block)
+        return NULL;
+    block->pn_type = TOK_LC;
+    PN_INIT_LIST(block);
+
+    /* Default constructor: Super.apply(this, arguments) if extending. */
+    if (!ctorFn) {
+        JSFunction *fun;
+        JSParseNode *bodyList, *semi, *callNode, *callee, *thisN, *argsN;
+
+        fun = js_NewFunction(cx, NULL, NULL, 0, JSFUN_LAMBDA, cx->fp->varobj,
+                             nameAtom);
+        if (!fun)
+            return NULL;
+        fun->flags |= JSFUN_INTERPRETED;
+        ctorFn = NewParseNode(cx, ts, PN_FUNC, tc);
+        if (!ctorFn)
+            return NULL;
+        ctorFn->pn_type = TOK_FUNCTION;
+        ctorFn->pn_funAtom = js_AtomizeObject(cx, fun->object, 0);
+        if (!ctorFn->pn_funAtom)
+            return NULL;
+        ctorFn->pn_op = JSOP_NAMEDFUNOBJ;
+        bodyList = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!bodyList)
+            return NULL;
+        bodyList->pn_type = TOK_LC;
+        PN_INIT_LIST(bodyList);
+        if (superExpr) {
+            superExpr = CloneExprNode(cx, ts, tc, superExpr);
+            callee = ClassDotNode(cx, ts, tc, superExpr, applyAtom);
+            thisN = ClassThisNode(cx, ts, tc);
+            argsN = ClassNameNode(cx, ts, tc, argumentsAtom, JSOP_NAME);
+            callNode = NewParseNode(cx, ts, PN_LIST, tc);
+            semi = NewParseNode(cx, ts, PN_UNARY, tc);
+            if (!callee || !thisN || !argsN || !callNode || !semi)
+                return NULL;
+            callNode->pn_type = TOK_LP;
+            callNode->pn_op = JSOP_CALL;
+            PN_INIT_LIST_1(callNode, callee);
+            PN_APPEND(callNode, thisN);
+            PN_APPEND(callNode, argsN);
+            semi->pn_type = TOK_SEMI;
+            semi->pn_kid = callNode;
+            PN_APPEND(bodyList, semi);
+        }
+        ctorFn->pn_body = bodyList;
+        ctorFn->pn_flags = 0;
+        ctorFn->pn_tryCount = 0;
+    }
+
+    /* var Name = <constructor>; (proper var binding via BindVarOrConst) */
+    {
+        BindData data;
+        JSParseNode *varPn, *nameNode;
+
+        data.pn = NULL;
+        data.ts = ts;
+        data.obj = cx->fp->varobj;
+        data.op = JSOP_DEFVAR;
+        data.binder = BindVarOrConst;
+        data.u.var.fun = cx->fp->fun;
+        data.u.var.clasp = OBJ_GET_CLASS(cx, data.obj);
+        if (data.u.var.fun && data.u.var.clasp == &js_FunctionClass) {
+            data.u.var.getter = js_GetLocalVariable;
+            data.u.var.setter = js_SetLocalVariable;
+        } else if (data.u.var.fun && data.u.var.clasp == &js_CallClass) {
+            data.u.var.getter = js_GetCallVariable;
+            data.u.var.setter = js_SetCallVariable;
+        } else {
+            data.u.var.getter = data.u.var.clasp->getProperty;
+            data.u.var.setter = data.u.var.clasp->setProperty;
+        }
+        data.u.var.attrs = JSPROP_PERMANENT;
+        if (!data.binder(cx, &data, nameAtom, tc))
+            return NULL;
+        nameNode = NewParseNode(cx, ts, PN_NAME, tc);
+        if (!nameNode)
+            return NULL;
+        nameNode->pn_type = TOK_NAME;
+        nameNode->pn_op = JSOP_SETNAME;
+        nameNode->pn_atom = nameAtom;
+        nameNode->pn_expr = ctorFn;
+        nameNode->pn_slot = -1;
+        nameNode->pn_attrs = JSPROP_PERMANENT;
+        varPn = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!varPn)
+            return NULL;
+        varPn->pn_type = TOK_VAR;
+        varPn->pn_op = JSOP_DEFVAR;
+        varPn->pn_extra |= PNX_POPVAR;
+        PN_INIT_LIST(varPn);
+        PN_APPEND(varPn, nameNode);
+        PN_APPEND(block, varPn);
+    }
+
+    /* Prototype setup for extends. */
+    if (superExpr) {
+        JSParseNode *nameNode, *lhs, *rhs, *objLit, *assign, *semi;
+
+        /* Name.prototype = {}; */
+        nameNode = ClassNameNode(cx, ts, tc, nameAtom, JSOP_NAME);
+        lhs = ClassDotNode(cx, ts, tc, nameNode, prototypeAtom);
+        lhs->pn_op = JSOP_SETPROP;
+        objLit = NewParseNode(cx, ts, PN_LIST, tc);
+        assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, objLit, tc);
+        semi = NewParseNode(cx, ts, PN_UNARY, tc);
+        if (!nameNode || !lhs || !objLit || !assign || !semi)
+            return NULL;
+        objLit->pn_type = TOK_RC;
+        PN_INIT_LIST(objLit);
+        semi->pn_type = TOK_SEMI;
+        semi->pn_kid = assign;
+        PN_APPEND(block, semi);
+
+        /* Name.prototype.__proto__ = Super.prototype; */
+        nameNode = ClassNameNode(cx, ts, tc, nameAtom, JSOP_NAME);
+        lhs = ClassDotNode(cx, ts, tc,
+                           ClassDotNode(cx, ts, tc, nameNode, prototypeAtom),
+                           protoAtom);
+        lhs->pn_op = JSOP_SETPROP;
+        rhs = ClassDotNode(cx, ts, tc, CloneExprNode(cx, ts, tc, superExpr), prototypeAtom);
+        assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rhs, tc);
+        semi = NewParseNode(cx, ts, PN_UNARY, tc);
+        if (!nameNode || !lhs || !rhs || !assign || !semi)
+            return NULL;
+        semi->pn_type = TOK_SEMI;
+        semi->pn_kid = assign;
+        PN_APPEND(block, semi);
+
+        /* Name.prototype.constructor = Name; */
+        nameNode = ClassNameNode(cx, ts, tc, nameAtom, JSOP_NAME);
+        lhs = ClassDotNode(cx, ts, tc,
+                           ClassDotNode(cx, ts, tc, nameNode, prototypeAtom),
+                           ctorAtom);
+        lhs->pn_op = JSOP_SETPROP;
+        rhs = ClassNameNode(cx, ts, tc, nameAtom, JSOP_NAME);
+        assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rhs, tc);
+        semi = NewParseNode(cx, ts, PN_UNARY, tc);
+        if (!nameNode || !lhs || !rhs || !assign || !semi)
+            return NULL;
+        semi->pn_type = TOK_SEMI;
+        semi->pn_kid = assign;
+        PN_APPEND(block, semi);
+    }
+
+    /* Method/static assignments: splice the whole member chain. */
+    if (members->pn_head) {
+        *block->pn_tail = members->pn_head;
+        block->pn_tail = members->pn_tail;
+        block->pn_count += members->pn_count;
+    }
+
+    if (!exprContext)
+        return block;
+
+    /* Class expression: (function(){ <block>; return Name; })() */
+    {
+        JSFunction *fun2;
+        JSParseNode *anon, *bodyList, *ret, *nameNode, *iife;
+
+        fun2 = js_NewFunction(cx, NULL, NULL, 0, JSFUN_LAMBDA, cx->fp->varobj,
+                              NULL);
+        if (!fun2)
+            return NULL;
+        fun2->flags |= JSFUN_INTERPRETED;
+        anon = NewParseNode(cx, ts, PN_FUNC, tc);
+        if (!anon)
+            return NULL;
+        anon->pn_type = TOK_FUNCTION;
+        anon->pn_funAtom = js_AtomizeObject(cx, fun2->object, 0);
+        if (!anon->pn_funAtom)
+            return NULL;
+        anon->pn_op = JSOP_ANONFUNOBJ;
+        bodyList = NewParseNode(cx, ts, PN_LIST, tc);
+        ret = NewParseNode(cx, ts, PN_UNARY, tc);
+        nameNode = ClassNameNode(cx, ts, tc, nameAtom, JSOP_NAME);
+        iife = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!bodyList || !ret || !nameNode || !iife)
+            return NULL;
+        bodyList->pn_type = TOK_LC;
+        PN_INIT_LIST(bodyList);
+        if (block->pn_head) {
+            *bodyList->pn_tail = block->pn_head;
+            bodyList->pn_tail = block->pn_tail;
+            bodyList->pn_count = block->pn_count;
+        }
+        ret->pn_type = TOK_RETURN;
+        ret->pn_kid = nameNode;
+        PN_APPEND(bodyList, ret);
+        anon->pn_body = bodyList;
+        anon->pn_flags = 0;
+        anon->pn_tryCount = 0;
+        iife->pn_type = TOK_LP;
+        iife->pn_op = JSOP_CALL;
+        PN_INIT_LIST_1(iife, anon);
+        return iife;
+    }
+}
+
 /*
  * Parse the statements in a block, creating a TOK_LC node that lists the
  * statements' trees.  If called from block-parsing code, the caller must
@@ -2660,6 +3589,19 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
     ts->flags |= TSF_OPERAND;
     tt = js_GetToken(cx, ts);
     ts->flags &= ~TSF_OPERAND;
+
+    /* RetroZilla (card 041): class declaration statement.  Only treat
+       'class' as a keyword when followed by a name other than 'extends'. */
+    if (tt == TOK_NAME &&
+        CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "class", 5, 0) &&
+        js_PeekToken(cx, ts) == TOK_NAME) {
+        JSAtom *peekAtom;
+        js_GetToken(cx, ts);
+        peekAtom = CURRENT_TOKEN(ts).t_atom;
+        js_UngetToken(ts);
+        if (peekAtom != js_Atomize(cx, "extends", 7, 0))
+            return ParseClass(cx, ts, tc, JS_FALSE);
+    }
 
 #if JS_HAS_GETTER_SETTER
     if (tt == TOK_NAME) {
@@ -5536,6 +6478,11 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             return NULL;
     }
 #endif
+
+    /* RetroZilla (card 041): class expression. */
+    if (tt == TOK_NAME && !afterDot &&
+        CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "class", 5, 0))
+        return ParseClass(cx, ts, tc, JS_TRUE);
 
     switch (tt) {
       case TOK_FUNCTION:
