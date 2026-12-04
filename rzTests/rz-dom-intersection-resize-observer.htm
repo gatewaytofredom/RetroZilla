@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>RetroZilla Intersection/ResizeObserver test</title>
+<style>
+  #spacer { height: 2000px; background: #eee; }
+  #box { width: 100px; height: 100px; background: #4a4; }
+  #grow { width: 50px; height: 20px; background: #44a; }
+</style>
+</head>
+<body>
+<div id="spacer"></div>
+<div id="box"></div>
+<div id="grow"></div>
+<div id="results"></div>
+<script>
+var results = [];
+function assert(cond, msg) {
+  results.push((cond ? "PASS" : "FAIL") + ": " + msg);
+}
+try {
+  assert(typeof IntersectionObserver === "function", "IntersectionObserver exists");
+  assert(typeof ResizeObserver === "function", "ResizeObserver exists");
+
+  var box = document.getElementById("box");
+  var grow = document.getElementById("grow");
+
+  var ioEntries = [];
+  var io = new IntersectionObserver(function(entries, obs) {
+    for (var i = 0; i < entries.length; i++) ioEntries.push(entries[i]);
+  }, { threshold: [0, 0.5] });
+  io.observe(box);
+  assert(typeof io.observe === "function" && typeof io.unobserve === "function" &&
+         typeof io.disconnect === "function", "IO methods exist");
+
+  var roEntries = [];
+  var ro = new ResizeObserver(function(entries, obs) {
+    for (var i = 0; i < entries.length; i++) roEntries.push(entries[i]);
+  });
+  ro.observe(grow);
+
+  /* let the 200ms poller tick, then change sizes/positions */
+  setTimeout(function() {
+    grow.style.width = "120px";
+    grow.style.height = "60px";
+    window.scrollTo(0, 2000);
+    setTimeout(function() {
+      assert(ioEntries.length > 0, "IntersectionObserver fired: " + ioEntries.length);
+      if (ioEntries.length) {
+        var e = ioEntries[ioEntries.length - 1];
+        assert(typeof e.isIntersecting === "boolean" &&
+               typeof e.intersectionRatio === "number" &&
+               e.boundingClientRect && typeof e.boundingClientRect.width === "number",
+               "IO entry shape ok (ratio=" + e.intersectionRatio + ")");
+      }
+      assert(roEntries.length > 0, "ResizeObserver fired: " + roEntries.length);
+      if (roEntries.length) {
+        var re = roEntries[roEntries.length - 1];
+        assert(re.contentRect && re.contentRect.width === 120 && re.contentRect.height === 60,
+               "RO contentRect ok (" + (re.contentRect ? re.contentRect.width : "?") + "x" +
+               (re.contentRect ? re.contentRect.height : "?") + ")");
+      }
+      io.disconnect();
+      ro.disconnect();
+      results.push("ALL OBSERVER TESTS DONE");
+      document.getElementById("results").innerHTML = "<pre>" + results.join("\n") + "</pre>";
+    }, 700);
+  }, 500);
+} catch (e) {
+  results.push("FATAL: " + e);
+  document.getElementById("results").innerHTML = "<pre>" + results.join("\n") + "</pre>";
+}
+</script>
+</body>
+</html>
