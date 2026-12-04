@@ -2729,6 +2729,14 @@ nsRuleNode::ComputeDisplayData(nsStyleStruct* aStartStruct,
   PRBool inherited = aInherited;
 
   // opacity: factor, inherit
+  /* RetroZilla (card 035): transform / transform-origin are not inherited;
+     copy the parsed nsCSSValue when present. */
+  if (eCSSUnit_Null != displayData.mTransform.GetUnit()) {
+    display->mTransform = displayData.mTransform;
+  }
+  if (eCSSUnit_Null != displayData.mTransformOrigin.GetUnit()) {
+    display->mTransformOrigin = displayData.mTransformOrigin;
+  }
   if (eCSSUnit_Number == displayData.mOpacity.GetUnit()) {
     display->mOpacity = displayData.mOpacity.GetFloatValue();
     if (display->mOpacity > 1.0f)

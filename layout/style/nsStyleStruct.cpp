@@ -1203,6 +1203,9 @@ nsStyleDisplay::nsStyleDisplay(const nsStyleDisplay& aSource)
   mClipFlags = aSource.mClipFlags;
   mClip = aSource.mClip;
   mOpacity = aSource.mOpacity;
+  /* RetroZilla (card 035) */
+  mTransform = aSource.mTransform;
+  mTransformOrigin = aSource.mTransformOrigin;
 }
 
 nsChangeHint nsStyleDisplay::CalcDifference(const nsStyleDisplay& aOther) const
@@ -1235,6 +1238,11 @@ nsChangeHint nsStyleDisplay::CalcDifference(const nsStyleDisplay& aOther) const
       || mClip != aOther.mClip
       || mOpacity != aOther.mOpacity)
     NS_UpdateHint(hint, nsChangeHint_SyncFrameView);
+
+  /* RetroZilla (card 035): transform changes only need a repaint */
+  if (!(mTransform == aOther.mTransform)
+      || !(mTransformOrigin == aOther.mTransformOrigin))
+    NS_UpdateHint(hint, nsChangeHint_RepaintFrame);
 
   return hint;
 }

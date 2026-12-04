@@ -111,6 +111,11 @@
 #include "nsContentErrors.h"
 #include "nsHTMLContainerFrame.h"
 #include "nsBoxLayoutState.h"
+/* RetroZilla (card 035): CSS 2D transform support */
+#include <math.h>
+#include "nsStyleStruct.h"
+#include "nsCSSValue.h"
+#include "nsCSSKeywords.h"
 
 static NS_DEFINE_CID(kSelectionImageService, NS_SELECTIONIMAGESERVICE_CID);
 static NS_DEFINE_CID(kLookAndFeelCID,  NS_LOOKANDFEEL_CID);
@@ -898,6 +903,201 @@ nsFrame::Paint(nsPresContext*      aPresContext,
   return NS_OK;
 }
 
+/* RetroZilla (card 035): minimal 2D affine matrix (row-major 3x3, elements
+   a b c / d e f / 0 0 1 semantics: x' = a*x + c*y + e, y' = b*x + d*y + f).
+   nsTransform2D's matrix elements are private, so rotation/skew/matrix()
+   are computed here and applied through the rendering context's
+   Translate/Scale (supported by both GTK and Win32 device contexts). */
+struct RZAffine {
+  float a, b, c, d, e, f;
+};
+
+static void RZAffineIdentity(RZAffine& m)
+{
+  m.a = 1.0f; m.b = 0.0f; m.c = 0.0f; m.d = 1.0f; m.e = 0.0f; m.f = 0.0f;
+}
+
+static void RZAffineMultiply(RZAffine& m, const RZAffine& n)
+{
+  /* m = m * n */
+  RZAffine r;
+  r.a = m.a * n.a + m.c * n.b;
+  r.b = m.b * n.a + m.d * n.b;
+  r.c = m.a * n.c + m.c * n.d;
+  r.d = m.b * n.c + m.d * n.d;
+  r.e = m.a * n.e + m.c * n.f + m.e;
+  r.f = m.b * n.e + m.d * n.f + m.f;
+  m = r;
+}
+
+static void RZAffineTransformPoint(const RZAffine& m, float x, float y,
+                                   float& ox, float& oy)
+{
+  ox = m.a * x + m.c * y + m.e;
+  oy = m.b * x + m.d * y + m.f;
+}
+
+/* Resolve one transform argument to app units (twips).  Percentages are
+   relative to aRef. */
+static float RZTransformArg(const nsCSSValue& aValue, float aRef,
+                            float aScaleTwips)
+{
+  if (eCSSUnit_Pixel == aValue.GetUnit()) {
+    return aValue.GetFloatValue() * aScaleTwips;
+  }
+  if (eCSSUnit_Percent == aValue.GetUnit()) {
+    return aRef * aValue.GetPercentValue();
+  }
+  if (eCSSUnit_Number == aValue.GetUnit()) {
+    return aValue.GetFloatValue();
+  }
+  if (aValue.IsLengthUnit()) {
+    return (float)aValue.GetLengthTwips();
+  }
+  return 0.0f;
+}
+
+static float RZAngleToRadians(const nsCSSValue& aValue)
+{
+  if (eCSSUnit_Degree == aValue.GetUnit()) {
+    return aValue.GetFloatValue() * (float)(M_PI / 180.0);
+  }
+  if (eCSSUnit_Grad == aValue.GetUnit()) {
+    return aValue.GetFloatValue() * (float)(M_PI / 200.0);
+  }
+  if (eCSSUnit_Radian == aValue.GetUnit()) {
+    return aValue.GetFloatValue();
+  }
+  return 0.0f;
+}
+
+/* Build the frame's CSS transform matrix (including transform-origin).
+   Returns PR_FALSE when there is no transform. */
+static PRBool
+RZComputeTransform(nsIFrame* aFrame, nsPresContext* aPresContext,
+                   RZAffine& aMatrix)
+{
+  const nsStyleDisplay* disp = aFrame->GetStyleDisplay();
+  if (eCSSUnit_Array != disp->mTransform.GetUnit()) {
+    return PR_FALSE;
+  }
+  nsCSSValue::Array* fns = disp->mTransform.GetArrayValue();
+  if (!fns || 0 == fns->Count()) {
+    return PR_FALSE;
+  }
+  nsRect rect = aFrame->GetRect();
+  float scale = aPresContext->ScaledPixelsToTwips();
+  float w = (float)rect.width, h = (float)rect.height;
+
+  /* transform-origin: default 50% 50%; one to three keywords/lengths */
+  float ox = 0.5f * w, oy = 0.5f * h;
+  if (eCSSUnit_Array == disp->mTransformOrigin.GetUnit()) {
+    nsCSSValue::Array* o = disp->mTransformOrigin.GetArrayValue();
+    if (o && o->Count() >= 1) {
+      const nsCSSValue& v0 = o->Item(0);
+      if (eCSSUnit_Enumerated == v0.GetUnit()) {
+        PRInt32 kw = v0.GetIntValue();
+        if (eCSSKeyword_left == kw) ox = 0.0f;
+        else if (eCSSKeyword_center == kw) ox = 0.5f * w;
+        else if (eCSSKeyword_right == kw) ox = w;
+      }
+      else {
+        ox = RZTransformArg(v0, w, scale);
+      }
+      if (o->Count() >= 2) {
+        const nsCSSValue& v1 = o->Item(1);
+        if (eCSSUnit_Enumerated == v1.GetUnit()) {
+          PRInt32 kw = v1.GetIntValue();
+          if (eCSSKeyword_top == kw) oy = 0.0f;
+          else if (eCSSKeyword_center == kw) oy = 0.5f * h;
+          else if (eCSSKeyword_bottom == kw) oy = h;
+        }
+        else {
+          oy = RZTransformArg(v1, h, scale);
+        }
+      }
+    }
+  }
+  else if (eCSSUnit_Enumerated == disp->mTransformOrigin.GetUnit()) {
+    PRInt32 kw = disp->mTransformOrigin.GetIntValue();
+    if (eCSSKeyword_left == kw) ox = 0.0f;
+    else if (eCSSKeyword_right == kw) ox = w;
+    else if (eCSSKeyword_top == kw) oy = 0.0f;
+    else if (eCSSKeyword_bottom == kw) oy = h;
+  }
+
+  RZAffine m;
+  RZAffineIdentity(m);
+  RZAffine t;
+  t.a = 1.0f; t.b = 0.0f; t.c = 0.0f; t.d = 1.0f; t.e = ox; t.f = oy;
+  RZAffineMultiply(m, t);
+
+  PRUint32 n = fns->Count();
+  PRUint32 i;
+  for (i = 0; i < n; i++) {
+    const nsCSSValue& fnVal = fns->Item((PRUint16)i);
+    if (eCSSUnit_Array != fnVal.GetUnit()) continue;
+    nsCSSValue::Array* fn = fnVal.GetArrayValue();
+    if (!fn || 0 == fn->Count()) continue;
+    const nsCSSValue& nameVal = fn->Item(0);
+    if (eCSSUnit_String != nameVal.GetUnit()) continue;
+    nsAutoString name;
+    nameVal.GetStringValue(name);
+    RZAffine f;
+    RZAffineIdentity(f);
+    PRUint32 argc = fn->Count() - 1;
+    if (name.EqualsLiteral("translate") && argc >= 1) {
+      f.e = RZTransformArg(fn->Item(1), w, scale);
+      if (argc >= 2) f.f = RZTransformArg(fn->Item(2), h, scale);
+    }
+    else if (name.EqualsLiteral("translateX") && argc >= 1) {
+      f.e = RZTransformArg(fn->Item(1), w, scale);
+    }
+    else if (name.EqualsLiteral("translateY") && argc >= 1) {
+      f.f = RZTransformArg(fn->Item(1), h, scale);
+    }
+    else if (name.EqualsLiteral("scale") && argc >= 1) {
+      float sx = RZTransformArg(fn->Item(1), 0.0f, 1.0f);
+      float sy = argc >= 2 ? RZTransformArg(fn->Item(2), 0.0f, 1.0f) : sx;
+      f.a = sx; f.d = sy;
+    }
+    else if (name.EqualsLiteral("scaleX") && argc >= 1) {
+      f.a = RZTransformArg(fn->Item(1), 0.0f, 1.0f);
+    }
+    else if (name.EqualsLiteral("scaleY") && argc >= 1) {
+      f.d = RZTransformArg(fn->Item(1), 0.0f, 1.0f);
+    }
+    else if (name.EqualsLiteral("rotate") && argc >= 1) {
+      float rad = RZAngleToRadians(fn->Item(1));
+      float cosv = (float)cos(rad), sinv = (float)sin(rad);
+      f.a = cosv; f.b = sinv; f.c = -sinv; f.d = cosv;
+    }
+    else if (name.EqualsLiteral("skewX") && argc >= 1) {
+      f.c = (float)tan(RZAngleToRadians(fn->Item(1)));
+    }
+    else if (name.EqualsLiteral("skewY") && argc >= 1) {
+      f.b = (float)tan(RZAngleToRadians(fn->Item(1)));
+    }
+    else if (name.EqualsLiteral("matrix") && argc >= 6) {
+      f.a = RZTransformArg(fn->Item(1), 0.0f, 1.0f);
+      f.b = RZTransformArg(fn->Item(2), 0.0f, 1.0f);
+      f.c = RZTransformArg(fn->Item(3), 0.0f, 1.0f);
+      f.d = RZTransformArg(fn->Item(4), 0.0f, 1.0f);
+      f.e = RZTransformArg(fn->Item(5), w, scale);
+      f.f = RZTransformArg(fn->Item(6), h, scale);
+    }
+    else {
+      continue;
+    }
+    RZAffineMultiply(m, f);
+  }
+
+  t.a = 1.0f; t.b = 0.0f; t.c = 0.0f; t.d = 1.0f; t.e = -ox; t.f = -oy;
+  RZAffineMultiply(m, t);
+  aMatrix = m;
+  return PR_TRUE;
+}
+
 void
 nsFrame::PaintSelf(nsPresContext*      aPresContext,
                    nsIRenderingContext& aRenderingContext,
@@ -922,6 +1122,21 @@ nsFrame::PaintSelf(nsPresContext*      aPresContext,
   const nsStylePadding* padding = GetStylePadding();
   const nsStyleOutline* outline = GetStyleOutline();
 
+  /* RetroZilla (card 035): apply the CSS transform while painting this
+     frame's own box.  GTK and Win32 rendering contexts support translation
+     and (axis-aligned) scaling, so rotation/skew are approximated by their
+     translation component there. */
+  RZAffine rzMatrix;
+  PRBool rzTransformed = RZComputeTransform(this, aPresContext, rzMatrix);
+  if (rzTransformed) {
+    aRenderingContext.PushState();
+    aRenderingContext.Translate(NSToCoordRound(rzMatrix.e),
+                                 NSToCoordRound(rzMatrix.f));
+    if (0.0f == rzMatrix.b && 0.0f == rzMatrix.c) {
+      aRenderingContext.Scale(rzMatrix.a, rzMatrix.d);
+    }
+  }
+
   nsRect rect(0, 0, mRect.width, mRect.height);
   nsCSSRendering::PaintBackground(aPresContext, aRenderingContext, this,
                                   aDirtyRect, rect, *border, *padding,
@@ -932,6 +1147,10 @@ nsFrame::PaintSelf(nsPresContext*      aPresContext,
   nsCSSRendering::PaintOutline(aPresContext, aRenderingContext, this,
                                aDirtyRect, rect, *border, *outline,
                                mStyleContext, 0);
+
+  if (rzTransformed) {
+    aRenderingContext.PopState();
+  }
 }
 
 nsresult
@@ -2147,8 +2366,23 @@ nsFrame::GetFrameForPoint(const nsPoint& aPoint,
                           nsFramePaintLayer aWhichLayer,
                           nsIFrame** aFrame)
 {
+  nsPoint pt = aPoint;
+  /* RetroZilla (card 035): un-transform the hit-test point by the inverse
+     of the frame's CSS transform before testing the frame rect. */
+  {
+    RZAffine rzMatrix;
+    if (RZComputeTransform(this, GetPresContext(), rzMatrix)) {
+      float det = rzMatrix.a * rzMatrix.d - rzMatrix.b * rzMatrix.c;
+      if (0.0f != det) {
+        float mx = (float)pt.x - rzMatrix.e;
+        float my = (float)pt.y - rzMatrix.f;
+        pt.x = (nscoord)((rzMatrix.d * mx - rzMatrix.c * my) / det);
+        pt.y = (nscoord)((-rzMatrix.b * mx + rzMatrix.a * my) / det);
+      }
+    }
+  }
   if ((aWhichLayer == NS_FRAME_PAINT_LAYER_FOREGROUND) &&
-      (mRect.Contains(aPoint))) {
+      (mRect.Contains(pt))) {
     if (GetStyleVisibility()->IsVisible()) {
       *aFrame = this;
       return NS_OK;

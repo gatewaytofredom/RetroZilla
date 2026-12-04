@@ -339,6 +339,9 @@ protected:
   PRBool ParseGridTrackList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseGridLineList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseGridGap(nsresult& aErrorCode, nsCSSProperty aPropID);
+  /* RetroZilla (card 035): transform / transform-origin */
+  PRBool ParseTransformList(nsresult& aErrorCode, nsCSSProperty aPropID);
+  PRBool ParseTransformOrigin(nsresult& aErrorCode, nsCSSProperty aPropID);
   /* RetroZilla (card 034): min()/max()/clamp() and aspect-ratio */
   PRBool ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseAspectRatio(nsresult& aErrorCode, nsCSSProperty aPropID);
@@ -4543,6 +4546,11 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
   case eCSSProperty_gap:
   case eCSSProperty_grid_gap:
     return ParseGridGap(aErrorCode, aPropID);
+  /* RetroZilla: CSS transform properties (card 035) */
+  case eCSSProperty_transform:
+    return ParseTransformList(aErrorCode, aPropID);
+  case eCSSProperty_transform_origin:
+    return ParseTransformOrigin(aErrorCode, aPropID);
   case eCSSProperty_row_gap:
   case eCSSProperty_column_gap:
     {
@@ -4684,6 +4692,8 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_gap:
   case eCSSProperty_grid_gap:
   case eCSSProperty_aspect_ratio:
+  case eCSSProperty_transform:
+  case eCSSProperty_transform_origin:
   case eCSSProperty_COUNT:
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:
@@ -5808,6 +5818,232 @@ CSSParserImpl::ParseGridGap(nsresult& aErrorCode, nsCSSProperty aPropID)
   AppendValue(aPropID, listValue);
   AppendValue(eCSSProperty_row_gap, value);
   AppendValue(eCSSProperty_column_gap, value2);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 035): parse the transform property.  A whitespace-
+   separated list of transform functions; each function is stored as a
+   nested eCSSUnit_Array whose Item(0) is the function name (String) and
+   Items 1..n are its arguments (Number / length / percent / angle).
+   "none" is stored as an Enumerated keyword. */
+PRBool
+CSSParserImpl::ParseTransformList(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  nsCSSValue first;
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType) {
+    nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+    if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
+        eCSSKeyword__moz_initial == kw) {
+      if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+        first.SetIntValue(kw, eCSSUnit_Enumerated);
+        AppendValue(aPropID, first);
+        aErrorCode = NS_OK;
+        return PR_TRUE;
+      }
+      return PR_FALSE;
+    }
+  }
+  UngetToken();
+
+  nsVoidArray fns;
+  PRBool ok = PR_TRUE;
+  while (ok) {
+    if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+      ok = PR_FALSE;
+      break;
+    }
+    if (eCSSToken_Function != mToken.mType) {
+      ok = PR_FALSE;
+      break;
+    }
+    nsVoidArray fnItems;
+    nsCSSValue* name = new nsCSSValue();
+    if (! name) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    name->SetStringValue(mToken.mIdent, eCSSUnit_String);
+    fnItems.AppendElement(name);
+    if (! ExpectSymbol(aErrorCode, '(', PR_TRUE)) {
+      ok = PR_FALSE;
+      break;
+    }
+    PRBool firstArg = PR_TRUE;
+    for (;;) {
+      if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+        ok = PR_FALSE;
+        break;
+      }
+      if (mToken.IsSymbol(')')) {
+        break;
+      }
+      if (! firstArg) {
+        if (! mToken.IsSymbol(',')) {
+          ok = PR_FALSE;
+          break;
+        }
+        if (! GetToken(aErrorCode, PR_TRUE)) {
+          ok = PR_FALSE;
+          break;
+        }
+        if (mToken.IsSymbol(')')) {
+          break;
+        }
+      }
+      nsCSSValue* arg = new nsCSSValue();
+      if (! arg ||
+          ! ParseVariant(aErrorCode, *arg,
+                         VARIANT_NUMBER | VARIANT_LENGTH | VARIANT_PERCENT |
+                         VARIANT_ANGLE, nsnull)) {
+        delete arg;
+        ok = PR_FALSE;
+        break;
+      }
+      fnItems.AppendElement(arg);
+      firstArg = PR_FALSE;
+    }
+    if (ok) {
+      PRInt32 nArgs = fnItems.Count();
+      nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)nArgs);
+      if (! arr) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        ok = PR_FALSE;
+      }
+      else {
+        PRInt32 j;
+        for (j = 0; j < nArgs; j++) {
+          arr->Item((PRUint16)j) = *NS_STATIC_CAST(nsCSSValue*, fnItems.ElementAt(j));
+        }
+        nsCSSValue* fnVal = new nsCSSValue();
+        if (fnVal) {
+          fnVal->SetArrayValue(arr, eCSSUnit_Array);
+          fns.AppendElement(fnVal);
+        }
+        else {
+          ok = PR_FALSE;
+        }
+      }
+    }
+    PRInt32 j;
+    for (j = 0; j < fnItems.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, fnItems.ElementAt(j));
+    }
+    if (! ok) {
+      break;
+    }
+    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      break;
+    }
+  }
+  if (! ok) {
+    PRInt32 j;
+    for (j = 0; j < fns.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, fns.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  PRInt32 count = fns.Count();
+  if (0 == count) {
+    return PR_FALSE;
+  }
+  nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)count);
+  if (! arr) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    PRInt32 j;
+    for (j = 0; j < count; j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, fns.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  PRInt32 i;
+  for (i = 0; i < count; i++) {
+    arr->Item((PRUint16)i) = *NS_STATIC_CAST(nsCSSValue*, fns.ElementAt(i));
+    delete NS_STATIC_CAST(nsCSSValue*, fns.ElementAt(i));
+  }
+  nsCSSValue listValue;
+  listValue.SetArrayValue(arr, eCSSUnit_Array);
+  AppendValue(aPropID, listValue);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 035): parse transform-origin: one to three keywords
+   (left/center/right/top/bottom) or length/percent values. */
+PRBool
+CSSParserImpl::ParseTransformOrigin(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  nsVoidArray items;
+  PRBool ok = PR_TRUE;
+  while (ok && items.Count() < 3) {
+    if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+      ok = PR_FALSE;
+      break;
+    }
+    nsCSSValue* v = new nsCSSValue();
+    if (! v) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    if (eCSSToken_Ident == mToken.mType) {
+      nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+      if (eCSSKeyword_UNKNOWN == kw) {
+        delete v;
+        ok = PR_FALSE;
+        break;
+      }
+      v->SetIntValue(kw, eCSSUnit_Enumerated);
+    }
+    else {
+      UngetToken();
+      if (! ParseVariant(aErrorCode, *v, VARIANT_LP, nsnull)) {
+        delete v;
+        ok = PR_FALSE;
+        break;
+      }
+    }
+    items.AppendElement(v);
+    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      break;
+    }
+  }
+  if (! ok || 0 == items.Count()) {
+    PRInt32 j;
+    for (j = 0; j < items.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  PRInt32 count = items.Count();
+  if (1 == count) {
+    nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, items.ElementAt(0));
+    AppendValue(aPropID, *v);
+    delete v;
+  }
+  else {
+    nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)count);
+    if (! arr) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      PRInt32 j;
+      for (j = 0; j < count; j++) {
+        delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(j));
+      }
+      return PR_FALSE;
+    }
+    PRInt32 i;
+    for (i = 0; i < count; i++) {
+      arr->Item((PRUint16)i) = *NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+    }
+    nsCSSValue listValue;
+    listValue.SetArrayValue(arr, eCSSUnit_Array);
+    AppendValue(aPropID, listValue);
+  }
   aErrorCode = NS_OK;
   return PR_TRUE;
 }
