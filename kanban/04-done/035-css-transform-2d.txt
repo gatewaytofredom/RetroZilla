@@ -2,11 +2,11 @@ ID: 035
 TITLE: Implement CSS 2D transform (translate, scale, rotate, matrix)
 PRIORITY: P1
 AREA: layout/style
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/035-css-transform-2d
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -42,3 +42,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; leverages existing gfx/src/nsTransform2D.cpp primitives.
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test/rz-css-transform-2d rc=124 (alive); run_modern_tests.py 18 PASS / 0 FAIL / 1 SKIP. Rotation/skew render as translation on GTK/Win95 (RC has no rotation); hit-testing uses full inverse matrix.
