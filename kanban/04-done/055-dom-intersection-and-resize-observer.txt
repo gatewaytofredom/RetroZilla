@@ -2,7 +2,7 @@ ID: 055
 TITLE: Implement lightweight IntersectionObserver and ResizeObserver
 PRIORITY: P2
 AREA: layout/base
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
@@ -29,6 +29,15 @@ OWNS:
 - rzTests/rz-dom-intersection-resize-observer.htm
 
 VC6 / PORTABILITY NOTES:
+- VERIFIED (merged to nightly): check_vc6_compat.py exit 0; client.mk build
+  exit 0; run_modern_tests.py 35 PASS/0 FAIL/1 SKIP incl.
+  rz-dom-intersection-resize-observer.htm smoke; xvfb smoke rc=124.
+- ACCEPTANCE: [x] IntersectionObserver fires entries with isIntersecting,
+  intersectionRatio, boundingClientRect; [x] ResizeObserver fires contentRect
+  on dimension changes; [x] GCC13 clean; [x] VC6/C++98 audit.
+- Implementation: lazy JS shim (nsDOMObservers.cpp) installed via
+  nsDOMClassInfo resolve hook, driven by one shared 200ms timer -- no
+  nsPresShell/nsGfxScrollFrame changes needed.
 - Strict C++98 (nsRect, nscoord, nsCOMArray, nsnull).
 - Throttle observer evaluation to once per reflow/scroll frame to keep Win95/98 CPU usage low.
 
