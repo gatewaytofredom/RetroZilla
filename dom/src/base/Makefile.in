@@ -94,6 +94,7 @@ endif
 CPPSRCS =			\
 	nsBarProps.cpp          \
 	nsDOMException.cpp 	\
+	nsDOMURL.cpp 		\
 	nsDOMWindowUtils.cpp 	\
 	nsJSEnvironment.cpp	\
 	nsFocusController.cpp	\

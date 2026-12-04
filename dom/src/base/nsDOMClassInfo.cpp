@@ -107,6 +107,7 @@
 #include "nsIDOMMediaList.h"
 #include "nsIDOMChromeWindow.h"
 #include "nsIDOMConstructor.h"
+#include "nsDOMURL.h"
 
 // DOM core includes
 #include "nsDOMError.h"
@@ -5392,6 +5393,24 @@ NS_DOMClassInfo_PreserveNodeWrapper(nsIXPConnectWrappedNative *aWrapper)
   return nsDOMClassInfo::PreserveNodeWrapper(aWrapper);
 }
 
+/* RetroZilla (card 050): compare a JSString with an ASCII literal. */
+static PRBool RZStringEqualsAscii(JSString* aStr, const char* aAscii)
+{
+  PRUint32 len = ::JS_GetStringLength(aStr);
+  PRUint32 alen = 0;
+  while (aAscii[alen])
+    alen++;
+  if (len != alen)
+    return PR_FALSE;
+  const PRUnichar* c = ::JS_GetStringChars(aStr);
+  PRUint32 i;
+  for (i = 0; i < len; i++) {
+    if (c[i] != (PRUnichar)(unsigned char)aAscii[i])
+      return PR_FALSE;
+  }
+  return PR_TRUE;
+}
+
 // static
 nsresult
 nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
@@ -5405,6 +5424,15 @@ nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
   NS_ENSURE_TRUE(gNameSpaceManager, NS_ERROR_NOT_INITIALIZED);
 
   nsDependentJSString name(str);
+
+  /* RetroZilla (card 050): built-in URL / URLSearchParams constructors. */
+  if (RZStringEqualsAscii(str, "URL") ||
+      RZStringEqualsAscii(str, "URLSearchParams")) {
+    if (nsDOMURL::InstallBuiltins(cx, obj)) {
+      *did_resolve = PR_TRUE;
+    }
+    return NS_OK;
+  }
 
   const nsGlobalNameStruct *name_struct = nsnull;
   const PRUnichar *class_name = nsnull;
