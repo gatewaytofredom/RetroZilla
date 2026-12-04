@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla position: sticky Test</title>
+	<style type="text/css" id="stickystyle">
+		body { font-family: sans-serif; margin: 0; }
+		.spacer { height: 600px; background: #eee; }
+		.sticky-header { position: sticky; top: 0; background: #369; color: #fff; padding: 8px; }
+		.sticky-side { position: sticky; top: 40px; }
+		.content { height: 1200px; }
+	</style>
+	<script type="text/javascript">
+	function assert(cond, msg) {
+		var el = document.getElementById("out");
+		var line = document.createElement("div");
+		line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+		if (!cond) {
+			line.style.color = "red";
+			el.appendChild(line);
+			throw new Error("Assertion failed: " + msg);
+		}
+		el.appendChild(line);
+	}
+	function runTests() {
+		/* position: sticky must parse and be reflected in CSSOM + computed style */
+		var sheet = document.getElementById("stickystyle").sheet;
+		var found = false;
+		for (var i = 0; i < sheet.cssRules.length; i++) {
+			var v = sheet.cssRules[i].style.getPropertyValue("position");
+			if (v === "sticky") found = true;
+		}
+		assert(found, "position: sticky parsed and kept in CSSOM");
+		var d = document.createElement("div");
+		d.style.position = "sticky";
+		d.style.top = "10px";
+		assert(d.style.getPropertyValue("position") === "sticky", "inline style position: sticky kept");
+		assert(d.style.getPropertyValue("top") === "10px", "inline style top: 10px kept");
+		d.className = "sticky-header";
+		document.body.appendChild(d);
+		var cs = getComputedStyle(d, null);
+		assert(cs.getPropertyValue("position") === "sticky", "getComputedStyle position === 'sticky' (got '" + cs.getPropertyValue("position") + "')");
+	}
+	</script>
+</head>
+<body onload="runTests()">
+	<h1>position: sticky Test (card 033)</h1>
+	<div id="out"></div>
+	<div class="spacer">scroll down — the header below should stick to the top</div>
+	<div class="sticky-header">STICKY HEADER (position: sticky; top: 0)</div>
+	<div class="content">
+		<p>content</p>
+		<div class="sticky-side">sticky side (top: 40px)</div>
+		<p>more content</p>
+	</div>
+</body>
+</html>

@@ -1752,6 +1752,25 @@ nsGfxScrollFrameInner::InternalScrollPositionDidChange(nscoord aX, nscoord aY)
 /**
  * Called whenever actual scrolling happens for any reason.
  */
+/* RetroZilla (card 033): mark position:sticky descendants of a scroll frame
+   dirty so their offsets are re-clamped on the next reflow. */
+static void
+RZMarkStickyFramesForReflow(nsIFrame* aFrame)
+{
+  if (!aFrame)
+    return;
+  nsIFrame* kid;
+  for (kid = aFrame->GetFirstChild(nsnull); kid; kid = kid->GetNextSibling()) {
+    const nsStyleDisplay* disp = kid->GetStyleDisplay();
+    if (disp && NS_STYLE_POSITION_STICKY == disp->mPosition) {
+      nsIPresShell* ps = kid->GetPresContext()->PresShell();
+      if (ps)
+        ps->AppendReflowCommand(kid, eReflowType_ReflowDirty, nsnull);
+    }
+    RZMarkStickyFramesForReflow(kid);
+  }
+}
+
 NS_IMETHODIMP
 nsGfxScrollFrameInner::ScrollPositionDidChange(nsIScrollableView* aScrollable, nscoord aX, nscoord aY)
 {
@@ -1760,9 +1779,12 @@ nsGfxScrollFrameInner::ScrollPositionDidChange(nsIScrollableView* aScrollable, n
   mViewInitiatedScroll = PR_TRUE;
   InternalScrollPositionDidChange(aX, aY);
   mViewInitiatedScroll = PR_FALSE;
-  
+
+  /* RetroZilla (card 033): re-clamp sticky descendants on scroll. */
+  RZMarkStickyFramesForReflow(mOuter);
+
   PostScrollEvent();
-  
+
   return NS_OK;
 }
 

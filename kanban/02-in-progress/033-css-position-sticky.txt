@@ -1,0 +1,44 @@
+ID: 033
+TITLE: Implement CSS position: sticky positioning
+PRIORITY: P1
+AREA: layout/generic
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/033-position-sticky
+CREATED: 2026-12-04
+UPDATED: 2026-12-05
+
+GOAL:
+Support position: sticky with top/right/bottom/left inset clamping inside the nearest scroll ancestor so modern sticky headers, navbars, and sidebars stay pinned during scrolling without JS scroll-listener hacks.
+
+CONTEXT / FILES:
+- layout/style/nsCSSKeywordList.h
+- layout/base/nsStyleConsts.h
+- layout/style/nsRuleNode.cpp
+- layout/generic/nsHTMLReflowState.cpp
+- layout/generic/nsGfxScrollFrame.cpp
+- layout/generic/nsFrame.cpp
+
+OWNS:
+- layout/style/nsCSSKeywordList.h
+- layout/base/nsStyleConsts.h
+- layout/style/nsRuleNode.cpp
+- layout/generic/nsHTMLReflowState.cpp
+- layout/generic/nsGfxScrollFrame.cpp
+- rzTests/rz-position-sticky.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (nsnull, PRBool, nscoord, PR_MIN/PR_MAX).
+- Keep sticky offset updates fast during scroll to avoid stutter on Win95/98 machines.
+
+ACCEPTANCE CRITERIA:
+- [ ] position: sticky parses and maps to NS_STYLE_POSITION_STICKY
+- [ ] Sticky elements remain in flow until scroll reaches threshold, then clamp within containing block
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-position-sticky.htm
+
+NOTES:
+- Wave 4; independent of CSS Grid so it can run in parallel with 030.

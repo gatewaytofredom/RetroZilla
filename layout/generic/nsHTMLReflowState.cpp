@@ -35,6 +35,7 @@
  *
  * ***** END LICENSE BLOCK ***** */
 #include "nsCOMPtr.h"
+#include "nsIScrollableFrame.h"
 #include "nsStyleConsts.h"
 #include "nsCSSAnonBoxes.h"
 #include "nsFrame.h"
@@ -533,6 +534,98 @@ nsHTMLReflowState::InitFrameType()
   }
 
   mFrameType = frameType;
+}
+
+/* RetroZilla (card 033): position: sticky support.
+   Frame property destructor for the cached sticky offset (an nsPoint). */
+static void
+RZStickyOffsetDtor(void* aProperty, nsIAtom* aAtom, void* aDtorData, void* aDtorOwner)
+{
+  delete NS_STATIC_CAST(nsPoint*, aProperty);
+}
+
+/* Clamp the computed relative offsets of a position:sticky frame so the
+   element stays pinned at its inset once the nearest scroll ancestor has
+   scrolled past it, without leaving its containing block. The static
+   (un-offset) position is recovered from the frame's current rect minus the
+   sticky offset applied by the previous reflow (cached in a frame property),
+   so repeated scroll-triggered reflows do not accumulate error. */
+static void
+RZClampStickyOffsets(nsHTMLReflowState* aRS,
+                     nscoord aContainingBlockWidth,
+                     nscoord aContainingBlockHeight)
+{
+  nsIFrame* frame = aRS->frame;
+  if (!frame)
+    return;
+
+  /* find the nearest scroll ancestor */
+  nsIScrollableFrame* scrollFrame = nsnull;
+  nsIFrame* parent;
+  for (parent = frame->GetParent(); parent; parent = parent->GetParent()) {
+    nsIScrollableFrame* cand = nsnull;
+    if (NS_SUCCEEDED(parent->QueryInterface(NS_GET_IID(nsIScrollableFrame),
+                                            (void**)&cand)) && cand) {
+      scrollFrame = cand;
+      break;
+    }
+  }
+  if (!scrollFrame)
+    return; /* no scroll container: behave like plain relative */
+
+  nsPoint scroll = scrollFrame->GetScrollPosition();
+
+  nsPoint* applied =
+      NS_STATIC_CAST(nsPoint*, frame->GetProperty(nsLayoutAtoms::stickyOffsetProperty));
+  nsRect rect = frame->GetRect();
+  nscoord staticX = rect.x - (applied ? applied->x : 0);
+  nscoord staticY = rect.y - (applied ? applied->y : 0);
+
+  nscoord elemW = aRS->mComputedWidth;
+  nscoord elemH = aRS->mComputedHeight;
+  if (elemW == NS_INTRINSICSIZE || elemH == NS_INTRINSICSIZE)
+    return;
+
+  nscoord newTop = aRS->mComputedOffsets.top;
+  nscoord newLeft = aRS->mComputedOffsets.left;
+
+  /* vertical: honor a non-auto 'top' inset (bottom/right keep relative
+     behavior in this pass) */
+  if (eStyleUnit_Auto != aRS->mStylePosition->mOffset.GetTopUnit()) {
+    nscoord desired = scroll.y + aRS->mComputedOffsets.top - staticY;
+    if (desired < 0)
+      desired = 0;
+    /* containing block top is approximated as 0 in scroll content coords */
+    nscoord maxOff = aContainingBlockHeight - elemH - staticY;
+    if (maxOff < 0)
+      maxOff = 0;
+    if (desired > maxOff)
+      desired = maxOff;
+    newTop = desired;
+  }
+
+  /* horizontal: honor a non-auto 'left' inset */
+  if (eStyleUnit_Auto != aRS->mStylePosition->mOffset.GetLeftUnit()) {
+    nscoord desired = scroll.x + aRS->mComputedOffsets.left - staticX;
+    if (desired < 0)
+      desired = 0;
+    nscoord maxOff = aContainingBlockWidth - elemW - staticX;
+    if (maxOff < 0)
+      maxOff = 0;
+    if (desired > maxOff)
+      desired = maxOff;
+    newLeft = desired;
+  }
+
+  aRS->mComputedOffsets.top = newTop;
+  aRS->mComputedOffsets.bottom = -newTop;
+  aRS->mComputedOffsets.left = newLeft;
+  aRS->mComputedOffsets.right = -newLeft;
+
+  nsPoint* np = new nsPoint(newLeft, newTop);
+  if (np)
+    frame->SetProperty(nsLayoutAtoms::stickyOffsetProperty, np,
+                       RZStickyOffsetDtor, nsnull);
 }
 
 void
@@ -1818,6 +1911,11 @@ nsHTMLReflowState::InitConstraints(nsPresContext* aPresContext,
     // to do it after all the quirks-n-such above.
     if (NS_STYLE_POSITION_RELATIVE == mStyleDisplay->mPosition) {
       ComputeRelativeOffsets(cbrs, aContainingBlockWidth, aContainingBlockHeight);
+    } else if (NS_STYLE_POSITION_STICKY == mStyleDisplay->mPosition) {
+      /* RetroZilla (card 033): sticky stays in flow like relative, but the
+         offsets are clamped against the nearest scroll ancestor. */
+      ComputeRelativeOffsets(cbrs, aContainingBlockWidth, aContainingBlockHeight);
+      RZClampStickyOffsets(this, aContainingBlockWidth, aContainingBlockHeight);
     } else {
       // Initialize offsets to 0
       mComputedOffsets.SizeTo(0, 0, 0, 0);
