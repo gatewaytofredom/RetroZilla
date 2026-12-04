@@ -110,6 +110,7 @@ static JSParser Variables;
 static JSParser Expr;
 static JSParser AssignExpr;
 static JSParser CondExpr;
+static JSParser NullishExpr;      /* RetroZilla (card 048) */
 static JSParser OrExpr;
 static JSParser AndExpr;
 static JSParser BitOrExpr;
@@ -3063,7 +3064,24 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
                 if (!pn2)
                     return NULL;
                 pnblock->pn_expr = pn2;
-                MUST_MATCH_TOKEN(TOK_LP, JSMSG_PAREN_BEFORE_CATCH);
+                /* RetroZilla (card 048): catch {} without a binding */
+                if (!js_MatchToken(cx, ts, TOK_LP)) {
+                    pn2->pn_kid1 = NULL;
+                    pn2->pn_kid2 = NULL;
+                    MUST_MATCH_TOKEN(TOK_LC, JSMSG_CURLY_BEFORE_CATCH);
+                    pn2->pn_kid3 = Statements(cx, ts, tc);
+                    if (!pn2->pn_kid3)
+                        return NULL;
+                    MUST_MATCH_TOKEN(TOK_RC, JSMSG_CURLY_AFTER_CATCH);
+                    js_PopStatement(tc);
+
+                    PN_APPEND(catchList, pnblock);
+                    lastCatch = pn2;
+                    ts->flags |= TSF_OPERAND;
+                    tt = js_GetToken(cx, ts);
+                    ts->flags &= ~TSF_OPERAND;
+                    continue;
+                }
 
                 /*
                  * Contrary to ECMA Ed. 3, the catch variable is lexically
@@ -3872,7 +3890,7 @@ CondExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
     JSParseNode *pn, *pn1, *pn2, *pn3;
     uintN oldflags;
 
-    pn = OrExpr(cx, ts, tc);
+    pn = NullishExpr(cx, ts, tc);
     if (pn && js_MatchToken(cx, ts, TOK_HOOK)) {
         pn1 = pn;
         pn = NewParseNode(cx, ts, PN_TERNARY, tc);
@@ -3900,6 +3918,19 @@ CondExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
         pn->pn_kid2 = pn2;
         pn->pn_kid3 = pn3;
     }
+    return pn;
+}
+
+/* RetroZilla (card 048): nullish coalescing sits between ?: and || */
+static JSParseNode *
+NullishExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
+{
+    JSParseNode *pn;
+
+    pn = OrExpr(cx, ts, tc);
+    if (pn && js_MatchToken(cx, ts, TOK_NULLISH))
+        pn = NewBinary(cx, TOK_NULLISH, JSOP_NOP, pn,
+                       NullishExpr(cx, ts, tc), tc);
     return pn;
 }
 
@@ -4264,8 +4295,10 @@ MemberExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 {
     JSParseNode *pn, *pn2, *pn3;
     JSTokenType tt;
+    JSBool sawOptional;                /* RetroZilla (card 048) */
 
     CHECK_RECURSION();
+    sawOptional = JS_FALSE;
 
     /* Check for new expression first. */
     ts->flags |= TSF_OPERAND;
@@ -4400,6 +4433,61 @@ MemberExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             pn2->pn_pos.begin = pn->pn_pos.begin;
             pn2->pn_pos.end = CURRENT_TOKEN(ts).pos.end;
 #endif
+        } else if (tt == TOK_OPTCHAIN) {
+            /* RetroZilla (card 048): optional chaining link a?.b / a?.[k] /
+               a?.() — node type TOK_OPTCHAIN, guarded at emit time. */
+            sawOptional = JS_TRUE;
+            ts->flags |= TSF_OPERAND;
+            tt = js_GetToken(cx, ts);
+            ts->flags &= ~TSF_OPERAND;
+            if (tt == TOK_NAME) {
+                pn2 = NewParseNode(cx, ts, PN_NAME, tc);
+                if (!pn2)
+                    return NULL;
+                pn2->pn_type = TOK_OPTCHAIN;
+                pn2->pn_slot = -1;
+                pn2->pn_attrs = 0;
+                pn2->pn_op = JSOP_GETPROP;
+                pn2->pn_expr = pn;
+                pn2->pn_atom = CURRENT_TOKEN(ts).t_atom;
+                pn2->pn_pos.begin = pn->pn_pos.begin;
+                pn2->pn_pos.end = CURRENT_TOKEN(ts).pos.end;
+            } else if (tt == TOK_LB) {
+                pn2 = NewParseNode(cx, ts, PN_BINARY, tc);
+                if (!pn2)
+                    return NULL;
+                pn2->pn_type = TOK_OPTCHAIN;
+                pn3 = Expr(cx, ts, tc);
+                if (!pn3)
+                    return NULL;
+                MUST_MATCH_TOKEN(TOK_RB, JSMSG_BRACKET_IN_INDEX);
+                pn2->pn_op = JSOP_GETELEM;
+                pn2->pn_left = pn;
+                pn2->pn_right = pn3;
+                pn2->pn_pos.begin = pn->pn_pos.begin;
+                pn2->pn_pos.end = CURRENT_TOKEN(ts).pos.end;
+            } else if (allowCallSyntax && tt == TOK_LP) {
+                pn2 = NewParseNode(cx, ts, PN_LIST, tc);
+                if (!pn2)
+                    return NULL;
+                pn2->pn_type = TOK_OPTCHAIN;
+                pn2->pn_op = JSOP_CALL;
+                PN_INIT_LIST_1(pn2, pn);
+                pn2->pn_pos.begin = pn->pn_pos.begin;
+                if (!ArgumentList(cx, ts, tc, pn2))
+                    return NULL;
+                if (pn2->pn_count > ARGC_LIMIT) {
+                    JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL,
+                                         JSMSG_TOO_MANY_FUN_ARGS);
+                    return NULL;
+                }
+                pn2->pn_pos.end = PN_LAST(pn2)->pn_pos.end;
+            } else {
+                js_ReportCompileErrorNumber(cx, ts,
+                                            JSREPORT_TS | JSREPORT_ERROR,
+                                            JSMSG_NAME_AFTER_DOT);
+                return NULL;
+            }
         } else if (tt == TOK_LB) {
             pn2 = NewParseNode(cx, ts, PN_BINARY, tc);
             if (!pn2)
@@ -4453,6 +4541,11 @@ MemberExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             return pn;
         }
 
+        /* RetroZilla (card 048): once a ?. link appears in a chain, every
+           following link of the same chain is optional too (the whole
+           chain short-circuits when the base is null or undefined). */
+        if (sawOptional)
+            pn2->pn_type = TOK_OPTCHAIN;
         pn = pn2;
     }
     if (tt == TOK_ERROR)
@@ -6314,8 +6407,9 @@ js_FoldConstants(JSContext *cx, JSParseNode *pn, JSTreeContext *tc)
          * the same string that you get from decompiling a script or function
          * compiled from that same string.  As with +, += is special.
          */
-        if (pn->pn_op == JSOP_NOP)
-            break;
+        if (pn->pn_op == JSOP_NOP || pn->pn_op == JSOP_NULLISH ||
+            pn->pn_op == JSOP_LORVAL || pn->pn_op == JSOP_LANDVAL)
+            break;                      /* RetroZilla (card 048): logical assign */
         if (pn->pn_op != JSOP_ADD)
             goto do_binary_op;
         /* FALL THROUGH */

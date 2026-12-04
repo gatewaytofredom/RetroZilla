@@ -6044,6 +6044,31 @@ interrupt:
           L_JSOP_ENUMCONSTELEM:
 #endif
 
+          /* RetroZilla (card 048): a ?? b — b only when a is null/undefined. */
+          BEGIN_CASE(JSOP_NULLISH)
+            rval = POP();
+            lval = POP();
+            if (JSVAL_IS_NULL(lval) || JSVAL_IS_VOID(lval))
+                PUSH(rval);
+            else
+                PUSH(lval);
+          END_CASE(JSOP_NULLISH)
+
+          /* RetroZilla (card 048): value forms of || / && (for ||= / &&=). */
+          BEGIN_CASE(JSOP_LORVAL)
+            rval = POP();
+            lval = POP();
+            if (!js_ValueToBoolean(cx, lval, &cond)) { ok = JS_FALSE; goto out; }
+            PUSH(cond ? lval : rval);
+          END_CASE(JSOP_LORVAL)
+
+          BEGIN_CASE(JSOP_LANDVAL)
+            rval = POP();
+            lval = POP();
+            if (!js_ValueToBoolean(cx, lval, &cond)) { ok = JS_FALSE; goto out; }
+            PUSH(cond ? rval : lval);
+          END_CASE(JSOP_LANDVAL)
+
 #ifdef JS_THREADED_INTERP
           L_JSOP_BACKPATCH:
           L_JSOP_BACKPATCH_POP:

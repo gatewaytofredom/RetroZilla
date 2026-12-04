@@ -1529,7 +1529,30 @@ retry:
       case '(':  tt = TOK_LP; break;
       case ')':  tt = TOK_RP; break;
       case ',':  tt = TOK_COMMA; break;
-      case '?':  tt = TOK_HOOK; break;
+      case '?':
+        /* RetroZilla (card 048): ?? (nullish coalescing) and ?. (optional
+           chaining).  Disambiguate a ? .5 : b ternary from ?. by checking
+           for a digit after the dot. */
+        if (PeekChar(ts) == '?') {
+          GetChar(ts);
+          if (MatchChar(ts, '=')) {
+            tp->t_op = JSOP_NULLISH;
+            tt = TOK_ASSIGN;
+          } else {
+            tt = TOK_NULLISH;
+          }
+        } else if (PeekChar(ts) == '.') {
+          jschar cp[2];
+          if (PeekChars(ts, 2, cp) && JS7_ISDEC(cp[1]))
+            tt = TOK_HOOK;             /* a ? .5 : b */
+          else {
+            GetChar(ts);               /* consume the dot */
+            tt = TOK_OPTCHAIN;
+          }
+        } else {
+          tt = TOK_HOOK;
+        }
+        break;
 
       case '.':
 #if JS_HAS_XML_SUPPORT
@@ -1557,7 +1580,12 @@ retry:
 
       case '|':
         if (MatchChar(ts, c)) {
-            tt = TOK_OR;
+            if (MatchChar(ts, '=')) {
+                tp->t_op = JSOP_LORVAL;
+                tt = TOK_ASSIGN;
+            } else {
+                tt = TOK_OR;
+            }
         } else if (MatchChar(ts, '=')) {
             tp->t_op = JSOP_BITOR;
             tt = TOK_ASSIGN;
@@ -1577,7 +1605,12 @@ retry:
 
       case '&':
         if (MatchChar(ts, c)) {
-            tt = TOK_AND;
+            if (MatchChar(ts, '=')) {
+                tp->t_op = JSOP_LANDVAL;
+                tt = TOK_ASSIGN;
+            } else {
+                tt = TOK_AND;
+            }
         } else if (MatchChar(ts, '=')) {
             tp->t_op = JSOP_BITAND;
             tt = TOK_ASSIGN;

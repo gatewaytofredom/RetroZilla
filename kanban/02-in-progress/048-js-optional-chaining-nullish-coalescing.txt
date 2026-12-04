@@ -2,11 +2,11 @@ ID: 048
 TITLE: Implement optional chaining (?.), nullish coalescing (??), and catch {}
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/048-optional-chaining-nullish
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
