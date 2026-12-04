@@ -2,11 +2,11 @@ ID: 032
 TITLE: Add CSS Grid fr units, auto tracks, repeat(), and gap
 PRIORITY: P1
 AREA: layout/generic
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 031
 BASE: nightly
-BRANCH: none
+BRANCH: feat/032-grid-fr-gap
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -39,3 +39,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 6; completes core CSS Grid layout on top of 031.
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3/rz-grid-basic-test/rz-grid-fr-gap-test rc=124 (alive); run_modern_tests.py 17 PASS / 0 FAIL / 1 SKIP.
