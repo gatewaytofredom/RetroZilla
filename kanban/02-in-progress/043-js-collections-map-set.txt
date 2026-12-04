@@ -2,11 +2,11 @@ ID: 043
 TITLE: Implement ES6 Map and Set built-in collections
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 042
 BASE: nightly
-BRANCH: none
+BRANCH: feat/043-map-set
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
