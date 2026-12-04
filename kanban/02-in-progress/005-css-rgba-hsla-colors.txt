@@ -1,0 +1,37 @@
+ID: 005
+TITLE: Support CSS3 rgba() and hsla() color functions
+PRIORITY: P1
+AREA: layout/style
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
+DEPENDS_ON: 002
+BASE: master
+BRANCH: feat/css-rgba-hsla
+CREATED: 2026-12-03
+UPDATED: 2026-12-03
+
+GOAL:
+Parse and render CSS3 `rgba(r, g, b, a)` and `hsla(h, s%, l%, a)` color values (and opaque fallback where alpha compositing isn't available on 8-bit displays) so modern stylesheets don't drop entire `color`/`background-color`/`border-color` declarations as invalid CSS.
+
+CONTEXT / FILES:
+- layout/style/nsCSSParser.cpp (ParseColor)
+- layout/style/nsCSSValue.cpp
+- gfx/public/nsColor.h
+- ../pbrowser/tests/reftests/
+
+OWNS:
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSValue.cpp
+- rzTests/ (color test page)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98; check `NS_RGBA` macro in `gfx/public/nsColor.h` (Gecko 1.8.1 already stores 32-bit `nscolor` with an alpha byte!).
+
+ACCEPTANCE CRITERIA:
+- [ ] `rgba()` and `hsla()` parse cleanly in `color`, `background-color`, and `border-color`
+- [ ] Alpha `0` renders transparent; non-zero alpha renders properly (or blends cleanly)
+- [ ] Compiles cleanly on Linux GCC 13 and passes VC6 portability audit
+- [ ] Verified with test page in `rzTests/`
+
+NOTES:
+- Depends on 002 so parallel workers don't collide on `nsCSSParser.cpp`.

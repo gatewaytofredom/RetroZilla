@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS3 rgba()/hsla() Test</title>
+	<style type="text/css">
+		.rgba-red { background-color: rgba(255, 0, 0, 0.5); width: 100px; height: 50px; border: 1px solid black; }
+		.rgba-green { background-color: rgba(0, 255, 0, 0.7); width: 100px; height: 50px; border: 1px solid black; }
+		.rgba-transparent { background-color: rgba(0, 0, 255, 0); width: 100px; height: 50px; border: 1px dashed red; }
+		.hsla-blue { background-color: hsla(240, 100%, 50%, 0.5); width: 100px; height: 50px; border: 1px solid black; }
+		.color-rgba { color: rgba(128, 0, 128, 1); font-weight: bold; }
+		.border-rgba { border: 3px solid rgba(255, 128, 0, 0.8); width: 100px; height: 30px; }
+	</style>
+</head>
+<body>
+	<h1>CSS3 rgba() / hsla() Color Test</h1>
+	<h2>rgba() backgrounds</h2>
+	<div class="rgba-red">rgba(255,0,0,0.5)</div>
+	<div class="rgba-green">rgba(0,255,0,0.7)</div>
+	<div class="rgba-transparent">rgba(0,0,255,0) transparent</div>
+	<h2>hsla() background</h2>
+	<div class="hsla-blue">hsla(240,100%,50%,0.5)</div>
+	<h2>rgba() text color</h2>
+	<p class="color-rgba">Purple text rgba(128,0,128,1)</p>
+	<h2>rgba() border</h2>
+	<div class="border-rgba">Orange border</div>
+</body>
+</html>
