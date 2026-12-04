@@ -263,6 +263,34 @@ static const PRUnichar sHTMLTagUnicodeName_wbr[] =
   {'w', 'b', 'r', '\0'};
 static const PRUnichar sHTMLTagUnicodeName_xmp[] =
   {'x', 'm', 'p', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_article[] =
+  {'a', 'r', 't', 'i', 'c', 'l', 'e', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_aside[] =
+  {'a', 's', 'i', 'd', 'e', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_details[] =
+  {'d', 'e', 't', 'a', 'i', 'l', 's', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_figcaption[] =
+  {'f', 'i', 'g', 'c', 'a', 'p', 't', 'i', 'o', 'n', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_figure[] =
+  {'f', 'i', 'g', 'u', 'r', 'e', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_footer[] =
+  {'f', 'o', 'o', 't', 'e', 'r', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_header[] =
+  {'h', 'e', 'a', 'd', 'e', 'r', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_hgroup[] =
+  {'h', 'g', 'r', 'o', 'u', 'p', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_main[] =
+  {'m', 'a', 'i', 'n', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_mark[] =
+  {'m', 'a', 'r', 'k', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_nav[] =
+  {'n', 'a', 'v', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_section[] =
+  {'s', 'e', 'c', 't', 'i', 'o', 'n', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_summary[] =
+  {'s', 'u', 'm', 'm', 'a', 'r', 'y', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_time[] =
+  {'t', 'i', 'm', 'e', '\0'};
 
 // static array of unicode tag names
 #define HTML_TAG(_tag, _classname) sHTMLTagUnicodeName_##_tag,
