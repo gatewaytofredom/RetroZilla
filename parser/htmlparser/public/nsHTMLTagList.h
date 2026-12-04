@@ -185,6 +185,9 @@ HTML_TAG(nav, Div)
 HTML_TAG(section, Div)
 HTML_TAG(summary, Div)
 HTML_TAG(time, Span)
+/* RetroZilla (card 058): <picture> and <source> for responsive images */
+HTML_TAG(picture, Div)
+HTML_TAG(source, Span)
 
 
 /* These are not for tags. But they will be included in the nsHTMLTag

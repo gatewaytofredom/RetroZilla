@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla &lt;picture&gt;/srcset Test</title>
+	<script type="text/javascript">
+	function assert(cond, msg) {
+		var el = document.getElementById("out");
+		var line = document.createElement("div");
+		line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+		if (!cond) {
+			line.style.color = "red";
+			el.appendChild(line);
+			throw new Error("Assertion failed: " + msg);
+		}
+		el.appendChild(line);
+	}
+	function runTests() {
+		/* srcset attribute reflection */
+		var img = document.createElement("img");
+		img.setAttribute("srcset", "small.gif 100w, big.gif 400w");
+		img.setAttribute("sizes", "100vw");
+		assert(img.getAttribute("srcset") === "small.gif 100w, big.gif 400w", "srcset attribute round-trips");
+		assert(typeof img.srcset === "string" && img.srcset.indexOf("big.gif") >= 0, "img.srcset IDL property");
+		assert(typeof img.sizes === "string", "img.sizes IDL property");
+		assert(typeof img.currentSrc === "string", "img.currentSrc IDL property exists");
+		/* plain src still works */
+		img.setAttribute("src", "test-image.gif");
+		document.body.appendChild(img);
+		assert(img.currentSrc.length > 0, "currentSrc set after src (got '" + img.currentSrc + "')");
+		/* picture element parses */
+		var pic = document.createElement("picture");
+		var src = document.createElement("source");
+		src.setAttribute("media", "(min-width: 100px)");
+		src.setAttribute("srcset", "test-image.gif 1x");
+		pic.appendChild(src);
+		img2 = document.createElement("img");
+		img2.setAttribute("src", "test-image.gif");
+		pic.appendChild(img2);
+		document.body.appendChild(pic);
+		assert(pic.tagName.toLowerCase() === "picture", "<picture> parses (tagName=" + pic.tagName + ")");
+		assert(src.tagName.toLowerCase() === "source", "<source> parses (tagName=" + src.tagName + ")");
+		assert(pic.getElementsByTagName("source").length === 1, "source child found in picture");
+		assert(img2.currentSrc.length > 0, "img in picture gets currentSrc (got '" + img2.currentSrc + "')");
+	}
+	var img2;
+	</script>
+</head>
+<body onload="runTests()">
+	<h1>&lt;picture&gt; / srcset Test (card 058)</h1>
+	<div id="out"></div>
+	<picture>
+		<source media="(min-width: 100px)" srcset="test-image.gif 400w">
+		<img src="test-image.gif" srcset="test-image.gif 100w, test-image.gif 400w" alt="test">
+	</picture>
+</body>
+</html>

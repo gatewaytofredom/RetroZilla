@@ -81,6 +81,167 @@
 
 // XXX nav attrs: suppress
 
+/* RetroZilla (card 058): responsive image selection helpers. */
+
+/* Evaluate a <source media> attribute against the viewport width in CSS px.
+   Supports "all", "screen", and min-width/max-width px expressions (possibly
+   comma-separated lists and "screen and (...)" forms). */
+static PRBool
+RZMediaMatches(const nsAString& aMedia, PRInt32 aViewportPx)
+{
+  if (aMedia.IsEmpty())
+    return PR_TRUE;
+  nsAutoString media(aMedia);
+  media.StripWhitespace();
+  // comma-separated list: any match wins
+  PRInt32 start = 0;
+  while (start <= (PRInt32)media.Length()) {
+    PRInt32 comma = media.FindChar(',', start);
+    nsAutoString term;
+    if (comma < 0) {
+      term = Substring(media, start);
+      start = media.Length() + 1;
+    } else {
+      term = Substring(media, start, comma - start);
+      start = comma + 1;
+    }
+    term.StripWhitespace();
+    {
+      PRInt32 li;
+      for (li = 0; li < (PRInt32)term.Length(); li++) {
+        PRUnichar c = term.CharAt(li);
+        if (c >= 'A' && c <= 'Z')
+          term.SetCharAt(c + ('a' - 'A'), li);
+      }
+    }
+    if (term.IsEmpty() || term.EqualsLiteral("all") || term.EqualsLiteral("screen"))
+      return PR_TRUE;
+    // look for min-width: Npx / max-width: Npx
+    PRBool ok = PR_TRUE;
+    PRInt32 idx = term.Find("min-width:");
+    if (idx >= 0) {
+      PRInt32 v = 0;
+      nsAutoString num;
+      PRInt32 p = idx + 10;
+      while (p < (PRInt32)term.Length() && (term.CharAt(p) == ' ' || (term.CharAt(p) >= '0' && term.CharAt(p) <= '9')))
+        num.Append(term.CharAt(p++));
+      v = num.ToInteger(&ok);
+      if (!ok || aViewportPx < v)
+        continue;
+    }
+    idx = term.Find("max-width:");
+    if (idx >= 0) {
+      PRInt32 v = 0;
+      nsAutoString num;
+      PRInt32 p = idx + 10;
+      while (p < (PRInt32)term.Length() && (term.CharAt(p) == ' ' || (term.CharAt(p) >= '0' && term.CharAt(p) <= '9')))
+        num.Append(term.CharAt(p++));
+      v = num.ToInteger(&ok);
+      if (!ok || aViewportPx > v)
+        continue;
+    }
+    // plain "screen and ..." with no width constraints matches
+    if (term.Find("screen") >= 0 || term.Find("only screen") >= 0)
+      return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
+/* Parse a srcset attribute and pick the best candidate for the viewport.
+   Candidates are comma-separated "url [Nw|Nx]". Width descriptors: choose the
+   smallest width >= viewport, else the largest. Density descriptors: choose
+   the smallest density >= 1, else the largest. Defaults to the first URL. */
+#define RZ_MAX_SRCSET 64
+static void
+RZSelectSrcsetCandidate(const nsAString& aSrcset, PRInt32 aViewportPx,
+                        nsAString& aOut)
+{
+  aOut.Truncate();
+  nsAutoString list(aSrcset);
+  nsAutoString urls[RZ_MAX_SRCSET];
+  PRInt32 widths[RZ_MAX_SRCSET];
+  float dens[RZ_MAX_SRCSET];
+  PRInt32 n = 0;
+  PRInt32 start = 0;
+  PRInt32 i;
+  while (start <= (PRInt32)list.Length() && n < RZ_MAX_SRCSET) {
+    PRInt32 comma = list.FindChar(',', start);
+    nsAutoString cand;
+    if (comma < 0) { cand = Substring(list, start); start = list.Length() + 1; }
+    else { cand = Substring(list, start, comma - start); start = comma + 1; }
+    cand.StripWhitespace();
+    if (cand.IsEmpty())
+      continue;
+    PRInt32 sp = cand.FindChar(' ');
+    PRInt32 tab = cand.FindChar('\t');
+    if (tab >= 0 && (sp < 0 || tab < sp))
+      sp = tab;
+    nsAutoString url, desc;
+    if (sp < 0) {
+      url = cand;
+    } else {
+      url = Substring(cand, 0, sp);
+      desc = Substring(cand, sp + 1);
+      desc.StripWhitespace();
+    }
+    PRInt32 w = -1;
+    float d = 1.0f;
+    if (!desc.IsEmpty()) {
+      PRInt32 dl = desc.Length();
+      PRBool ok = PR_TRUE;
+      if (desc.CharAt(dl - 1) == 'w' || desc.CharAt(dl - 1) == 'W') {
+        nsAutoString num(Substring(desc, 0, dl - 1));
+        w = num.ToInteger(&ok);
+        if (!ok) w = -1;
+      } else if (desc.CharAt(dl - 1) == 'x' || desc.CharAt(dl - 1) == 'X') {
+        nsAutoString num(Substring(desc, 0, dl - 1));
+        PRInt32 ferr = NS_OK;
+        d = num.ToFloat(&ferr);
+      }
+    }
+    urls[n] = url;
+    widths[n] = w;
+    dens[n] = d;
+    n++;
+  }
+  if (n == 0)
+    return;
+  PRBool anyW = PR_FALSE;
+  for (i = 0; i < n; i++) {
+    if (widths[i] > 0)
+      anyW = PR_TRUE;
+  }
+  if (anyW) {
+    PRInt32 best = -1;
+    for (i = 0; i < n; i++) {
+      if (widths[i] <= 0)
+        continue;
+      if (best < 0) {
+        best = i;
+        continue;
+      }
+      PRInt32 bw = widths[best];
+      PRInt32 w = widths[i];
+      if (w >= aViewportPx && bw < aViewportPx)
+        best = i;
+      else if (w >= aViewportPx && bw >= aViewportPx && w < bw)
+        best = i;
+      else if (w < aViewportPx && bw < aViewportPx && w > bw)
+        best = i;
+    }
+    aOut = urls[best];
+    return;
+  }
+  PRInt32 best = 0;
+  for (i = 1; i < n; i++) {
+    if (dens[i] >= 1.0f && (dens[best] < 1.0f || dens[i] < dens[best]))
+      best = i;
+    else if (dens[best] < 1.0f && dens[i] > dens[best])
+      best = i;
+  }
+  aOut = urls[best];
+}
+
 class nsHTMLImageElement : public nsGenericHTMLElement,
                            public nsImageLoadingContent,
                            public nsIDOMHTMLImageElement,
@@ -149,6 +310,11 @@ protected:
   void GetImageFrame(nsIImageFrame** aImageFrame);
   nsPoint GetXY();
   nsSize GetWidthHeight();
+
+  /* RetroZilla (card 058): responsive image URI selection (picture/source/srcset) */
+  nsresult SelectImageURI(nsAString& aOut);
+
+  nsAutoString mCurrentSrc;
 };
 
 nsGenericHTMLElement*
@@ -542,6 +708,92 @@ nsHTMLImageElement::IsFocusable(PRInt32 *aTabIndex)
   return tabIndex >= 0;
 }
 
+/* RetroZilla (card 058): choose the image URI honoring <picture>/<source>
+   and srcset/sizes. Falls back to the plain src attribute. */
+nsresult
+nsHTMLImageElement::SelectImageURI(nsAString& aOut)
+{
+  aOut.Truncate();
+
+  PRInt32 viewportPx = 800;
+  nsPresContext* pc = GetPresContext();
+  if (pc) {
+    nsRect vis = pc->GetVisibleArea();
+    if (vis.width > 0)
+      viewportPx = NSToIntRound((float)vis.width / 60.0f); /* 60 app units per CSS px */
+  }
+
+  /* <picture>: evaluate <source> children first */
+  nsIContent* parent = GetParent();
+  if (parent && parent->Tag() == nsHTMLAtoms::picture) {
+    PRInt32 count = parent->GetChildCount();
+    PRInt32 i;
+    for (i = 0; i < count; i++) {
+      nsIContent* kid = parent->GetChildAt(i);
+      if (!kid || kid->Tag() != nsHTMLAtoms::source)
+        continue;
+      nsAutoString media;
+      kid->GetAttr(kNameSpaceID_None, nsHTMLAtoms::media, media);
+      if (!RZMediaMatches(media, viewportPx))
+        continue;
+      nsAutoString srcset;
+      if (kid->GetAttr(kNameSpaceID_None, nsHTMLAtoms::srcset, srcset) == NS_CONTENT_ATTR_HAS_VALUE &&
+          !srcset.IsEmpty()) {
+        RZSelectSrcsetCandidate(srcset, viewportPx, aOut);
+        if (!aOut.IsEmpty())
+          return NS_OK;
+      }
+      nsAutoString src;
+      if (kid->GetAttr(kNameSpaceID_None, nsHTMLAtoms::src, src) == NS_CONTENT_ATTR_HAS_VALUE &&
+          !src.IsEmpty()) {
+        aOut = src;
+        return NS_OK;
+      }
+    }
+  }
+
+  /* own srcset */
+  nsAutoString srcset;
+  if (GetAttr(kNameSpaceID_None, nsHTMLAtoms::srcset, srcset) == NS_CONTENT_ATTR_HAS_VALUE &&
+      !srcset.IsEmpty()) {
+    RZSelectSrcsetCandidate(srcset, viewportPx, aOut);
+  }
+  if (aOut.IsEmpty())
+    GetAttr(kNameSpaceID_None, nsHTMLAtoms::src, aOut);
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::GetSrcset(nsAString& aSrcset)
+{
+  return GetAttr(kNameSpaceID_None, nsHTMLAtoms::srcset, aSrcset);
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::SetSrcset(const nsAString& aSrcset)
+{
+  return SetAttr(kNameSpaceID_None, nsHTMLAtoms::srcset, nsnull, aSrcset, PR_TRUE);
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::GetSizes(nsAString& aSizes)
+{
+  return GetAttr(kNameSpaceID_None, nsHTMLAtoms::sizes, aSizes);
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::SetSizes(const nsAString& aSizes)
+{
+  return SetAttr(kNameSpaceID_None, nsHTMLAtoms::sizes, nsnull, aSizes, PR_TRUE);
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::GetCurrentSrc(nsAString& aCurrentSrc)
+{
+  aCurrentSrc = mCurrentSrc;
+  return NS_OK;
+}
+
 nsresult
 nsHTMLImageElement::SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
                             nsIAtom* aPrefix, const nsAString& aValue,
@@ -553,20 +805,27 @@ nsHTMLImageElement::SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
   // get bound after all the attributes have been set, so we'll do the
   // image load from BindToTree.  Skip the ImageURIChanged call in that case.
   if (aNotify &&
-      aNameSpaceID == kNameSpaceID_None && aName == nsHTMLAtoms::src) {
+      aNameSpaceID == kNameSpaceID_None &&
+      (aName == nsHTMLAtoms::src || aName == nsHTMLAtoms::srcset ||
+       aName == nsHTMLAtoms::sizes)) {
 
     // If caller is not chrome and dom.disable_image_src_set is true,
     // prevent setting image.src by exiting early
-    if (nsContentUtils::GetBoolPref("dom.disable_image_src_set") &&
+    if (aName == nsHTMLAtoms::src &&
+        nsContentUtils::GetBoolPref("dom.disable_image_src_set") &&
         !nsContentUtils::IsCallerChrome()) {
       return NS_OK;
     }
 
     nsCOMPtr<imgIRequest> oldCurrentRequest = mCurrentRequest;
 
-    // Force image loading here, so that we'll try to load the image from
-    // network if it's set to be not cacheable...
-    ImageURIChanged(aValue, PR_TRUE);
+    /* RetroZilla (card 058): load the selected responsive candidate */
+    nsAutoString uri;
+    SelectImageURI(uri);
+    if (uri.IsEmpty())
+      uri = aValue;
+    mCurrentSrc = uri;
+    ImageURIChanged(uri, PR_TRUE);
 
     if (mCurrentRequest && !mPendingRequest &&
         oldCurrentRequest != mCurrentRequest) {
@@ -597,9 +856,11 @@ nsHTMLImageElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
 
   // Our base URI may have changed; claim that our URI changed, and the
   // nsImageLoadingContent will decide whether a new image load is warranted.
+  // RetroZilla (card 058): honor srcset / <picture><source> selection.
   nsAutoString uri;
-  nsresult result = GetAttr(kNameSpaceID_None, nsHTMLAtoms::src, uri);
-  if (result == NS_CONTENT_ATTR_HAS_VALUE) {
+  SelectImageURI(uri);
+  if (!uri.IsEmpty()) {
+    mCurrentSrc = uri;
     ImageURIChanged(uri, PR_FALSE);
   }
 
