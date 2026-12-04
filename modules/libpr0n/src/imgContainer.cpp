@@ -40,10 +40,87 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsComponentManagerUtils.h"
+#include "nsServiceManagerUtils.h"
+#include "nsIPrefBranch.h"
+#include "nsIPrefService.h"
+#include "nsVoidArray.h"
 
 #include "imgContainer.h"
 
 NS_IMPL_ISUPPORTS2(imgContainer, imgIContainer, nsIProperties)
+
+/* RetroZilla (card 059): decoded-surface memory cap.  Tracks total decoded
+   frame bytes across all imgContainers and evicts (Clears) the oldest
+   containers when the configurable pref image.mem.max_decoded_mb is
+   exceeded, so multi-megapixel pages do not exhaust RAM on 256MB-1GB
+   Win95/98 machines. */
+static PRUint32 gRZDecodedBytes = 0;
+static PRUint32 gRZMemCapBytes = 96u * 1024u * 1024u;   /* default 96 MB */
+static nsVoidArray gRZContainerList;
+
+static PRUint32
+RZFrameBytes(gfxIImageFrame *aFrame)
+{
+  PRInt32 w = 0, h = 0;
+  if (!aFrame)
+    return 0;
+  aFrame->GetWidth(&w);
+  aFrame->GetHeight(&h);
+  if (w < 0) w = 0;
+  if (h < 0) h = 0;
+  return (PRUint32)w * (PRUint32)h * 4u;   /* 32bpp ARGB worst case */
+}
+
+static void
+RZReadMemCap(void)
+{
+  static PRBool done = PR_FALSE;
+  nsCOMPtr<nsIPrefBranch> prefs;
+  PRInt32 mb = 96;
+  if (done)
+    return;
+  done = PR_TRUE;
+  prefs = do_GetService("@mozilla.org/preferences-service;1");
+  if (prefs) {
+    if (NS_SUCCEEDED(prefs->GetIntPref("image.mem.max_decoded_mb", &mb)) && mb > 0)
+      gRZMemCapBytes = (PRUint32)mb * 1024u * 1024u;
+  }
+}
+
+static void
+RZRegister(imgContainer *aC)
+{
+  if (gRZContainerList.IndexOf(aC) < 0)
+    gRZContainerList.AppendElement(aC);
+}
+
+static void
+RZUnregister(imgContainer *aC)
+{
+  gRZContainerList.RemoveElement(aC);
+}
+
+static void
+RZAccountAndEvict(imgContainer *aJustAdded)
+{
+  RZReadMemCap();
+  while (gRZDecodedBytes > gRZMemCapBytes && gRZContainerList.Count() > 0) {
+    imgContainer *c = (imgContainer *) gRZContainerList.ElementAt(0);
+    if (c == aJustAdded && gRZContainerList.Count() == 1)
+      break;   /* never evict the only/just-added container */
+    gRZContainerList.RemoveElementAt(0);
+    c->RZEvictFrame();
+  }
+}
+
+void
+imgContainer::RZEvictFrame()
+{
+  if (mFrame) {
+    gRZDecodedBytes -= RZFrameBytes(mFrame);
+    mFrame = nsnull;
+  }
+}
 
 //******************************************************************************
 imgContainer::imgContainer() :
@@ -56,6 +133,9 @@ imgContainer::imgContainer() :
 //******************************************************************************
 imgContainer::~imgContainer()
 {
+  if (mFrame)
+    gRZDecodedBytes -= RZFrameBytes(mFrame);
+  RZUnregister(this);
   mFrame = nsnull;
 }
 
@@ -168,6 +248,9 @@ NS_IMETHODIMP imgContainer::AppendFrame(gfxIImageFrame *item)
     return NS_ERROR_UNEXPECTED;
 
   mFrame = item;
+  gRZDecodedBytes += RZFrameBytes(item);
+  RZRegister(this);
+  RZAccountAndEvict(this);
   return NS_OK;
 }
 
@@ -203,6 +286,9 @@ NS_IMETHODIMP imgContainer::DecodingComplete(void)
 /* void clear (); */
 NS_IMETHODIMP imgContainer::Clear()
 {
+  if (mFrame)
+    gRZDecodedBytes -= RZFrameBytes(mFrame);
+  RZUnregister(this);
   mFrame = nsnull;
   return NS_OK;
 }

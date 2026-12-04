@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>rz-gfx-image-scaling-memcap</title>
+<style>
+  img.small { width: 40px; height: 30px; }   /* downscale: bilinear path */
+  img.big   { width: 400px; height: 300px; } /* upscale: nearest path */
+</style>
+</head>
+<body>
+<h1>Card 059: gfx bilinear scaling + decoded mem cap smoke test</h1>
+<!-- Downscaled image exercises RectStretchBilinear; upscaled exercises the
+     legacy nearest-neighbor path. Many large images together push total
+     decoded bytes against the image.mem.max_decoded_mb cap. -->
+<img class="small" src="rz3-test.css" alt="x">
+<img class="big" src="rz3-test.css" alt="x">
+<script>
+  // Generate a row of images so the page has several decoded containers;
+  // the mem-cap eviction in imgContainer keeps total decoded bytes bounded.
+  var i;
+  for (i = 0; i < 24; i++) {
+    var im = document.createElement('img');
+    im.className = (i % 2) ? 'small' : 'big';
+    im.src = 'rz3-test.css?' + i;
+    document.body.appendChild(im);
+  }
+  document.title = 'rz-gfx-image-scaling-memcap loaded';
+</script>
+</body>
+</html>
