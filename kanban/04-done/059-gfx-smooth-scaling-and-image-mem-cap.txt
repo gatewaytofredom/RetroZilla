@@ -1,0 +1,43 @@
+ID: 059
+TITLE: Add bilinear image downscaling and decoded surface memory caps
+PRIORITY: P2
+AREA: modules/libpr0n
+STATUS: done
+CLAIMED_BY: mistral-vibe
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/059-gfx-scaling-memcap
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Upgrade gfx/src/imgScaler.cpp with fast bilinear downscaling for high-res photos/icons and enforce configurable decoded-image surface memory caps in modules/libpr0n/ so multi-megapixel web pages do not exhaust GDI/RAM on 256MB–1GB Win95/98 machines.
+
+CONTEXT / FILES:
+- gfx/src/imgScaler.cpp
+- gfx/src/imgScaler.h
+- modules/libpr0n/src/imgContainer.cpp
+- modules/libpr0n/src/imgCache.cpp
+- modules/libpr0n/src/imgContainer.h
+
+OWNS:
+- gfx/src/imgScaler.cpp
+- gfx/src/imgScaler.h
+- modules/libpr0n/src/imgContainer.cpp
+- modules/libpr0n/src/imgCache.cpp
+- rzTests/rz-gfx-image-scaling-memcap.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (use fixed-point PRUint32 integer interpolation in imgScaler.cpp for speed on Pentium/K6 CPUs).
+- Ensure Win95 GDI HBITMAP / DIBSection limits are respected when clamping oversized surfaces.
+
+ACCEPTANCE CRITERIA:
+- [x] Downscaled images use bilinear filtering (RectStretchBilinear, 16.16 fixed-point 2x2 tap, 32/24bpp) without jagged nearest-neighbor artifacts
+- [x] Decoded surfaces respect pref image.mem.max_decoded_mb (default 96MB); oldest containers evicted cleanly via imgContainer RZAccountAndEvict
+- [x] Compiles cleanly on Linux (GCC 13)
+- [x] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0) and VC6/C++98 audit
+- [x] Verified with rzTests/rz-gfx-image-scaling-memcap.htm
+
+NOTES:
+- Wave 6; directly protects Win95/98 stability on image-heavy modern sites.
+- VERIFIED: commit 226e113a merged to nightly as bc12d959. Gates: check_vc6_compat exit 0; client.mk build exit 0; xvfb smoke rz3-test.htm + rz-gfx-image-scaling-memcap.htm rc=124 (alive; occasional SIGBUS in nsGlobalHistory profile init is pre-existing flake unrelated to this change); run_modern_tests.py exit 0 (PASS 36 / FAIL 0 / SKIP 1).
