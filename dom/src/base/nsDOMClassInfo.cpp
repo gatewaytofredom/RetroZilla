@@ -5409,6 +5409,8 @@ PRBool RZInstallBlobShims(JSContext* aCx, JSObject* aGlobal);
 PRBool RZInstallFormDataShim(JSContext* aCx, JSObject* aGlobal);
 /* RetroZilla (card 054): defined in nsDOMMutationObserver.cpp */
 PRBool RZInstallMutationObserverShim(JSContext* aCx, JSObject* aGlobal);
+/* RetroZilla (card 055): defined in layout/base/nsDOMObservers.cpp */
+PRBool RZInstallObserversShim(JSContext* aCx, JSObject* aGlobal);
 /* RetroZilla (card 061): defined in nsDOMFetchTypes.cpp */
 PRBool RZInstallFetchShims(JSContext* aCx, JSObject* aGlobal);
 
@@ -5497,6 +5499,15 @@ nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
   /* RetroZilla (card 054): MutationObserver constructor. */
   if (RZStringEqualsAscii(str, "MutationObserver")) {
     if (RZInstallMutationObserverShim(cx, obj)) {
+      *did_resolve = PR_TRUE;
+    }
+    return NS_OK;
+  }
+
+  /* RetroZilla (card 055): IntersectionObserver / ResizeObserver shims. */
+  if (RZStringEqualsAscii(str, "IntersectionObserver") ||
+      RZStringEqualsAscii(str, "ResizeObserver")) {
+    if (RZInstallObserversShim(cx, obj)) {
       *did_resolve = PR_TRUE;
     }
     return NS_OK;
