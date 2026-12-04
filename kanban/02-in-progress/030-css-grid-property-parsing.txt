@@ -1,0 +1,48 @@
+ID: 030
+TITLE: Parse CSS Grid container and item properties
+PRIORITY: P1
+AREA: layout/style
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/030-css-grid-parsing
+CREATED: 2026-12-04
+UPDATED: 2026-12-05
+
+GOAL:
+Parse CSS Grid properties (display: grid | inline-grid, grid-template-columns, grid-template-rows, grid-column, grid-row, gap / grid-gap) and store them in Gecko style structs so Wave 5 layout frames can consume them cleanly.
+
+CONTEXT / FILES:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSStruct.h
+- layout/style/nsStyleStruct.h
+- layout/style/nsRuleNode.cpp
+- layout/base/nsStyleConsts.h
+
+OWNS:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSStruct.h
+- layout/style/nsStyleStruct.h
+- layout/style/nsRuleNode.cpp
+- layout/base/nsStyleConsts.h
+- rzTests/rz-grid-parse-test.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (no auto, no nullptr—use nsnull, PRBool/PR_TRUE/PR_FALSE).
+- Watch VC6 for-loop scoping: never declare two sibling for (PRInt32 i = 0; ...) loops in the same block.
+- Space nested template closings (> >) and use nsTArray/nsVoidArray instead of STL vectors.
+
+ACCEPTANCE CRITERIA:
+- [ ] CSS parser accepts display: grid / inline-grid and grid-template-columns/rows, grid-column/row, gap/grid-gap without dropping rules
+- [ ] getComputedStyle() / CSSOM reflects parsed values for grid properties
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-grid-parse-test.htm under xvfb-run
+
+NOTES:
+- Wave 4 foundation for 031 (grid container frame) and 032 (fr/auto/gap).

@@ -452,6 +452,17 @@ CSS_PROP_BACKENDONLY(widows, widows, Widows, Breaks, mWidows, eCSSType_Value, ns
 CSS_PROP_POSITION(width, width, Width, Position, mWidth, eCSSType_Value, nsnull)
 CSS_PROP_TEXT(word-spacing, word_spacing, WordSpacing, Text, mWordSpacing, eCSSType_Value, nsnull)
 CSS_PROP_POSITION(z-index, z_index, ZIndex, Position, mZIndex, eCSSType_Value, nsnull)
+/* RetroZilla: CSS Grid properties (Wave 4, card 030). Values are stored as
+   nsCSSValue (eCSSUnit_Array for track/line/gap lists) so Wave 5 layout
+   frames can consume them. */
+CSS_PROP_POSITION(grid-template-columns, grid_template_columns, GridTemplateColumns, Position, mGridTemplateColumns, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(grid-template-rows, grid_template_rows, GridTemplateRows, Position, mGridTemplateRows, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(grid-column, grid_column, GridColumn, Position, mGridColumn, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(grid-row, grid_row, GridRow, Position, mGridRow, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(grid-gap, grid_gap, GridGap, Position, mGridGap, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(gap, gap, Gap, Position, mGap, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(row-gap, row_gap, RowGap, Position, mRowGap, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(column-gap, column_gap, ColumnGap, Position, mColumnGap, eCSSType_Value, nsnull)
 
 CSS_PROP_XUL(-moz-box-align, box_align, MozBoxAlign, XUL, mBoxAlign, eCSSType_Value, kBoxAlignKTable) // XXX bug 3935
 CSS_PROP_XUL(-moz-box-direction, box_direction, MozBoxDirection, XUL, mBoxDirection, eCSSType_Value, kBoxDirectionKTable) // XXX bug 3935

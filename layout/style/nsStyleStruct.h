@@ -681,6 +681,16 @@ struct nsStylePosition : public nsStyleStruct {
   nsStyleCoord  mMaxHeight;             // [reset] coord, percent, null, inherit
   PRUint8       mBoxSizing;             // [reset] see nsStyleConsts.h
   nsStyleCoord  mZIndex;                // [reset] 
+  /* RetroZilla: CSS Grid parsed values (card 030). [reset] Raw nsCSSValue
+     storage (Array for track/line/gap lists) consumed by grid layout. */
+  nsCSSValue    mGridTemplateColumns;   // [reset]
+  nsCSSValue    mGridTemplateRows;      // [reset]
+  nsCSSValue    mGridColumn;            // [reset]
+  nsCSSValue    mGridRow;               // [reset]
+  nsCSSValue    mGridGap;               // [reset]
+  nsCSSValue    mGap;                   // [reset]
+  nsCSSValue    mRowGap;                // [reset]
+  nsCSSValue    mColumnGap;             // [reset]
 };
 
 struct nsStyleTextReset : public nsStyleStruct {

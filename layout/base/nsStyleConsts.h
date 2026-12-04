@@ -347,6 +347,11 @@
 #define NS_STYLE_DISPLAY_POPUP                  27
 #define NS_STYLE_DISPLAY_GROUPBOX               28
 
+/* RetroZilla (card 030): sentinel stored as an eCSSUnit_Enumerated value in
+   grid-column / grid-row nsCSSValue arrays to mark the '/' separator between
+   the start and end grid lines. */
+#define NS_GRID_LINE_SEP                        0x7fffffff
+
 // See nsStyleDisplay
 #define NS_STYLE_FLOAT_NONE                     0
 #define NS_STYLE_FLOAT_LEFT                     1
