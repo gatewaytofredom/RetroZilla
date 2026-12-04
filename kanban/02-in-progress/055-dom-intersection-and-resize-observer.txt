@@ -2,11 +2,11 @@ ID: 055
 TITLE: Implement lightweight IntersectionObserver and ResizeObserver
 PRIORITY: P2
 AREA: layout/base
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/055-dom-observers
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
