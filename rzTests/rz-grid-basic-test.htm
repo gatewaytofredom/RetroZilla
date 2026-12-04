@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla Basic CSS Grid Test</title>
+	<style type="text/css">
+		.grid {
+			display: grid;
+			grid-template-columns: 100px 100px 100px;
+			grid-template-rows: 50px 50px;
+			border: 2px solid black;
+			width: 320px;
+		}
+		.grid > div { border: 1px solid gray; }
+		#a { grid-column: 1; grid-row: 1; background: #fcc; }
+		#b { grid-column: 2; grid-row: 1; background: #cfc; }
+		#c { grid-column: 3; grid-row: 1; background: #ccf; }
+		#d { grid-column: 1 / 3; grid-row: 2; background: #ffc; }
+		#e { grid-column: 3; grid-row: 2; background: #fcf; }
+		.pct {
+			display: grid;
+			grid-template-columns: 50% 50%;
+			grid-template-rows: 30px;
+			border: 2px solid navy;
+			width: 200px;
+		}
+		.pct > div { border: 1px solid teal; }
+		.igrid { display: inline-grid; grid-template-columns: 60px 60px; grid-template-rows: 20px; border: 1px solid green; }
+		.igrid > span { border: 1px solid olive; }
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla Basic CSS Grid Test Page</h1>
+
+	<div class="grid" id="grid1">
+		<div id="a">a (col1,row1)</div>
+		<div id="b">b (col2,row1)</div>
+		<div id="c">c (col3,row1)</div>
+		<div id="d">d (col1-2 span, row2)</div>
+		<div id="e">e (col3,row2)</div>
+	</div>
+
+	<div class="pct" id="grid2">
+		<div id="p1">50%</div>
+		<div id="p2">50%</div>
+	</div>
+
+	<span class="igrid" id="grid3"><span>i1</span><span>i2</span></span>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		function rect(id) {
+			var el = document.getElementById(id);
+			// offsetLeft/offsetTop are relative to the offsetParent
+			return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+		}
+		try {
+			var g = rect('grid1');
+			check('grid container width ~320', g.w >= 318 && g.w <= 324);
+			var a = rect('a'), b = rect('b'), c = rect('c'), d = rect('d'), e = rect('e');
+			check('a at col1,row1', a.x == 0 && a.y == 0);
+			check('b at col2 (x~100)', b.x >= 99 && b.x <= 101 && b.y == 0);
+			check('c at col3 (x~200)', c.x >= 199 && c.x <= 201 && c.y == 0);
+			check('d spans cols1-2 (w~200), row2 (y~50)', d.w >= 199 && d.w <= 203 && d.y >= 49 && d.y <= 51);
+			check('e at col3,row2', e.x >= 199 && e.x <= 201 && e.y >= 49 && e.y <= 51);
+			var p1 = rect('p1'), p2 = rect('p2');
+			check('percent grid p1 ~100 wide', p1.w >= 99 && p1.w <= 101);
+			check('percent grid p2 at x~100', p2.x >= 99 && p2.x <= 101);
+			check('inline-grid constructs', rect('grid3').w >= 118);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>

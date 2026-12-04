@@ -135,6 +135,7 @@ static NS_DEFINE_CID(kEventQueueServiceCID,   NS_EVENTQUEUESERVICE_CID);
 
 #include "nsInlineFrame.h"
 #include "nsBlockFrame.h"
+#include "nsGridContainerFrame.h"
 
 #include "nsIScrollableFrame.h"
 
@@ -5980,6 +5981,14 @@ nsCSSFrameConstructor::ConstructXULFrame(nsFrameConstructorState& aState,
                                      aStyleContext);
   }
 
+  // RetroZilla (card 031): CSS Grid on HTML content is not a XUL grid;
+  // route it to the HTML frame construction path below.
+  if (isXULDisplay && !isXULNS &&
+      (display->mDisplay == NS_STYLE_DISPLAY_GRID ||
+       display->mDisplay == NS_STYLE_DISPLAY_INLINE_GRID)) {
+    isXULDisplay = PR_FALSE;
+  }
+
   if (isXULNS || isXULDisplay) {
     PRBool mayBeScrollable = PR_FALSE;
 
@@ -6772,6 +6781,21 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
       // processing of kids may split the inline.
       ConstructInline(aState, aDisplay, aContent,
                       aParentFrame, aStyleContext, PR_TRUE, newFrame);
+    }
+  }
+  // RetroZilla (card 031): CSS Grid container on HTML content
+  else if (NS_STYLE_DISPLAY_GRID == aDisplay->mDisplay ||
+           NS_STYLE_DISPLAY_INLINE_GRID == aDisplay->mDisplay) {
+    if (!aHasPseudoParent && !aState.mPseudoFrames.IsEmpty()) {
+      ProcessPseudoFrames(aState, aFrameItems);
+    }
+    // Create the grid container frame
+    rv = NS_NewGridContainerFrame(mPresShell, &newFrame);
+    if (NS_SUCCEEDED(rv)) {
+      rv = ConstructBlock(aState, aDisplay, aContent,
+                          aParentFrame, nsnull, aStyleContext, &newFrame,
+                          aFrameItems, PR_FALSE);
+      addedToFrameList = PR_TRUE;
     }
   }
   // See if it's a block frame of some sort
