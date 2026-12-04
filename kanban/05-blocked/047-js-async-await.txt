@@ -2,7 +2,7 @@ ID: 047
 TITLE: Implement ES2017 async function and await expressions
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
+STATUS: blocked
 CLAIMED_BY: none
 DEPENDS_ON: 046
 BASE: nightly
@@ -41,3 +41,9 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 6; depends on 046 (generators) and assumes Wave 3 Promise + arrow functions are landed.
+- BLOCKER (root cause): neither Promise nor arrow functions exist in the tree
+  (verified: typeof Promise === "undefined", (a,b)=>a+b is a SyntaxError in
+  xpcshell; no Wave-3 Promise/arrow card is in kanban/04-done). 046 landed,
+  but 047 cannot meet its acceptance criteria (async fn must return a real
+  Promise) without a Promise implementation, which is outside this card's OWNS.
+  Revisit after a Promise card lands.
