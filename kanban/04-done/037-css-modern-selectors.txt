@@ -2,13 +2,13 @@ ID: 037
 TITLE: Implement modern CSS selectors (:nth-child, :is, :where, :focus-within)
 PRIORITY: P1
 AREA: layout/style
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/037-modern-selectors (merged ec465228)
 CREATED: 2026-12-04
-UPDATED: 2026-12-04
+UPDATED: 2026-12-05
 
 GOAL:
 Extend Gecko's selector engine (which already has :not, :first-child, :last-child, :only-child, :focus) with :nth-child(An+B), :nth-last-child(), :nth-of-type(), :is(), :where() (zero specificity), :focus-within, and multi-selector :not(a, b).
@@ -41,3 +41,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; builds directly on existing nsCSSPseudoClassList.h entries.
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test.htm + rz-css-modern-selectors.htm rc=124 (alive); run_modern_tests.py 15 PASS / 0 FAIL / 1 SKIP.
