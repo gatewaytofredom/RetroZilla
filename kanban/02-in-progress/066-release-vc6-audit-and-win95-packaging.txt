@@ -1,0 +1,37 @@
+ID: 066
+TITLE: Add VC6 SP5 release audit checklist and Win95 packaging script
+PRIORITY: P2
+AREA: build/release
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/066-vc6-release-packaging
+CREATED: 2026-12-04
+UPDATED: 2026-12-05
+
+GOAL:
+Create scripts/package_win95_release.py and a VC6 SP5 release verification checklist that validates check_vc6_compat.py across the full tree, checks Makefile.in vs js.mak source parity, and packages clean Win95/98/NT4/2000 release archives.
+
+CONTEXT / FILES:
+- scripts/check_vc6_compat.py
+- js/src/Makefile.in
+- js/src/js.mak
+- AGENTS.md
+
+OWNS:
+- scripts/package_win95_release.py (new)
+- scripts/VC6_RELEASE_CHECKLIST.md (new)
+
+VC6 / PORTABILITY NOTES:
+- Python 3 standard library only; verify all .c/.cpp/.h changes against C89/C++98 rules and Win95 API floor.
+- Flag any unguarded XP+/Vista+ Win32 API symbols (e.g. InitializeCriticalSectionEx, BCryptGenRandom).
+
+ACCEPTANCE CRITERIA:
+- [ ] scripts/package_win95_release.py verifies Makefile.in / js.mak source list parity automatically
+- [ ] Runs full scripts/check_vc6_compat.py audit and checks Win32 forbidden-API list
+- [ ] Generates deterministic release manifest and archive layout for Win95/98 distribution
+- [ ] Verified on Linux with dry-run packaging test
+
+NOTES:
+- Wave 6; ensures every Wave 4–6 feature ships cleanly to real Windows 95/98/NT4/2000 users.
