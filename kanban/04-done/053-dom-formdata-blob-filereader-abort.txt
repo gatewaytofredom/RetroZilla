@@ -2,11 +2,11 @@ ID: 053
 TITLE: Implement FormData, Blob, FileReader, and AbortController
 PRIORITY: P1
 AREA: content/base
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 050
 BASE: nightly
-BRANCH: none
+BRANCH: feat/053-formdata-blob-abort
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -43,3 +43,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5; depends on 050 (URL/URLSearchParams) and integrates with Wave 3 fetch().
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test/rz-dom-formdata-blob-abort rc=124 (alive); run_modern_tests.py 22 PASS / 0 FAIL / 1 SKIP. No Promise/ArrayBuffer in this JS engine, so Blob.text() is synchronous and FileReader supports readAsText/readAsDataURL only.
