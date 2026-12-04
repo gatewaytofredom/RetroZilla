@@ -74,6 +74,7 @@
 #include "jsparse.h"
 #include "jsregexp.h"
 #include "jssymbol.h"
+#include "jsmap.h"
 #include "jsscan.h"
 #include "jsscope.h"
 #include "jsscript.h"
@@ -1295,8 +1296,9 @@ JS_InitStandardClasses(JSContext *cx, JSObject *obj)
 #endif
            js_InitDateClass(cx, obj) &&
            js_InitJSONClass(cx, obj);
-    /* RetroZilla (card 042): init Symbol/@@iterator even if JSON failed. */
-    return js_InitSymbolClass(cx, obj) && okstd; }
+    /* RetroZilla (cards 042/043): init Symbol/@@iterator and Map/Set even
+       if JSON failed. */
+    return js_InitSymbolClass(cx, obj) && js_InitMapSetClass(cx, obj) && okstd; }
 }
 
 #define ATOM_OFFSET(name)       offsetof(JSAtomState,name##Atom)
