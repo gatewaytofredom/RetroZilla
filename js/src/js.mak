@@ -3473,6 +3473,7 @@ NODEP_CPP_JSSCO=\
 # Begin Source File
 
 SOURCE=.\jsscript.c
+SOURCE=.\jssymbol.c
 
 !IF  "$(CFG)" == "js - Win32 Release"
 

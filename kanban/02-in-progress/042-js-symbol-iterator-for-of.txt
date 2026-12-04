@@ -2,11 +2,11 @@ ID: 042
 TITLE: Implement Symbol, iterator protocol, and for..of loops
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/042-symbol-for-of
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -49,3 +49,9 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; prerequisite for 043 (Map/Set) and 046 (Generators).
+- IMPLEMENTATION LIMITATION: a real Symbol primitive jsval tag is infeasible in
+  Gecko 1.8.1 (JSVAL_TAGBITS=3, all even tags already used), so Symbol is
+  implemented as a constructor producing unique "Symbol"-class objects;
+  Symbol.iterator is the well-known string key "@@iterator" so that
+  obj[Symbol.iterator] works. for..of desugars at parse time to a
+  while loop using the @@iterator protocol with an array-like fallback.

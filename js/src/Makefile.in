@@ -97,6 +97,7 @@ CSRCS		= \
 		jsscan.c \
 		jsscope.c \
 		jsscript.c \
+		jssymbol.c \
 		jsstr.c \
 		jsutil.c \
 		jsxdrapi.c \

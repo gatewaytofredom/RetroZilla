@@ -1,0 +1,285 @@
+/* RetroZilla (card 042): Symbol shim and the @@iterator protocol used by
+   for..of.  Strict C89: all declarations at the top of a block. */
+
+#include "jsstddef.h"
+#include <stdlib.h>
+#include <string.h>
+#include "jstypes.h"
+#include "jsutil.h"
+#include "jsapi.h"
+#include "jsatom.h"
+#include "jscntxt.h"
+#include "jsfun.h"
+#include "jsobj.h"
+#include "jsstr.h"
+#include "jssymbol.h"
+
+static JSClass js_SymbolClass = {
+    "Symbol",
+    0,
+    JS_PropertyStub,   /* addProperty */
+    JS_PropertyStub,   /* delProperty */
+    JS_PropertyStub,   /* getProperty */
+    JS_PropertyStub,   /* setProperty */
+    JS_EnumerateStub,
+    JS_ResolveStub,
+    JS_ConvertStub,
+    JS_FinalizeStub
+};
+
+static JSBool
+symbol_toString(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                jsval *rval)
+{
+    jsval desc;
+    JSString *ds, *s;
+    jsid descId;
+
+    descId = ATOM_TO_JSID(js_Atomize(cx, "description", 11, 0));
+    if (!OBJ_GET_PROPERTY(cx, obj, descId, &desc))
+        return JS_FALSE;
+    ds = js_ValueToString(cx, desc);
+    if (!ds)
+        return JS_FALSE;
+    s = js_ConcatStrings(cx, js_NewStringCopyZ(cx, "Symbol(", 0), ds);
+    if (!s)
+        return JS_FALSE;
+    s = js_ConcatStrings(cx, s, js_NewStringCopyZ(cx, ")", 0));
+    if (!s)
+        return JS_FALSE;
+    *rval = STRING_TO_JSVAL(s);
+    return JS_TRUE;
+}
+
+static JSBool
+js_SymbolConstructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                     jsval *rval)
+{
+    JSObject *sym;
+    jsval id, desc;
+    jsid idId, descId;
+    static jsint symCounter = 0;
+
+    sym = js_NewObject(cx, &js_SymbolClass, NULL, NULL);
+    if (!sym)
+        return JS_FALSE;
+    id = INT_TO_JSVAL(++symCounter);
+    desc = argc > 0 ? argv[0] : JSVAL_VOID;
+    idId = ATOM_TO_JSID(js_Atomize(cx, "$id", 3, 0));
+    descId = ATOM_TO_JSID(js_Atomize(cx, "description", 11, 0));
+    if (!OBJ_DEFINE_PROPERTY(cx, sym, idId, id, NULL, NULL, JSPROP_PERMANENT, NULL))
+        return JS_FALSE;
+    if (!OBJ_DEFINE_PROPERTY(cx, sym, descId, desc, NULL, NULL, 0, NULL))
+        return JS_FALSE;
+    if (!JS_DefineFunction(cx, sym, "toString", symbol_toString, 0, 0))
+        return JS_FALSE;
+    *rval = OBJECT_TO_JSVAL(sym);
+    return JS_TRUE;
+}
+
+/* Symbol.for(key): global registry stored as a hidden property on the
+   Symbol function object. */
+static JSBool
+symbol_for(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    JSObject *registry, *sym;
+    jsval keyv, regv, v;
+    JSString *key;
+    jsid regId, keyId;
+    static jsint forCounter = 0;
+
+    regId = ATOM_TO_JSID(js_Atomize(cx, "$registry", 9, 0));
+    if (!OBJ_GET_PROPERTY(cx, obj, regId, &regv))
+        return JS_FALSE;
+    if (JSVAL_IS_VOID(regv) || JSVAL_IS_NULL(regv)) {
+        registry = js_NewObject(cx, NULL, NULL, NULL);
+        if (!registry)
+            return JS_FALSE;
+        regv = OBJECT_TO_JSVAL(registry);
+        if (!OBJ_DEFINE_PROPERTY(cx, obj, regId, regv, NULL, NULL,
+                                 JSPROP_PERMANENT, NULL))
+            return JS_FALSE;
+    } else {
+        registry = JSVAL_TO_OBJECT(regv);
+    }
+    key = js_ValueToString(cx, argc > 0 ? argv[0] : JSVAL_VOID);
+    if (!key)
+        return JS_FALSE;
+    keyv = STRING_TO_JSVAL(key);
+    keyId = ATOM_TO_JSID(js_Atomize(cx, JS_GetStringBytes(key),
+                                    JS_GetStringLength(key), 0));
+    if (OBJ_GET_PROPERTY(cx, registry, keyId, &v) && JSVAL_IS_OBJECT(v)) {
+        *rval = v;
+        return JS_TRUE;
+    }
+    /* create and register */
+    if (!js_SymbolConstructor(cx, obj, 0, NULL, &v))
+        return JS_FALSE;
+    sym = JSVAL_TO_OBJECT(v);
+    if (!OBJ_DEFINE_PROPERTY(cx, registry, keyId, v, NULL, NULL,
+                             JSPROP_PERMANENT, NULL))
+        return JS_FALSE;
+    /* remember the key on the symbol for Symbol.keyFor */
+    {
+        jsid keyPropId = ATOM_TO_JSID(js_Atomize(cx, "$key", 4, 0));
+        if (!OBJ_DEFINE_PROPERTY(cx, sym, keyPropId, keyv, NULL, NULL,
+                                 JSPROP_PERMANENT, NULL))
+            return JS_FALSE;
+    }
+    (void)forCounter;
+    *rval = v;
+    return JS_TRUE;
+}
+
+static JSBool
+symbol_keyFor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+              jsval *rval)
+{
+    JSObject *sym;
+    jsval v;
+    jsid keyId;
+
+    if (argc == 0 || !JSVAL_IS_OBJECT(argv[0])) {
+        *rval = JSVAL_VOID;
+        return JS_TRUE;
+    }
+    sym = JSVAL_TO_OBJECT(argv[0]);
+    keyId = ATOM_TO_JSID(js_Atomize(cx, "$key", 4, 0));
+    if (!OBJ_GET_PROPERTY(cx, sym, keyId, &v)) {
+        *rval = JSVAL_VOID;
+        return JS_TRUE;
+    }
+    *rval = v;
+    return JS_TRUE;
+}
+
+/* ---- @@iterator protocol (well-known string key "@@iterator") ---- */
+
+static JSBool
+iterator_next(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+              jsval *rval)
+{
+    jsval arrv, iv, val, donev, valuev;
+    JSObject *arr, *res;
+    jsid arrId, iId, doneId, valueId;
+    jsuint i, len;
+    JSBool ok;
+
+    arrId = ATOM_TO_JSID(js_Atomize(cx, "$arr", 4, 0));
+    iId = ATOM_TO_JSID(js_Atomize(cx, "$i", 2, 0));
+    doneId = ATOM_TO_JSID(js_Atomize(cx, "done", 4, 0));
+    valueId = ATOM_TO_JSID(js_Atomize(cx, "value", 5, 0));
+
+    if (!OBJ_GET_PROPERTY(cx, obj, arrId, &arrv) ||
+        !OBJ_GET_PROPERTY(cx, obj, iId, &iv))
+        return JS_FALSE;
+    arr = JSVAL_TO_OBJECT(arrv);
+    i = (jsuint)JSVAL_TO_INT(iv);
+    if (!js_GetLengthProperty(cx, arr, &len))
+        return JS_FALSE;
+
+    res = js_NewObject(cx, NULL, NULL, NULL);
+    if (!res)
+        return JS_FALSE;
+    if (i >= len) {
+        donev = JSVAL_TRUE;
+        valuev = JSVAL_VOID;
+    } else {
+        donev = JSVAL_FALSE;
+        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &val))
+            return JS_FALSE;
+        valuev = val;
+        iv = INT_TO_JSVAL((jsint)(i + 1));
+        if (!OBJ_SET_PROPERTY(cx, obj, iId, &iv))
+            return JS_FALSE;
+    }
+    ok = OBJ_DEFINE_PROPERTY(cx, res, doneId, donev, NULL, NULL, 0, NULL) &&
+         OBJ_DEFINE_PROPERTY(cx, res, valueId, valuev, NULL, NULL, 0, NULL);
+    if (!ok)
+        return JS_FALSE;
+    *rval = OBJECT_TO_JSVAL(res);
+    return JS_TRUE;
+}
+
+/* Array.prototype["@@iterator"] / String.prototype["@@iterator"] */
+static JSBool
+iterable_iterator(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                  jsval *rval)
+{
+    JSObject *it;
+    jsval thisv, zero;
+    jsid arrId, iId, nextId;
+
+    /* obj is the |this| value (the array or string wrapper) */
+    thisv = OBJECT_TO_JSVAL(obj);
+    it = js_NewObject(cx, NULL, NULL, NULL);
+    if (!it)
+        return JS_FALSE;
+    arrId = ATOM_TO_JSID(js_Atomize(cx, "$arr", 4, 0));
+    iId = ATOM_TO_JSID(js_Atomize(cx, "$i", 2, 0));
+    nextId = ATOM_TO_JSID(js_Atomize(cx, "next", 4, 0));
+    zero = INT_TO_JSVAL(0);
+    if (!OBJ_DEFINE_PROPERTY(cx, it, arrId, thisv, NULL, NULL, 0, NULL) ||
+        !OBJ_DEFINE_PROPERTY(cx, it, iId, zero, NULL, NULL, 0, NULL))
+        return JS_FALSE;
+    if (!JS_DefineFunction(cx, it, "next", iterator_next, 0, 0))
+        return JS_FALSE;
+    *rval = OBJECT_TO_JSVAL(it);
+    return JS_TRUE;
+}
+
+static JSBool
+install_on_proto(JSContext *cx, JSObject *global, const char *ctorName,
+                 const char *key, JSNative fn)
+{
+    jsval cv, pv, fv;
+    JSObject *ctor, *proto;
+    JSFunction *f;
+    jsid keyId;
+
+    if (!JS_GetProperty(cx, global, ctorName, &cv) || !JSVAL_IS_OBJECT(cv))
+        return JS_FALSE;
+    ctor = JSVAL_TO_OBJECT(cv);
+    if (!JS_GetProperty(cx, ctor, "prototype", &pv) || !JSVAL_IS_OBJECT(pv))
+        return JS_FALSE;
+    proto = JSVAL_TO_OBJECT(pv);
+    f = JS_DefineFunction(cx, proto, key, fn, 0, 0);
+    if (!f)
+        return JS_FALSE;
+    /* also define under the well-known "@@iterator" string key */
+    keyId = ATOM_TO_JSID(js_Atomize(cx, "@@iterator", 10, 0));
+    fv = OBJECT_TO_JSVAL(JS_GetFunctionObject(f));
+    return OBJ_DEFINE_PROPERTY(cx, proto, keyId, fv, NULL, NULL, 0, NULL);
+}
+
+JSBool
+js_InitSymbolClass(JSContext *cx, JSObject *obj)
+{
+    JSFunction *symFn;
+    jsval itv;
+    jsid itId;
+
+    /* Global Symbol function with for/keyFor, and Symbol.iterator. */
+    symFn = JS_DefineFunction(cx, obj, "Symbol", js_SymbolConstructor, 1, 0);
+    if (!symFn)
+        return JS_FALSE;
+    if (!JS_DefineFunction(cx, JS_GetFunctionObject(symFn), "for",
+                           symbol_for, 1, 0))
+        return JS_FALSE;
+    if (!JS_DefineFunction(cx, JS_GetFunctionObject(symFn), "keyFor",
+                           symbol_keyFor, 1, 0))
+        return JS_FALSE;
+    /* Symbol.iterator is the well-known string key used by for..of. */
+    itId = ATOM_TO_JSID(js_Atomize(cx, "iterator", 8, 0));
+    itv = STRING_TO_JSVAL(ATOM_TO_STRING(js_Atomize(cx, "@@iterator", 10, 0)));
+    if (!OBJ_DEFINE_PROPERTY(cx, JS_GetFunctionObject(symFn), itId, itv,
+                             NULL, NULL, JSPROP_PERMANENT, NULL))
+        return JS_FALSE;
+
+    /* @@iterator on Array.prototype and String.prototype. */
+    if (!install_on_proto(cx, obj, "Array", "@@iterator", iterable_iterator))
+        return JS_FALSE;
+    if (!install_on_proto(cx, obj, "String", "@@iterator", iterable_iterator))
+        return JS_FALSE;
+    return JS_TRUE;
+}

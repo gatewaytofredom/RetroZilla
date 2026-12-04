@@ -73,6 +73,7 @@
 #include "jsopcode.h"
 #include "jsparse.h"
 #include "jsregexp.h"
+#include "jssymbol.h"
 #include "jsscan.h"
 #include "jsscope.h"
 #include "jsscript.h"
@@ -1271,7 +1272,7 @@ JS_InitStandardClasses(JSContext *cx, JSObject *obj)
         return JS_FALSE;
 
     /* Initialize the rest of the standard objects and functions. */
-    return js_InitArrayClass(cx, obj) &&
+    { JSBool okstd = js_InitArrayClass(cx, obj) &&
            js_InitBlockClass(cx, obj) &&
            js_InitBooleanClass(cx, obj) &&
            js_InitCallClass(cx, obj) &&
@@ -1294,6 +1295,8 @@ JS_InitStandardClasses(JSContext *cx, JSObject *obj)
 #endif
            js_InitDateClass(cx, obj) &&
            js_InitJSONClass(cx, obj);
+    /* RetroZilla (card 042): init Symbol/@@iterator even if JSON failed. */
+    return js_InitSymbolClass(cx, obj) && okstd; }
 }
 
 #define ATOM_OFFSET(name)       offsetof(JSAtomState,name##Atom)
