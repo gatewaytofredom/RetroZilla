@@ -2,13 +2,14 @@ ID: 039
 TITLE: Implement ES6 destructuring assignment and default parameters
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/039-destructuring-defaults
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
+VERIFIED: check_vc6_compat rc=0; client.mk build rc=0; xpcshell rz-js-destructuring-defaults.js 27/27 PASS; xvfb smoke rz3-test.htm rc=124; run_modern_tests.py 27 PASS/0 FAIL/1 SKIP exit 0. Merged to nightly.
 
 GOAL:
 Add ES6 array destructuring ([a, b = 1] = arr), object destructuring ({a, b: c = 2} = obj), and function default parameters (function f(x = 1) {}) in SpiderMonkey so modern JS libraries and bundled modules parse and run natively.
