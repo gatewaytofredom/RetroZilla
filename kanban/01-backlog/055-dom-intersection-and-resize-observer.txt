@@ -1,0 +1,43 @@
+ID: 055
+TITLE: Implement lightweight IntersectionObserver and ResizeObserver
+PRIORITY: P2
+AREA: layout/base
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Add lightweight IntersectionObserver (viewport/root intersection ratio for lazy-loaded images and infinite scroll) and ResizeObserver (contentRect changes) driven by post-reflow and scroll ticks in nsPresShell and nsGfxScrollFrame.
+
+CONTEXT / FILES:
+- layout/base/nsPresShell.cpp
+- layout/generic/nsGfxScrollFrame.cpp
+- layout/base/Makefile.in
+- dom/src/base/nsDOMClassInfo.cpp
+
+OWNS:
+- layout/base/nsDOMObservers.cpp (new)
+- layout/base/nsDOMObservers.h (new)
+- layout/base/nsPresShell.cpp
+- layout/generic/nsGfxScrollFrame.cpp
+- layout/base/Makefile.in
+- dom/src/base/nsDOMClassInfo.cpp
+- rzTests/rz-dom-intersection-resize-observer.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (nsRect, nscoord, nsCOMArray, nsnull).
+- Throttle observer evaluation to once per reflow/scroll frame to keep Win95/98 CPU usage low.
+
+ACCEPTANCE CRITERIA:
+- [ ] IntersectionObserver fires entries with isIntersecting, intersectionRatio, and boundingClientRect
+- [ ] ResizeObserver fires entries with contentRect when observed element dimensions change
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-dom-intersection-resize-observer.htm
+
+NOTES:
+- Wave 6; critical for lazy-loaded images and responsive chart/editor widgets.

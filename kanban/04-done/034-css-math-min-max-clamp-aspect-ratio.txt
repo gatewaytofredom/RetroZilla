@@ -2,11 +2,11 @@ ID: 034
 TITLE: Support CSS min(), max(), clamp(), and aspect-ratio
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: feat/034-css-math-aspect
+BRANCH: feat/034-css-math-aspect (merged, deleted)
 CREATED: 2026-12-04
 UPDATED: 2026-12-05
 
@@ -43,3 +43,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; builds on Wave 2 calc() / rem / vw / vh unit infrastructure.
+
+NOTES:
+- Merged to nightly. VC6 check exit 0; full build exit 0; run_modern_tests.py exit 0 (BASELINE OK); xvfb smoke on rz-css-math-aspect-ratio.htm + rz3-test.htm PASS.
+- Scope: math functions evaluate length/number args to absolute px via CalcLength; percent args inside min/max/clamp rejected this pass (no CB at rule-node time). aspect-ratio derives missing auto dimension at reflow.

@@ -1,0 +1,41 @@
+ID: 032
+TITLE: Add CSS Grid fr units, auto tracks, repeat(), and gap
+PRIORITY: P1
+AREA: layout/generic
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 031
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Extend CSS Grid sizing in nsGridContainerFrame with fractional (fr) tracks, auto content-based track sizing, repeat(N, ...) expansion, and row-gap / column-gap spacing so real-world responsive grids render accurately.
+
+CONTEXT / FILES:
+- layout/generic/nsGridContainerFrame.h (created in 031)
+- layout/generic/nsGridContainerFrame.cpp (created in 031)
+- layout/style/nsCSSParser.cpp
+- layout/style/nsRuleNode.cpp
+
+OWNS:
+- layout/generic/nsGridContainerFrame.h (created in 031)
+- layout/generic/nsGridContainerFrame.cpp (created in 031)
+- layout/style/nsCSSParser.cpp
+- layout/style/nsRuleNode.cpp
+- rzTests/rz-grid-fr-gap-test.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (use nscoord / PRInt32 / float math cleanly; no std::vector or C++11 lambdas).
+- Avoid duplicate for-loop variable declarations in the same function block.
+
+ACCEPTANCE CRITERIA:
+- [ ] repeat(N, track) and repeat(auto-fill/auto-fit, ...) expand properly
+- [ ] fr tracks distribute remaining container width/height after fixed/auto tracks and gaps
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-grid-fr-gap-test.htm under xvfb-run
+
+NOTES:
+- Wave 6; completes core CSS Grid layout on top of 031.

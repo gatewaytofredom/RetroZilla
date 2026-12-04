@@ -1,0 +1,44 @@
+ID: 031
+TITLE: Implement basic CSS Grid container frame and explicit placement
+PRIORITY: P1
+AREA: layout/generic
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 030
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Create a dedicated nsGridContainerFrame in layout/generic/ and wire display: grid / inline-grid in nsCSSFrameConstructor so fixed-length (px/%) grid tracks and explicit grid-column / grid-row placement render modern card and dashboard layouts.
+
+CONTEXT / FILES:
+- layout/generic/Makefile.in
+- layout/generic/nsHTMLParts.h
+- layout/base/nsCSSFrameConstructor.cpp
+- layout/generic/nsContainerFrame.cpp
+- layout/generic/nsBlockFrame.cpp
+
+OWNS:
+- layout/generic/nsGridContainerFrame.h (new)
+- layout/generic/nsGridContainerFrame.cpp (new)
+- layout/generic/Makefile.in
+- layout/generic/nsHTMLParts.h
+- layout/base/nsCSSFrameConstructor.cpp
+- rzTests/rz-grid-basic-test.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (use nsnull, PRBool, PRInt32, nscoord; no C++11 features).
+- Avoid duplicate for-loop variable names in the same scope for VC6 SP5.
+- Update layout/generic/Makefile.in cleanly without breaking Windows nmake/VC6 builds.
+
+ACCEPTANCE CRITERIA:
+- [ ] display: grid and inline-grid construct nsGridContainerFrame
+- [ ] Fixed px and % track lists position children into rows and columns with explicit grid-column/grid-row spans
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-grid-basic-test.htm and ../pbrowser/tests/reftests/ grid cases
+
+NOTES:
+- Wave 5; depends on 030 (property parsing). Leaves fr/auto/repeat()/gap to 032.

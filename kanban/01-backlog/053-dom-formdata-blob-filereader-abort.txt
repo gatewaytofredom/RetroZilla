@@ -1,0 +1,45 @@
+ID: 053
+TITLE: Implement FormData, Blob, FileReader, and AbortController
+PRIORITY: P1
+AREA: content/base
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 050
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Add FormData, Blob (with .size, .type, .slice(), .text()), FileReader (readAsText, readAsDataURL, readAsArrayBuffer), and AbortController/AbortSignal integrated with nsXMLHttpRequest and Wave 3 fetch().
+
+CONTEXT / FILES:
+- content/base/src/nsXMLHttpRequest.cpp
+- content/base/src/nsXMLHttpRequest.h
+- content/base/src/Makefile.in
+- dom/src/base/nsDOMClassInfo.cpp
+
+OWNS:
+- content/base/src/nsDOMBlob.cpp (new)
+- content/base/src/nsDOMBlob.h (new)
+- content/base/src/nsDOMFormData.cpp (new)
+- content/base/src/nsDOMFormData.h (new)
+- content/base/src/nsXMLHttpRequest.cpp
+- content/base/src/Makefile.in
+- dom/src/base/nsDOMClassInfo.cpp
+- rzTests/rz-dom-formdata-blob-abort.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (nsCString, nsCOMPtr, nsnull, PRBool).
+- Keep multipart/form-data boundary serialization clean and memory-bounded for Win95.
+
+ACCEPTANCE CRITERIA:
+- [ ] FormData appends strings/Blobs and serializes multipart/form-data in XHR/fetch
+- [ ] Blob and FileReader read text/data URLs asynchronously without blocking the UI thread
+- [ ] AbortController.abort() sets signal.aborted = true, fires abort event, and cancels pending XHR/fetch
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-dom-formdata-blob-abort.htm
+
+NOTES:
+- Wave 5; depends on 050 (URL/URLSearchParams) and integrates with Wave 3 fetch().

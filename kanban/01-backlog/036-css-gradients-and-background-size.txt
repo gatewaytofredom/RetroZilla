@@ -1,0 +1,42 @@
+ID: 036
+TITLE: Implement CSS gradients, background-size, and object-fit
+PRIORITY: P1
+AREA: layout/base
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Support linear-gradient() and radial-gradient() background images, background-size (cover, contain, explicit lengths), and object-fit (cover, contain, fill, none) on replaced image frames so hero banners and avatars scale cleanly.
+
+CONTEXT / FILES:
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSPropList.h
+- layout/base/nsCSSRendering.cpp
+- layout/generic/nsImageFrame.cpp
+- gfx/src/nsRenderingContextImpl.h
+
+OWNS:
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSPropList.h
+- layout/base/nsCSSRendering.cpp
+- layout/generic/nsImageFrame.cpp
+- rzTests/rz-css-gradients-bgsize.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (use nscoord/PRUint8 color interpolation; no C++11 lambdas or STL algorithms).
+- Software gradient rasterization must work on Win95 16-bit/24-bit GDI surfaces without XP+ AlphaBlend dependencies.
+
+ACCEPTANCE CRITERIA:
+- [ ] linear-gradient() and radial-gradient() paint smooth color stops in background-image
+- [ ] background-size: cover/contain and object-fit: cover/contain preserve aspect ratio accurately
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-css-gradients-bgsize.htm
+
+NOTES:
+- Wave 4; high visual impact for modern sites on Win95/98.

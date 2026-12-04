@@ -1,0 +1,42 @@
+ID: 056
+TITLE: Enable inline <svg> foreign-content parsing in text/html
+PRIORITY: P1
+AREA: parser/htmlparser
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Implement HTML5 foreign-content namespace switching in CNavDTD and nsHTMLContentSink so inline <svg> inside text/html creates elements in the SVG namespace (via Gecko's existing nsSVGElementFactory) with camelCase tag/attribute fixups (viewBox, preserveAspectRatio, linearGradient).
+
+CONTEXT / FILES:
+- parser/htmlparser/src/CNavDTD.cpp
+- parser/htmlparser/src/nsElementTable.cpp
+- parser/htmlparser/public/nsHTMLTagList.h
+- content/html/document/src/nsHTMLContentSink.cpp
+- content/svg/content/src/nsSVGElementFactory.cpp
+
+OWNS:
+- parser/htmlparser/src/CNavDTD.cpp
+- parser/htmlparser/src/nsElementTable.cpp
+- parser/htmlparser/public/nsHTMLTagList.h
+- content/html/document/src/nsHTMLContentSink.cpp
+- rzTests/rz-html5-inline-svg.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (nsAutoString, nsnull, PRBool).
+- Ensure self-closing <path ... /> and <circle ... /> inside <svg> pop cleanly back to parent SVG node without corrupting HTML tag stack.
+
+ACCEPTANCE CRITERIA:
+- [ ] Inline <svg> in text/html renders shapes/paths/icons instead of falling back to unknown HTML elements
+- [ ] Case-sensitive attributes (viewBox) and tags (linearGradient) map properly in nsSVGElementFactory
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-html5-inline-svg.htm
+
+NOTES:
+- Wave 5; unlocks modern inline SVG icons across GitHub, Wikipedia, and UI frameworks using Gecko's existing SVG engine.

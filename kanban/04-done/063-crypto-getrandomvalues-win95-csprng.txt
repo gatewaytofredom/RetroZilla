@@ -2,11 +2,11 @@ ID: 063
 TITLE: Expose window.crypto.getRandomValues via NSS CSPRNG
 PRIORITY: P1
 AREA: dom/base
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: feat/063-crypto-getrandom
+BRANCH: feat/063-crypto-getrandom (merged, deleted)
 CREATED: 2026-12-04
 UPDATED: 2026-12-05
 
@@ -38,3 +38,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; builds on existing dom/public/idl/base/nsIDOMCrypto.idl and NSS CSPRNG.
+
+NOTES:
+- Merged to nightly. VC6 exit 0; full build exit 0; run_modern_tests.py exit 0 (10 PASS / 0 FAIL / 1 SKIP); smoke on rz-crypto-getrandomvalues.htm PASS (page invokes getRandomValues incl. throw paths without crashing).
+- No typed arrays in JS 1.8.1 engine, so getRandomValues accepts any array-like object and fills it via JS_SetElement.

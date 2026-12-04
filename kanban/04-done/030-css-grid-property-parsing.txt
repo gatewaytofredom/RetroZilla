@@ -2,11 +2,11 @@ ID: 030
 TITLE: Parse CSS Grid container and item properties
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: feat/030-css-grid-parsing
+BRANCH: feat/030-css-grid-parsing (merged, deleted)
 CREATED: 2026-12-04
 UPDATED: 2026-12-05
 
@@ -46,3 +46,8 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4 foundation for 031 (grid container frame) and 032 (fr/auto/gap).
+
+NOTES:
+- Commits b674777d + 741eb000 merged to nightly.
+- Verification: check_vc6_compat.py exit 0; full client.mk build exit 0; run_modern_tests.py exit 0 (BASELINE OK, 7 PASS / 0 FAIL / 1 known SKIP); xvfb smoke on rz-grid-parse-test.htm + rz3-test.htm PASS.
+- Integration points beyond OWNS (required by prop-list codegen): nsCSSProps.cpp kDisplayKTable (grid/inline-grid entries) and dom/public/idl/css/nsIDOMCSS2Properties.idl (8 tearoff attributes).

@@ -1,0 +1,44 @@
+ID: 054
+TITLE: Implement DOM MutationObserver
+PRIORITY: P1
+AREA: content/base
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Implement MutationObserver (observe, disconnect, takeRecords for childList, attributes, characterData, subtree, attributeOldValue) backed by Gecko's nsStubDocumentObserver / nsIDocumentObserver hooks and batched microtask delivery.
+
+CONTEXT / FILES:
+- content/base/src/nsStubDocumentObserver.cpp
+- content/base/src/nsStubDocumentObserver.h
+- content/base/src/nsDocument.cpp
+- content/base/src/Makefile.in
+- dom/src/base/nsDOMClassInfo.cpp
+
+OWNS:
+- content/base/src/nsDOMMutationObserver.cpp (new)
+- content/base/src/nsDOMMutationObserver.h (new)
+- content/base/src/nsStubDocumentObserver.cpp
+- content/base/src/nsDocument.cpp
+- content/base/src/Makefile.in
+- dom/src/base/nsDOMClassInfo.cpp
+- rzTests/rz-dom-mutation-observer.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (nsCOMArray, nsRefPtr, nsnull, PRBool; space nested templates > >).
+- Break reference cycles between observed DOM nodes and MutationObserver via weak references / cycle cleanup.
+
+ACCEPTANCE CRITERIA:
+- [ ] MutationObserver delivers batched MutationRecord arrays for childList, attributes, and characterData
+- [ ] disconnect() stops notifications and takeRecords() flushes queued records synchronously
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-dom-mutation-observer.htm
+
+NOTES:
+- Wave 5; replaces legacy Gecko MutationEvents for modern libraries.

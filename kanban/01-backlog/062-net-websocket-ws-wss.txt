@@ -1,0 +1,41 @@
+ID: 062
+TITLE: Implement RFC 6455 WebSocket (ws:// and wss://)
+PRIORITY: P2
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Implement RFC 6455 WebSocket client protocol (HTTP/1.1 Upgrade handshake, masked client frames, ping/pong, text/binary frames) over NSPR/NSS sockets for ws:// and wss:// and expose global new WebSocket(url, protocols) to DOM JS.
+
+CONTEXT / FILES:
+- netwerk/socket/base/Makefile.in
+- netwerk/protocol/Makefile.in
+- netwerk/protocol/http/src/nsHttpChannel.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+- security/nss/lib/pk11wrap/pk11pub.h
+
+OWNS:
+- netwerk/protocol/websocket/ (new)
+- netwerk/protocol/Makefile.in
+- dom/src/base/nsDOMClassInfo.cpp
+- rzTests/rz-net-websocket.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (use NSPR PRSocket / nsISocketTransportService and NSS SHA1/random; no C++11).
+- Ensure Win95 Winsock non-blocking socket polling integrates with Necko's socket transport thread cleanly.
+
+ACCEPTANCE CRITERIA:
+- [ ] new WebSocket("ws://...") and wss:// complete RFC 6455 Upgrade handshake and exchange text/binary frames
+- [ ] Fires open, message, error, and close events with proper readyState transitions
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-net-websocket.htm against a local echo server
+
+NOTES:
+- Wave 6; enables live chat, collaborative web apps, and modern dev/self-hosted dashboards.

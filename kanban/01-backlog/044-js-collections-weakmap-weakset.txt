@@ -1,0 +1,40 @@
+ID: 044
+TITLE: Implement ES6 WeakMap and WeakSet with GC mark hooks
+PRIORITY: P2
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 043
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Implement WeakMap and WeakSet in jsmap.c with ephemeron/weak-key GC marking in jsgc.c so framework private-state caches and DOM metadata maps do not leak memory on vintage 256MB–1GB systems.
+
+CONTEXT / FILES:
+- js/src/jsmap.c (created in 043)
+- js/src/jsmap.h (created in 043)
+- js/src/jsgc.c
+- js/src/jsgc.h
+
+OWNS:
+- js/src/jsmap.c (created in 043)
+- js/src/jsmap.h (created in 043)
+- js/src/jsgc.c
+- rzTests/rz-js-weakmap-weakset.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in jsmap.c and jsgc.c (top-of-block declarations, /* ... */ comments).
+- Keep GC mark loop iterative/bounded to avoid stack overflow on Win95 default thread stack.
+
+ACCEPTANCE CRITERIA:
+- [ ] WeakMap/WeakSet reject primitive keys with TypeError and support get/set/has/delete/add
+- [ ] Unreachable key objects and their WeakMap values are reclaimed after gc()
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-weakmap-weakset.js
+
+NOTES:
+- Wave 6; depends on 043 (Map/Set).

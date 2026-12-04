@@ -1,0 +1,41 @@
+ID: 060
+TITLE: Add Brotli (Content-Encoding: br) decompression in Necko
+PRIORITY: P1
+AREA: netwerk/streamconv
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Vendor a minimal C89-compatible Brotli decoder subset in modules/brotli/ and wire Content-Encoding: br decompression into nsHTTPCompressConv + Accept-Encoding: gzip, deflate, br in nsHttpChannel so CDNs (Cloudflare, GitHub, Fastly) serve compressed payloads without fallback errors.
+
+CONTEXT / FILES:
+- netwerk/streamconv/converters/nsHTTPCompressConv.cpp
+- netwerk/streamconv/converters/nsHTTPCompressConv.h
+- netwerk/streamconv/converters/Makefile.in
+- netwerk/protocol/http/src/nsHttpChannel.cpp
+
+OWNS:
+- modules/brotli/ (new C89 decoder subset)
+- netwerk/streamconv/converters/nsHTTPCompressConv.cpp
+- netwerk/streamconv/converters/nsHTTPCompressConv.h
+- netwerk/streamconv/converters/Makefile.in
+- netwerk/protocol/http/src/nsHttpChannel.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in modules/brotli/*.c (top-of-block declarations, /* ... */ comments, no <stdint.h>/<stdbool.h> assumptions on VC6—map via nsprpub PRUint* types).
+- Strict C++98 in netwerk/streamconv/converters/ and nsHttpChannel.cpp.
+
+ACCEPTANCE CRITERIA:
+- [ ] HTTP responses with Content-Encoding: br stream-decompress cleanly in nsHTTPCompressConv
+- [ ] Accept-Encoding advertises gzip, deflate, br on HTTP/HTTPS requests
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified with an xpcshell / local HTTP test serving br-compressed HTML/JS/CSS
+
+NOTES:
+- Wave 4; high impact because many modern CDNs default to br.

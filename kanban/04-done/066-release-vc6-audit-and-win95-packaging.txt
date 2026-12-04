@@ -2,11 +2,11 @@ ID: 066
 TITLE: Add VC6 SP5 release audit checklist and Win95 packaging script
 PRIORITY: P2
 AREA: build/release
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: feat/066-vc6-release-packaging
+BRANCH: feat/066-vc6-release-packaging (merged, deleted)
 CREATED: 2026-12-04
 UPDATED: 2026-12-05
 
@@ -35,3 +35,6 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 6; ensures every Wave 4–6 feature ships cleanly to real Windows 95/98/NT4/2000 users.
+
+NOTES:
+- Merged to nightly. package_win95_release.py dry-run exits 0 (parity OK, VC6 audit OK, Win32 API scan OK, manifest generated); check_vc6_compat exit 0; build exit 0; run_modern_tests exit 0.

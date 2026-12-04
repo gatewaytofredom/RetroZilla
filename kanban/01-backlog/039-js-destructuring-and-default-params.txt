@@ -1,0 +1,42 @@
+ID: 039
+TITLE: Implement ES6 destructuring assignment and default parameters
+PRIORITY: P1
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Add ES6 array destructuring ([a, b = 1] = arr), object destructuring ({a, b: c = 2} = obj), and function default parameters (function f(x = 1) {}) in SpiderMonkey so modern JS libraries and bundled modules parse and run natively.
+
+CONTEXT / FILES:
+- js/src/jsparse.c
+- js/src/jsparse.h
+- js/src/jsemit.c
+- js/src/jsinterp.c
+- js/src/jsscan.c
+
+OWNS:
+- js/src/jsparse.c
+- js/src/jsparse.h
+- js/src/jsemit.c
+- js/src/jsinterp.c
+- rzTests/rz-js-destructuring-defaults.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in js/src/*.c: declare all local variables at the top of each { ... } block; use /* ... */ comments only.
+- Use SpiderMonkey types (JSBool, jsval, uintN, int32); no <stdint.h> or <stdbool.h>.
+
+ACCEPTANCE CRITERIA:
+- [ ] Array and object destructuring work in var/let/const declarations, assignments, and parameter lists
+- [ ] Default parameter expressions evaluate left-to-right only when argument is undefined
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-destructuring-defaults.js
+
+NOTES:
+- Wave 4; prerequisite for 040 (rest/spread). Assumes Wave 3 let/const is landed.

@@ -2,11 +2,11 @@ ID: 050
 TITLE: Implement DOM URL and URLSearchParams constructors
 PRIORITY: P1
 AREA: dom/base
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: feat/050-dom-url
+BRANCH: feat/050-dom-url (merged, deleted)
 CREATED: 2026-12-04
 UPDATED: 2026-12-05
 
@@ -41,3 +41,8 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; prerequisite for 053 (FormData/Blob) and 061 (Headers/Request/Response).
+
+NOTES:
+- Merged to nightly. VC6 exit 0; full build exit 0; run_modern_tests.py exit 0 (11 PASS / 0 FAIL / 1 SKIP); smoke PASS.
+- Functional verification: URL/URLSearchParams JS logic extracted and run under xpcshell — ALL URL TESTS PASSED (parse, resolve, dot-segments, searchParams CRUD, percent-encoding, url.search sync).
+- Implemented as built-in JS installed per-window from nsWindowSH::GlobalResolve (trimmed tree has no convenient XPCOM constructor registration for content globals).

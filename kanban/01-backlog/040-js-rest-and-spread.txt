@@ -1,0 +1,44 @@
+ID: 040
+TITLE: Implement ES6/ES2018 rest parameters and spread syntax
+PRIORITY: P1
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 039
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Support rest parameters (function f(a, ...rest)), array/call spread ([...arr], fn(...args)), and ES2018 object rest/spread ({a, ...rest}, {...obj}) in SpiderMonkey.
+
+CONTEXT / FILES:
+- js/src/jsparse.c
+- js/src/jsemit.c
+- js/src/jsopcode.tbl
+- js/src/jsinterp.c
+- js/src/jsarray.c
+- js/src/jsobj.c
+
+OWNS:
+- js/src/jsparse.c
+- js/src/jsemit.c
+- js/src/jsopcode.tbl
+- js/src/jsinterp.c
+- js/src/jsarray.c
+- rzTests/rz-js-rest-spread.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in js/src/*.c (top-of-block declarations, /* ... */ comments, JSBool/jsval).
+- Keep jsopcode.tbl bytecode entries aligned with jsinterp.c switch cases.
+
+ACCEPTANCE CRITERIA:
+- [ ] Rest parameters capture trailing arguments as a real Array instance
+- [ ] Array spread, function call spread, and object literal spread copy properties/elements accurately
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-rest-spread.js
+
+NOTES:
+- Wave 4; depends on 039 (destructuring/params).

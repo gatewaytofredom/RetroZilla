@@ -1,0 +1,45 @@
+ID: 046
+TITLE: Implement ES6 generator functions (function*, yield, yield*)
+PRIORITY: P1
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 042
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Add ES6 generator functions (function* gen() { yield x; yield* iter; }) with suspended stack-frame state and .next(val), .return(val), .throw(err) methods so lazy iterators and async/await lowering work natively.
+
+CONTEXT / FILES:
+- js/src/jsparse.c
+- js/src/jsemit.c
+- js/src/jsinterp.c
+- js/src/jsfun.c
+- js/src/jsiter.c
+- js/src/jsopcode.tbl
+
+OWNS:
+- js/src/jsparse.c
+- js/src/jsemit.c
+- js/src/jsinterp.c
+- js/src/jsfun.c
+- js/src/jsiter.c
+- js/src/jsopcode.tbl
+- rzTests/rz-js-generators.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in js/src/*.c (top-of-block declarations, /* ... */ comments, JSBool/jsval).
+- Ensure suspended generator heap frames trace all live operand stack slots in GC mark hooks.
+
+ACCEPTANCE CRITERIA:
+- [ ] function* returns a Generator object conforming to IteratorResult ({value, done})
+- [ ] yield, yield*, .next(arg), .return(), and .throw() suspend/resume try/finally blocks accurately
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-generators.js
+
+NOTES:
+- Wave 5; depends on 042 (Symbol.iterator). Prerequisite for 047 (async/await).

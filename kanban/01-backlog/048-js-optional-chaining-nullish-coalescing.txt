@@ -1,0 +1,45 @@
+ID: 048
+TITLE: Implement optional chaining (?.), nullish coalescing (??), and catch {}
+PRIORITY: P1
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Support ES2019–ES2021 ergonomic syntax in SpiderMonkey: optional chaining (a?.b, a?.[k], a?.()), nullish coalescing (a ?? b), logical assignment (??=, ||=, &&=), and optional catch binding (try {} catch {}).
+
+CONTEXT / FILES:
+- js/src/jsscan.c
+- js/src/jsscan.h
+- js/src/jsparse.c
+- js/src/jsemit.c
+- js/src/jsopcode.tbl
+- js/src/jsinterp.c
+
+OWNS:
+- js/src/jsscan.c
+- js/src/jsscan.h
+- js/src/jsparse.c
+- js/src/jsemit.c
+- js/src/jsopcode.tbl
+- js/src/jsinterp.c
+- rzTests/rz-js-optional-chaining-nullish.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in js/src/*.c (top-of-block declarations, /* ... */ comments).
+- Disambiguate ?. from ternary a ? .5 : b in jsscan.c lookahead cleanly.
+
+ACCEPTANCE CRITERIA:
+- [ ] a?.b, a?.[i], and fn?.() short-circuit to undefined only on null/undefined
+- [ ] ?? and ??=/||=/&&= evaluate right-hand operand lazily and try {} catch {} parses without binding
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-optional-chaining-nullish.js
+
+NOTES:
+- Wave 5; eliminates the #1 syntax-error cause on modern un-transpiled bundles.

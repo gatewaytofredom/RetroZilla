@@ -1,0 +1,41 @@
+ID: 061
+TITLE: Implement fetch() Headers, Request, Response, and CORS preflight
+PRIORITY: P1
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 050, 053
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Complete WebIDL-compliant Headers, Request, and Response constructors/methods (.json(), .text(), .arrayBuffer(), .clone(), .ok, .status) and add CORS OPTIONS preflight + Access-Control-Allow-Origin/Headers/Methods enforcement in nsHttpChannel / nsXMLHttpRequest.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttpChannel.cpp
+- netwerk/protocol/http/src/nsHttpChannel.h
+- content/base/src/nsXMLHttpRequest.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+
+OWNS:
+- netwerk/protocol/http/src/nsHttpChannel.cpp
+- content/base/src/nsDOMFetchTypes.cpp (new)
+- content/base/src/nsDOMFetchTypes.h (new)
+- dom/src/base/nsDOMClassInfo.cpp
+- rzTests/rz-net-fetch-headers-cors.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (nsCAutoString, nsCOMPtr, nsnull, PRBool).
+- Avoid duplicate for-loop variables when iterating case-insensitive HTTP header lists.
+
+ACCEPTANCE CRITERIA:
+- [ ] new Headers(), new Request(), and new Response() work standalone and with Wave 3 fetch()
+- [ ] Cross-origin non-simple requests send OPTIONS preflight and honor Access-Control-Allow-* headers
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-net-fetch-headers-cors.htm
+
+NOTES:
+- Wave 5; depends on 050 (URL) and 053 (Blob/AbortSignal), and builds on Wave 3 fetch().

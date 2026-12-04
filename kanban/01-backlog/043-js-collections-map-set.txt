@@ -1,0 +1,45 @@
+ID: 043
+TITLE: Implement ES6 Map and Set built-in collections
+PRIORITY: P1
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 042
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Implement ES6 Map and Set constructors backed by SpiderMonkey's jsdhash.c with SameValueZero key equality, insertion-order iteration, .size, .get/.set/.has/.delete/.clear, and [Symbol.iterator] support.
+
+CONTEXT / FILES:
+- js/src/jsdhash.c
+- js/src/jsdhash.h
+- js/src/jsapi.c
+- js/src/jsatom.h
+- js/src/Makefile.in
+- js/src/js.mak
+
+OWNS:
+- js/src/jsmap.c (new)
+- js/src/jsmap.h (new)
+- js/src/jsapi.c
+- js/src/jsatom.h
+- js/src/Makefile.in
+- js/src/js.mak
+- rzTests/rz-js-map-set.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in jsmap.c / jsmap.h (top-of-block variable declarations, /* ... */ comments, JSBool/jsval).
+- Register jsmap.c in both Makefile.in and js.mak for VC6 Windows builds.
+
+ACCEPTANCE CRITERIA:
+- [ ] new Map() and new Set() support object/primitive/NaN/+0/-0 keys with SameValueZero semantics
+- [ ] for..of, .entries(), .keys(), .values(), and .forEach() preserve insertion order
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-map-set.js
+
+NOTES:
+- Wave 5; depends on 042 (Symbol.iterator). Leaves WeakMap/WeakSet to 044.

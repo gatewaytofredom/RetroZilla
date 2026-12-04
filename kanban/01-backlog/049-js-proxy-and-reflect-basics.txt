@@ -1,0 +1,44 @@
+ID: 049
+TITLE: Implement ES6 Proxy core traps and Reflect namespace
+PRIORITY: P2
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Implement ES6 Proxy(target, handler) with core traps (get, set, has, deleteProperty, apply, construct, ownKeys) and the Reflect helper object so reactive UI frameworks and polyfill shims work without crashing.
+
+CONTEXT / FILES:
+- js/src/jsapi.c
+- js/src/jsobj.c
+- js/src/jsinterp.c
+- js/src/Makefile.in
+- js/src/js.mak
+
+OWNS:
+- js/src/jsproxy.c (new)
+- js/src/jsproxy.h (new)
+- js/src/jsapi.c
+- js/src/jsobj.c
+- js/src/Makefile.in
+- js/src/js.mak
+- rzTests/rz-js-proxy-reflect.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in jsproxy.c / jsproxy.h (top-of-block declarations, /* ... */ comments, JSBool/jsval).
+- Register jsproxy.c in both Makefile.in and js.mak for VC6 Windows builds.
+
+ACCEPTANCE CRITERIA:
+- [ ] new Proxy(target, handler) intercepts get/set/has/deleteProperty/apply/construct traps
+- [ ] Reflect.get/set/has/deleteProperty/apply/construct/ownKeys mirror default JSObject operations
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-proxy-reflect.js
+
+NOTES:
+- Wave 6; enables Vue 3 / MobX / modern framework reactivity layers.

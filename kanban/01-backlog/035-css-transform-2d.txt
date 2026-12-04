@@ -1,0 +1,44 @@
+ID: 035
+TITLE: Implement CSS 2D transform (translate, scale, rotate, matrix)
+PRIORITY: P1
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Add CSS transform and transform-origin parsing and apply 2D affine matrices (translate, translateX/Y, scale, scaleX/Y, rotate, skew, matrix) during frame painting and hit-testing using Gecko's existing nsTransform2D.
+
+CONTEXT / FILES:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSParser.cpp
+- layout/style/nsStyleStruct.h
+- layout/style/nsRuleNode.cpp
+- gfx/src/nsTransform2D.cpp
+- layout/generic/nsFrame.cpp
+
+OWNS:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSParser.cpp
+- layout/style/nsStyleStruct.h
+- layout/style/nsRuleNode.cpp
+- layout/generic/nsFrame.cpp
+- rzTests/rz-css-transform-2d.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98; reuse gfx/src/nsTransform2D.cpp and <math.h> (sin/cos) without C++11 <cmath> overloads.
+- Keep transform rendering paths guarded for both GTK2/Cairo (Linux) and Win32 GDI (Win95/98).
+
+ACCEPTANCE CRITERIA:
+- [ ] transform: translate/scale/rotate/matrix and transform-origin parse and resolve in nsRuleNode
+- [ ] Transformed elements paint at their transformed coordinates without breaking non-transformed frames
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-css-transform-2d.htm
+
+NOTES:
+- Wave 4; leverages existing gfx/src/nsTransform2D.cpp primitives.

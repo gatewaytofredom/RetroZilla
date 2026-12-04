@@ -2,11 +2,11 @@ ID: 045
 TITLE: Implement ES6–ES2019 Object, Array, and String standard methods
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: feat/045-js-es6-stdlib
+BRANCH: feat/045-js-es6-stdlib (merged, deleted)
 CREATED: 2026-12-04
 UPDATED: 2026-12-05
 
@@ -39,3 +39,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; builds alongside existing array_forEach (jsarray.c:1765) and Date.now (jsdate.c:885).
+
+NOTES:
+- Merged to nightly. VC6 exit 0; full build exit 0; run_modern_tests.py exit 0 (12 PASS / 0 FAIL / 1 known SKIP, incl. rz-js-es6-stdlib.js via xpcshell: 26 assertions PASS); xvfb smoke PASS.
+- Integration point beyond OWNS: js/src/jsapi.c + js/src/jsobj.h (js_InitObjectStaticMethods called from js_InitFunctionAndObjectClasses so Object statics exist even with cached proto).

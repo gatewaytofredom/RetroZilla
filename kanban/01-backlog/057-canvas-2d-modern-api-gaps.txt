@@ -1,0 +1,42 @@
+ID: 057
+TITLE: Fill modern Canvas 2D API gaps and window.devicePixelRatio
+PRIORITY: P2
+AREA: content/canvas
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Extend Gecko's existing Canvas 2D implementation with Path2D, ellipse(), roundRect(), setLineDash()/getLineDash(), resetTransform(), and expose window.devicePixelRatio so modern charts and canvas widgets render without TypeErrors.
+
+CONTEXT / FILES:
+- dom/public/idl/canvas/nsIDOMCanvasRenderingContext2D.idl
+- content/canvas/src/nsCanvasRenderingContext2D.cpp
+- dom/public/idl/base/nsIDOMWindowInternal.idl
+- dom/src/base/nsGlobalWindow.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+
+OWNS:
+- dom/public/idl/canvas/nsIDOMCanvasRenderingContext2D.idl
+- content/canvas/src/nsCanvasRenderingContext2D.cpp
+- dom/public/idl/base/nsIDOMWindowInternal.idl
+- dom/src/base/nsGlobalWindow.cpp
+- rzTests/rz-canvas-2d-modern.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (nsnull, PRBool, double; no C++11).
+- Guard any Cairo-specific calls cleanly if Windows build uses GDI+ / Cairo fallback in content/canvas/src/.
+
+ACCEPTANCE CRITERIA:
+- [ ] ctx.ellipse(), ctx.roundRect(), ctx.setLineDash(), and Path2D render shapes accurately
+- [ ] window.devicePixelRatio returns a valid numeric scale (>= 1)
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-canvas-2d-modern.htm
+
+NOTES:
+- Wave 5; builds on existing content/canvas/src/nsCanvasRenderingContext2D.cpp.
