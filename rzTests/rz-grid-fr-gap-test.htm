@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS Grid fr / repeat / gap Test</title>
+	<style type="text/css">
+		.fr {
+			display: grid;
+			grid-template-columns: 100px 1fr 2fr;
+			grid-template-rows: 40px;
+			width: 320px;
+			border: 2px solid black;
+		}
+		.fr > div { border: 1px solid gray; }
+		.gap {
+			display: grid;
+			grid-template-columns: 100px 100px;
+			grid-template-rows: 30px 30px;
+			grid-gap: 10px;
+			width: 220px;
+			border: 2px solid navy;
+		}
+		.gap > div { border: 1px solid teal; }
+		.rep {
+			display: grid;
+			grid-template-columns: repeat(3, 50px);
+			grid-template-rows: 20px;
+			border: 1px solid green;
+			width: 160px;
+		}
+		.rep > div { border: 1px solid olive; }
+		.autofill {
+			display: grid;
+			grid-template-columns: repeat(auto-fill, 60px);
+			grid-template-rows: 20px;
+			grid-gap: 10px;
+			width: 260px;
+			border: 1px solid purple;
+		}
+		.autofill > div { border: 1px solid magenta; }
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla CSS Grid fr / repeat() / gap Test Page</h1>
+
+	<div class="fr" id="frgrid">
+		<div id="f1">100px</div>
+		<div id="f2">1fr</div>
+		<div id="f3">2fr</div>
+	</div>
+
+	<div class="gap" id="gapgrid">
+		<div id="g1">g1</div>
+		<div id="g2">g2</div>
+		<div id="g3">g3</div>
+		<div id="g4">g4</div>
+	</div>
+
+	<div class="rep" id="repgrid">
+		<div id="r1">r1</div>
+		<div id="r2">r2</div>
+		<div id="r3">r3</div>
+	</div>
+
+	<div class="autofill" id="afgrid">
+		<div id="a1">a1</div>
+		<div id="a2">a2</div>
+		<div id="a3">a3</div>
+		<div id="a4">a4</div>
+	</div>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		function rect(id) {
+			var el = document.getElementById(id);
+			return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+		}
+		try {
+			var f1 = rect('f1'), f2 = rect('f2'), f3 = rect('f3');
+			check('fr: fixed col 100px', f1.w >= 99 && f1.w <= 101);
+			check('fr: 1fr ~73px at x~100', f2.x >= 99 && f2.x <= 101 && f2.w >= 70 && f2.w <= 76);
+			check('fr: 2fr ~146px at x~173', f3.x >= 170 && f3.x <= 176 && f3.w >= 143 && f3.w <= 149);
+			var g1 = rect('g1'), g2 = rect('g2'), g3 = rect('g3'), g4 = rect('g4');
+			check('gap: g2 at x~110 (100+10 gap)', g2.x >= 109 && g2.x <= 111);
+			check('gap: g3 at y~40 (30+10 gap)', g3.y >= 39 && g3.y <= 41);
+			check('gap: g4 at x~110,y~40', g4.x >= 109 && g4.x <= 111 && g4.y >= 39 && g4.y <= 41);
+			var r1 = rect('r1'), r2 = rect('r2'), r3 = rect('r3');
+			check('repeat(3,50px): r2 at x~50', r2.x >= 49 && r2.x <= 51);
+			check('repeat(3,50px): r3 at x~100', r3.x >= 99 && r3.x <= 101);
+			check('auto-fill: 260px fits 3x60+2x10=200, a2 at x~70', rect('a2').x >= 69 && rect('a2').x <= 71);
+			check('auto-fill: a3 at x~140', rect('a3').x >= 139 && rect('a3').x <= 141);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>

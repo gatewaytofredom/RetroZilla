@@ -60,19 +60,41 @@ struct RZGridItem {
   PRInt32              rowStart, rowSpan;
 };
 
+/* Resolve a gap value (length or percent) to app units; anything else
+   (normal/auto keywords) is zero. */
+static nscoord
+RZResolveGap(nsPresContext* aPresContext, const nsCSSValue& aValue,
+             nscoord aAvailable, PRBool aAvailableDefinite)
+{
+  float scale = aPresContext->ScaledPixelsToTwips();
+  if (eCSSUnit_Pixel == aValue.GetUnit()) {
+    return NSFloatPixelsToTwips(aValue.GetFloatValue(), scale);
+  }
+  if (eCSSUnit_Percent == aValue.GetUnit() && aAvailableDefinite) {
+    return (nscoord)((float)aAvailable * aValue.GetPercentValue());
+  }
+  /* other length units (em etc.) are not resolved here */
+  if (aValue.IsLengthUnit()) {
+    return aValue.GetLengthTwips();
+  }
+  return 0;
+}
+
 /* Resolve a grid-template track list (an eCSSUnit_Array of px/percent/fr/
-   keyword items, as parsed by card 030) into concrete track sizes in app
-   units.  Returns a newly allocated array of aCount sizes and a parallel
-   array of "auto" flags (fr/auto/keywords and percent-with-indefinite-
-   available are auto for now; fr is card 032).  Returns nsnull when the
-   property has no explicit track list. */
+   keyword items, as parsed by cards 030/032) into concrete track sizes in
+   app units.  Returns a newly allocated array of aCount sizes plus parallel
+   "auto" flags and fr weights (fr tracks are marked auto here and receive
+   their final size from the caller after auto tracks are measured).
+   Handles repeat(auto-fill|auto-fit, ...) markers produced by the parser.
+   Returns nsnull when the property has no explicit track list. */
 static nscoord*
 RZResolveTracks(nsPresContext* aPresContext, const nsCSSValue& aValue,
-                nscoord aAvailable, PRBool aAvailableDefinite,
-                PRInt32& aCount, PRBool*& aIsAuto)
+                nscoord aAvailable, PRBool aAvailableDefinite, nscoord aGap,
+                PRInt32& aCount, PRBool*& aIsAuto, float*& aFr)
 {
   aCount = 0;
   aIsAuto = nsnull;
+  aFr = nsnull;
   if (aValue.GetUnit() != eCSSUnit_Array) {
     return nsnull;
   }
@@ -84,20 +106,79 @@ RZResolveTracks(nsPresContext* aPresContext, const nsCSSValue& aValue,
   if (0 == n) {
     return nsnull;
   }
-  nscoord* sizes = new nscoord[n];
-  PRBool* autos = new PRBool[n];
-  if (!sizes || !autos) {
-    delete[] sizes;
-    delete[] autos;
-    return nsnull;
-  }
   float scale = aPresContext->ScaledPixelsToTwips();
+
+  /* First expand the raw item list into a working list, expanding
+     repeat(auto-fill/auto-fit, ...) markers against the available size. */
+  nsVoidArray work;
   PRUint32 i;
   for (i = 0; i < n; i++) {
     const nsCSSValue& v = arr->Item((PRUint16)i);
+    if (eCSSUnit_String == v.GetUnit()) {
+      nsAutoString s;
+      v.GetStringValue(s);
+      if (s.EqualsLiteral("rz-auto-fill") || s.EqualsLiteral("rz-auto-fit")) {
+        /* the pattern is everything that follows the marker */
+        PRInt32 patternCount = (PRInt32)(n - i - 1);
+        if (patternCount < 1) {
+          patternCount = 1;
+        }
+        /* pattern size: sum of fixed px items; percent/fr/auto count as 0 */
+        nscoord patternSize = 0;
+        PRInt32 p;
+        for (p = 0; p < patternCount; p++) {
+          const nsCSSValue& pv = arr->Item((PRUint16)(i + 1 + p));
+          if (eCSSUnit_Pixel == pv.GetUnit()) {
+            patternSize += NSFloatPixelsToTwips(pv.GetFloatValue(), scale);
+          }
+          else if (eCSSUnit_Percent == pv.GetUnit() && aAvailableDefinite) {
+            patternSize += (nscoord)((float)aAvailable * pv.GetPercentValue());
+          }
+        }
+        PRInt32 reps = 1;
+        if (aAvailableDefinite && patternSize > 0) {
+          nscoord unit = patternSize + aGap;
+          if (unit > 0) {
+            reps = (PRInt32)((aAvailable + aGap) / unit);
+            if (reps < 1) reps = 1;
+          }
+        }
+        PRInt32 r;
+        for (r = 0; r < reps; r++) {
+          for (p = 0; p < patternCount; p++) {
+            work.AppendElement(new nsCSSValue(arr->Item((PRUint16)(i + 1 + p))));
+          }
+        }
+        i += patternCount; /* skip the pattern; loop increment moves past it */
+        continue;
+      }
+    }
+    work.AppendElement(new nsCSSValue(v));
+  }
+
+  PRInt32 count = work.Count();
+  if (0 == count) {
+    return nsnull;
+  }
+  nscoord* sizes = new nscoord[count];
+  PRBool* autos = new PRBool[count];
+  float* frs = new float[count];
+  if (!sizes || !autos || !frs) {
+    delete[] sizes;
+    delete[] autos;
+    delete[] frs;
+    PRInt32 j;
+    for (j = 0; j < count; j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, work.ElementAt(j));
+    }
+    return nsnull;
+  }
+  for (i = 0; i < (PRUint32)count; i++) {
+    const nsCSSValue& v = *NS_STATIC_CAST(nsCSSValue*, work.ElementAt(i));
     if (eCSSUnit_Pixel == v.GetUnit()) {
       sizes[i] = NSFloatPixelsToTwips(v.GetFloatValue(), scale);
       autos[i] = PR_FALSE;
+      frs[i] = 0.0f;
     }
     else if (eCSSUnit_Percent == v.GetUnit()) {
       if (aAvailableDefinite) {
@@ -109,15 +190,29 @@ RZResolveTracks(nsPresContext* aPresContext, const nsCSSValue& aValue,
         sizes[i] = 0;
         autos[i] = PR_TRUE;
       }
+      frs[i] = 0.0f;
     }
-    else {
-      /* fr (eCSSUnit_Proportional), auto and other keywords: auto for now */
+    else if (eCSSUnit_Proportional == v.GetUnit()) {
+      /* fr track: final size assigned by the caller after auto measurement */
       sizes[i] = 0;
       autos[i] = PR_TRUE;
+      frs[i] = v.GetFloatValue();
+      if (frs[i] < 0.0f) frs[i] = 0.0f;
+    }
+    else {
+      /* auto / min-content / max-content and other keywords */
+      sizes[i] = 0;
+      autos[i] = PR_TRUE;
+      frs[i] = 0.0f;
     }
   }
-  aCount = (PRInt32)n;
+  PRInt32 j;
+  for (j = 0; j < count; j++) {
+    delete NS_STATIC_CAST(nsCSSValue*, work.ElementAt(j));
+  }
+  aCount = count;
   aIsAuto = autos;
+  aFr = frs;
   return sizes;
 }
 
@@ -259,26 +354,47 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   nscoord availH = aReflowState.mComputedHeight;
   PRBool heightDefinite = (availH != NS_UNCONSTRAINEDSIZE);
 
+  /* RetroZilla (card 032): row-gap / column-gap */
+  nscoord colGap = RZResolveGap(aPresContext, pos->mColumnGap, availW, widthDefinite);
+  nscoord rowGap = RZResolveGap(aPresContext, pos->mRowGap, availH, heightDefinite);
+  if (0 == colGap && 0 == rowGap && eCSSUnit_Array == pos->mGridGap.GetUnit()) {
+    /* grid-gap shorthand stored as a 1-2 item array: row then column */
+    nsCSSValue::Array* g = pos->mGridGap.GetArrayValue();
+    if (g && g->Count() >= 1) {
+      rowGap = RZResolveGap(aPresContext, g->Item(0), availH, heightDefinite);
+      colGap = g->Count() >= 2 ? RZResolveGap(aPresContext, g->Item(1), availW, widthDefinite)
+                              : rowGap;
+    }
+  }
+
   PRInt32 colCount = 0, rowCount = 0;
   PRBool* colAuto = nsnull;
   PRBool* rowAuto = nsnull;
+  float* colFr = nsnull;
+  float* rowFr = nsnull;
   nscoord* colW = RZResolveTracks(aPresContext, pos->mGridTemplateColumns,
-                                  availW, widthDefinite, colCount, colAuto);
+                                  availW, widthDefinite, colGap,
+                                  colCount, colAuto, colFr);
   nscoord* rowH = RZResolveTracks(aPresContext, pos->mGridTemplateRows,
-                                  availH, heightDefinite, rowCount, rowAuto);
+                                  availH, heightDefinite, rowGap,
+                                  rowCount, rowAuto, rowFr);
   if (colCount < 1) {
     colCount = 1;
     colW = new nscoord[1];
     colAuto = new PRBool[1];
+    colFr = new float[1];
     colW[0] = widthDefinite ? availW : 0;
     colAuto[0] = !widthDefinite;
+    colFr[0] = 0.0f;
   }
   if (rowCount < 1) {
     rowCount = 1;
     rowH = new nscoord[1];
     rowAuto = new PRBool[1];
+    rowFr = new float[1];
     rowH[0] = 0;
     rowAuto[0] = PR_TRUE;
+    rowFr[0] = 0.0f;
   }
 
   nscoord bpLeft = aReflowState.mComputedBorderPadding.left;
@@ -361,6 +477,46 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     items.AppendElement(it);
   }
 
+  /* RetroZilla (card 032): distribute the remaining space among fr tracks
+     (only along a definite axis; otherwise fr tracks stay content-sized). */
+  PRInt32 k;
+  if (widthDefinite && colFr) {
+    nscoord used = colGap * (colCount - 1);
+    float totalFr = 0.0f;
+    for (k = 0; k < colCount; k++) {
+      if (colFr[k] > 0.0f) totalFr += colFr[k];
+      else used += colW[k];
+    }
+    if (totalFr > 0.0f) {
+      nscoord remaining = availW - used;
+      if (remaining < 0) remaining = 0;
+      for (k = 0; k < colCount; k++) {
+        if (colFr[k] > 0.0f) {
+          colW[k] = (nscoord)((float)remaining * colFr[k] / totalFr);
+          colAuto[k] = PR_FALSE;
+        }
+      }
+    }
+  }
+  if (heightDefinite && rowFr) {
+    nscoord used = rowGap * (rowCount - 1);
+    float totalFr = 0.0f;
+    for (k = 0; k < rowCount; k++) {
+      if (rowFr[k] > 0.0f) totalFr += rowFr[k];
+      else used += rowH[k];
+    }
+    if (totalFr > 0.0f) {
+      nscoord remaining = availH - used;
+      if (remaining < 0) remaining = 0;
+      for (k = 0; k < rowCount; k++) {
+        if (rowFr[k] > 0.0f) {
+          rowH[k] = (nscoord)((float)remaining * rowFr[k] / totalFr);
+          rowAuto[k] = PR_FALSE;
+        }
+      }
+    }
+  }
+
   /* Pass 2: position every child at its final grid cell. */
   PRInt32 i, nItems = items.Count();
   for (i = 0; i < nItems; i++) {
@@ -378,7 +534,7 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       if (r >= rowCount) break;
       if (rowAuto[r]) hAuto = PR_TRUE; else h += rowH[r];
     }
-    nscoord x = bpLeft, y = bpTop;
+    nscoord x = bpLeft + it->colStart * colGap, y = bpTop + it->rowStart * rowGap;
     for (k = 0; k < it->colStart; k++) x += colW[k];
     for (k = 0; k < it->rowStart; k++) y += rowH[k];
 
@@ -393,8 +549,7 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
 
   /* Container size: definite axis uses the available size, otherwise the
      sum of the track sizes. */
-  nscoord contentW = 0, contentH = 0;
-  PRInt32 k;
+  nscoord contentW = colGap * (colCount - 1), contentH = rowGap * (rowCount - 1);
   for (k = 0; k < colCount; k++) contentW += colW[k];
   for (k = 0; k < rowCount; k++) contentH += rowH[k];
   aDesiredSize.width =
@@ -415,5 +570,7 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   delete[] rowH;
   delete[] colAuto;
   delete[] rowAuto;
+  delete[] colFr;
+  delete[] rowFr;
   return NS_OK;
 }
