@@ -353,6 +353,8 @@ protected:
   SinkContext* mCurrentContext;
   SinkContext* mHeadContext;
   PRInt32 mNumOpenIFRAMES;
+  /* RetroZilla (card 056): >0 while inside an inline <svg> element */
+  PRInt32 mSVGDepth;
   nsCOMPtr<nsIRequest> mDummyParserRequest;
 
   nsString mBaseHREF;
@@ -773,6 +775,9 @@ HTMLContentSink::SinkTraceNode(PRUint32 aBit,
 }
 #endif
 
+static void RZSVGTagNameFixup(nsACString& aName);
+static void RZSVGAttrNameFixup(nsACString& aName);
+
 nsresult
 HTMLContentSink::AddAttributes(const nsIParserNode& aNode,
                                nsIContent* aContent, PRBool aNotify,
@@ -808,6 +813,10 @@ HTMLContentSink::AddAttributes(const nsIParserNode& aNode,
     // at the same time since that's what the atom table uses).
     CopyUTF16toUTF8(key, k);
     ToLowerCase(k);
+    /* RetroZilla (card 056): SVG attribute names are case-sensitive */
+    if (mSVGDepth > 0) {
+      RZSVGAttrNameFixup(k);
+    }
 
     nsCOMPtr<nsIAtom> keyAtom = do_GetAtom(k);
 
@@ -861,6 +870,40 @@ MakeContentObject(nsHTMLTag aNodeType, nsINodeInfo *aNodeInfo,
 /**
  * Factory subroutine to create all of the html content objects.
  */
+/* RetroZilla (card 056): HTML lowercases tag and attribute names; SVG is
+   case-sensitive, so map the common camelCase SVG names back. */
+static void RZSVGTagNameFixup(nsACString& aName)
+{
+  if (aName.EqualsLiteral("lineargradient")) aName = "linearGradient";
+  else if (aName.EqualsLiteral("radialgradient")) aName = "radialGradient";
+  else if (aName.EqualsLiteral("clippath")) aName = "clipPath";
+  else if (aName.EqualsLiteral("textpath")) aName = "textPath";
+  else if (aName.EqualsLiteral("foreignobject")) aName = "foreignObject";
+  else if (aName.EqualsLiteral("fecolormatrix")) aName = "feColorMatrix";
+}
+
+static void RZSVGAttrNameFixup(nsACString& aName)
+{
+  if (aName.EqualsLiteral("viewbox")) aName = "viewBox";
+  else if (aName.EqualsLiteral("preserveaspectratio")) aName = "preserveAspectRatio";
+  else if (aName.EqualsLiteral("gradienttransform")) aName = "gradientTransform";
+  else if (aName.EqualsLiteral("gradientunits")) aName = "gradientUnits";
+  else if (aName.EqualsLiteral("spreadmethod")) aName = "spreadMethod";
+  else if (aName.EqualsLiteral("patternunits")) aName = "patternUnits";
+  else if (aName.EqualsLiteral("patterncontentunits")) aName = "patternContentUnits";
+  else if (aName.EqualsLiteral("clippathunits")) aName = "clipPathUnits";
+  else if (aName.EqualsLiteral("maskunits")) aName = "maskUnits";
+  else if (aName.EqualsLiteral("maskcontentunits")) aName = "maskContentUnits";
+  else if (aName.EqualsLiteral("filterunits")) aName = "filterUnits";
+  else if (aName.EqualsLiteral("primitiveunits")) aName = "primitiveUnits";
+  else if (aName.EqualsLiteral("startoffset")) aName = "startOffset";
+  else if (aName.EqualsLiteral("basefrequency")) aName = "baseFrequency";
+  else if (aName.EqualsLiteral("attributename")) aName = "attributeName";
+  else if (aName.EqualsLiteral("attributetype")) aName = "attributeType";
+  else if (aName.EqualsLiteral("repeatcount")) aName = "repeatCount";
+  else if (aName.EqualsLiteral("viewtarget")) aName = "viewTarget";
+}
+
 already_AddRefed<nsGenericHTMLElement>
 HTMLContentSink::CreateContentObject(const nsIParserNode& aNode,
                                      nsHTMLTag aNodeType,
@@ -870,6 +913,29 @@ HTMLContentSink::CreateContentObject(const nsIParserNode& aNode,
   // Find/create atom for the tag name
 
   nsCOMPtr<nsINodeInfo> nodeInfo;
+
+  /* RetroZilla (card 056): inside <svg> (or for <svg> itself), create the
+     element in the SVG namespace so NS_NewElement dispatches to the SVG
+     element factory. */
+  if (aNodeType == eHTMLTag_svg || mSVGDepth > 0) {
+    nsCAutoString tmp(NS_ConvertUTF16toUTF8(aNode.GetText()));
+    ToLowerCase(tmp);
+    RZSVGTagNameFixup(tmp);
+    nsCOMPtr<nsIAtom> name = do_GetAtom(tmp);
+    mNodeInfoManager->GetNodeInfo(name, nsnull, kNameSpaceID_SVG,
+                                  getter_AddRefs(nodeInfo));
+    NS_ENSURE_TRUE(nodeInfo, nsnull);
+    nsCOMPtr<nsIContent> content;
+    nsresult rv = NS_NewElement(getter_AddRefs(content), kNameSpaceID_SVG,
+                                nodeInfo);
+    NS_ENSURE_SUCCESS(rv, nsnull);
+    /* nsGenericHTMLElement and nsIContent share the same base subobject
+       address in this single-inheritance chain */
+    nsGenericHTMLElement* result =
+      NS_REINTERPRET_CAST(nsGenericHTMLElement*, content.get());
+    result->SetContentID(mDocument->GetAndIncrementContentID());
+    return result;
+  }
 
   if (aNodeType == eHTMLTag_userdefined) {
     NS_ConvertUTF16toUTF8 tmp(aNode.GetText());
@@ -1185,6 +1251,11 @@ SinkContext::OpenContainer(const nsIParserNode& aNode)
   mStack[mStackPos].mNumFlushed = 0;
   mStack[mStackPos].mInsertionPoint = -1;
   ++mStackPos;
+  /* RetroZilla (card 056): entering an inline <svg> switches the sink into
+     SVG foreign-content mode */
+  if (nodeType == eHTMLTag_svg) {
+    mSink->mSVGDepth++;
+  }
 
   // Make sure to add base tag info, if needed, before setting any other
   // attributes -- what URI attrs do will depend on the base URI.  Only do this
@@ -1259,6 +1330,10 @@ SinkContext::OpenContainer(const nsIParserNode& aNode)
 nsresult
 SinkContext::CloseContainer(const nsHTMLTag aTag)
 {
+  /* RetroZilla (card 056): leaving </svg> restores HTML mode */
+  if (aTag == eHTMLTag_svg && mSink->mSVGDepth > 0) {
+    mSink->mSVGDepth--;
+  }
   nsresult result = NS_OK;
 
   // Flush any collected text content. Release the last text
@@ -1830,6 +1905,7 @@ NS_NewHTMLContentSink(nsIHTMLContentSink** aResult,
 
 HTMLContentSink::HTMLContentSink()
 {
+  mSVGDepth = 0;
   // Note: operator new zeros our memory
 
 
