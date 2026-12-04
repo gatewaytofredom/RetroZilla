@@ -2,11 +2,11 @@ ID: 061
 TITLE: Implement fetch() Headers, Request, Response, and CORS preflight
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 050, 053
 BASE: nightly
-BRANCH: none
+BRANCH: feat/061-fetch-headers-cors
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -39,3 +39,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5; depends on 050 (URL) and 053 (Blob/AbortSignal), and builds on Wave 3 fetch().
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test/rz-net-fetch-headers-cors rc=124 (alive); run_modern_tests.py 24 PASS / 0 FAIL / 1 SKIP. CORS preflight done JS-side over XHR (nsHttpChannel untouched); Promise is a minimal setTimeout-based implementation.
