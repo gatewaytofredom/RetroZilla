@@ -160,6 +160,8 @@ HTML_TAG(table, Table)
 HTML_TAG(tbody, TableSection)
 HTML_TAG(td, TableCell)
 HTML_TAG(textarea, TextArea)
+/* RetroZilla (card 052): HTML5 template element (generic element creator) */
+HTML_TAG(template, Span)
 HTML_TAG(tfoot, TableSection)
 HTML_TAG(th, TableCell)
 HTML_TAG(thead, TableSection)

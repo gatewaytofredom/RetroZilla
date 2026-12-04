@@ -5394,6 +5394,9 @@ NS_DOMClassInfo_PreserveNodeWrapper(nsIXPConnectWrappedNative *aWrapper)
   return nsDOMClassInfo::PreserveNodeWrapper(aWrapper);
 }
 
+/* RetroZilla (card 052): defined in nsGenericHTMLElement.cpp */
+PRBool RZInstallDOMShims(JSContext* aCx, JSObject* aGlobal);
+
 /* RetroZilla (card 050): compare a JSString with an ASCII literal. */
 static PRBool RZStringEqualsAscii(JSString* aStr, const char* aAscii)
 {
@@ -5444,6 +5447,12 @@ nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
       *did_resolve = PR_TRUE;
     }
     return NS_OK;
+  }
+
+  /* RetroZilla (card 052): HTMLElement.dataset / <template>.content shims,
+     installed on first access to |document|; resolution continues normally. */
+  if (RZStringEqualsAscii(str, "document")) {
+    RZInstallDOMShims(cx, obj);
   }
 
   const nsGlobalNameStruct *name_struct = nsnull;

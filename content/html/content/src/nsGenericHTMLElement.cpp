@@ -4318,3 +4318,155 @@ nsGenericHTMLElement::SyncEditorsOnSubtree(nsIContent* content)
     }
   }
 }
+
+/* RetroZilla (card 052): Element.insertAdjacentHTML(position, text).
+   The markup is parsed into a temporary <div> via innerHTML, then its
+   children are moved into place relative to this element. */
+NS_IMETHODIMP
+nsGenericHTMLElement::InsertAdjacentHTML(const nsAString& aPosition,
+                                         const nsAString& aText)
+{
+  nsAutoString pos(aPosition);
+  ToLowerCase(pos);
+
+  PRBool beforebegin = pos.EqualsLiteral("beforebegin");
+  PRBool afterbegin  = pos.EqualsLiteral("afterbegin");
+  PRBool beforeend   = pos.EqualsLiteral("beforeend");
+  PRBool afterend    = pos.EqualsLiteral("afterend");
+  if (!beforebegin && !afterbegin && !beforeend && !afterend) {
+    return NS_ERROR_FAILURE;
+  }
+
+  nsCOMPtr<nsIDOMNode> self(do_QueryInterface(this));
+  if (!self) {
+    return NS_ERROR_FAILURE;
+  }
+  nsCOMPtr<nsIDOMDocument> domDoc;
+  self->GetOwnerDocument(getter_AddRefs(domDoc));
+  if (!domDoc) {
+    return NS_ERROR_FAILURE;
+  }
+
+  /* parse the markup into a temporary container */
+  nsCOMPtr<nsIDOMElement> tempEl;
+  domDoc->CreateElement(NS_LITERAL_STRING("div"), getter_AddRefs(tempEl));
+  if (!tempEl) {
+    return NS_ERROR_FAILURE;
+  }
+  nsCOMPtr<nsIDOMNSHTMLElement> tempHTML(do_QueryInterface(tempEl));
+  if (!tempHTML) {
+    return NS_ERROR_FAILURE;
+  }
+  nsresult rv = tempHTML->SetInnerHTML(aText);
+  NS_ENSURE_SUCCESS(rv, rv);
+
+  nsCOMPtr<nsIDOMNode> temp(do_QueryInterface(tempEl));
+
+  nsCOMPtr<nsIDOMNode> parent;
+  if (beforebegin || afterend) {
+    self->GetParentNode(getter_AddRefs(parent));
+    if (!parent) {
+      return NS_ERROR_FAILURE;
+    }
+  }
+  nsCOMPtr<nsIDOMNode> nextSibling;
+  if (afterend) {
+    self->GetNextSibling(getter_AddRefs(nextSibling));
+  }
+  nsCOMPtr<nsIDOMNode> firstChild;
+  if (afterbegin) {
+    self->GetFirstChild(getter_AddRefs(firstChild));
+  }
+
+  nsCOMPtr<nsIDOMNode> child;
+  temp->GetFirstChild(getter_AddRefs(child));
+  while (child) {
+    nsCOMPtr<nsIDOMNode> next;
+    child->GetNextSibling(getter_AddRefs(next));
+    nsCOMPtr<nsIDOMNode> newNode;
+    if (beforebegin) {
+      parent->InsertBefore(child, self, getter_AddRefs(newNode));
+    }
+    else if (afterbegin) {
+      self->InsertBefore(child, firstChild, getter_AddRefs(newNode));
+    }
+    else if (beforeend) {
+      self->AppendChild(child, getter_AddRefs(newNode));
+    }
+    else { /* afterend */
+      parent->InsertBefore(child, nextSibling, getter_AddRefs(newNode));
+    }
+    child = next;
+  }
+  return NS_OK;
+}
+
+/* RetroZilla (card 052): JS shims for HTMLElement.dataset (camelCase <->
+   data-* mapping) and <template>.content (inert DocumentFragment), installed
+   on the window global. */
+static const char kRZDOMShimsJS[] =
+  "(function(){"
+  "  var w = window;"
+  "  if (!w || w.__rzDOMShimsInstalled) return;"
+  "  w.__rzDOMShimsInstalled = true;"
+  "  if (w.HTMLElement && w.HTMLElement.prototype &&"
+  "      !w.HTMLElement.prototype.__rzDataset){"
+  "    w.HTMLElement.prototype.__rzDataset = true;"
+  "    w.HTMLElement.prototype.__defineGetter__('dataset', function(){"
+  "      var el = this;"
+  "      var obj = {};"
+  "      function camel(name){"
+  "        var parts = name.split('-');"
+  "        var s = parts[0];"
+  "        for (var i = 1; i < parts.length; i++){"
+  "          var p = parts[i];"
+  "          if (p.length) s += p.charAt(0).toUpperCase() + p.slice(1);"
+  "        }"
+  "        return s;"
+  "      }"
+  "      var attrs = el.attributes;"
+  "      if (attrs){"
+  "        for (var i = 0; i < attrs.length; i++){"
+  "          var a = attrs.item(i);"
+  "          var n = a.name;"
+  "          if (n.length > 5 && n.indexOf('data-') == 0){"
+  "            (function(prop, attrName){"
+  "              obj.__defineGetter__(prop, function(){"
+  "                return el.getAttribute(attrName);"
+  "              });"
+  "              obj.__defineSetter__(prop, function(v){"
+  "                el.setAttribute(attrName, String(v));"
+  "              });"
+  "            })(camel(n.substring(5)), n);"
+  "          }"
+  "        }"
+  "      }"
+  "      return obj;"
+  "    });"
+  "    w.HTMLElement.prototype.__defineGetter__('content', function(){"
+  "      var tn = this.tagName;"
+  "      if (tn && tn.toLowerCase() == 'template'){"
+  "        if (!this.__rzContentFrag){"
+  "          var f = document.createDocumentFragment();"
+  "          while (this.firstChild) f.appendChild(this.firstChild);"
+  "          this.__rzContentFrag = f;"
+  "        }"
+  "        return this.__rzContentFrag;"
+  "      }"
+  "      return undefined;"
+  "    });"
+  "  }"
+  "})();";
+
+PRBool
+RZInstallDOMShims(JSContext* aCx, JSObject* aGlobal)
+{
+  if (!aCx || !aGlobal) {
+    return PR_FALSE;
+  }
+  jsval rval;
+  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZDOMShimsJS,
+                                sizeof(kRZDOMShimsJS) - 1,
+                                "rz-dom-shims", 0, &rval);
+  return ok ? PR_TRUE : PR_FALSE;
+}
