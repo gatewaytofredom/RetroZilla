@@ -259,7 +259,76 @@ nscoord CalcLength(const nsCSSValue& aValue,
 #define SETCOORD_IA     (SETCOORD_INTEGER | SETCOORD_AUTO)
 #define SETCOORD_LAE    (SETCOORD_LENGTH | SETCOORD_AUTO | SETCOORD_ENUMERATED)
 
-static PRBool SetCoord(const nsCSSValue& aValue, nsStyleCoord& aCoord, 
+/* RetroZilla (card 034): evaluate one min()/max()/clamp() argument to an
+   absolute length in app units. Percent and other relative units are not
+   resolvable at rule-node time and are rejected in this pass. */
+static PRBool RZEvalMathArg(const nsCSSValue& aArg, nsStyleContext* aStyleContext,
+                            nsPresContext* aPresContext, PRBool& aInherited,
+                            nscoord& aOut)
+{
+  if (aArg.IsLengthUnit()) {
+    aOut = CalcLength(aArg, nsnull, aStyleContext, aPresContext, aInherited);
+    return PR_TRUE;
+  }
+  if (aArg.GetUnit() == eCSSUnit_Number) {
+    nsCSSValue px(aArg.GetFloatValue(), eCSSUnit_Pixel);
+    aOut = CalcLength(px, nsnull, aStyleContext, aPresContext, aInherited);
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
+/* RetroZilla (card 034): evaluate a min()/max()/clamp() Array value
+   (Item(0) = NS_CSS_MATH_* sentinel) to an absolute length in app units. */
+static PRBool RZEvalMathFunction(const nsCSSValue& aValue,
+                                 nsStyleContext* aStyleContext,
+                                 nsPresContext* aPresContext, PRBool& aInherited,
+                                 nscoord& aResult)
+{
+  if (aValue.GetUnit() != eCSSUnit_Array)
+    return PR_FALSE;
+  nsCSSValue::Array* arr = aValue.GetArrayValue();
+  if (!arr || arr->Count() < 2 ||
+      arr->Item(0).GetUnit() != eCSSUnit_Enumerated)
+    return PR_FALSE;
+  PRInt32 fn = arr->Item(0).GetIntValue();
+  if (fn != NS_CSS_MATH_MIN && fn != NS_CSS_MATH_MAX && fn != NS_CSS_MATH_CLAMP)
+    return PR_FALSE;
+
+  PRUint16 count = arr->Count();
+  if (count > 9) /* sentinel + up to 8 args */
+    return PR_FALSE;
+  nscoord args[8];
+  PRUint16 nargs = count - 1;
+  PRUint16 i;
+  for (i = 0; i < nargs; i++) {
+    if (! RZEvalMathArg(arr->Item((PRUint16)(i + 1)), aStyleContext,
+                        aPresContext, aInherited, args[i]))
+      return PR_FALSE;
+  }
+  if (fn == NS_CSS_MATH_CLAMP) {
+    if (nargs != 3)
+      return PR_FALSE;
+    nscoord mn = args[0];
+    nscoord val = args[1];
+    nscoord mx = args[2];
+    nscoord t;
+    if (mn > mx) { t = mn; mn = mx; mx = t; }
+    if (val < mn) val = mn;
+    if (val > mx) val = mx;
+    aResult = val;
+  } else {
+    nscoord best = args[0];
+    for (i = 1; i < nargs; i++) {
+      if (fn == NS_CSS_MATH_MIN) { if (args[i] < best) best = args[i]; }
+      else                      { if (args[i] > best) best = args[i]; }
+    }
+    aResult = best;
+  }
+  return PR_TRUE;
+}
+
+static PRBool SetCoord(const nsCSSValue& aValue, nsStyleCoord& aCoord,
                        const nsStyleCoord& aParentCoord,
                        PRInt32 aMask, nsStyleContext* aStyleContext,
                        nsPresContext* aPresContext, PRBool& aInherited)
@@ -268,7 +337,18 @@ static PRBool SetCoord(const nsCSSValue& aValue, nsStyleCoord& aCoord,
   if (aValue.GetUnit() == eCSSUnit_Null) {
     result = PR_FALSE;
   }
-  else if (((aMask & SETCOORD_LENGTH) != 0) && 
+  else if (aValue.GetUnit() == eCSSUnit_Array &&
+           ((aMask & SETCOORD_LENGTH) != 0 || (aMask & SETCOORD_PERCENT) != 0)) {
+    /* RetroZilla (card 034): min()/max()/clamp() evaluate to a length */
+    nscoord mathResult;
+    if (RZEvalMathFunction(aValue, aStyleContext, aPresContext, aInherited,
+                           mathResult)) {
+      aCoord.SetCoordValue(mathResult);
+    } else {
+      result = PR_FALSE;
+    }
+  }
+  else if (((aMask & SETCOORD_LENGTH) != 0) &&
            (aValue.GetUnit() == eCSSUnit_Char)) {
     aCoord.SetIntValue(NSToIntFloor(aValue.GetFloatValue()), eStyleUnit_Chars);
   } 
@@ -3993,6 +4073,12 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
     pos->mColumnGap = parentPos->mColumnGap;
   } else if (eCSSUnit_Null != posData.mColumnGap.GetUnit()) {
     pos->mColumnGap = posData.mColumnGap;
+  }
+  /* RetroZilla (card 034): aspect-ratio */
+  if (eCSSUnit_Inherit == posData.mAspectRatio.GetUnit()) {
+    pos->mAspectRatio = parentPos->mAspectRatio;
+  } else if (eCSSUnit_Null != posData.mAspectRatio.GetUnit()) {
+    pos->mAspectRatio = posData.mAspectRatio;
   }
 
   // z-index

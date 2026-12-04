@@ -429,6 +429,9 @@ interface nsIDOMCSS2Properties : nsISupports
 
            attribute DOMString        columnGap;
                                         // raises(DOMException) on setting
+
+           attribute DOMString        aspectRatio;
+                                        // raises(DOMException) on setting
 };
 
 [scriptable, uuid(06b42e9d-61b5-400d-9561-b43f0e9883c0)]

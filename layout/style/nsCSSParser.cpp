@@ -339,6 +339,9 @@ protected:
   PRBool ParseGridTrackList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseGridLineList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseGridGap(nsresult& aErrorCode, nsCSSProperty aPropID);
+  /* RetroZilla (card 034): min()/max()/clamp() and aspect-ratio */
+  PRBool ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseAspectRatio(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseBoxProperties(nsresult& aErrorCode, nsCSSRect& aResult,
                             const nsCSSProperty aPropIDs[]);
   PRBool ParseDirectionalBoxProperty(nsresult& aErrorCode,
@@ -3855,6 +3858,14 @@ PRBool CSSParserImpl::ParseVariant(nsresult& aErrorCode, nsCSSValue& aValue,
       tk->mIdent.LowerCaseEqualsLiteral("attr")) {
     return ParseAttr(aErrorCode, aValue);
   }
+  /* RetroZilla (card 034): min()/max()/clamp() math functions */
+  if (((aVariantMask & VARIANT_LENGTH) != 0) &&
+      (eCSSToken_Function == tk->mType) &&
+      (tk->mIdent.LowerCaseEqualsLiteral("min") ||
+       tk->mIdent.LowerCaseEqualsLiteral("max") ||
+       tk->mIdent.LowerCaseEqualsLiteral("clamp"))) {
+    return ParseMathFunction(aErrorCode, aValue);
+  }
 
   UngetToken();
   return PR_FALSE;
@@ -4321,6 +4332,9 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
       }
     }
     return PR_FALSE;
+  /* RetroZilla (card 034): aspect-ratio */
+  case eCSSProperty_aspect_ratio:
+    return ParseAspectRatio(aErrorCode, aPropID);
 
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:
@@ -4446,6 +4460,7 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_grid_row:
   case eCSSProperty_gap:
   case eCSSProperty_grid_gap:
+  case eCSSProperty_aspect_ratio:
   case eCSSProperty_COUNT:
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:
@@ -5468,6 +5483,117 @@ CSSParserImpl::ParseGridGap(nsresult& aErrorCode, nsCSSProperty aPropID)
   AppendValue(aPropID, listValue);
   AppendValue(eCSSProperty_row_gap, value);
   AppendValue(eCSSProperty_column_gap, value2);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 034): parse min()/max()/clamp() into an eCSSUnit_Array
+   with Item(0) = NS_CSS_MATH_* sentinel and Items 1..n = comma-separated args. */
+PRBool
+CSSParserImpl::ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue)
+{
+  PRInt32 fn;
+  if (mToken.mIdent.LowerCaseEqualsLiteral("min"))
+    fn = NS_CSS_MATH_MIN;
+  else if (mToken.mIdent.LowerCaseEqualsLiteral("max"))
+    fn = NS_CSS_MATH_MAX;
+  else
+    fn = NS_CSS_MATH_CLAMP;
+
+  if (! ExpectSymbol(aErrorCode, '(', PR_FALSE))
+    return PR_FALSE;
+
+  nsVoidArray items;
+  PRBool ok = PR_TRUE;
+  while (ok) {
+    nsCSSValue* v = new nsCSSValue();
+    if (! v) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    if (! ParseVariant(aErrorCode, *v, VARIANT_LP | VARIANT_NUMBER, nsnull)) {
+      delete v;
+      ok = PR_FALSE;
+      break;
+    }
+    items.AppendElement(v);
+    if (! GetToken(aErrorCode, PR_TRUE)) {
+      ok = PR_FALSE;
+      break;
+    }
+    if (eCSSToken_Symbol == mToken.mType && ',' == mToken.mSymbol)
+      continue;
+    if (eCSSToken_Symbol == mToken.mType && ')' == mToken.mSymbol)
+      break;
+    ok = PR_FALSE;
+    break;
+  }
+  if (! ok || items.Count() < (fn == NS_CSS_MATH_CLAMP ? 3 : 2)) {
+    PRInt32 i;
+    for (i = 0; i < items.Count(); i++)
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+    return PR_FALSE;
+  }
+
+  PRInt32 count = items.Count() + 1;
+  nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)count);
+  if (! arr) {
+    PRInt32 i;
+    for (i = 0; i < items.Count(); i++)
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    return PR_FALSE;
+  }
+  arr->Item(0).SetIntValue(fn, eCSSUnit_Enumerated);
+  PRInt32 i;
+  for (i = 0; i < items.Count(); i++) {
+    nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+    arr->Item((PRUint16)(i + 1)) = *v;
+    delete v;
+  }
+  aValue.SetArrayValue(arr, eCSSUnit_Array);
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 034): aspect-ratio: <number> [ / <number> ]? stored as an
+   eCSSUnit_Array of 1-2 numbers. */
+PRBool
+CSSParserImpl::ParseAspectRatio(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  nsCSSValue num, den;
+  if (! ParseVariant(aErrorCode, num, VARIANT_NUMBER, nsnull))
+    return PR_FALSE;
+  if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    nsCSSValue::Array* arr = nsCSSValue::Array::Create(1);
+    if (! arr) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      return PR_FALSE;
+    }
+    arr->Item(0) = num;
+    nsCSSValue value;
+    value.SetArrayValue(arr, eCSSUnit_Array);
+    AppendValue(aPropID, value);
+    aErrorCode = NS_OK;
+    return PR_TRUE;
+  }
+  if (! GetToken(aErrorCode, PR_TRUE) ||
+      ! (eCSSToken_Symbol == mToken.mType && '/' == mToken.mSymbol))
+    return PR_FALSE;
+  if (! ParseVariant(aErrorCode, den, VARIANT_NUMBER, nsnull))
+    return PR_FALSE;
+  if (! ExpectEndProperty(aErrorCode, PR_TRUE))
+    return PR_FALSE;
+  nsCSSValue::Array* arr = nsCSSValue::Array::Create(2);
+  if (! arr) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    return PR_FALSE;
+  }
+  arr->Item(0) = num;
+  arr->Item(1) = den;
+  nsCSSValue value;
+  value.SetArrayValue(arr, eCSSUnit_Array);
+  AppendValue(aPropID, value);
   aErrorCode = NS_OK;
   return PR_TRUE;
 }

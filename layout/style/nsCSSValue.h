@@ -62,6 +62,12 @@ enum nsCSSUnit {
   eCSSUnit_Array        = 20,     // (nsCSSValue::Array*) a list of values
   eCSSUnit_Counter      = 21,     // (nsCSSValue::Array*) a counter(string,[string]) value
   eCSSUnit_Counters     = 22,     // (nsCSSValue::Array*) a counters(string,string[,string]) value
+  /* RetroZilla (card 034): min()/max()/clamp() are stored as eCSSUnit_Array
+     with Item(0) set to one of these enumerated sentinels; Items 1..n are the
+     function arguments. */
+#define NS_CSS_MATH_MIN    0x7ffffffe
+#define NS_CSS_MATH_MAX    0x7ffffffd
+#define NS_CSS_MATH_CLAMP  0x7ffffffc
   eCSSUnit_URL          = 30,     // (nsCSSValue::URL*) value
   eCSSUnit_Image        = 31,     // (nsCSSValue::Image*) value
   eCSSUnit_Integer      = 50,     // (int) simple value
