@@ -2,11 +2,11 @@ ID: 051
 TITLE: Implement Event/CustomEvent constructors and EventTarget options
 PRIORITY: P1
 AREA: content/events
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/051-event-constructors
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -40,3 +40,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 4; builds on existing dom/public/idl/events/nsIDOMCustomEvent.idl.
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test/rz-dom-customevent rc=124 (alive); run_modern_tests.py 20 PASS / 0 FAIL / 1 SKIP.
