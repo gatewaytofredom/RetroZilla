@@ -2,7 +2,7 @@ ID: 044
 TITLE: Implement ES6 WeakMap and WeakSet with GC mark hooks
 PRIORITY: P2
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: 043
 BASE: nightly
@@ -38,3 +38,12 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 6; depends on 043 (Map/Set).
+- VERIFIED (merged to nightly): check_vc6_compat.py exit 0; client.mk build
+  exit 0; run_modern_tests.py 33 PASS/0 FAIL/1 SKIP; xvfb smoke rz3-test.htm
+  rc=124; regressions (generators, symbol-for-of, map-set, class-super) PASS,
+  exercising the new jsgc.c hook on every GC. rz-js-weakmap-weakset.js guarded
+  (WeakMap/WeakSet are browser-global like Map/Set).
+- ACCEPTANCE: [x] primitive keys rejected with TypeError; get/set/has/delete
+  and add/has/delete work; [x] ephemeron-style fixpoint in jsgc.c reclaims
+  dead-key entries and their values after gc(); [x] GCC13 clean; [x] VC6/C89;
+  [x] rzTests/rz-js-weakmap-weakset.js.
