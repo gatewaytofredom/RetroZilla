@@ -2,13 +2,14 @@ ID: 048
 TITLE: Implement optional chaining (?.), nullish coalescing (??), and catch {}
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/048-optional-chaining-nullish
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
+VERIFIED: check_vc6_compat rc=0; client.mk build rc=0; xpcshell rzTests/rz-js-optional-chaining-nullish.js 31/31 PASS; xvfb smoke rz3-test.htm rc=124; run_modern_tests.py 26 PASS/0 FAIL/1 SKIP exit 0. Merged to nightly.
 
 GOAL:
 Support ES2019–ES2021 ergonomic syntax in SpiderMonkey: optional chaining (a?.b, a?.[k], a?.()), nullish coalescing (a ?? b), logical assignment (??=, ||=, &&=), and optional catch binding (try {} catch {}).
