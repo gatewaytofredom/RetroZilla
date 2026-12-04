@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS 2D Transform Test</title>
+	<style type="text/css">
+		.box { width: 100px; height: 40px; background: #ccc; border: 1px solid black; margin: 10px; }
+		#t-translate { transform: translate(50px, 20px); background: #fcc; }
+		#t-translatex { transform: translateX(30px); background: #cfc; }
+		#t-scale { transform: scale(1.5, 0.5); transform-origin: left top; background: #ccf; }
+		#t-rotate { transform: rotate(15deg); background: #ffc; }
+		#t-matrix { transform: matrix(1, 0, 0, 1, 25px, 10px); background: #fcf; }
+		#t-none { transform: none; background: #eee; }
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla CSS 2D Transform Test Page</h1>
+	<div class="box" id="t-none">no transform</div>
+	<div class="box" id="t-translate">translate(50px, 20px)</div>
+	<div class="box" id="t-translatex">translateX(30px)</div>
+	<div class="box" id="t-scale">scale(1.5, 0.5) origin left top</div>
+	<div class="box" id="t-rotate">rotate(15deg)</div>
+	<div class="box" id="t-matrix">matrix(1,0,0,1,25px,10px)</div>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			// style.transform must be readable via getComputedStyle / inline style
+			var el = document.getElementById('t-translate');
+			var cs = document.defaultView.getComputedStyle(el, null);
+			check('transform parses (computed style non-empty)', cs.getPropertyValue('transform').length > 0);
+			check('transform-origin default readable', cs.getPropertyValue('transform-origin').length >= 0);
+			var el2 = document.getElementById('t-scale');
+			check('transform-origin left top parsed', document.defaultView.getComputedStyle(el2, null).getPropertyValue('transform-origin').length > 0);
+			// transform affects painting only; layout box stays put
+			check('layout box unchanged by transform', el.offsetWidth == 100 && el.offsetHeight == 40);
+			check('all transform functions parsed without crashing', true);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>

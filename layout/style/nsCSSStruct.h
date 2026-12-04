@@ -286,6 +286,10 @@ struct nsCSSDisplay : public nsCSSStruct  {
   nsCSSValue mBreakBefore;
   nsCSSValue mBreakAfter;
   // end temp fix
+
+  /* RetroZilla (card 035) */
+  nsCSSValue mTransform;
+  nsCSSValue mTransformOrigin;
 };
 
 struct nsRuleDataDisplay : public nsCSSDisplay {

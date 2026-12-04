@@ -830,7 +830,12 @@ struct nsStyleDisplay : public nsStyleStruct {
   PRUint8 mOverflowX;           // [reset] see nsStyleConsts.h
   PRUint8 mOverflowY;           // [reset] see nsStyleConsts.h
   PRUint8   mClipFlags;         // [reset] see nsStyleConsts.h
-  
+
+  /* RetroZilla (card 035): CSS transform / transform-origin, stored as
+     nsCSSValue arrays (see nsCSSParser.cpp ParseTransformList). */
+  nsCSSValue mTransform;        // [reset]
+  nsCSSValue mTransformOrigin;  // [reset]
+
   PRBool IsBlockLevel() const {return (NS_STYLE_DISPLAY_BLOCK == mDisplay) ||
                                       (NS_STYLE_DISPLAY_LIST_ITEM == mDisplay) ||
                                       (NS_STYLE_DISPLAY_TABLE == mDisplay);}

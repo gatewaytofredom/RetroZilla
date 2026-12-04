@@ -258,6 +258,10 @@
 // new ones should be entered.
 
 CSS_PROP_DISPLAY(-moz-appearance, appearance, MozAppearance, Display, mAppearance, eCSSType_Value, kAppearanceKTable)
+
+/* RetroZilla (card 035): CSS 2D transforms */
+CSS_PROP_DISPLAY(transform, transform, Transform, Display, mTransform, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(transform-origin, transform_origin, TransformOrigin, Display, mTransformOrigin, eCSSType_Value, nsnull)
 CSS_PROP_SHORTHAND(-moz-border-radius, _moz_border_radius, MozBorderRadius)
 CSS_PROP_BORDER(-moz-border-radius-topleft, _moz_border_radius_topLeft, MozBorderRadiusTopleft, Margin, mBorderRadius.mTop, eCSSType_Value, nsnull)
 CSS_PROP_BORDER(-moz-border-radius-topright, _moz_border_radius_topRight, MozBorderRadiusTopright, Margin, mBorderRadius.mRight, eCSSType_Value, nsnull)

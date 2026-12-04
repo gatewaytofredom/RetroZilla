@@ -515,7 +515,10 @@ nsCSSDisplay::nsCSSDisplay(const nsCSSDisplay& aCopy)
     mOpacity(aCopy.mOpacity),
     // temp fix for bug 24000
     mBreakBefore(aCopy.mBreakBefore),
-    mBreakAfter(aCopy.mBreakAfter)
+    mBreakAfter(aCopy.mBreakAfter),
+    // RetroZilla (card 035)
+    mTransform(aCopy.mTransform),
+    mTransformOrigin(aCopy.mTransformOrigin)
     // end temp
 {
   MOZ_COUNT_CTOR(nsCSSDisplay);
