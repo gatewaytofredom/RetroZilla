@@ -100,7 +100,7 @@ nsCSSProps::ReleaseTable(void)
 }
 
 struct CSSPropertyAlias {
-  char name[sizeof("-moz-outline-offset")];
+  char name[sizeof("border-bottom-right-radius")];
   nsCSSProperty id;
 };
 
@@ -110,7 +110,13 @@ static const CSSPropertyAlias gAliases[] = {
   { "-moz-outline-color", eCSSProperty_outline_color },
   { "-moz-outline-style", eCSSProperty_outline_style },
   { "-moz-outline-width", eCSSProperty_outline_width },
-  { "-moz-outline-offset", eCSSProperty_outline_offset }
+  { "-moz-outline-offset", eCSSProperty_outline_offset },
+  { "box-sizing", eCSSProperty_box_sizing },
+  { "border-radius", eCSSProperty__moz_border_radius },
+  { "border-top-left-radius", eCSSProperty__moz_border_radius_topLeft },
+  { "border-top-right-radius", eCSSProperty__moz_border_radius_topRight },
+  { "border-bottom-left-radius", eCSSProperty__moz_border_radius_bottomLeft },
+  { "border-bottom-right-radius", eCSSProperty__moz_border_radius_bottomRight }
   // Don't forget to update the sizeof in CSSPropertyAlias above with the
   // longest string when you add stuff here.
 };

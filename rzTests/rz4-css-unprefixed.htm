@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla Test: Unprefixed box-sizing and border-radius</title>
+	<style type="text/css">
+		.box-sizing-border {
+			box-sizing: border-box;
+			width: 200px;
+			padding: 20px;
+			border: 5px solid black;
+			background: #ccc;
+		}
+		.box-sizing-content {
+			box-sizing: content-box;
+			width: 200px;
+			padding: 20px;
+			border: 5px solid black;
+			background: #eee;
+		}
+		.moz-box-sizing-border {
+			-moz-box-sizing: border-box;
+			width: 200px;
+			padding: 20px;
+			border: 5px solid black;
+			background: #ccc;
+		}
+		.radius-shorthand {
+			border-radius: 20px;
+			border: 2px solid blue;
+			width: 150px;
+			height: 80px;
+			background: #ffc;
+		}
+		.radius-corners {
+			border-top-left-radius: 10px;
+			border-top-right-radius: 20px;
+			border-bottom-left-radius: 30px;
+			border-bottom-right-radius: 40px;
+			border: 2px solid green;
+			width: 150px;
+			height: 80px;
+			background: #cfc;
+		}
+		.moz-radius-shorthand {
+			-moz-border-radius: 20px;
+			border: 2px solid blue;
+			width: 150px;
+			height: 80px;
+			background: #ffc;
+		}
+	</style>
+</head>
+<body>
+	<h1>Unprefixed CSS box-sizing and border-radius Test</h1>
+	<hr>
+	<h2>box-sizing: border-box (unprefixed) vs -moz-box-sizing</h2>
+	<p>Both boxes below should be exactly 200px wide (border-box includes padding+border):</p>
+	<div class="box-sizing-border">box-sizing: border-box (200px total)</div>
+	<br>
+	<div class="moz-box-sizing-border">-moz-box-sizing: border-box (200px total)</div>
+	<hr>
+	<h2>box-sizing: content-box (unprefixed)</h2>
+	<p>This box should be 200px content + 40px padding + 10px border = 250px total:</p>
+	<div class="box-sizing-content">box-sizing: content-box</div>
+	<hr>
+	<h2>border-radius shorthand (unprefixed) vs -moz-border-radius</h2>
+	<p>Both boxes should have equally rounded corners:</p>
+	<div class="radius-shorthand">border-radius: 20px</div>
+	<br>
+	<div class="moz-radius-shorthand">-moz-border-radius: 20px</div>
+	<hr>
+	<h2>Individual corner radii (unprefixed)</h2>
+	<div class="radius-corners">TL:10 TR:20 BL:30 BR:40</div>
+	<hr>
+</body>
+</html>
