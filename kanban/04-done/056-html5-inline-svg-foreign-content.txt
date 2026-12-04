@@ -2,11 +2,11 @@ ID: 056
 TITLE: Enable inline <svg> foreign-content parsing in text/html
 PRIORITY: P1
 AREA: parser/htmlparser
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: mistral-vibe
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/056-inline-svg
 CREATED: 2026-12-04
 UPDATED: 2026-12-04
 
@@ -40,3 +40,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5; unlocks modern inline SVG icons across GitHub, Wikipedia, and UI frameworks using Gecko's existing SVG engine.
+VERIFIED: 2026-12-05 — check_vc6_compat.py nightly..HEAD exit 0; client.mk build exit 0; xvfb smoke rz3-test/rz-html5-inline-svg/rz6-html5-semantic rc=124 (alive); run_modern_tests.py 25 PASS / 0 FAIL / 1 SKIP. Self-closing <path/> inside <svg> still follows HTML nesting rules (no parser-level foreign-content self-close).
