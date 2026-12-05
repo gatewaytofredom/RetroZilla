@@ -40,6 +40,7 @@
  *
  * ***** END LICENSE BLOCK ***** */
 #include "nsICSSParser.h"
+#include "nsDOMError.h"
 #include "nsCSSProps.h"
 #include "nsCSSKeywords.h"
 #include "nsCSSScanner.h"
@@ -571,13 +572,15 @@ RZParseSelectorString(const nsAString& aSelectorString,
                       PRBool aQuirkMode,
                       void** aSelectorList)
 {
-  nsCOMPtr<CSSParserImpl> parser = new CSSParserImpl();
-  if (!parser) {
+  nsCOMPtr<nsICSSParser> parser;
+  nsresult rv = NS_NewCSSParser(getter_AddRefs(parser));
+  if (NS_FAILED(rv)) {
     *aSelectorList = nsnull;
-    return NS_ERROR_OUT_OF_MEMORY;
+    return rv;
   }
-  return parser->ParseSelectorStringImpl(aSelectorString, aCaseSensitive,
-                                         aQuirkMode, aSelectorList);
+  CSSParserImpl* impl = NS_STATIC_CAST(CSSParserImpl*, parser.get());
+  return impl->ParseSelectorStringImpl(aSelectorString, aCaseSensitive,
+                                       aQuirkMode, aSelectorList);
 }
 
 #ifdef CSS_REPORT_PARSE_ERRORS
