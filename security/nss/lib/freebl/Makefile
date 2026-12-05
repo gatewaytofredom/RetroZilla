@@ -141,6 +141,7 @@ ifdef NS_USE_GCC
 # little-endian fast paths instead of 16-bit MP_NO_MP_WORD software multiply.
     ASFILES  =
     DEFINES += -DMP_USE_UINT_DIGIT -DMP_IS_LITTLE_ENDIAN
+    DLLFLAGS += -static-libgcc
     ifdef BUILD_OPT
 	OPTIMIZER += -O2 -fomit-frame-pointer
     endif
