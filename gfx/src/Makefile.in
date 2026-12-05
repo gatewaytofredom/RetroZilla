@@ -128,6 +128,10 @@ CPPSRCS = \
 
 EXPORTS += nsCPUDetect.h
 
+CSRCS = \
+        nsBlender_mmx.c \
+        $(NULL)
+
 ifeq (,$(filter windows,$(MOZ_WIDGET_TOOLKIT)))
 REQUIRES += uconv
 endif
@@ -177,3 +181,9 @@ FORCE_USE_PIC = 1
 include $(topsrcdir)/config/rules.mk
 
 DEFINES     += -D_IMPL_NS_GFX
+
+ifdef GNU_CC
+ifneq (,$(filter i386 i486 i586 i686,$(TARGET_CPU)))
+nsBlender_mmx.$(OBJ_SUFFIX): CFLAGS += -mmmx
+endif
+endif

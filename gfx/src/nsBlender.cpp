@@ -38,6 +38,24 @@
 
 #include "nsBlender.h"
 #include "nsCRT.h"
+#include "nsCPUDetect.h"
+
+extern "C" void RZ_BlendSingleImage_MMX(PRUint32 aOpacity256,
+                                        PRInt32 aNumLines,
+                                        PRInt32 aNumBytes,
+                                        const PRUint8 *aSImage,
+                                        PRUint8 *aDImage,
+                                        PRInt32 aSLSpan,
+                                        PRInt32 aDLSpan);
+
+extern "C" void RZ_BlendDualImage_MMX(PRUint32 aOpacity256,
+                                      PRInt32 aNumLines,
+                                      PRInt32 aNumBytes,
+                                      const PRUint8 *aSImage,
+                                      PRUint8 *aDImage,
+                                      const PRUint8 *aSecondSImage,
+                                      PRInt32 aSLSpan,
+                                      PRInt32 aDLSpan);
 
 /** ---------------------------------------------------
  *  See documentation in nsBlender.h
@@ -504,6 +522,11 @@ static void DoSingleImageBlend(PRUint32 aOpacity256, PRInt32 aNumLines, PRInt32 
                                PRUint8 *aSImage, PRUint8 *aDImage,
                                PRInt32 aSLSpan, PRInt32 aDLSpan)
 {
+  if (RZ_IsMMXEnabled()) {
+    RZ_BlendSingleImage_MMX(aOpacity256, aNumLines, aNumBytes,
+                            aSImage, aDImage, aSLSpan, aDLSpan);
+    return;
+  }
   PRIntn y;
 
   for (y = 0; y < aNumLines; y++) {
@@ -578,6 +601,12 @@ nsBlender::Do32Blend(float aOpacity, PRInt32 aNumLines, PRInt32 aNumBytes,
   }
   if (nsnull == aSecondSImage) {
     DoSingleImageBlend(opacity256, aNumLines, aNumBytes, aSImage, aDImage, aSLSpan, aDLSpan);
+    return;
+  }
+
+  if (RZ_IsMMXEnabled()) {
+    RZ_BlendDualImage_MMX(opacity256, aNumLines, aNumBytes,
+                          aSImage, aDImage, aSecondSImage, aSLSpan, aDLSpan);
     return;
   }
 
@@ -658,6 +687,12 @@ nsBlender::Do24Blend(float aOpacity, PRInt32 aNumLines, PRInt32 aNumBytes,
   }
   if (nsnull == aSecondSImage) {
     DoSingleImageBlend(opacity256, aNumLines, aNumBytes, aSImage, aDImage, aSLSpan, aDLSpan);
+    return;
+  }
+
+  if (RZ_IsMMXEnabled()) {
+    RZ_BlendDualImage_MMX(opacity256, aNumLines, aNumBytes,
+                          aSImage, aDImage, aSecondSImage, aSLSpan, aDLSpan);
     return;
   }
 
