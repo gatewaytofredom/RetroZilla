@@ -572,15 +572,17 @@ RZParseSelectorString(const nsAString& aSelectorString,
                       PRBool aQuirkMode,
                       void** aSelectorList)
 {
-  nsCOMPtr<nsICSSParser> parser;
-  nsresult rv = NS_NewCSSParser(getter_AddRefs(parser));
-  if (NS_FAILED(rv)) {
+  nsICSSParser* raw = nsnull;
+  nsresult rv = NS_NewCSSParser(&raw);
+  if (NS_FAILED(rv) || !raw) {
     *aSelectorList = nsnull;
-    return rv;
+    return NS_FAILED(rv) ? rv : NS_ERROR_OUT_OF_MEMORY;
   }
-  CSSParserImpl* impl = NS_STATIC_CAST(CSSParserImpl*, parser.get());
-  return impl->ParseSelectorStringImpl(aSelectorString, aCaseSensitive,
-                                       aQuirkMode, aSelectorList);
+  CSSParserImpl* impl = NS_STATIC_CAST(CSSParserImpl*, raw);
+  rv = impl->ParseSelectorStringImpl(aSelectorString, aCaseSensitive,
+                                     aQuirkMode, aSelectorList);
+  raw->Release();
+  return rv;
 }
 
 #ifdef CSS_REPORT_PARSE_ERRORS
