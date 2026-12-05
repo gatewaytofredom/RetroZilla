@@ -1,0 +1,26 @@
+ID: 128
+TITLE: rz-js-regexp-positions.js reports 0 assertions in the browser (RegExp match indices/positions unsupported there)
+PRIORITY: P1
+AREA: js/src / dom
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 109
+BASE: nightly
+BRANCH: feat/128-js-regexp-indices-browser
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+rz-js-regexp-positions.js reports 0 assertions in the browser (RegExp match indices/positions unsupported there).
+Found by card 109 running rzTests/*.js in the browser.
+
+OWNS:
+- to be fixed after investigation
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [ ] The named rzTests js file passes in the browser (rzTests-js-browser suite)
+- [ ] python3 scripts/run_modern_tests.py reports no new failures
+
+NOTES:
+- Wave 7 follow-up from card 109.

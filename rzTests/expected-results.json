@@ -44,6 +44,12 @@
     "rz-esm-module-test.htm": "104",
     "rz-web-components-test.htm": "104",
     "rz-canvas-2d-modern.htm": "105",
-    "rz-crypto-getrandomvalues.htm": "105"
+    "rz-crypto-getrandomvalues.htm": "105",
+    "rz-js-es6-stdlib.js": "125",
+    "rz-js-async-await.js": "126",
+    "rz-js-promise.js": "126",
+    "rz-js-arrow-template-let.js": "127",
+    "rz-js-regexp-positions.js": "128",
+    "rz5-json-test.js": "129"
   }
 }

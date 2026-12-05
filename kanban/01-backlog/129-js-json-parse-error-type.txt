@@ -1,0 +1,26 @@
+ID: 129
+TITLE: JSON.parse of invalid input does not throw SyntaxError (rz5-json-test.js assertion fails in browser and xpcshell)
+PRIORITY: P1
+AREA: js/src / dom
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 109
+BASE: nightly
+BRANCH: feat/129-js-json-parse-error-type
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+JSON.parse of invalid input does not throw SyntaxError (rz5-json-test.js assertion fails in browser and xpcshell).
+Found by card 109 running rzTests/*.js in the browser.
+
+OWNS:
+- to be fixed after investigation
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [ ] The named rzTests js file passes in the browser (rzTests-js-browser suite)
+- [ ] python3 scripts/run_modern_tests.py reports no new failures
+
+NOTES:
+- Wave 7 follow-up from card 109.

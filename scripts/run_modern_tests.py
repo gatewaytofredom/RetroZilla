@@ -2,7 +2,9 @@
 """RetroZilla modern test runner (kanban card 064).
 
 Runs, in one command:
-  * rzTests/*.js          -> xpcshell (must pass; uncaught JS error = FAIL)
+  * rzTests/*.js          -> xpcshell AND the browser (card 109): each file runs
+                            in both; a browser-only failure is a FAIL unless filed
+                            in known_fail with a card
   * rzTests/*.htm         -> headless xvfb-run, served over loopback HTTP; the
                             PASS/FAIL/FATAL lines each page writes into #out or
                             #results are collected and enforced against
@@ -116,7 +118,16 @@ EXPECTED_SKIP_SMOKE = {
 # rzTests JS files that rely on globals only eager-initialized in the browser
 # binary (xpcshell uses lazy JS_ResolveStandardClass and lacks them).
 EXPECTED_SKIP_XPC = {
-    "rz5-json-test.js": "JSON class is eager-init in browser only; covered by rz5-json-test.htm smoke",
+    # fails in xpcshell too (JSON.parse error type, card 129); covered in the
+    # browser by the rzTests-js-browser suite
+    "rz5-json-test.js": "fails in xpcshell as well (card 129); run in browser instead",
+}
+
+# RetroZilla (card 109): rzTests JS files that can only run in xpcshell because
+# they need chrome privileges (Components.classes etc.).
+EXPECTED_SKIP_BROWSER_JS = {
+    "rz-perf-cpuid-prefs.js": "shell-only: reads Components.classes (chrome privilege)",
+    "rz-perf-hwcaps-prefs.js": "shell-only: reads Components.classes (chrome privilege)",
 }
 
 
@@ -216,10 +227,30 @@ class ReportHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         name = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)[1:]
         path = os.path.join(RZTETS, name)
-        if "/" in name or not name.endswith((".htm", ".html")) or not os.path.isfile(path):
+        if "/" in name or not os.path.isfile(path):
             return super().do_GET()
-        with open(path, "rb") as fh:
-            body = inject(fh.read(), name)
+        if name.endswith((".htm", ".html")):
+            with open(path, "rb") as fh:
+                body = inject(fh.read(), name)
+        elif name.endswith(".js"):
+            # RetroZilla (card 109): serve the JS file wrapped in a page with a
+            # print() shim so it can run in the browser and report like .htm tests
+            with open(path, "rb") as fh:
+                code = fh.read().decode("utf-8", "replace")
+            code = code.replace("</script", "<\\/script")
+            page = ('<!DOCTYPE html><html><head><meta charset="utf-8">'
+                    '<script>window.print = function (s) {'
+                    'var d = document.getElementById("out");'
+                    'd.appendChild(document.createTextNode(String(s)));'
+                    'd.appendChild(document.createTextNode("\\n"));};'
+                    '</script></head><body><div id="out"></div>'
+                    '<script>try {\n' + code + '\n} catch (e) {'
+                    'var d = document.getElementById("out");'
+                    'd.appendChild(document.createTextNode("UNCAUGHT: " + e));}'
+                    '</script></body></html>')
+            body = inject(page.encode("utf-8"), name)
+        else:
+            return super().do_GET()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -281,6 +312,24 @@ def apply_known(result, known):
     return result
 
 
+def assert_js_browser(server, name, home):
+    """Run an rzTests/*.js file inside the browser (card 109) and judge its
+    report. Any PASS line and no problems = PASS."""
+    if name in EXPECTED_SKIP_BROWSER_JS:
+        return Result(name, "rzTests-js-browser", "SKIP", EXPECTED_SKIP_BROWSER_JS[name])
+    url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
+    detail = ""
+    for attempt in range(1, RETRIES + 1):
+        server.reports.pop(name, None)
+        alive, detail = launch_browser(url, home)
+        if alive:
+            status, detail = judge(server.reports.get(name), 1)
+            return Result(name, "rzTests-js-browser", status, detail)
+        log("  retry %d/%d for %s (browser, %s)" % (attempt, RETRIES, name, detail))
+        time.sleep(1)
+    return Result(name, "rzTests-js-browser", "FAIL", detail)
+
+
 def assert_page(server, name, minimum, home):
     url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
     detail = ""
@@ -310,6 +359,10 @@ def suite_rztests(results, tmp, only=None):
                 continue
             if f.endswith(".js"):
                 results.append(run_xpcshell_js(os.path.join(RZTETS, f), f, "rzTests-js"))
+                rb = apply_known(assert_js_browser(server, f, tmp),
+                                 expected.get("known_fail", {}))
+                log("%-6s %s [browser]  %s" % (rb.status, rb.name, rb.detail))
+                results.append(rb)
             elif f.endswith((".htm", ".html")):
                 if f in expected["smoke_only"]:
                     url = "file://" + os.path.join(RZTETS, f)
