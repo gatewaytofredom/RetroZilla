@@ -1,0 +1,76 @@
+ID: 089
+TITLE: Implement native ES6 Promise and microtask queue in SpiderMonkey
+PRIORITY: P0
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 088
+BASE: nightly
+BRANCH: feat/089-js-native-promise-microtasks
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Promote Promise from a window-only DOM shim (card 061) to a native SpiderMonkey ES6 standard class with a spec-compliant FIFO microtask queue drained at the end of each JS turn, enabling Promise in xpcshell/workers/fetch and providing the foundation for async/await (card 090).
+
+ENGINEERING INVESTIGATION:
+- Existing state discovered in codebase:
+  - dom/src/base/nsDOMClassInfo.cpp (lines 5500-5510): `RZInstallFetchShims()` currently installs a JS-level `Promise` shim lazily on `window`, backed by `setTimeout(..., 0)` (macrotask, not microtask) and unavailable in pure SpiderMonkey (`xpcshell`).
+- SpiderMonkey implementation (js/src/):
+  - Create js/src/jspromise.h and js/src/jspromise.c (add to js/src/Makefile.in and js/src/js.mak for VC6 builds!).
+  - Register `js_InitPromiseClass` in js/src/jsapi.c standard class table (`standard_class_atoms`) and add `Promise` atom to js/src/jsatom.h / js/src/jsatom.c.
+  - Implement full ES6/ES2020 Promise API:
+    - `new Promise(executor)` with synchronous `resolve`/`reject` functions, thenable assimilation (checking `typeof x.then === 'function'`), and exception catching inside executor.
+    - `Promise.prototype.then(onFulfilled, onRejected)`, `.catch(onRejected)`, `.finally(onFinally)`.
+    - Static combinators: `Promise.resolve`, `Promise.reject`, `Promise.all`, `Promise.race`, `Promise.allSettled`, `Promise.any`.
+  - Microtask queue:
+    - Add a per-JSRuntime (or per-JSContext) FIFO microtask queue (`JS_EnqueueMicrotask`, `JS_DrainMicrotasks`) in `js/src/jspromise.c` / `js/src/jscntxt.h` with GC rooting (`js_MarkMicrotaskQueue` called from `js_GC` in `js/src/jsgc.c` so queued callbacks/values are never collected prematurely!).
+    - Expose `queueMicrotask(fn)` on the global object.
+- Browser & shell integration:
+  - dom/src/base/nsJSEnvironment.cpp: Call `JS_DrainMicrotasks(cx)` at the end of `nsJSContext::EvaluateString`, `CallEventHandler`, and `ScriptEvaluated` so microtasks run immediately after the current script/event turn (before rendering or next timer), matching HTML spec microtask checkpoints.
+  - js/src/xpconnect/shell/xpcshell.cpp (or JS_ExecuteScript post-hook): drain microtasks in xpcshell so standalone JS tests can verify Promise ordering synchronously.
+  - dom/src/base/nsDOMClassInfo.cpp: Update `RZInstallFetchShims` so `fetch()` uses the native `Promise` rather than redefining `window.Promise`.
+
+CONTEXT / FILES:
+- js/src/jspromise.h (new)
+- js/src/jspromise.c (new)
+- js/src/jsapi.c
+- js/src/jsatom.h
+- js/src/jsatom.c
+- js/src/jscntxt.h
+- js/src/jsgc.c
+- js/src/Makefile.in
+- js/src/js.mak
+- dom/src/base/nsJSEnvironment.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+
+OWNS:
+- js/src/jspromise.h
+- js/src/jspromise.c
+- js/src/jsapi.c
+- js/src/jsatom.h
+- js/src/jsatom.c
+- js/src/jscntxt.h
+- js/src/jsgc.c
+- js/src/Makefile.in
+- js/src/js.mak
+- dom/src/base/nsJSEnvironment.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+- rzTests/rz-js-promise.js
+
+VC6 / PORTABILITY NOTES:
+- STRICT C89 in all js/src/*.c files (top-of-block declarations, /* ... */ comments, JSBool/jsval).
+- Update BOTH js/src/Makefile.in AND js/src/js.mak so VC6 Windows builds compile jspromise.c.
+- Root all queued microtask jsvals in js_GC to avoid use-after-free under GC pressure.
+
+ACCEPTANCE CRITERIA:
+- [ ] Native Promise works in xpcshell and browser pages (then/catch/finally, chaining, thenable assimilation, error propagation)
+- [ ] Promise.resolve, Promise.reject, Promise.all, Promise.race, Promise.allSettled, Promise.any pass spec tests
+- [ ] Microtask ordering verified: synchronous code -> microtasks (Promise.then / queueMicrotask) -> macrotasks (setTimeout)
+- [ ] fetch() (card 061) seamlessly returns native Promises
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-promise.js
+
+NOTES:
+- Wave 5 P0; direct prerequisite for Card 090 (async/await & ES modules).

@@ -2,7 +2,7 @@ ID: 084
 TITLE: Implement CSS rem and viewport length units (rem, vw, vh, vmin, vmax)
 PRIORITY: P0
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -61,3 +61,6 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5 P0 foundation for 085 (CSS Custom Properties) and modern responsive layouts.
+- Merged into nightly via feat/084-css-rem-viewport-units (commit f2b502f5).
+- Also updated layout/style/nsCSSDeclaration.cpp (outside OWNS) for style.cssText serialization of rem/vw/vh/vmin/vmax.
+- Verified: check_vc6_compat.py passed (0 errors), client.mk build succeeded, rz-css-rem-vw-test.htm survived xvfb-run (exit 124, 0 core dumps), run_modern_tests.py passed (46 PASS, 0 FAIL, 1 SKIP).

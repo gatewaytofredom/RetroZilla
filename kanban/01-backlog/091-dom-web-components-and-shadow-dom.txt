@@ -1,0 +1,62 @@
+ID: 091
+TITLE: Implement Web Components foundation (Custom Elements + Shadow DOM + Declarative Shadow DOM)
+PRIORITY: P1
+AREA: content/dom
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 085, 088, 089
+BASE: nightly
+BRANCH: feat/091-web-components-shadow-dom
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Implement Custom Elements (`window.customElements` registry + lifecycle callbacks), `Element.prototype.attachShadow()` with `<slot>` projection, and Declarative Shadow DOM (`<template shadowrootmode="open|closed">`) so Web Component frameworks (Lit, Reddit's Shreddit/Faceplate, YouTube) render their component trees instead of blank pages.
+
+ENGINEERING INVESTIGATION:
+- Existing RetroZilla foundations to build on:
+  - Card 041 (`class Foo extends HTMLElement`), Card 051 (`CustomEvent`), Card 052 (`<template>.content` in `dom/src/base/nsDOMClassInfo.cpp`), Card 054 (`MutationObserver`), Card 085 (CSS Custom Properties), Cards 088/089 (ES6 + native `Promise`).
+- 1. Custom Elements Registry (`window.customElements`):
+  - Expose `customElements.define(name, ctor, options)`, `get(name)`, `whenDefined(name)` (returns native Promise from Card 089), and `upgrade(root)` via `dom/src/base/nsDOMClassInfo.cpp` (following the exact `RZInstall*Shim` pattern used by Cards 052/054/055/061/062) + native DOM hooks in `content/html/document/src/nsHTMLDocument.cpp` and `content/base/src/nsGenericElement.cpp`.
+  - Validate custom element names (must contain a hyphen `-` and not be a reserved name).
+  - Upgrade existing matching elements in the document on `define()`, and upgrade newly parsed/created elements in `CreateElement` / `BindToTree`.
+  - Invoke lifecycle callbacks: `constructor()`, `connectedCallback()` (on `BindToTree`), `disconnectedCallback()` (on `UnbindFromTree`), and `attributeChangedCallback(name, oldVal, newVal)` (on `SetAttr`/`UnsetAttr` for names in `ctor.observedAttributes`).
+- 2. Shadow DOM & Declarative Shadow DOM (pragmatic light-tree / slot-projection architecture):
+  - `Element.prototype.attachShadow({ mode })`: creates a ShadowRoot document-fragment-like container attached to the host element (`el.shadowRoot` for `mode === "open"`, hidden for `"closed"`), supporting `innerHTML`, `querySelector`/`querySelectorAll`, `appendChild`, and `<style>` injection (scoping `:host` selectors to the host element).
+  - `<slot>` projection: project host light-DOM children into matching `<slot name="...">` or default `<slot>` inside the shadow tree, with fallback slot content when no light-DOM nodes match, and `slot.assignedNodes()` / `assignedElements()`.
+  - Declarative Shadow DOM (`<template shadowrootmode="open|closed">`): in `content/html/document/src/nsHTMLContentSink.cpp` (when closing a `<template>` element that has a `shadowrootmode` attribute), automatically attach a shadow root to the parent element and move the template's children into it—this is how Reddit SSR (`shreddit`) delivers its initial login/feed markup before JS even runs!
+  - Style & layout integration: ensure shadow-tree children participate in frame construction (`nsCSSFrameConstructor`) and inherit CSS custom properties (`--*` from Card 085) across the shadow boundary.
+
+CONTEXT / FILES:
+- dom/src/base/nsDOMClassInfo.cpp
+- content/html/document/src/nsHTMLContentSink.cpp
+- content/html/document/src/nsHTMLDocument.cpp
+- content/base/src/nsGenericElement.cpp
+- content/base/src/nsGenericElement.h
+- layout/base/nsCSSFrameConstructor.cpp
+
+OWNS:
+- dom/src/base/nsDOMClassInfo.cpp
+- content/html/document/src/nsHTMLContentSink.cpp
+- content/html/document/src/nsHTMLDocument.cpp
+- content/base/src/nsGenericElement.cpp
+- content/base/src/nsGenericElement.h
+- rzTests/rz-web-components-test.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (no auto, no nullptr—use nsnull, nsCOMPtr, nsVoidArray).
+- Watch VC6 for-loop scoping and nested template spaces (> >).
+- Keep shadow-root storage as a lazy property/pointer on nsGenericElement (nsnull for ordinary elements) so Win95 DOM memory footprint is unaffected.
+
+ACCEPTANCE CRITERIA:
+- [ ] customElements.define / get / whenDefined / upgrade work with ES6 class extends HTMLElement
+- [ ] connectedCallback, disconnectedCallback, and attributeChangedCallback fire accurately on DOM insert/remove/setAttribute
+- [ ] Element.prototype.attachShadow({ mode: 'open' | 'closed' }) renders shadow tree and projects light-DOM children into named and default <slot> elements
+- [ ] Declarative Shadow DOM (<template shadowrootmode="open">) upgrades during HTML parsing and renders even with JS disabled
+- [ ] CSS custom properties (--*) inherit into shadow trees and :host rules apply to the host element
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-web-components-test.htm under xvfb-run
+
+NOTES:
+- Wave 5 P1; directly unblocks Reddit's Shreddit/Faceplate login & feed UI as well as Lit-based sites.
