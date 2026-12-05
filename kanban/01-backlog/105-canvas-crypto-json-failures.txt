@@ -1,0 +1,26 @@
+ID: 105
+TITLE: Fix canvas ellipse, crypto type error and JSON page failures
+PRIORITY: P1
+AREA: content+dom
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 092
+BASE: nightly
+BRANCH: feat/105-canvas-crypto-json-failures
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+rz-canvas-2d-modern throws after 6 assertions. getRandomValues({}) escapes try/catch. rz5-json-test.htm reports nothing.
+
+OWNS:
+- to be fixed after investigation
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [ ] rz-canvas-2d-modern.htm passes and moves from known_fail to min_pass
+- [ ] rz-crypto-getrandomvalues.htm passes and moves from known_fail to min_pass
+- [ ] rz5-json-test.htm passes and moves from known_fail to min_pass
+
+NOTES:
+- Found by card 092 when HTML assertions were first enforced.

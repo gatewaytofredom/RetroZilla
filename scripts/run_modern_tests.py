@@ -4,7 +4,7 @@
 Runs, in one command:
   * rzTests/*.js          -> xpcshell (must pass; uncaught JS error = FAIL)
   * rzTests/*.htm         -> headless xvfb-run, served over loopback HTTP; the
-                            PASS/FAIL lines each page writes into #out or
+                            PASS/FAIL/FATAL lines each page writes into #out or
                             #results are collected and enforced against
                             rzTests/expected-results.json. Pages listed there as
                             smoke_only have no assertions and report as SMOKE.
@@ -247,7 +247,8 @@ def judge(text, minimum):
     if text is None:
         return "FAIL", "page never reported (collector did not run)"
     passed = RESULT_LINE.findall(text).count("PASS")
-    problems = [l.strip() for l in text.splitlines() if re.match(r"\s*FAIL\b", l)]
+    problems = [l.strip() for l in text.splitlines()
+                if re.match(r"\s*(FAIL|FATAL)\b", l)]
     problems += UNCAUGHT_LINE.findall(text)
     summary = FAILED_SUMMARY.search(text)
     if summary and not problems:

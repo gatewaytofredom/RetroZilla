@@ -1,0 +1,24 @@
+ID: 103
+TITLE: Implement Element.getBoundingClientRect and verify flexbox layout
+PRIORITY: P0
+AREA: content+layout
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 092
+BASE: nightly
+BRANCH: feat/103-dom-getboundingclientrect
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+The method does not exist, so card 087's layout assertions have never run. Flexbox geometry is unverified.
+
+OWNS:
+- to be fixed after investigation
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [ ] rz-flexbox-layout-test.htm passes and moves from known_fail to min_pass
+
+NOTES:
+- Found by card 092 when HTML assertions were first enforced.

@@ -1,0 +1,25 @@
+ID: 104
+TITLE: Fix aliased ES module imports and the web components test syntax error
+PRIORITY: P1
+AREA: js/src+content
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 092
+BASE: nightly
+BRANCH: feat/104-js-modules-and-class-syntax
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+rz-esm-module-test: 'times is not defined' (mul as times). rz-web-components-test: 'missing ( before formal parameters' at line 78.
+
+OWNS:
+- to be fixed after investigation
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [ ] rz-esm-module-test.htm passes and moves from known_fail to min_pass
+- [ ] rz-web-components-test.htm passes and moves from known_fail to min_pass
+
+NOTES:
+- Found by card 092 when HTML assertions were first enforced.
