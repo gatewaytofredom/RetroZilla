@@ -237,11 +237,39 @@ unsigned long ZEXPORT crc32(crc, buf, len)
 
 #ifdef BYFOUR
 
+/* RetroZilla Card 081: VC6/C89-safe slicing-by-8 extension tables (T4..T7) */
+local z_crc_t rz_crc_slice8_table[4][256];
+local volatile int rz_crc_slice8_ready = 0;
+
+local void rz_init_crc_slice8(void)
+{
+    int n, k;
+    z_crc_t c;
+    for (n = 0; n < 256; n++) {
+        c = crc_table[3][n];
+        for (k = 0; k < 4; k++) {
+            c = crc_table[0][c & 0xff] ^ (c >> 8);
+            rz_crc_slice8_table[k][n] = c;
+        }
+    }
+    rz_crc_slice8_ready = 1;
+}
+
 /* ========================================================================= */
 #define DOLIT4 c ^= *buf4++; \
         c = crc_table[3][c & 0xff] ^ crc_table[2][(c >> 8) & 0xff] ^ \
             crc_table[1][(c >> 16) & 0xff] ^ crc_table[0][c >> 24]
-#define DOLIT32 DOLIT4; DOLIT4; DOLIT4; DOLIT4; DOLIT4; DOLIT4; DOLIT4; DOLIT4
+#define DOLIT8 c ^= *buf4++; \
+        c2 = *buf4++; \
+        c = rz_crc_slice8_table[3][c & 0xff] ^ \
+            rz_crc_slice8_table[2][(c >> 8) & 0xff] ^ \
+            rz_crc_slice8_table[1][(c >> 16) & 0xff] ^ \
+            rz_crc_slice8_table[0][c >> 24] ^ \
+            crc_table[3][c2 & 0xff] ^ \
+            crc_table[2][(c2 >> 8) & 0xff] ^ \
+            crc_table[1][(c2 >> 16) & 0xff] ^ \
+            crc_table[0][c2 >> 24]
+#define DOLIT32 DOLIT8; DOLIT8; DOLIT8; DOLIT8
 
 /* ========================================================================= */
 local unsigned long crc32_little(crc, buf, len)
@@ -250,7 +278,12 @@ local unsigned long crc32_little(crc, buf, len)
     unsigned len;
 {
     register z_crc_t c;
+    register z_crc_t c2;
     register const z_crc_t FAR *buf4;
+
+    if (!rz_crc_slice8_ready) {
+        rz_init_crc_slice8();
+    }
 
     c = (z_crc_t)crc;
     c = ~c;
@@ -263,6 +296,10 @@ local unsigned long crc32_little(crc, buf, len)
     while (len >= 32) {
         DOLIT32;
         len -= 32;
+    }
+    while (len >= 8) {
+        DOLIT8;
+        len -= 8;
     }
     while (len >= 4) {
         DOLIT4;

@@ -2,8 +2,8 @@ ID: 081
 TITLE: Add VC6-safe slicing-by-8 CRC32 acceleration in modules/zlib/src/crc32.c
 PRIORITY: P1
 AREA: modules/zlib
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: orchestrator
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/081-zlib-crc32-slicing-by-8
