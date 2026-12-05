@@ -23,14 +23,12 @@
 
 #include "nsIDOMClientRect.h"
 #include "nsCOMPtr.h"
-#include "nsIClassInfo.h"
 
 class nsRZClientRect : public nsIDOMClientRect
 {
 public:
   NS_DECL_ISUPPORTS
   NS_DECL_NSIDOMCLIENTRECT
-  NS_DECL_NSICLASSINFO
 
   nsRZClientRect(double aX, double aY, double aW, double aH);
   virtual ~nsRZClientRect() {}
