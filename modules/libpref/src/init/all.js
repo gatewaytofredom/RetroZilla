@@ -2393,3 +2393,8 @@ pref("network.gnomevfs.supported-protocols", "smb:,sftp:");
 
 // restrict gopher port to port 70 only
 pref("network.gopher.port-restricted", true);
+
+// RetroZilla gated hardware/MMX and low-RAM optimization kill-switches
+pref("gfx.mmx.enabled", true);
+pref("gfx.win32.scratch_dib.enabled", true);
+pref("memory.trim_on_idle", true);
