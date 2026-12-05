@@ -527,7 +527,13 @@ CSSParserImpl::ParseSelectorStringImpl(const nsAString& aSelectorString,
   SetCaseSensitive(aCaseSensitive);
   SetQuirkMode(aQuirkMode);
 
-  nsresult rv = InitScanner(aSelectorString, nsnull, 0, nsnull);
+  // Parse the selector list followed by a synthetic '{' so that the
+  // regular ParseSelectorList (which expects a rule terminator) drives
+  // the token stream; this avoids stale pushed-back tokens at EOF.
+  nsAutoString buf(aSelectorString);
+  buf.Append(PRUnichar('{'));
+
+  nsresult rv = InitScanner(buf, nsnull, 0, nsnull);
   if (NS_FAILED(rv)) {
     return rv;
   }
@@ -536,31 +542,9 @@ CSSParserImpl::ParseSelectorStringImpl(const nsAString& aSelectorString,
 
   nsresult errorCode = NS_OK;
   nsCSSSelectorList* list = nsnull;
-  if (!ParseSelectorGroup(errorCode, list) || !list) {
+  if (!ParseSelectorList(errorCode, list) || !list) {
     ReleaseScanner();
     return NS_ERROR_DOM_SYNTAX_ERR;
-  }
-  fprintf(stderr, "RZDBG group1 ok=%d list=%p\n", list != nsnull, (void*)list);
-
-  // Handle comma-separated selector groups; anything else (including
-  // a second '{' or stray tokens) is a syntax error.
-  nsCSSSelectorList* tail = list;
-  while (GetToken(errorCode, PR_TRUE)) {
-    fprintf(stderr, "RZDBG trailing token type=%d sym=%d\n", (int)mToken.mType, (int)mToken.mSymbol);
-    if (mToken.IsSymbol(',')) {
-      nsCSSSelectorList* group = nsnull;
-      if (!ParseSelectorGroup(errorCode, group) || !group) {
-        delete list;
-        ReleaseScanner();
-        return NS_ERROR_DOM_SYNTAX_ERR;
-      }
-      tail->mNext = group;
-      tail = group;
-    } else {
-      delete list;
-      ReleaseScanner();
-      return NS_ERROR_DOM_SYNTAX_ERR;
-    }
   }
 
   ReleaseScanner();
