@@ -2704,14 +2704,18 @@ NS_IMETHODIMP
 nsGenericElement::QuerySelector(const nsAString& aSelector,
                                 nsIDOMElement** aResult)
 {
-  return RZQuerySelector(static_cast<nsIDOMNode*>(static_cast<nsIDOMElement*>(this)), aSelector, aResult);
+  nsCOMPtr<nsIDOMNode> self;
+  QueryInterface(NS_GET_IID(nsIDOMNode), getter_AddRefs(self));
+  return RZQuerySelector(self, aSelector, aResult);
 }
 
 NS_IMETHODIMP
 nsGenericElement::QuerySelectorAll(const nsAString& aSelector,
                                    nsIDOMNodeList** aResult)
 {
-  return RZQuerySelectorAll(static_cast<nsIDOMNode*>(static_cast<nsIDOMElement*>(this)), aSelector, aResult);
+  nsCOMPtr<nsIDOMNode> self;
+  QueryInterface(NS_GET_IID(nsIDOMNode), getter_AddRefs(self));
+  return RZQuerySelectorAll(self, aSelector, aResult);
 }
 
 NS_IMETHODIMP
