@@ -1,0 +1,27 @@
+ID: 094
+TITLE: Audit built PE imports against the Win95 floor
+PRIORITY: P0
+AREA: scripts
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 093
+BASE: nightly
+BRANCH: feat/094-win95-import-audit
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Source scanning cannot see imports pulled in by toolchain libraries. Check the linked binaries.
+
+OWNS:
+- scripts/check_win95_imports.py (new)
+- scripts/package_win95_release.py
+- scripts/VC6_RELEASE_CHECKLIST.md
+
+ACCEPTANCE CRITERIA:
+- [ ] Reads PE import tables with i686-w64-mingw32-objdump
+- [ ] Flags imports absent from Win95, with file names; exit 1 on any
+- [ ] Errors (not OK) when no binaries or no imports could be parsed
+
+NOTES:
+- Wave 6: verification and Win95 hardening.

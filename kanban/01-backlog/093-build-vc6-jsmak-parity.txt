@@ -1,0 +1,25 @@
+ID: 093
+TITLE: Restore js.mak parity and fix the VC6 release checklist
+PRIORITY: P0
+AREA: js/src+scripts
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/093-jsmak-parity
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+jsmap.c, jspromise.c and jssymbol.c are missing from js.mak object lists, and the checklist's `nmake -f client.mak` step only echoes a URL.
+
+OWNS:
+- js/src/js.mak
+- scripts/VC6_RELEASE_CHECKLIST.md
+
+ACCEPTANCE CRITERIA:
+- [ ] package_win95_release.py parity check reports OK
+- [ ] Checklist names a build command that actually builds
+
+NOTES:
+- Wave 6: verification and Win95 hardening.
