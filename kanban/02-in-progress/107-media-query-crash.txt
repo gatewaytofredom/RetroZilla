@@ -2,8 +2,8 @@ ID: 107
 TITLE: Fix crash in nsMediaList::Matches
 PRIORITY: P0
 AREA: layout/style
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/107-media-query-crash
