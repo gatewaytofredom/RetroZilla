@@ -8,12 +8,19 @@ for a in "$@"; do
   if [ "$prev" = "-o" ]; then out="$a"; fi
   prev="$a"
 done
-filtered=""
+n=0
 for a in "$@"; do
   [ "$a" = "-mno-cygwin" ] && continue
-  filtered="$filtered \"$a\""
+  n=$((n + 1))
+  eval "arg$n=\$a"
 done
-eval "/usr/bin/i686-w64-mingw32-g++ $filtered"
+j=1
+set --
+while [ $j -le $n ]; do
+  eval "set -- \"\$@\" \"\$arg$j\""
+  j=$((j + 1))
+done
+/usr/bin/i686-w64-mingw32-g++ "$@"
 rc=$?
 case "$out" in */conftest|conftest) ;; *) out="" ;; esac
 if [ $rc -eq 0 ] && [ -n "$out" ] && [ ! -e "$out" ] && [ -e "$out.exe" ]; then

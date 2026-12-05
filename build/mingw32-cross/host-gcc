@@ -1,8 +1,15 @@
 #!/bin/sh
 # Host-compiler shim: drop -mno-cygwin (obsolete, rejected by modern gcc).
-filtered=""
+n=0
 for a in "$@"; do
   [ "$a" = "-mno-cygwin" ] && continue
-  filtered="$filtered \"$a\""
+  n=$((n + 1))
+  eval "arg$n=\$a"
 done
-eval "/usr/bin/gcc $filtered"
+j=1
+set --
+while [ $j -le $n ]; do
+  eval "set -- \"\$@\" \"\$arg$j\""
+  j=$((j + 1))
+done
+exec /usr/bin/gcc "$@"
