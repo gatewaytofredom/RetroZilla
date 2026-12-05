@@ -1,0 +1,36 @@
+ID: 081
+TITLE: Add VC6-safe slicing-by-8 CRC32 acceleration in modules/zlib/src/crc32.c
+PRIORITY: P1
+AREA: modules/zlib
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/081-zlib-crc32-slicing-by-8
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Upgrade modules/zlib/src/crc32.c from 4-byte-at-a-time (BYFOUR) to 8-byte-at-a-time slicing-by-8 on little-endian 32-bit/64-bit hosts (using pure C89 integer table lookups, zero SSE, 100% VC6 SP5 and Win95 compatible) to accelerate gzipped HTTP response decompression and PNG chunk CRC verification.
+
+CONTEXT / FILES:
+- modules/zlib/src/crc32.c
+- modules/zlib/src/crc32.h
+
+OWNS:
+- modules/zlib/src/crc32.c
+- modules/zlib/src/crc32.h
+
+VC6 / PORTABILITY NOTES:
+- Strict C89: all local variables declared at block tops, no C99 // comments, no <stdint.h>.
+- Tables T4..T7 generated cleanly or extended in crc32.h (only +4 KB read-only static table) and verified bit-exact against standard IEEE 802.3 CRC32 test vectors ("123456789" -> 0xCBF43926, unaligned buffers, lengths 0..4096).
+- Zero %xmm instructions on MinGW Pentium II cross-build.
+
+ACCEPTANCE CRITERIA:
+- [ ] crc32_little uses slicing-by-8 when BYFOUR is active (with safe byte-by-byte head/tail alignment)
+- [ ] Bit-exact CRC32 verification passes across standard test vectors and unaligned buffers
+- [ ] Compiles cleanly on Linux GCC 13 and MinGW Pentium II (0 %xmm)
+- [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
+
+NOTES:
+- Accelerates every gzipped HTTP response and PNG chunk check on all retro x86 CPUs.
