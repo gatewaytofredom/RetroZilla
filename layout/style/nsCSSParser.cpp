@@ -4029,9 +4029,14 @@ PRBool CSSParserImpl::TranslateDimension(nsresult& aErrorCode,
   if (!aUnit.IsEmpty()) {
     nsCSSKeyword id = nsCSSKeywords::LookupKeyword(aUnit);
     switch (id) {
-      case eCSSKeyword_em:    units = eCSSUnit_EM;          type = VARIANT_LENGTH;  break;
-      case eCSSKeyword_ex:    units = eCSSUnit_XHeight;     type = VARIANT_LENGTH;  break;
-      case eCSSKeyword_ch:    units = eCSSUnit_Char;        type = VARIANT_LENGTH;  break;
+      case eCSSKeyword_em:    units = eCSSUnit_EM;              type = VARIANT_LENGTH;  break;
+      case eCSSKeyword_ex:    units = eCSSUnit_XHeight;         type = VARIANT_LENGTH;  break;
+      case eCSSKeyword_ch:    units = eCSSUnit_Char;            type = VARIANT_LENGTH;  break;
+      case eCSSKeyword_rem:   units = eCSSUnit_RootEM;          type = VARIANT_LENGTH;  break;
+      case eCSSKeyword_vw:    units = eCSSUnit_ViewportWidth;   type = VARIANT_LENGTH;  break;
+      case eCSSKeyword_vh:    units = eCSSUnit_ViewportHeight;  type = VARIANT_LENGTH;  break;
+      case eCSSKeyword_vmin:  units = eCSSUnit_ViewportMin;     type = VARIANT_LENGTH;  break;
+      case eCSSKeyword_vmax:  units = eCSSUnit_ViewportMax;     type = VARIANT_LENGTH;  break;
       case eCSSKeyword_px:    units = eCSSUnit_Pixel;       type = VARIANT_LENGTH;  break;
       case eCSSKeyword_in:    units = eCSSUnit_Inch;        type = VARIANT_LENGTH;  break;
       case eCSSKeyword_cm:    units = eCSSUnit_Centimeter;  type = VARIANT_LENGTH;  break;

@@ -103,6 +103,11 @@ enum nsCSSUnit {
   eCSSUnit_XHeight      = 802,    // (float) distance from top of lower case x to baseline
   eCSSUnit_CapHeight    = 803,    // (float) distance from top of uppercase case H to baseline
   eCSSUnit_Char         = 804,    // (float) number of characters, used for width with monospace font
+  eCSSUnit_RootEM       = 805,    // (float) == root element font size
+  eCSSUnit_ViewportWidth  = 806,  // (float) 1% of viewport width
+  eCSSUnit_ViewportHeight = 807,  // (float) 1% of viewport height
+  eCSSUnit_ViewportMin  = 808,    // (float) 1% of min(viewport width, height)
+  eCSSUnit_ViewportMax  = 809,    // (float) 1% of max(viewport width, height)
 
   // Screen relative measure
   eCSSUnit_Pixel        = 900,    // (float) CSS pixel unit
