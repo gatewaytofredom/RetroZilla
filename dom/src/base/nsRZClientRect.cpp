@@ -18,6 +18,7 @@
 
 #include "nsRZClientRect.h"
 #include "nsDOMClassInfo.h"
+#include "nsContentUtils.h"
 
 NS_INTERFACE_MAP_BEGIN(nsRZClientRect)
   NS_INTERFACE_MAP_ENTRY(nsIDOMClientRect)
