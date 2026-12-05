@@ -46,6 +46,7 @@
 
 #include "nspr.h"
 #include "nsCRT.h"
+#include "nsHardwareCaps.h"
 #include "ImageLogging.h"
 
 #include "jerror.h"
@@ -379,9 +380,14 @@ NS_IMETHODIMP nsJPEGDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PR
     /* FIXME -- Should reset dct_method and dither mode
      * for final pass of progressive JPEG
      */
-    mInfo.dct_method =  JDCT_ISLOW;
+    if (RZ_UseFastJPEGDCT()) {
+      mInfo.dct_method = JDCT_IFAST;
+      mInfo.do_fancy_upsampling = FALSE;
+    } else {
+      mInfo.dct_method = JDCT_ISLOW;
+      mInfo.do_fancy_upsampling = TRUE;
+    }
     mInfo.dither_mode = JDITHER_FS;
-    mInfo.do_fancy_upsampling = TRUE;
     mInfo.enable_2pass_quant = FALSE;
     mInfo.do_block_smoothing = TRUE;
 

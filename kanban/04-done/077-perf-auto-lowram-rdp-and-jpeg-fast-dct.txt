@@ -2,8 +2,8 @@ ID: 077
 TITLE: Wire Auto-Low-RAM defaults, Auto-RDP scroll tuning, and pref-gated JPEG JDCT_IFAST
 PRIORITY: P0
 AREA: modules/libpr0n+xpfe/shistory+netwerk/cache+widget/win32+layout
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 076
 BASE: nightly
 BRANCH: feat/077-auto-lowram-rdp-fast-dct
