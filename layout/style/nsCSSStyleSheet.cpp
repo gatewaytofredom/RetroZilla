@@ -910,20 +910,24 @@ nsMediaList::Matches(nsPresContext* aPresContext)
       } else if (lower.Find(NS_LITERAL_STRING("(max-height:")) >= 0) {
         isMax = PR_TRUE; isHeight = PR_TRUE;
       } else {
-        /* Unknown expression: assume true (permissive) */
-        continue;
+        /* Unknown expression: never match (and never crash) */
+        return PR_FALSE;
       }
       PRInt32 colon = lower.FindChar(':');
-      if (colon < 0) continue;
+      if (colon < 0) return PR_FALSE;
       PRInt32 start = colon + 1;
       while (start < (PRInt32)lower.Length() &&
              (lower[start] == ' ' || lower[start] == '\t')) start++;
       PRInt32 end = start;
       while (end < (PRInt32)lower.Length() &&
              lower[end] >= '0' && lower[end] <= '9') end++;
-      if (end == start) continue;
+      if (end == start) return PR_FALSE; /* malformed value: never match */
       nsAutoString numStr(Substring(lower, start, end - start));
-      val = numStr.ToInteger(nsnull, nsnull);
+      /* RetroZilla (card 107): nsString::ToInteger writes through aErrorCode
+         unconditionally, so nsnull here segfaulted (frogfind.com). */
+      PRInt32 err = NS_OK;
+      val = numStr.ToInteger(&err, 10);
+      if (err != NS_OK) return PR_FALSE;
       PRInt32 actual = isWidth ? width : height;
       if (isMin && actual < val) return PR_FALSE;
       if (isMax && actual > val) return PR_FALSE;

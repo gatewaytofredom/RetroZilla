@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla malformed media query test (card 107)</title>
+	<style type="text/css">
+		/* valid expressions still work */
+		@media screen and (min-width: 1px) { #ok { background: rgb(0, 128, 0); } }
+		@media screen and (max-width: 0px) { #neg { background: rgb(255, 0, 0); } }
+		/* malformed: no value -> must not match, must not crash */
+		@media screen and (min-width:) { #mal1 { background: rgb(255, 0, 0); } }
+		/* malformed: non-numeric value -> must not match, must not crash */
+		@media screen and (min-width: abc) { #mal2 { background: rgb(255, 0, 0); } }
+		/* unknown feature -> must not match, must not crash */
+		@media (prefers-color-scheme: dark) { #unk { background: rgb(255, 0, 0); } }
+		@media (orientation: landscape) { #unk2 { background: rgb(255, 0, 0); } }
+	</style>
+</head>
+<body>
+	<div id="ok">ok</div>
+	<div id="neg">neg</div>
+	<div id="mal1">mal1</div>
+	<div id="mal2">mal2</div>
+	<div id="unk">unk</div>
+	<div id="unk2">unk2</div>
+	<div id="out"></div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('out');
+			var line = document.createElement('div');
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		function bg(id) {
+			return document.defaultView.getComputedStyle(document.getElementById(id), null).backgroundColor;
+		}
+		check('valid min-width applies', bg('ok') == 'rgb(0, 128, 0)');
+		check('valid max-width:0px does not apply', bg('neg') != 'rgb(255, 0, 0)');
+		check('malformed (min-width:) does not match', bg('mal1') != 'rgb(255, 0, 0)');
+		check('malformed (min-width: abc) does not match', bg('mal2') != 'rgb(255, 0, 0)');
+		check('unknown feature does not match', bg('unk') != 'rgb(255, 0, 0)');
+		check('unknown orientation does not match', bg('unk2') != 'rgb(255, 0, 0)');
+	</script>
+</body>
+</html>
