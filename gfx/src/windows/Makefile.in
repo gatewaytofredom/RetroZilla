@@ -132,7 +132,7 @@ install:: fontEncoding.properties fontNameMap.properties
 DEFINES	+= -DSTRICT 
 
 ifdef GNU_CC
-ifneq (,$(filter i386 i486 i586 i686,$(OS_TEST)))
+ifneq (,$(filter i386 i486 i586 i686,$(TARGET_CPU)))
 nsImageWin_mmx.$(OBJ_SUFFIX): CFLAGS += -mmmx
 endif
 endif
