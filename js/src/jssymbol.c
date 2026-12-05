@@ -92,7 +92,7 @@ symbol_for(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
     if (!OBJ_GET_PROPERTY(cx, obj, regId, &regv))
         return JS_FALSE;
     if (JSVAL_IS_VOID(regv) || JSVAL_IS_NULL(regv)) {
-        registry = js_NewObject(cx, NULL, NULL, NULL);
+        registry = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
         if (!registry)
             return JS_FALSE;
         regv = OBJECT_TO_JSVAL(registry);
@@ -178,7 +178,7 @@ iterator_next(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     if (!js_GetLengthProperty(cx, arr, &len))
         return JS_FALSE;
 
-    res = js_NewObject(cx, NULL, NULL, NULL);
+    res = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
     if (!res)
         return JS_FALSE;
     if (i >= len) {
@@ -212,7 +212,7 @@ iterable_iterator(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
 
     /* obj is the |this| value (the array or string wrapper) */
     thisv = OBJECT_TO_JSVAL(obj);
-    it = js_NewObject(cx, NULL, NULL, NULL);
+    it = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
     if (!it)
         return JS_FALSE;
     arrId = ATOM_TO_JSID(js_Atomize(cx, "$arr", 4, 0));
