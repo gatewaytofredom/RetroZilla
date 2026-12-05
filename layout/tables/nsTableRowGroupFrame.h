@@ -373,6 +373,17 @@ private:
   BCPixelSize mBottomContBorderWidth;
   BCPixelSize mLeftContBorderWidth;
 
+  // Row-cursor cache for O(visible rows) painting on long monotonic tables
+  nsIFrame*    mPaintRowCursor;
+  PRPackedBool mPaintRowCursorChecked;
+  PRPackedBool mCanUsePaintRowCursor;
+
+  void InvalidatePaintRowCursor() {
+    mPaintRowCursor = nsnull;
+    mPaintRowCursorChecked = PR_FALSE;
+    mCanUsePaintRowCursor = PR_FALSE;
+  }
+
 public:
   virtual nsIFrame* GetFirstFrame() { return mFrames.FirstChild(); };
   virtual nsIFrame* GetLastFrame() { return mFrames.LastChild(); };
@@ -384,6 +395,8 @@ public:
   void   SetHasStyleHeight(PRBool aValue);
   PRBool NeedSpecialReflow() const;
   void   SetNeedSpecialReflow(PRBool aValue);
+  PRBool CanUsePaintRowCursor() const { return mCanUsePaintRowCursor; }
+  nsTableRowFrame* GetPaintRowCursor() const { return (nsTableRowFrame*)mPaintRowCursor; }
 
 #ifdef DEBUG_TABLE_REFLOW_TIMING
 public:

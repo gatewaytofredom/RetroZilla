@@ -58,6 +58,9 @@
 #include "nsCellMap.h"//table cell navigation
 
 nsTableRowGroupFrame::nsTableRowGroupFrame()
+  : mPaintRowCursor(nsnull),
+    mPaintRowCursorChecked(PR_FALSE),
+    mCanUsePaintRowCursor(PR_FALSE)
 {
   SetRepeatable(PR_FALSE);
 #ifdef DEBUG_TABLE_REFLOW_TIMING
@@ -235,8 +238,70 @@ NS_METHOD nsTableRowGroupFrame::Paint(nsPresContext*      aPresContext,
     aFlags |= NS_PAINT_FLAG_TABLE_BG_PAINT;
   }
 
-  PaintChildren(aPresContext, aRenderingContext, aDirtyRect,
-                aWhichLayer, aFlags);
+  if (!mPaintRowCursorChecked) {
+    mPaintRowCursorChecked = PR_TRUE;
+    mCanUsePaintRowCursor = PR_FALSE;
+    mPaintRowCursor = nsnull;
+
+    nsTableFrame* tblFrame = nsnull;
+    nsTableFrame::GetTableFrame(this, tblFrame);
+    if (tblFrame) {
+      PRInt32 rowCount = 0;
+      PRBool monotonic = PR_TRUE;
+      nscoord prevYMost = 0;
+      nsIFrame* f;
+      for (f = mFrames.FirstChild(); f; f = f->GetNextSibling()) {
+        rowCount++;
+        if (f->GetType() != nsLayoutAtoms::tableRowFrame) {
+          monotonic = PR_FALSE;
+          break;
+        }
+        nsTableRowFrame* rf = (nsTableRowFrame*)f;
+        if (tblFrame->RowHasSpanningCells(rf->GetRowIndex())) {
+          monotonic = PR_FALSE;
+          break;
+        }
+        nsRect r = f->GetRect();
+        nsRect ov = f->GetOverflowRect();
+        if (ov.y < r.y || ov.YMost() > r.YMost() || (rowCount > 1 && r.y < prevYMost)) {
+          monotonic = PR_FALSE;
+          break;
+        }
+        prevYMost = r.YMost();
+      }
+      if (monotonic && rowCount >= 16) {
+        mCanUsePaintRowCursor = PR_TRUE;
+      }
+    }
+  }
+
+  if (mCanUsePaintRowCursor) {
+    nsIFrame* kid = mPaintRowCursor;
+    if (!kid || kid->GetRect().y > aDirtyRect.y) {
+      kid = mFrames.FirstChild();
+    }
+    nsIFrame* firstVisible = nsnull;
+    while (kid) {
+      nsRect kr = kid->GetRect();
+      if (kr.y >= aDirtyRect.YMost()) {
+        break;
+      }
+      if (kr.YMost() > aDirtyRect.y) {
+        if (!firstVisible) {
+          firstVisible = kid;
+        }
+        PaintChild(aPresContext, aRenderingContext, aDirtyRect, kid,
+                   aWhichLayer, aFlags);
+      }
+      kid = kid->GetNextSibling();
+    }
+    if (firstVisible) {
+      mPaintRowCursor = firstVisible;
+    }
+  } else {
+    PaintChildren(aPresContext, aRenderingContext, aDirtyRect,
+                  aWhichLayer, aFlags);
+  }
 
   // Paint outline
   nsRect rect(0, 0, mRect.width, mRect.height);
@@ -1000,6 +1065,9 @@ nsTableRowGroupFrame::SplitRowGroup(nsPresContext*          aPresContext,
 {
   NS_PRECONDITION(aPresContext->IsPaginated(), "SplitRowGroup currently supports only paged media");
 
+  // Clear row-paint cursor before reflowing children
+  InvalidatePaintRowCursor();
+
   nsresult rv = NS_OK;
   nsTableRowFrame* prevRowFrame = nsnull;
   aDesiredSize.height = 0;
@@ -1224,6 +1292,9 @@ nsTableRowGroupFrame::Reflow(nsPresContext*          aPresContext,
   nsTableFrame::DebugReflow(this, (nsHTMLReflowState&)aReflowState);
 #endif
 
+  // Clear row-paint cursor before reflowing children
+  InvalidatePaintRowCursor();
+
   nsresult rv = NS_OK;
   aStatus     = NS_FRAME_COMPLETE;
         
@@ -1354,6 +1425,7 @@ NS_IMETHODIMP
 nsTableRowGroupFrame::AppendFrames(nsIAtom*        aListName,
                                    nsIFrame*       aFrameList)
 {
+  InvalidatePaintRowCursor();
   // collect the new row frames in an array
   nsAutoVoidArray rows;
   for (nsIFrame* rowFrame = aFrameList; rowFrame;
@@ -1398,6 +1470,7 @@ nsTableRowGroupFrame::InsertFrames(nsIAtom*        aListName,
                                    nsIFrame*       aPrevFrame,
                                    nsIFrame*       aFrameList)
 {
+  InvalidatePaintRowCursor();
   nsTableFrame* tableFrame = nsnull;
   nsTableFrame::GetTableFrame(this, tableFrame);
   if (!tableFrame) {
@@ -1453,6 +1526,7 @@ NS_IMETHODIMP
 nsTableRowGroupFrame::RemoveFrame(nsIAtom*        aListName,
                                   nsIFrame*       aOldFrame)
 {
+  InvalidatePaintRowCursor();
   nsTableFrame* tableFrame = nsnull;
   nsTableFrame::GetTableFrame(this, tableFrame);
   if (tableFrame) {
@@ -1747,6 +1821,9 @@ nsTableRowGroupFrame::IR_StyleChanged(nsPresContext*        aPresContext,
                                       nsRowGroupReflowState& aReflowState,
                                       nsReflowStatus&        aStatus)
 {
+  // Clear row-paint cursor before reflowing children
+  InvalidatePaintRowCursor();
+
   nsresult rv = NS_OK;
   // we presume that all the easy optimizations were done in the nsHTMLStyleSheet before we were called here
   // XXX: we can optimize this when we know which style attribute changed
