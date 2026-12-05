@@ -540,11 +540,13 @@ CSSParserImpl::ParseSelectorStringImpl(const nsAString& aSelectorString,
     ReleaseScanner();
     return NS_ERROR_DOM_SYNTAX_ERR;
   }
+  fprintf(stderr, "RZDBG group1 ok=%d list=%p\n", list != nsnull, (void*)list);
 
   // Handle comma-separated selector groups; anything else (including
   // a second '{' or stray tokens) is a syntax error.
   nsCSSSelectorList* tail = list;
   while (GetToken(errorCode, PR_TRUE)) {
+    fprintf(stderr, "RZDBG trailing token type=%d sym=%d\n", (int)mToken.mType, (int)mToken.mSymbol);
     if (mToken.IsSymbol(',')) {
       nsCSSSelectorList* group = nsnull;
       if (!ParseSelectorGroup(errorCode, group) || !group) {
