@@ -589,6 +589,8 @@ public:
 
   // nsIDOMElement method implementation
   NS_IMETHOD GetTagName(nsAString& aTagName);
+  /* RetroZilla (card 103) */
+  NS_IMETHOD GetBoundingClientRect(nsIDOMClientRect** aResult);
   NS_IMETHOD GetAttribute(const nsAString& aName,
                           nsAString& aReturn);
   NS_IMETHOD SetAttribute(const nsAString& aName,

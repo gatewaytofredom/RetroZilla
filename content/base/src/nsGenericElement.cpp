@@ -59,6 +59,8 @@
 #include "nsNetUtil.h"
 #include "nsIFrame.h"
 #include "nsIPresShell.h"
+#include "nsIScrollableFrame.h"
+#include "nsRZClientRect.h"
 #include "nsPresContext.h"
 #include "nsStyleConsts.h"
 #include "nsIView.h"
@@ -2654,6 +2656,45 @@ nsGenericElement::GetRangeList() const
   }
 
   return entry->mRangeList;
+}
+
+/* RetroZilla (card 103): Element.getBoundingClientRect -- the element's
+   border box in viewport coordinates (root-frame offset minus root scroll). */
+NS_IMETHODIMP
+nsGenericElement::GetBoundingClientRect(nsIDOMClientRect** aResult)
+{
+  NS_ENSURE_ARG_POINTER(aResult);
+  *aResult = nsnull;
+
+  double x = 0, y = 0, w = 0, h = 0;
+  nsIDocument* doc = GetCurrentDoc();
+  if (doc) {
+    nsIPresShell* presShell = doc->GetShellAt(0);
+    if (presShell) {
+      nsIFrame* frame = nsnull;
+      presShell->GetPrimaryFrameFor(this, &frame);
+      if (frame) {
+        nsIFrame* root = presShell->GetRootFrame();
+        nsPoint off = root ? frame->GetOffsetTo(root) : frame->GetPosition();
+        nsSize size = frame->GetSize();
+        x = off.x;
+        y = off.y;
+        w = size.width;
+        h = size.height;
+        if (root) {
+          nsIScrollableFrame* scroll = nsnull;
+          if (NS_SUCCEEDED(root->QueryInterface(NS_GET_IID(nsIScrollableFrame),
+                                                (void**)&scroll)) && scroll) {
+            nsPoint scrollPos = scroll->GetScrollPosition();
+            x -= scrollPos.x;
+            y -= scrollPos.y;
+            NS_RELEASE(scroll);
+          }
+        }
+      }
+    }
+  }
+  return NS_NewRZClientRect(aResult, x, y, w, h);
 }
 
 void
