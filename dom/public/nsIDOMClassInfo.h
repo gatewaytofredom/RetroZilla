@@ -78,6 +78,7 @@ enum nsDOMClassInfoID {
 
   // RetroZilla (card 103)
   eDOMClassInfo_RZClientRect_id,
+  eDOMClassInfo_RZTokenList_id,
 
   // Event classes
   eDOMClassInfo_Event_id,
