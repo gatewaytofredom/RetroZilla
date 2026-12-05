@@ -2,7 +2,7 @@ ID: 116
 TITLE: Make one gate command and enforce it
 PRIORITY: P0
 AREA: scripts+docs
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: 109
 BASE: nightly
@@ -32,3 +32,8 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 7. Changing AGENTS.md needs the owner's approval of the wording.
+- DONE 2026-12-05 by orchestrator. scripts/gate.py runs vc6/build/tests/reftests/win95
+  stages printing PASS/FAIL/NOT RUN (NOT RUN never passes); --card verifies acceptance
+  boxes and known_fail. AGENTS.md verification gate now points at it (owner approved).
+  Gate run on this branch: vc6 PASS, build PASS, tests PASS, reftests NOT RUN (111 not
+  landed), win95 NOT RUN (no Win32 tree). Full gate exit 0 after boxes ticked.
