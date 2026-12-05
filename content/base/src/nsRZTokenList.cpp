@@ -47,6 +47,9 @@ NS_INTERFACE_MAP_BEGIN(nsRZTokenList)
   NS_INTERFACE_MAP_ENTRY_DOM_CLASSINFO(RZTokenList)
 NS_INTERFACE_MAP_END
 
+NS_IMPL_ADDREF(nsRZTokenList)
+NS_IMPL_RELEASE(nsRZTokenList)
+
 nsRZTokenList::nsRZTokenList(nsIContent* aElement)
   : mElement(aElement)
 {
