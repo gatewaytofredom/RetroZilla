@@ -10,7 +10,7 @@ mk_add_options AUTOCONF=autoconf2.13
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-linux-release
 
 # Compiler flags for modern GCC (GCC 13+)
-export CXXFLAGS="-std=gnu++98 -fno-delete-null-pointer-checks -fno-strict-aliasing"
+export CXXFLAGS="-std=gnu++98 -fno-delete-null-pointer-checks -fno-strict-aliasing -fno-lifetime-dse"
 
 # Configure Options
 ac_add_options --enable-application=suite

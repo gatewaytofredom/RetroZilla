@@ -59,16 +59,25 @@ extern const PRUnichar kIsoLatin1ToUCS2[256];
 
 // This macro can be used in a class declaration for classes that want
 // to ensure that their instance memory is zeroed.
-#define NS_DECL_AND_IMPL_ZEROING_OPERATOR_NEW   \
-  void* operator new(size_t sz) CPP_THROW_NEW { \
-    void* rv = ::operator new(sz);              \
-    if (rv) {                                   \
-      memset(rv, 0, sz);                        \
-    }                                           \
-    return rv;                                  \
-  }                                             \
-  void operator delete(void* ptr) {             \
-    ::operator delete(ptr);                     \
+// On GCC 6+, -flifetime-dse can optimize away memset() in an inlined
+// operator new before the constructor runs; prevent inlining on GCC as
+// defense-in-depth alongside -fno-lifetime-dse.
+#if defined(__GNUC__)
+#define NS_ZEROING_NEW_NOINLINE __attribute__((noinline))
+#else
+#define NS_ZEROING_NEW_NOINLINE
+#endif
+
+#define NS_DECL_AND_IMPL_ZEROING_OPERATOR_NEW                          \
+  NS_ZEROING_NEW_NOINLINE void* operator new(size_t sz) CPP_THROW_NEW { \
+    void* rv = ::operator new(sz);                                     \
+    if (rv) {                                                          \
+      memset(rv, 0, sz);                                               \
+    }                                                                  \
+    return rv;                                                         \
+  }                                                                    \
+  void operator delete(void* ptr) {                                    \
+    ::operator delete(ptr);                                            \
   }
 
 // This macro works with the next macro to declare a non-inlined

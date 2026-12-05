@@ -3374,6 +3374,26 @@ if test "$GNU_CC"; then
 fi
 AC_SUBST(HAVE_GCC3_ABI)
 
+dnl GCC 6+ enables -flifetime-dse=2 by default, which elides memset() inside
+dnl zeroing operator new (NS_DECL_AND_IMPL_ZEROING_OPERATOR_NEW) before
+dnl constructors run. Disable it when supported by the C++ compiler.
+if test "$GNU_CXX"; then
+  AC_CACHE_CHECK(whether C++ compiler supports -fno-lifetime-dse,
+      ac_cv_cxx_fno_lifetime_dse,
+      [_SAVE_CXXFLAGS="$CXXFLAGS"
+       CXXFLAGS="$CXXFLAGS -fno-lifetime-dse"
+       AC_TRY_COMPILE([], [return 0;],
+                      ac_cv_cxx_fno_lifetime_dse="yes",
+                      ac_cv_cxx_fno_lifetime_dse="no")
+       CXXFLAGS="$_SAVE_CXXFLAGS"])
+  if test "$ac_cv_cxx_fno_lifetime_dse" = "yes"; then
+      case " $CXXFLAGS " in
+          *" -fno-lifetime-dse "*) ;;
+          *) CXXFLAGS="$CXXFLAGS -fno-lifetime-dse" ;;
+      esac
+  fi
+fi
+
 
 AC_CACHE_CHECK(for C++ \"explicit\" keyword,
                ac_cv_cpp_explicit,
