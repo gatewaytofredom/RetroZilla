@@ -1,0 +1,33 @@
+ID: 092
+TITLE: Enforce HTML test assertions in the test runner
+PRIORITY: P0
+AREA: scripts+rzTests
+STATUS: done
+CLAIMED_BY: claude-code-orchestrator
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/092-html-results
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+run_modern_tests.py passes any rzTests HTML page that stays alive; PASS:/FAIL: lines written into the page are never read. Collect and enforce them.
+
+OWNS:
+- scripts/run_modern_tests.py
+- rzTests/expected-results.json (new)
+- rzTests/README.txt
+
+ACCEPTANCE CRITERIA:
+- [x] Any FAIL line or failed-summary on a page fails that page
+- [x] A page with assertions that reports none, or fewer than its recorded baseline, fails
+- [x] Pages with no assertions are reported as SMOKE, not PASS
+- [x] Tests run against an isolated temporary HOME
+- [x] Real per-page score recorded in NOTES
+
+NOTES:
+- Wave 6: verification and Win95 hardening.
+- First real score (2026-12-05, after 096 and 097): 21 PASS, 21 XFAIL (cards 098-105), 13 SMOKE, 1 SKIP, 0 FAIL.
+- Before 096 the browser never opened a window, so earlier HTML "passes" did not load their pages.
+- The 096 gate used a screenshot and the JS tests, because this card was not yet merged.
+- smoke_only pages are only checked for crashes.

@@ -3,11 +3,17 @@
 
 Runs, in one command:
   * rzTests/*.js          -> xpcshell (must pass; uncaught JS error = FAIL)
-  * rzTests/*.htm         -> headless xvfb-run smoke (browser must stay alive)
+  * rzTests/*.htm         -> headless xvfb-run, served over loopback HTTP; the
+                            PASS/FAIL/FATAL lines each page writes into #out or
+                            #results are collected and enforced against
+                            rzTests/expected-results.json. Pages listed there as
+                            smoke_only have no assertions and report as SMOKE.
   * ../pjs/tests/*.rs     -> extract eng.eval("...") snippets -> xpcshell smoke
                             (JS exception = SKIP, hard crash = FAIL)
   * ../pbrowser/tests/reftests/**/input/*.html and conformance/input/*.html
                           -> headless xvfb-run smoke (crash = FAIL, clean = PASS-SMOKE)
+
+Browsers run with a throwaway HOME so the developer's profile is never used.
 
 xvfb/GTK bus errors are intermittent on this stack, so each browser smoke test is
 retried; a timeout kill (exit 124) means the browser stayed alive = pass.
@@ -25,6 +31,8 @@ Python 3 standard library only. All scratch files live in a system temp dir.
 from __future__ import annotations
 
 import argparse
+import http.server
+import json
 import os
 import re
 import shutil
@@ -32,6 +40,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import urllib.parse
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(REPO, "obj-linux-release", "dist", "bin")
@@ -41,6 +52,53 @@ RETROZILLA = os.path.join(BIN, "retrozilla")
 RZTETS = os.path.join(REPO, "rzTests")
 PBROWSER = os.path.normpath(os.path.join(REPO, "..", "pbrowser"))
 PJS = os.path.normpath(os.path.join(REPO, "..", "pjs"))
+EXPECTED_JSON = os.path.join(RZTETS, "expected-results.json")
+REPORT_PATH = "/__rz_report"
+
+# Injected at the top of <head> (so that errors in the page's own scripts are
+# seen). Must stay ES3 so that a regression in newer syntax cannot take the
+# reporter down with it. Text nodes are joined with newlines because some pages
+# append one <div> per assertion.
+COLLECTOR = """<script type="text/javascript">
+(function() {
+  var errors = [];
+  window.onerror = function(msg, url, line) {
+    errors.push("UNCAUGHT: " + msg + " (line " + line + ")");
+    return false;
+  };
+  function gather(node, acc) {
+    var c;
+    if (node.nodeType == 3) { acc.push(node.nodeValue); return; }
+    for (c = node.firstChild; c; c = c.nextSibling) gather(c, acc);
+  }
+  function send() {
+    var ids = ["out", "results"], acc = [], i, el, x;
+    for (i = 0; i < ids.length; i++) {
+      el = document.getElementById(ids[i]);
+      if (el) gather(el, acc);
+    }
+    x = new XMLHttpRequest();
+    x.open("POST", "%s?page=" + encodeURIComponent("@PAGE@"), true);
+    x.send(acc.concat(errors).join("\\n"));
+  }
+  window.setInterval(send, 500);
+})();
+</script>
+""" % REPORT_PATH
+
+
+def inject(body, name):
+    """Insert the collector after <head>, else after the doctype, else first.
+    Never ahead of the doctype: that would switch the page to quirks mode."""
+    script = COLLECTOR.replace("@PAGE@", name).encode("utf-8")
+    m = (re.search(rb"<head[^>]*>", body, re.I) or
+         re.search(rb"<!DOCTYPE[^>]*>", body, re.I))
+    at = m.end() if m else 0
+    return body[:at] + script + body[at:]
+
+RESULT_LINE = re.compile(r"^\s*(PASS|FAIL)\b", re.M)
+FAILED_SUMMARY = re.compile(r"\b[1-9]\d* CHECKS? FAILED\b")
+UNCAUGHT_LINE = re.compile(r"^UNCAUGHT: .*$", re.M)
 
 SMOKE_SECONDS = 8          # browser must survive this long
 XPC_TIMEOUT = 60
@@ -76,11 +134,11 @@ def log(msg):
     print(msg, flush=True)
 
 
-def run_cmd(cmd, timeout, cwd=None):
+def run_cmd(cmd, timeout, cwd=None, env=None):
     """Run a command; return (returncode, stdout+stderr). Negative rc = signal."""
     try:
         p = subprocess.run(
-            cmd, cwd=cwd, timeout=timeout,
+            cmd, cwd=cwd, timeout=timeout, env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
         return p.returncode, p.stdout.decode("utf-8", "replace")
@@ -109,37 +167,162 @@ def run_xpcshell_js(path, name, suite):
 
 # ------------------------------------------------------------ browser smoke
 
-def smoke_page(url, name, suite, expect_alive=True):
-    """Load a page headless; PASS if the browser stays alive (or is timeout-killed).
-    Retries intermittent xvfb bus errors. A hard crash on every attempt = FAIL."""
+def launch_browser(url, home):
+    """Run the browser on url for SMOKE_SECONDS. Returns (alive, detail)."""
+    cmd = ["timeout", "-k", "2", str(SMOKE_SECONDS),
+           "xvfb-run", "-a", RETROZILLA, url]
+    env = dict(os.environ, HOME=home)
+    rc, out = run_cmd(cmd, SMOKE_SECONDS + 30, env=env)
+    if rc == 0 or rc == 124:
+        # clean exit or timeout kill => browser stayed alive
+        return True, "alive (rc=%s)" % rc
+    lines = out.strip().splitlines()
+    return False, "rc=%s tail=%s" % (rc, lines[-1] if lines else "")
+
+
+def smoke_page(url, name, suite, home):
+    """Load a page headless; SMOKE if the browser stays alive (or is
+    timeout-killed). Retries intermittent xvfb bus errors. A hard crash on every
+    attempt = FAIL."""
     if url in EXPECTED_SKIP_SMOKE:
         return Result(name, suite, "SKIP", "expected-skip list")
-    last_detail = ""
+    detail = ""
     for attempt in range(1, RETRIES + 1):
-        cmd = ["timeout", "-k", "2", str(SMOKE_SECONDS),
-               "xvfb-run", "-a", RETROZILLA, url]
-        rc, out = run_cmd(cmd, SMOKE_SECONDS + 30)
-        if rc == 0 or rc == 124:
-            # clean exit or timeout kill => browser stayed alive
-            return Result(name, suite, "PASS", "alive (rc=%s)" % rc)
-        last_detail = "rc=%s tail=%s" % (rc, out.strip().splitlines()[-1] if out.strip() else "")
-        log("  retry %d/%d for %s (%s)" % (attempt, RETRIES, name, last_detail))
-        import time
+        alive, detail = launch_browser(url, home)
+        if alive:
+            return Result(name, suite, "SMOKE", "no crash; nothing asserted")
+        log("  retry %d/%d for %s (%s)" % (attempt, RETRIES, name, detail))
         time.sleep(1)
-    return Result(name, suite, "FAIL", last_detail)
+    return Result(name, suite, "FAIL", detail)
+
+
+# -------------------------------------------------------- asserting pages
+
+class ReportServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), ReportHandler)
+        self.reports = {}
+
+
+class ReportHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=RZTETS, **kwargs)
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):
+        name = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)[1:]
+        path = os.path.join(RZTETS, name)
+        if "/" in name or not name.endswith((".htm", ".html")) or not os.path.isfile(path):
+            return super().do_GET()
+        with open(path, "rb") as fh:
+            body = inject(fh.read(), name)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        parts = urllib.parse.urlsplit(self.path)
+        if parts.path != REPORT_PATH:
+            self.send_error(404)
+            return
+        page = urllib.parse.parse_qs(parts.query).get("page", [""])[0]
+        length = int(self.headers.get("Content-Length") or 0)
+        self.server.reports[page] = self.rfile.read(length).decode("utf-8", "replace")
+        self.send_response(204)
+        self.end_headers()
+
+
+NO_ENTRY = "%d pass and no problems, but page has no min_pass entry"
+
+
+def judge(text, minimum):
+    """Judge a page's collected report. Returns (status, detail)."""
+    if text is None:
+        return "FAIL", "page never reported (collector did not run)"
+    passed = RESULT_LINE.findall(text).count("PASS")
+    problems = [l.strip() for l in text.splitlines()
+                if re.match(r"\s*(FAIL|FATAL)\b", l)]
+    problems += UNCAUGHT_LINE.findall(text)
+    summary = FAILED_SUMMARY.search(text)
+    if summary and not problems:
+        problems = [summary.group(0)]
+    if problems:
+        return "FAIL", "%d pass, %d problem(s): %s" % (
+            passed, len(problems), " | ".join(problems[:4]))
+    if minimum is None:
+        if passed:
+            return "FAIL", NO_ENTRY % passed
+        return "FAIL", "no assertions reported"
+    if passed < minimum:
+        return "FAIL", "only %d of %d expected assertions reported" % (passed, minimum)
+    return "PASS", "%d assertions" % passed
+
+
+def apply_known(result, known):
+    """Turn an expected failure into XFAIL. A listed page that comes up clean
+    stays FAIL, so that the list has to be updated when a bug is fixed."""
+    card = known.get(result.name)
+    if card is None:
+        return result
+    if result.status == "FAIL" and "no min_pass entry" not in result.detail:
+        result.status = "XFAIL"
+        result.detail = "card %s: %s" % (card, result.detail)
+    else:
+        result.status = "FAIL"
+        result.detail = ("listed in known_fail (card %s) but now clean: remove it "
+                         "and record min_pass. %s" % (card, result.detail))
+    return result
+
+
+def assert_page(server, name, minimum, home):
+    url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
+    detail = ""
+    for attempt in range(1, RETRIES + 1):
+        server.reports.pop(name, None)
+        alive, detail = launch_browser(url, home)
+        if alive:
+            status, detail = judge(server.reports.get(name), minimum)
+            return Result(name, "rzTests-html", status, detail)
+        log("  retry %d/%d for %s (%s)" % (attempt, RETRIES, name, detail))
+        time.sleep(1)
+    return Result(name, "rzTests-html", "FAIL", detail)
 
 
 # ------------------------------------------------------------------- suites
 
-def suite_rztests(results, tmp):
+def suite_rztests(results, tmp, only=None):
     if not os.path.isdir(RZTETS):
         return
-    for f in sorted(os.listdir(RZTETS)):
-        if f.endswith(".js"):
-            results.append(run_xpcshell_js(os.path.join(RZTETS, f), f, "rzTests-js"))
-        elif f.endswith(".htm") or f.endswith(".html"):
-            url = "file://" + os.path.join(RZTETS, f)
-            results.append(smoke_page(url, f, "rzTests-html"))
+    with open(EXPECTED_JSON) as fh:
+        expected = json.load(fh)
+    server = ReportServer()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for f in sorted(os.listdir(RZTETS)):
+            if only and only not in f:
+                continue
+            if f.endswith(".js"):
+                results.append(run_xpcshell_js(os.path.join(RZTETS, f), f, "rzTests-js"))
+            elif f.endswith((".htm", ".html")):
+                if f in expected["smoke_only"]:
+                    url = "file://" + os.path.join(RZTETS, f)
+                    r = smoke_page(url, f, "rzTests-html", tmp)
+                else:
+                    r = apply_known(
+                        assert_page(server, f, expected["min_pass"].get(f), tmp),
+                        expected.get("known_fail", {}))
+                log("%-6s %s  %s" % (r.status, r.name, r.detail))
+                results.append(r)
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def suite_pjs(results, tmp):
@@ -214,7 +397,7 @@ def suite_pbrowser(results, tmp, max_pages=0):
     for i, page in enumerate(pages, 1):
         rel = os.path.relpath(page, PBROWSER)
         url = "file://" + page
-        r = smoke_page(url, rel, "pbrowser")
+        r = smoke_page(url, rel, "pbrowser", tmp)
         results.append(r)
         if i % 25 == 0:
             log("  pbrowser smoke %d/%d" % (i, len(pages)))
@@ -227,6 +410,7 @@ def main():
     ap.add_argument("--full", action="store_true", help="run all suites (rzTests + pjs + pbrowser)")
     ap.add_argument("--suite", action="append", default=[], help="suite to run: rz | pjs | pbrowser (repeatable)")
     ap.add_argument("--max-pbrowser", type=int, default=0, help="cap pbrowser pages (0 = all)")
+    ap.add_argument("--only", help="run only rzTests whose file name contains this")
     ap.add_argument("--list", action="store_true", help="list discovered tests and exit")
     args = ap.parse_args()
 
@@ -239,7 +423,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rztests_") as tmp:
         if "rz" in suites:
             log("== suite: rzTests ==")
-            suite_rztests(results, tmp)
+            suite_rztests(results, tmp, args.only)
         if "pjs" in suites:
             log("== suite: pjs (xpcshell snippets) ==")
             suite_pjs(results, tmp)
@@ -253,7 +437,7 @@ def main():
         return 0
 
     # ------------------------------------------------------------- summary
-    counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
+    counts = {"PASS": 0, "FAIL": 0, "XFAIL": 0, "SMOKE": 0, "SKIP": 0}
     for r in results:
         counts[r.status] = counts.get(r.status, 0) + 1
     print("\n================ SUMMARY ================")
@@ -263,11 +447,15 @@ def main():
             line += "  (%s)" % r.detail
         print(line)
     print("-----------------------------------------")
-    print("PASS: %d  FAIL: %d  SKIP: %d  TOTAL: %d" % (
-        counts.get("PASS", 0), counts.get("FAIL", 0), counts.get("SKIP", 0), len(results)))
+    print("PASS: %d  FAIL: %d  XFAIL: %d  SMOKE: %d  SKIP: %d  TOTAL: %d" % (
+        counts["PASS"], counts["FAIL"], counts["XFAIL"], counts["SMOKE"],
+        counts["SKIP"], len(results)))
     if counts.get("FAIL", 0):
         print("RESULT: REGRESSION (%d unexpected failures)" % counts["FAIL"])
         return 1
+    if counts["XFAIL"]:
+        print("RESULT: NO NEW FAILURES (%d known failures remain)" % counts["XFAIL"])
+        return 0
     print("RESULT: BASELINE OK")
     return 0
 

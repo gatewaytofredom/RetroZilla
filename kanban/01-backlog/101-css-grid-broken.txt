@@ -1,0 +1,26 @@
+ID: 101
+TITLE: Fix CSS Grid: display:grid computes to -moz-grid
+PRIORITY: P1
+AREA: layout
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 092
+BASE: nightly
+BRANCH: feat/101-css-grid-broken
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Cards 030-032: display: grid is kept as -moz-grid (the XUL grid) and layout assertions fail.
+
+OWNS:
+- to be fixed after investigation
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [ ] rz-grid-basic-test.htm passes and moves from known_fail to min_pass
+- [ ] rz-grid-fr-gap-test.htm passes and moves from known_fail to min_pass
+- [ ] rz-grid-parse-test.htm passes and moves from known_fail to min_pass
+
+NOTES:
+- Found by card 092 when HTML assertions were first enforced.
