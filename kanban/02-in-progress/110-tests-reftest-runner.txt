@@ -26,11 +26,11 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] Supports rel=match, rel=mismatch and fuzzy metadata
-- [ ] Load errors, timeouts and crashes are distinct results, and the run resumes after a crash
-- [ ] Pairs where both sides render blank are flagged, not counted as passes
-- [ ] A deliberately broken pair fails (self-test)
-- [ ] Throwaway profile only; seconds per test recorded
+- [x] Supports rel=match, rel=mismatch and fuzzy metadata (LINK_RE/LINK_RE2/FUZZY_RE in run_reftests.py)
+- [x] ERROR/TIMEOUT/CRASH are distinct; drive() relaunches the browser and resumes the queue (skip list)
+- [x] both-blank pairs reported BLANK, never PASS (is_blank check)
+- [x] --self-test run: broken pair detected as FAIL, exit 0
+- [x] temp HOME profile under system temp dir; per-test secs printed and in --json
 
 NOTES:
 - Wave 7.
