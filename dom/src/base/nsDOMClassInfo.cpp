@@ -5501,8 +5501,7 @@ nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
   if (RZStringEqualsAscii(str, "fetch") ||
       RZStringEqualsAscii(str, "Headers") ||
       RZStringEqualsAscii(str, "Request") ||
-      RZStringEqualsAscii(str, "Response") ||
-      RZStringEqualsAscii(str, "Promise")) {
+      RZStringEqualsAscii(str, "Response")) {
     if (RZInstallFetchShims(cx, obj)) {
       *did_resolve = PR_TRUE;
     }

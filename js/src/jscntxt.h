@@ -59,6 +59,8 @@
 
 JS_BEGIN_EXTERN_C
 
+struct JSMicrotask;
+
 /*
  * js_GetSrcNote cache to avoid O(n^2) growth in finding a source note for a
  * given pc in a script.
@@ -196,6 +198,11 @@ struct JSRuntime {
     JSPackedBool        gcPoke;
     JSPackedBool        gcRunning;
     uint16              gcPadding;
+
+    /* RetroZilla (card 089): FIFO microtask queue for Promise / queueMicrotask */
+    struct JSMicrotask  *microtaskHead;
+    struct JSMicrotask  *microtaskTail;
+    JSBool              drainingMicrotasks;
 #ifdef JS_GC_ZEAL
     jsrefcount          gcZeal;
 #endif

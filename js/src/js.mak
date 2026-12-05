@@ -3475,6 +3475,7 @@ NODEP_CPP_JSSCO=\
 SOURCE=.\jsscript.c
 SOURCE=.\jssymbol.c
 SOURCE=.\jsmap.c
+SOURCE=.\jspromise.c
 
 !IF  "$(CFG)" == "js - Win32 Release"
 

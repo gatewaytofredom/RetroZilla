@@ -53,6 +53,7 @@
 #include "nsIComponentManager.h"
 #include "nsIComponentRegistrar.h"
 #include "jsapi.h"
+#include "jspromise.h"
 #include "jsprf.h"
 #include "nscore.h"
 #include "nsMemory.h"
@@ -232,6 +233,8 @@ Load(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
             ok = !compileOnly
                  ? JS_ExecuteScript(cx, obj, script, &result)
                  : JS_TRUE;
+            if (ok && !compileOnly)
+                JS_DrainMicrotasks(cx);
             JS_DestroyScript(cx, script);
         }
         if (!ok)
@@ -584,8 +587,10 @@ ProcessFile(JSContext *cx, JSObject *obj, const char *filename, FILE *file)
                                                    gJSPrincipals);
 
         if (script) {
-            if (!compileOnly)
+            if (!compileOnly) {
                 (void)JS_ExecuteScript(cx, obj, script, &result);
+                JS_DrainMicrotasks(cx);
+            }
             JS_DestroyScript(cx, script);
         }
         DoEndRequest(cx);
@@ -625,6 +630,8 @@ ProcessFile(JSContext *cx, JSObject *obj, const char *filename, FILE *file)
 
             if (!compileOnly) {
                 ok = JS_ExecuteScript(cx, obj, script, &result);
+                if (ok)
+                    JS_DrainMicrotasks(cx);
                 if (ok && result != JSVAL_VOID) {
                     /* Suppress error reports from JS_ValueToString(). */
                     older = JS_SetErrorReporter(cx, NULL);
