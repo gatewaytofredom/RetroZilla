@@ -1,0 +1,48 @@
+#
+# RETROZILLA SUITE (SEAMONKEY) WIN32 PENTIUM-II (P6) CROSS-COMPILE MOZCONFIG
+#
+# Targets Mobile Pentium II ("Dixon" / P6 microarchitecture, CMOV + MMX, NO SSE/SSE2)
+# running Windows 95/98/ME/NT4/2000/XP with 128MB-256MB RAM.
+#
+# Global flags intentionally omit -mmmx so binaries remain safe on non-MMX CPUs;
+# isolated MMX kernels (nsImageWin_mmx.c, jidct_mmx_gcc.c, libpng MMX) compile
+# with per-file -mmmx and are gated at runtime via CPUID + gfx.mmx.enabled.
+#
+
+mk_add_options MOZ_MAKE_FLAGS="-j12"
+mk_add_options AUTOCONF=autoconf2.13
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-win32-pentium2
+
+export CROSS_COMPILE=1
+export ac_exeext=.exe
+export CC="i686-w64-mingw32-gcc"
+export CXX="i686-w64-mingw32-g++"
+export AS="i686-w64-mingw32-as"
+export LD="i686-w64-mingw32-ld"
+export AR="i686-w64-mingw32-ar"
+export RANLIB="i686-w64-mingw32-ranlib"
+export STRIP="i686-w64-mingw32-strip"
+export WINDRES="i686-w64-mingw32-windres"
+export RC="i686-w64-mingw32-windres"
+
+export HOST_CC="gcc"
+export HOST_CXX="g++"
+export HOST_CFLAGS="-O2"
+export HOST_CXXFLAGS="-O2 -std=gnu++98"
+
+export CFLAGS="-march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -O2 -fomit-frame-pointer -fno-math-errno"
+export CXXFLAGS="-march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -std=gnu++98 -fpermissive -fno-delete-null-pointer-checks -fno-strict-aliasing -O2 -fomit-frame-pointer -fno-math-errno"
+
+ac_add_options --target=i686-pc-mingw32
+ac_add_options --enable-application=suite
+ac_add_options --enable-optimize
+ac_add_options --enable-strip
+ac_add_options --disable-debug
+ac_add_options --disable-tests
+ac_add_options --disable-accessibility
+ac_add_options --without-system-jpg
+ac_add_options --without-system-zlib
+ac_add_options --enable-extensions=default,tasks
+ac_add_options --enable-crypto
+ac_add_options --enable-svg
+ac_add_options --enable-canvas
