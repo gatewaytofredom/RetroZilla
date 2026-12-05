@@ -1,0 +1,42 @@
+{
+  "comment": "RetroZilla reftest suites (kanban card 111). Roots are paths relative to the repo; corpora are the pinned imports under ../pbrowser/tests/external (see its MANIFEST.md for pinned commits and licenses). A suite whose root is missing reports NOT RUN, never success.",
+  "pins": {
+    "wpt": "f779e426f86117581394b3e45e7fcbbbf9e6d795",
+    "ladybird": "6ebf3daec8a1b029d4ba90552cfb35258e56fe0f",
+    "mozilla": "f8af3e04c05011435304e0a491f47b854e3e2750"
+  },
+  "order": ["css-flexbox-subset", "css-flexbox", "wpt-css2", "ladybird", "mozilla", "sites", "wikipedia", "js"],
+  "suites": {
+    "css-flexbox-subset": {
+      "roots": ["../pbrowser/tests/external/wpt-css-modern/css/css-flexbox"],
+      "limit": 50,
+      "pin": "wpt",
+      "note": "fast subset for the per-card gate (first 50 discovered flexbox tests)"
+    },
+    "css-flexbox": {
+      "roots": ["../pbrowser/tests/external/wpt-css-modern/css/css-flexbox"],
+      "pin": "wpt"
+    },
+    "wpt-css2": {
+      "roots": ["../pbrowser/tests/external/wpt-css2"],
+      "pin": "wpt"
+    },
+    "ladybird": {
+      "roots": ["../pbrowser/tests/external/ladybird"],
+      "pin": "ladybird"
+    },
+    "mozilla": {
+      "roots": ["../pbrowser/tests/external/mozilla"],
+      "pin": "mozilla"
+    },
+    "sites": {
+      "roots": ["../pbrowser/tests/reftests/sites"]
+    },
+    "wikipedia": {
+      "roots": ["../pbrowser/tests/reftests/wikipedia"]
+    },
+    "js": {
+      "roots": ["../pbrowser/tests/reftests/js"]
+    }
+  }
+}
