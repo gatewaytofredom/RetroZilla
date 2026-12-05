@@ -167,6 +167,17 @@ NS_IMETHODIMP
 nsDOMCSSDeclaration::GetPropertyValue(const nsAString& aPropertyName, 
                                       nsAString& aReturn)
 {
+  if (aPropertyName.Length() > 2 &&
+      StringBeginsWith(aPropertyName, NS_LITERAL_STRING("--"))) {
+    nsCSSDeclaration* decl;
+    nsresult result = GetCSSDeclaration(&decl, PR_FALSE);
+    aReturn.Truncate();
+    if (decl) {
+      decl->GetCustomProperty(aPropertyName, aReturn);
+    }
+    return result;
+  }
+
   const nsCSSProperty propID = nsCSSProps::LookupProperty(aPropertyName);
   if (propID == eCSSProperty_UNKNOWN) {
     aReturn.Truncate();
@@ -196,6 +207,24 @@ nsDOMCSSDeclaration::SetProperty(const nsAString& aPropertyName,
                                  const nsAString& aValue, 
                                  const nsAString& aPriority)
 {
+  if (aPropertyName.Length() > 2 &&
+      StringBeginsWith(aPropertyName, NS_LITERAL_STRING("--"))) {
+    nsCSSDeclaration* decl;
+    nsresult result = GetCSSDeclaration(&decl, PR_TRUE);
+    if (!decl) {
+      return result;
+    }
+    if (aValue.IsEmpty()) {
+      if (decl->RemoveCustomProperty(aPropertyName)) {
+        result = DeclarationChanged();
+      }
+      return result;
+    }
+    PRBool isImportant = aPriority.LowerCaseEqualsLiteral("important");
+    decl->SetCustomProperty(aPropertyName, aValue, isImportant);
+    return DeclarationChanged();
+  }
+
   // In the common (and fast) cases we can use the property id
   nsCSSProperty propID = nsCSSProps::LookupProperty(aPropertyName);
   if (propID == eCSSProperty_UNKNOWN) {
@@ -225,6 +254,20 @@ NS_IMETHODIMP
 nsDOMCSSDeclaration::RemoveProperty(const nsAString& aPropertyName,
                                     nsAString& aReturn)
 {
+  if (aPropertyName.Length() > 2 &&
+      StringBeginsWith(aPropertyName, NS_LITERAL_STRING("--"))) {
+    nsCSSDeclaration* decl;
+    nsresult result = GetCSSDeclaration(&decl, PR_FALSE);
+    aReturn.Truncate();
+    if (decl) {
+      decl->GetCustomProperty(aPropertyName, aReturn);
+      if (decl->RemoveCustomProperty(aPropertyName)) {
+        result = DeclarationChanged();
+      }
+    }
+    return result;
+  }
+
   const nsCSSProperty propID = nsCSSProps::LookupProperty(aPropertyName);
   if (propID == eCSSProperty_UNKNOWN) {
     aReturn.Truncate();

@@ -59,6 +59,8 @@
 #include "nsRuleData.h"
 #include "nsILanguageAtomService.h"
 #include "nsIStyleRule.h"
+#include "nsICSSStyleRule.h"
+#include "nsCSSDeclaration.h"
 
 /*
  * For storage of an |nsRuleNode|'s children in a linked list.
@@ -1426,8 +1428,16 @@ nsRuleNode::WalkRuleTree(const nsStyleStructID aSID,
 
     // Ask the rule to fill in the properties that it specifies.
     nsIStyleRule *rule = ruleNode->mRule;
-    if (rule)
+    if (rule) {
       rule->MapRuleInfoInto(aRuleData);
+      nsCOMPtr<nsICSSStyleRule> cssRule(do_QueryInterface(rule));
+      if (cssRule) {
+        nsCSSDeclaration* decl = cssRule->GetDeclaration();
+        if (decl && decl->HasPendingVars()) {
+          decl->MapPendingVarsInto(aRuleData, aContext, mPresContext, PR_FALSE);
+        }
+      }
+    }
 
     // Now we check to see how many properties have been specified by
     // the rules we've examined so far.
@@ -2131,8 +2141,16 @@ nsRuleNode::SetGenericFont(nsPresContext* aPresContext,
         break;
 
       nsIStyleRule *rule = ruleNode->GetRule();
-      if (rule)
+      if (rule) {
         rule->MapRuleInfoInto(&ruleData);
+        nsCOMPtr<nsICSSStyleRule> cssRule(do_QueryInterface(rule));
+        if (cssRule) {
+          nsCSSDeclaration* decl = cssRule->GetDeclaration();
+          if (decl && decl->HasPendingVars()) {
+            decl->MapPendingVarsInto(&ruleData, aContext, aPresContext, PR_FALSE);
+          }
+        }
+      }
     }
 
     // Compute the delta from the information that the rules specified

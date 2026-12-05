@@ -273,6 +273,24 @@ NS_IMETHODIMP
 nsComputedDOMStyle::GetPropertyValue(const nsAString& aPropertyName,
                                      nsAString& aReturn)
 {
+  if (aPropertyName.Length() > 2 &&
+      StringBeginsWith(aPropertyName, NS_LITERAL_STRING("--"))) {
+    aReturn.Truncate();
+    nsCOMPtr<nsIDocument> document = do_QueryReferent(mDocumentWeak);
+    if (document) {
+      document->FlushPendingNotifications(Flush_Style);
+      nsIPresShell* presShell = document->GetShellAt(0);
+      if (presShell) {
+        nsIFrame* frame = nsnull;
+        presShell->GetPrimaryFrameFor(mContent, &frame);
+        if (frame && frame->GetStyleContext()) {
+          frame->GetStyleContext()->GetCustomProperty(aPropertyName, aReturn);
+        }
+      }
+    }
+    return NS_OK;
+  }
+
   nsCOMPtr<nsIDOMCSSValue> val;
 
   aReturn.Truncate();

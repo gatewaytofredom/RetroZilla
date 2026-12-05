@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 085: CSS Custom Properties (--* / var()) and @layer test</title>
+<style>
+  @layer reset, base, utilities;
+
+  @layer utilities {
+    .layered-box {
+      color: rgb(0, 128, 0);
+    }
+  }
+
+  @layer base {
+    #layer-specificity.layered-box {
+      color: rgb(255, 0, 0);
+    }
+  }
+
+  @layer reset {
+    .unlayered-wins {
+      background-color: rgb(255, 0, 0);
+    }
+  }
+
+  .unlayered-wins {
+    background-color: rgb(0, 0, 255);
+  }
+
+  @layer {
+    .anon-layer {
+      border-top-width: 4px;
+      border-top-style: solid;
+    }
+  }
+
+  :root {
+    font-size: 16px;
+    --main-color: rgb(10, 20, 30);
+    --pad: 2rem;
+    --nested: var(--missing, var(--fallback-len, 24px));
+    --cyc-a: var(--cyc-b);
+    --cyc-b: var(--cyc-a);
+    --grad-start: rgb(255, 0, 0);
+    --grad-end: rgb(0, 0, 255);
+  }
+
+  #parent-scope {
+    --main-color: rgb(40, 50, 60);
+    --local-only: 50px;
+  }
+
+  #child-var {
+    color: var(--main-color);
+    width: var(--local-only);
+    height: var(--nested);
+    padding: var(--pad) 10px;
+    border: 2px solid var(--main-color);
+    background: linear-gradient(to right, var(--grad-start), var(--grad-end));
+  }
+
+  #cyclic-box {
+    width: 120px;
+    width: var(--cyc-a);
+    height: var(--undef, 40px);
+  }
+</style>
+</head>
+<body>
+<div id="layer-specificity" class="layered-box">layer</div>
+<div id="unlayered" class="unlayered-wins anon-layer">unlayered</div>
+<div id="parent-scope">
+  <div id="child-var">var child</div>
+</div>
+<div id="cyclic-box">cyclic</div>
+<div id="js-var" style="--x: 10px; width: var(--x);">js var</div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+
+  var layerEl = document.getElementById("layer-specificity");
+  var layerCS = getComputedStyle(layerEl, null);
+  assert(layerCS.color === "rgb(0, 128, 0)", "@layer utilities beats @layer base even with higher specificity (got " + layerCS.color + ")");
+
+  var unlayeredEl = document.getElementById("unlayered");
+  var unlayeredCS = getComputedStyle(unlayeredEl, null);
+  assert(unlayeredCS.backgroundColor === "rgb(0, 0, 255)", "unlayered beats @layer (got " + unlayeredCS.backgroundColor + ")");
+  assert(unlayeredCS.borderTopWidth === "4px", "anonymous @layer applies (got " + unlayeredCS.borderTopWidth + ")");
+
+  var childEl = document.getElementById("child-var");
+  var childCS = getComputedStyle(childEl, null);
+  assert(childCS.color === "rgb(40, 50, 60)", "scoped --main-color overrides :root (got " + childCS.color + ")");
+  assert(childCS.width === "50px", "inherited --local-only == 50px (got " + childCS.width + ")");
+  assert(childCS.height === "24px", "nested var fallback == 24px (got " + childCS.height + ")");
+  assert(childCS.paddingTop === "32px", "shorthand padding with var(--pad)=2rem == 32px (got " + childCS.paddingTop + ")");
+  assert(childCS.paddingRight === "10px", "shorthand padding right == 10px (got " + childCS.paddingRight + ")");
+  assert(childCS.borderTopWidth === "2px", "border shorthand with var() == 2px (got " + childCS.borderTopWidth + ")");
+
+  var cycEl = document.getElementById("cyclic-box");
+  var cycCS = getComputedStyle(cycEl, null);
+  assert(cycCS.height === "40px", "undefined var with fallback == 40px (got " + cycCS.height + ")");
+
+  var jsEl = document.getElementById("js-var");
+  var jsCS = getComputedStyle(jsEl, null);
+  assert(jsCS.getPropertyValue("--x") === "10px", "getComputedStyle().getPropertyValue('--x') == 10px (got " + jsCS.getPropertyValue("--x") + ")");
+  jsEl.style.setProperty("--x", "88px", "");
+  assert(jsEl.style.getPropertyValue("--x") === "88px", "style.setProperty('--x', '88px') works");
+  assert(getComputedStyle(jsEl, null).width === "88px", "width updates to 88px (got " + getComputedStyle(jsEl, null).width + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>
