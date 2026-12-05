@@ -145,6 +145,12 @@ typedef enum JSTokenType {
     TOK_TRIPLEDOT,                      /* spread/rest operator (...) */
     TOK_SPREAD,                         /* synthetic node: spread element */
     TOK_RESTARG,                        /* synthetic node: rest-param array */
+    /* RetroZilla (card 088): arrow functions and template literals */
+    TOK_ARROW,                          /* arrow function operator (=>) */
+    TOK_NO_SUBS_TEMPLATE,               /* `text` */
+    TOK_TEMPLATE_HEAD,                  /* `text${ */
+    TOK_TEMPLATE_MIDDLE,                /* }text${ */
+    TOK_TEMPLATE_TAIL,                  /* }text` */
     TOK_LIMIT                           /* domain size */
 } JSTokenType;
 
@@ -377,6 +383,9 @@ js_PeekTokenSameLine(JSContext *cx, JSTokenStream *ts);
  */
 extern JSTokenType
 js_GetToken(JSContext *cx, JSTokenStream *ts);
+
+extern JSTokenType
+js_ContinueTemplate(JSContext *cx, JSTokenStream *ts);
 
 /*
  * Push back the last scanned token onto ts.

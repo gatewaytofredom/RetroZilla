@@ -5360,6 +5360,489 @@ Expr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
 }
 
 static JSParseNode *
+MakeStringNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc, JSAtom *atom)
+{
+    JSParseNode *pn;
+
+    pn = NewParseNode(cx, ts, PN_NULLARY, tc);
+    if (!pn)
+        return NULL;
+    pn->pn_type = TOK_STRING;
+    pn->pn_op = JSOP_STRING;
+    pn->pn_atom = atom;
+    return pn;
+}
+
+static JSParseNode *
+ParseTemplateLiteral(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+                     JSParseNode *tagExpr)
+{
+    JSParseNode *cookedArr, *rawArr, *callNode, *exprList, *acc, *strNode;
+    JSTokenType tt;
+
+    tt = CURRENT_TOKEN(ts).type;
+    if (tagExpr) {
+        JSParseNode *helperFn, *helperBody, *helperRet, *setRaw, *dotRaw;
+        JSParseNode *sGet1, *sGet2, *rGet, *iife;
+        JSFunction *fun;
+        JSTreeContext funtc;
+        JSAtom *objAtom, *sAtom, *rAtom, *rawPropAtom;
+
+        cookedArr = NewParseNode(cx, ts, PN_LIST, tc);
+        rawArr = NewParseNode(cx, ts, PN_LIST, tc);
+        exprList = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!cookedArr || !rawArr || !exprList)
+            return NULL;
+        cookedArr->pn_type = TOK_RB;
+        cookedArr->pn_op = JSOP_NEWINIT;
+        PN_INIT_LIST(cookedArr);
+        rawArr->pn_type = TOK_RB;
+        rawArr->pn_op = JSOP_NEWINIT;
+        PN_INIT_LIST(rawArr);
+        PN_INIT_LIST(exprList);
+
+        for (;;) {
+            JSParseNode *cNode, *rNode;
+            cNode = MakeStringNode(cx, ts, tc, CURRENT_TOKEN(ts).t_atom);
+            rNode = MakeStringNode(cx, ts, tc, CURRENT_TOKEN(ts).t_atom2);
+            if (!cNode || !rNode)
+                return NULL;
+            PN_APPEND(cookedArr, cNode);
+            PN_APPEND(rawArr, rNode);
+            if (tt == TOK_NO_SUBS_TEMPLATE || tt == TOK_TEMPLATE_TAIL)
+                break;
+            {
+                JSParseNode *e;
+                e = Expr(cx, ts, tc);
+                if (!e)
+                    return NULL;
+                PN_APPEND(exprList, e);
+            }
+            MUST_MATCH_TOKEN(TOK_RC, JSMSG_SYNTAX_ERROR);
+            tt = js_ContinueTemplate(cx, ts);
+            if (tt == TOK_ERROR)
+                return NULL;
+        }
+
+        sAtom = js_Atomize(cx, "s", 1, 0);
+        rAtom = js_Atomize(cx, "r", 1, 0);
+        rawPropAtom = js_Atomize(cx, "raw", 3, 0);
+        if (!sAtom || !rAtom || !rawPropAtom)
+            return NULL;
+
+        fun = js_NewFunction(cx, NULL, NULL, 0, JSFUN_LAMBDA,
+                             cx->fp ? cx->fp->varobj : NULL, NULL);
+        if (!fun)
+            return NULL;
+        fun->flags |= JSFUN_INTERPRETED;
+        objAtom = js_AtomizeObject(cx, fun->object, 0);
+        if (!objAtom)
+            return NULL;
+        TREE_CONTEXT_INIT(&funtc);
+        funtc.flags |= TCF_IN_FUNCTION;
+        if (!js_AddHiddenProperty(cx, fun->object, ATOM_TO_JSID(sAtom),
+                                  js_GetArgument, js_SetArgument,
+                                  SPROP_INVALID_SLOT,
+                                  JSPROP_ENUMERATE | JSPROP_PERMANENT | JSPROP_SHARED,
+                                  SPROP_HAS_SHORTID, 0) ||
+            !js_AddHiddenProperty(cx, fun->object, ATOM_TO_JSID(rAtom),
+                                  js_GetArgument, js_SetArgument,
+                                  SPROP_INVALID_SLOT,
+                                  JSPROP_ENUMERATE | JSPROP_PERMANENT | JSPROP_SHARED,
+                                  SPROP_HAS_SHORTID, 1)) {
+            return NULL;
+        }
+        fun->nargs = 2;
+
+        sGet1 = NewParseNode(cx, ts, PN_NAME, &funtc);
+        sGet2 = NewParseNode(cx, ts, PN_NAME, &funtc);
+        rGet = NewParseNode(cx, ts, PN_NAME, &funtc);
+        dotRaw = NewParseNode(cx, ts, PN_NAME, &funtc);
+        if (!sGet1 || !sGet2 || !rGet || !dotRaw)
+            return NULL;
+        sGet1->pn_type = TOK_NAME; sGet1->pn_op = JSOP_GETARG; sGet1->pn_atom = sAtom; sGet1->pn_slot = 0; sGet1->pn_expr = NULL;
+        sGet2->pn_type = TOK_NAME; sGet2->pn_op = JSOP_GETARG; sGet2->pn_atom = sAtom; sGet2->pn_slot = 0; sGet2->pn_expr = NULL;
+        rGet->pn_type = TOK_NAME; rGet->pn_op = JSOP_GETARG; rGet->pn_atom = rAtom; rGet->pn_slot = 1; rGet->pn_expr = NULL;
+        dotRaw->pn_type = TOK_DOT; dotRaw->pn_op = JSOP_SETPROP; dotRaw->pn_atom = rawPropAtom; dotRaw->pn_expr = sGet1; dotRaw->pn_slot = -1;
+
+        setRaw = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, dotRaw, rGet, &funtc);
+        helperRet = NewParseNode(cx, ts, PN_UNARY, &funtc);
+        helperBody = NewParseNode(cx, ts, PN_LIST, &funtc);
+        helperFn = NewParseNode(cx, ts, PN_FUNC, tc);
+        if (!setRaw || !helperRet || !helperBody || !helperFn)
+            return NULL;
+        {
+            JSParseNode *semi;
+            semi = NewParseNode(cx, ts, PN_UNARY, &funtc);
+            if (!semi)
+                return NULL;
+            semi->pn_type = TOK_SEMI;
+            semi->pn_kid = setRaw;
+            helperRet->pn_type = TOK_RETURN;
+            helperRet->pn_op = JSOP_RETURN;
+            helperRet->pn_kid = sGet2;
+            helperBody->pn_type = TOK_LC;
+            PN_INIT_LIST_1(helperBody, semi);
+            PN_APPEND(helperBody, helperRet);
+        }
+        helperFn->pn_type = TOK_FUNCTION;
+        helperFn->pn_op = JSOP_ANONFUNOBJ;
+        helperFn->pn_funAtom = objAtom;
+        helperFn->pn_body = helperBody;
+        helperFn->pn_flags = funtc.flags & (TCF_FUN_FLAGS | TCF_HAS_DEFXMLNS);
+        helperFn->pn_tryCount = funtc.tryCount;
+        TREE_CONTEXT_FINISH(&funtc);
+
+        iife = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!iife)
+            return NULL;
+        iife->pn_type = TOK_LP;
+        iife->pn_op = JSOP_CALL;
+        PN_INIT_LIST_1(iife, helperFn);
+        PN_APPEND(iife, cookedArr);
+        PN_APPEND(iife, rawArr);
+
+        callNode = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!callNode)
+            return NULL;
+        callNode->pn_type = TOK_LP;
+        callNode->pn_op = JSOP_CALL;
+        PN_INIT_LIST_1(callNode, tagExpr);
+        PN_APPEND(callNode, iife);
+        if (exprList->pn_head) {
+            callNode->pn_tail[0] = exprList->pn_head;
+            callNode->pn_tail = exprList->pn_tail;
+            callNode->pn_count += exprList->pn_count;
+        }
+        return callNode;
+    }
+
+    acc = MakeStringNode(cx, ts, tc, CURRENT_TOKEN(ts).t_atom);
+    if (!acc)
+        return NULL;
+    for (;;) {
+        JSParseNode *e;
+        if (tt == TOK_NO_SUBS_TEMPLATE || tt == TOK_TEMPLATE_TAIL)
+            break;
+        e = Expr(cx, ts, tc);
+        if (!e)
+            return NULL;
+        MUST_MATCH_TOKEN(TOK_RC, JSMSG_SYNTAX_ERROR);
+        acc = NewBinary(cx, TOK_PLUS, JSOP_ADD, acc, e, tc);
+        if (!acc)
+            return NULL;
+        tt = js_ContinueTemplate(cx, ts);
+        if (tt == TOK_ERROR)
+            return NULL;
+        strNode = MakeStringNode(cx, ts, tc, CURRENT_TOKEN(ts).t_atom);
+        if (!strNode)
+            return NULL;
+        acc = NewBinary(cx, TOK_PLUS, JSOP_ADD, acc, strNode, tc);
+        if (!acc)
+            return NULL;
+    }
+    return acc;
+}
+
+static JSParseNode *
+ArrowFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+              JSParseNode *paramsNode)
+{
+    JSFunction *fun;
+    JSAtom *objAtom;
+    JSTreeContext funtc;
+    JSParseNode *pn, *body, *initList, *paramArr[64];
+    PRInt32 nParams, i;
+    JSObject *varobj;
+
+    nParams = 0;
+    if (paramsNode->pn_type == TOK_RP) {
+        if (paramsNode->pn_kid) {
+            if (paramsNode->pn_kid->pn_type == TOK_COMMA) {
+                JSParseNode *cur;
+                for (cur = paramsNode->pn_kid->pn_head; cur; cur = cur->pn_next) {
+                    if (nParams >= 64) {
+                        js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                                    JSMSG_TOO_MANY_FUN_ARGS);
+                        return NULL;
+                    }
+                    paramArr[nParams++] = cur;
+                }
+            } else {
+                paramArr[nParams++] = paramsNode->pn_kid;
+            }
+        }
+    } else {
+        paramArr[nParams++] = paramsNode;
+    }
+
+    varobj = cx->fp ? cx->fp->varobj : NULL;
+    fun = js_NewFunction(cx, NULL, NULL, 0, JSFUN_LAMBDA, varobj, NULL);
+    if (!fun)
+        return NULL;
+    fun->flags |= JSFUN_INTERPRETED | JSFUN_ARROW;
+    objAtom = js_AtomizeObject(cx, fun->object, 0);
+    if (!objAtom)
+        return NULL;
+
+    TREE_CONTEXT_INIT(&funtc);
+    funtc.flags |= TCF_IN_FUNCTION | TCF_IN_ARROW;
+    initList = NULL;
+
+    for (i = 0; i < nParams; i++) {
+        JSParseNode *p = paramArr[i];
+        JSParseNode *defExpr = NULL;
+        JSBool isRest = JS_FALSE;
+
+        if (p->pn_type == TOK_RESTARG) {
+            if (i != nParams - 1) {
+                js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                            JSMSG_SYNTAX_ERROR);
+                return NULL;
+            }
+            isRest = JS_TRUE;
+            p = p->pn_kid;
+        } else if (p->pn_type == TOK_ASSIGN && p->pn_op == JSOP_NOP) {
+            defExpr = p->pn_right;
+            p = p->pn_left;
+        }
+
+        if (p->pn_type == TOK_NAME) {
+            jsint slot = fun->nargs;
+            if (!BumpFormalCount(cx, fun))
+                return NULL;
+            if (!js_AddHiddenProperty(cx, fun->object, ATOM_TO_JSID(p->pn_atom),
+                                      js_GetArgument, js_SetArgument,
+                                      SPROP_INVALID_SLOT,
+                                      JSPROP_ENUMERATE | JSPROP_PERMANENT | JSPROP_SHARED,
+                                      SPROP_HAS_SHORTID, slot)) {
+                return NULL;
+            }
+            if (isRest) {
+                JSParseNode *lhs, *rest, *item2;
+                lhs = NewParseNode(cx, ts, PN_NAME, &funtc);
+                rest = NewParseNode(cx, ts, PN_NULLARY, &funtc);
+                if (!lhs || !rest)
+                    return NULL;
+                lhs->pn_type = TOK_NAME;
+                lhs->pn_op = JSOP_SETARG;
+                lhs->pn_atom = p->pn_atom;
+                lhs->pn_slot = slot;
+                lhs->pn_expr = NULL;
+                rest->pn_type = TOK_RESTARG;
+                rest->pn_op = JSOP_RESTARGS;
+                rest->pn_slot = slot;
+                item2 = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rest, &funtc);
+                if (!item2)
+                    return NULL;
+                if (!initList) {
+                    initList = NewParseNode(cx, ts, PN_LIST, &funtc);
+                    if (!initList) return NULL;
+                    initList->pn_type = TOK_COMMA;
+                    PN_INIT_LIST_1(initList, item2);
+                } else {
+                    PN_APPEND(initList, item2);
+                }
+            } else if (defExpr) {
+                JSParseNode *get1, *get2, *num, *voidN, *cond, *tern, *lhs, *item2;
+                get1 = NewParseNode(cx, ts, PN_NAME, &funtc);
+                get2 = NewParseNode(cx, ts, PN_NAME, &funtc);
+                lhs  = NewParseNode(cx, ts, PN_NAME, &funtc);
+                num  = NewParseNode(cx, ts, PN_NULLARY, &funtc);
+                voidN = NewParseNode(cx, ts, PN_UNARY, &funtc);
+                if (!get1 || !get2 || !lhs || !num || !voidN)
+                    return NULL;
+                num->pn_type = TOK_NUMBER; num->pn_dval = 0;
+                voidN->pn_type = TOK_UNARYOP; voidN->pn_op = JSOP_VOID; voidN->pn_kid = num;
+                get1->pn_type = TOK_NAME; get1->pn_op = JSOP_GETARG; get1->pn_atom = p->pn_atom; get1->pn_slot = slot; get1->pn_expr = NULL;
+                get2->pn_type = TOK_NAME; get2->pn_op = JSOP_GETARG; get2->pn_atom = p->pn_atom; get2->pn_slot = slot; get2->pn_expr = NULL;
+                lhs->pn_type  = TOK_NAME; lhs->pn_op  = JSOP_SETARG; lhs->pn_atom  = p->pn_atom; lhs->pn_slot  = slot; lhs->pn_expr  = NULL;
+                cond = NewBinary(cx, TOK_EQOP, JSOP_NEW_EQ, get1, voidN, &funtc);
+                if (!cond) return NULL;
+                tern = NewParseNode(cx, ts, PN_TERNARY, &funtc);
+                if (!tern) return NULL;
+                tern->pn_type = TOK_HOOK;
+                tern->pn_op = JSOP_NOP;
+                tern->pn_kid1 = cond;
+                tern->pn_kid2 = defExpr;
+                tern->pn_kid3 = get2;
+                item2 = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, tern, &funtc);
+                if (!item2) return NULL;
+                if (!initList) {
+                    initList = NewParseNode(cx, ts, PN_LIST, &funtc);
+                    if (!initList) return NULL;
+                    initList->pn_type = TOK_COMMA;
+                    PN_INIT_LIST_1(initList, item2);
+                } else {
+                    PN_APPEND(initList, item2);
+                }
+            }
+        } else {
+            js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                        JSMSG_SYNTAX_ERROR);
+            return NULL;
+        }
+    }
+
+    {
+        JSStackFrame *fp, frame;
+        JSObject *funobj;
+
+        fp = cx->fp;
+        funobj = fun->object;
+        memset(&frame, 0, sizeof frame);
+        frame.fun = fun;
+        frame.varobj = frame.scopeChain = funobj;
+        frame.down = fp;
+        if (fp)
+            frame.flags = fp->flags & JSFRAME_COMPILE_N_GO;
+        cx->fp = &frame;
+
+        ts->flags |= TSF_OPERAND;
+        if (js_MatchToken(cx, ts, TOK_LC)) {
+            ts->flags &= ~TSF_OPERAND;
+            body = Statements(cx, ts, &funtc);
+            if (!body) {
+                cx->fp = fp;
+                return NULL;
+            }
+            if (!js_MatchToken(cx, ts, TOK_RC)) {
+                cx->fp = fp;
+                js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                            JSMSG_CURLY_AFTER_BODY);
+                return NULL;
+            }
+        } else {
+            JSParseNode *expr, *retNode;
+            ts->flags &= ~TSF_OPERAND;
+            expr = AssignExpr(cx, ts, &funtc);
+            if (!expr) {
+                cx->fp = fp;
+                return NULL;
+            }
+            retNode = NewParseNode(cx, ts, PN_UNARY, &funtc);
+            body = NewParseNode(cx, ts, PN_LIST, &funtc);
+            if (!retNode || !body) {
+                cx->fp = fp;
+                return NULL;
+            }
+            retNode->pn_type = TOK_RETURN;
+            retNode->pn_op = JSOP_RETURN;
+            retNode->pn_kid = expr;
+            body->pn_type = TOK_LC;
+            PN_INIT_LIST_1(body, retNode);
+        }
+        cx->fp = fp;
+    }
+
+    if (initList) {
+        JSParseNode *semi;
+        if (body->pn_arity != PN_LIST) {
+            JSParseNode *block = NewParseNode(cx, ts, PN_LIST, &funtc);
+            if (!block) return NULL;
+            block->pn_type = TOK_BODY;
+            block->pn_pos = body->pn_pos;
+            PN_INIT_LIST_1(block, body);
+            body = block;
+        }
+        semi = NewParseNode(cx, ts, PN_UNARY, &funtc);
+        if (!semi) return NULL;
+        semi->pn_type = TOK_SEMI;
+        semi->pn_kid = initList;
+        semi->pn_next = body->pn_head;
+        body->pn_head = semi;
+        if (body->pn_tail == &body->pn_head)
+            body->pn_tail = &semi->pn_next;
+        ++body->pn_count;
+    }
+
+    if (funtc.flags & TCF_FUN_HEAVYWEIGHT) {
+        fun->flags |= JSFUN_HEAVYWEIGHT;
+        tc->flags |= TCF_FUN_HEAVYWEIGHT;
+    }
+
+    pn = NewParseNode(cx, ts, PN_FUNC, tc);
+    if (!pn)
+        return NULL;
+    pn->pn_type = TOK_FUNCTION;
+    pn->pn_op = JSOP_ANONFUNOBJ;
+    pn->pn_funAtom = objAtom;
+    pn->pn_body = body;
+    pn->pn_flags = funtc.flags & (TCF_FUN_FLAGS | TCF_HAS_DEFXMLNS);
+    pn->pn_tryCount = funtc.tryCount;
+    TREE_CONTEXT_FINISH(&funtc);
+
+    if (funtc.flags & TCF_ARROW_USES_THIS) {
+        JSAtom *atAtom;
+        JSFunction *wrapFun;
+        JSAtom *wrapObjAtom;
+        JSTreeContext wraptc;
+        JSParseNode *wrapFn, *wrapBody, *wrapRet, *callWrap, *thisArg;
+
+        atAtom = js_Atomize(cx, "__arrow_this", 12, 0);
+        if (!atAtom) return NULL;
+        wrapFun = js_NewFunction(cx, NULL, NULL, 0, JSFUN_LAMBDA, varobj, NULL);
+        if (!wrapFun) return NULL;
+        wrapFun->flags |= JSFUN_INTERPRETED;
+        wrapObjAtom = js_AtomizeObject(cx, wrapFun->object, 0);
+        if (!wrapObjAtom) return NULL;
+        TREE_CONTEXT_INIT(&wraptc);
+        wraptc.flags |= TCF_IN_FUNCTION;
+        if (!js_AddHiddenProperty(cx, wrapFun->object, ATOM_TO_JSID(atAtom),
+                                  js_GetArgument, js_SetArgument,
+                                  SPROP_INVALID_SLOT,
+                                  JSPROP_ENUMERATE | JSPROP_PERMANENT | JSPROP_SHARED,
+                                  SPROP_HAS_SHORTID, 0)) {
+            return NULL;
+        }
+        wrapFun->nargs = 1;
+        wrapRet = NewParseNode(cx, ts, PN_UNARY, &wraptc);
+        wrapBody = NewParseNode(cx, ts, PN_LIST, &wraptc);
+        wrapFn = NewParseNode(cx, ts, PN_FUNC, tc);
+        if (!wrapRet || !wrapBody || !wrapFn) return NULL;
+        wrapRet->pn_type = TOK_RETURN;
+        wrapRet->pn_op = JSOP_RETURN;
+        wrapRet->pn_kid = pn;
+        wrapBody->pn_type = TOK_LC;
+        PN_INIT_LIST_1(wrapBody, wrapRet);
+        wrapFn->pn_type = TOK_FUNCTION;
+        wrapFn->pn_op = JSOP_ANONFUNOBJ;
+        wrapFn->pn_funAtom = wrapObjAtom;
+        wrapFn->pn_body = wrapBody;
+        wrapFn->pn_flags = (wraptc.flags & (TCF_FUN_FLAGS | TCF_HAS_DEFXMLNS)) | TCF_FUN_HEAVYWEIGHT;
+        wrapFn->pn_tryCount = wraptc.tryCount;
+        wrapFun->flags |= JSFUN_HEAVYWEIGHT;
+        TREE_CONTEXT_FINISH(&wraptc);
+
+        if (tc->flags & TCF_IN_ARROW) {
+            thisArg = NewParseNode(cx, ts, PN_NAME, tc);
+            if (!thisArg) return NULL;
+            thisArg->pn_type = TOK_NAME;
+            thisArg->pn_op = JSOP_NAME;
+            thisArg->pn_atom = atAtom;
+            thisArg->pn_slot = -1;
+            thisArg->pn_expr = NULL;
+            tc->flags |= TCF_ARROW_USES_THIS;
+        } else {
+            thisArg = NewParseNode(cx, ts, PN_NULLARY, tc);
+            if (!thisArg) return NULL;
+            thisArg->pn_type = TOK_PRIMARY;
+            thisArg->pn_op = JSOP_THIS;
+        }
+
+        callWrap = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!callWrap) return NULL;
+        callWrap->pn_type = TOK_LP;
+        callWrap->pn_op = JSOP_CALL;
+        PN_INIT_LIST_1(callWrap, wrapFn);
+        PN_APPEND(callWrap, thisArg);
+        return callWrap;
+    }
+
+    return pn;
+}
+
+static JSParseNode *
 AssignExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
 {
     JSParseNode *pn, *pn2;
@@ -5391,9 +5874,29 @@ AssignExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
     }
 #endif
 
+    if (js_MatchToken(cx, ts, TOK_TRIPLEDOT)) {
+        JSParseNode *restKid, *restNode;
+        ts->flags |= TSF_OPERAND;
+        tt = js_GetToken(cx, ts);
+        ts->flags &= ~TSF_OPERAND;
+        restKid = PrimaryExpr(cx, ts, tc, tt, JS_FALSE);
+        if (!restKid)
+            return NULL;
+        restNode = NewParseNode(cx, ts, PN_UNARY, tc);
+        if (!restNode)
+            return NULL;
+        restNode->pn_type = TOK_RESTARG;
+        restNode->pn_kid = restKid;
+        return restNode;
+    }
+
     pn = CondExpr(cx, ts, tc);
     if (!pn)
         return NULL;
+
+    if (js_MatchToken(cx, ts, TOK_ARROW)) {
+        return ArrowFunction(cx, ts, tc, pn);
+    }
 
     tt = js_GetToken(cx, ts);
 #if JS_HAS_GETTER_SETTER
@@ -6209,6 +6712,10 @@ MemberExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                     PN_APPEND(pn2, argsArr);
                 }
             }
+        } else if (allowCallSyntax && (tt == TOK_NO_SUBS_TEMPLATE || tt == TOK_TEMPLATE_HEAD)) {
+            pn2 = ParseTemplateLiteral(cx, ts, tc, pn);
+            if (!pn2)
+                return NULL;
         } else {
             js_UngetToken(ts);
             return pn;
@@ -7481,6 +7988,18 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         pn = NewParseNode(cx, ts, PN_UNARY, tc);
         if (!pn)
             return NULL;
+        if (js_MatchToken(cx, ts, TOK_RP)) {
+            if (js_MatchToken(cx, ts, TOK_ARROW)) {
+                js_UngetToken(ts);
+                pn->pn_type = TOK_RP;
+                pn->pn_pos.end = CURRENT_TOKEN(ts).pos.end;
+                pn->pn_kid = NULL;
+                break;
+            }
+            js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                        JSMSG_SYNTAX_ERROR);
+            return NULL;
+        }
         pn2 = BracketedExpr(cx, ts, tc);
         if (!pn2)
             return NULL;
@@ -7533,6 +8052,27 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         notsharp = JS_TRUE;     /* XXXbe could be sharp? */
         break;
 #endif /* JS_HAS_XML_SUPPORT */
+
+      case TOK_NO_SUBS_TEMPLATE:
+        pn = NewParseNode(cx, ts, PN_NULLARY, tc);
+        if (!pn)
+            return NULL;
+        pn->pn_type = TOK_STRING;
+        pn->pn_atom = CURRENT_TOKEN(ts).t_atom;
+        pn->pn_op = JSOP_STRING;
+#if JS_HAS_SHARP_VARS
+        notsharp = JS_TRUE;
+#endif
+        break;
+
+      case TOK_TEMPLATE_HEAD:
+        pn = ParseTemplateLiteral(cx, ts, tc, NULL);
+        if (!pn)
+            return NULL;
+#if JS_HAS_SHARP_VARS
+        notsharp = JS_TRUE;
+#endif
+        break;
 
       case TOK_STRING:
 #if JS_HAS_SHARP_VARS
@@ -7628,6 +8168,24 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         break;
 
       case TOK_PRIMARY:
+        if (CURRENT_TOKEN(ts).t_op == JSOP_THIS && (tc->flags & TCF_IN_ARROW)) {
+            pn = NewParseNode(cx, ts, PN_NAME, tc);
+            if (!pn)
+                return NULL;
+            pn->pn_type = TOK_NAME;
+            pn->pn_op = JSOP_NAME;
+            pn->pn_atom = js_Atomize(cx, "__arrow_this", 12, 0);
+            if (!pn->pn_atom)
+                return NULL;
+            pn->pn_expr = NULL;
+            pn->pn_slot = -1;
+            pn->pn_attrs = 0;
+            tc->flags |= TCF_ARROW_USES_THIS;
+#if JS_HAS_SHARP_VARS
+            notsharp = JS_TRUE;
+#endif
+            break;
+        }
         pn = NewParseNode(cx, ts, PN_NULLARY, tc);
         if (!pn)
             return NULL;
