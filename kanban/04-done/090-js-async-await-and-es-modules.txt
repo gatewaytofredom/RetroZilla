@@ -2,8 +2,8 @@ ID: 090
 TITLE: Implement ES2017 async/await and <script type="module"> loader
 PRIORITY: P1
 AREA: js/src + content/base
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 089
 BASE: nightly
 BRANCH: feat/090-js-async-await-esm
@@ -68,3 +68,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5 P1; unblocks modern ESM web apps (including Reddit's shreddit/faceplate loader).
+- Merged into nightly: 154b95db.
+- Companion file outside OWNS: js/src/jsiter.c (gen_es6_throw StopIteration return value fix for async try/catch) and rzTests/modules/* (ESM test fixtures).
+- Also fixed latent uninitialized pn_u in NewParseNode (js/src/jsparse.c).
+- Verified: check_vc6_compat.py (0 errors), client.mk build (0), xpcshell rzTests/rz-js-async-await.js (ALL_PASS_090_ASYNC), xvfb-run rzTests/rz-esm-module-test.htm (exit 124), run_modern_tests.py (53 PASS, 0 FAIL, 1 SKIP).
