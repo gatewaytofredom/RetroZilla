@@ -2,7 +2,7 @@ ID: 085
 TITLE: Implement CSS Custom Properties (--* / var()) and @layer cascade support
 PRIORITY: P0
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: 084
 BASE: nightly
@@ -66,3 +66,6 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5 P0; unblocks Reddit's 900+ var(--...) tokens and Tailwind/Bootstrap design systems.
+- Merged into nightly via feat/085-css-vars-and-layers (commit 8cadccac).
+- Also updated layout/style/nsComputedDOMStyle.cpp (minimal 13-line addition outside OWNS) so getComputedStyle(el).getPropertyValue('--x') works.
+- Verified: check_vc6_compat.py passed (0 errors), client.mk build succeeded, rz-css-vars-layer-test.htm survived xvfb-run (exit 124, 0 core dumps), run_modern_tests.py passed (47 PASS, 0 FAIL, 1 SKIP).
