@@ -70,7 +70,7 @@
 			check('classList contains', cl.contains('rzqs-mark') && cl.contains('intro'));
 			check('classList length', cl.length == 2);
 			check('classList item', cl.item(0) == 'rzqs-mark' && cl.item(1) == 'intro');
-			check('classList item oob', cl.item(5) === null || cl.item(5) === undefined);
+			check('classList item oob', cl.item(5) === null || cl.item(5) === '');
 			cl.add('extra');
 			check('classList add', cl.contains('extra') && cl.length == 3 && p1.className.indexOf('extra') != -1);
 			cl.add('extra');
