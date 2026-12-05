@@ -1,0 +1,30 @@
+ID: 075
+TITLE: Add Win32 printable-ASCII fast path in nsFontMetricsWin and nsRenderingContextWin
+PRIORITY: P1
+AREA: gfx/src/windows
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/075-win32-ascii-text-fastpath
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Eliminate per-character LocateFont, HasGlyph CCMap, and gIgnorableCCMapExt lookups during UTF-16 text measurement and drawing on Win32 by caching whether mLoadedFonts[1] covers printable ASCII (0x20..0x7E) in nsFontMetricsWin and short-circuiting pure ASCII runs in ResolveForwards and nsRenderingContextWin::DrawStringInternal.
+
+OWNS:
+- gfx/src/windows/nsFontMetricsWin.h
+- gfx/src/windows/nsFontMetricsWin.cpp
+- gfx/src/windows/nsRenderingContextWin.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6-safe C++.
+- Preserves full Unicode/fallback/RTL/spacing behavior for any character outside 0x20..0x7E.
+
+ACCEPTANCE CRITERIA:
+- [ ] nsFontMetricsWin caches printable ASCII coverage (0x20..0x7E) of mLoadedFonts[1]
+- [ ] ResolveForwards scans printable ASCII prefix with single unsigned range check per char
+- [ ] DrawStringInternal(const PRUnichar*) fast-paths pure printable ASCII LTR unspaced runs directly to asciiFont->DrawString
+- [ ] Compiles cleanly on MinGW Pentium II with 0 %xmm instructions and passes check_vc6_compat.py (exit 0)
+- [ ] Measured on 366 MHz Pentium II XP laptop with rz-perf-hn-scroll-bench.htm
