@@ -42,6 +42,46 @@
 #include "nsDeviceContextWin.h"
 #include "imgScaler.h"
 #include "nsComponentManagerUtils.h"
+#include "nsCPUDetect.h"
+#include <stdlib.h>
+
+extern "C" void RZ_DrawComposited24_MMX(unsigned char *aBits,
+                                        PRInt32 aTargetRowBytes,
+                                        const PRUint8 *aImageRGB,
+                                        PRUint32 aStrideRGB,
+                                        const PRUint8 *aImageAlpha,
+                                        PRUint32 aStrideAlpha,
+                                        int aWidth,
+                                        int aHeight);
+
+static HDC sScratchDC = NULL;
+static HBITMAP sScratchBitmap = NULL;
+static HBITMAP sScratchOldBitmap = NULL;
+static unsigned char *sScratchBits = nsnull;
+static int sScratchWidth = 0;
+static int sScratchHeight = 0;
+static PRBool sScratchExitRegistered = PR_FALSE;
+
+#define RZ_MAX_SCRATCH_DIB_DIM 1024
+
+void nsImageWin::ReleaseScratchDIB(void)
+{
+  if (sScratchDC) {
+    if (sScratchOldBitmap) {
+      ::SelectObject(sScratchDC, sScratchOldBitmap);
+      sScratchOldBitmap = NULL;
+    }
+    if (sScratchBitmap) {
+      ::DeleteObject(sScratchBitmap);
+      sScratchBitmap = NULL;
+    }
+    ::DeleteDC(sScratchDC);
+    sScratchDC = NULL;
+  }
+  sScratchBits = nsnull;
+  sScratchWidth = 0;
+  sScratchHeight = 0;
+}
 
 static PRInt32 GetPlatform()
 {
@@ -649,17 +689,35 @@ nsImageWin::Draw(nsIRenderingContext &aContext, nsIDrawingSurface* aSurface,
 void nsImageWin::DrawComposited24(unsigned char *aBits,
                                   PRUint8 *aImageRGB, PRUint32 aStrideRGB,
                                   PRUint8 *aImageAlpha, PRUint32 aStrideAlpha,
-                                  int aWidth, int aHeight)
+                                  int aWidth, int aHeight,
+                                  PRInt32 aTargetRowBytes)
 {
-  PRInt32 targetRowBytes = ((aWidth * 3) + 3) & ~3;
-  for (int y = 0; y < aHeight; y++) {
+  PRInt32 targetRowBytes = aTargetRowBytes > 0 ? aTargetRowBytes : (((aWidth * 3) + 3) & ~3);
+  if (RZ_IsMMXEnabled()) {
+    RZ_DrawComposited24_MMX(aBits, targetRowBytes,
+                            aImageRGB, aStrideRGB,
+                            aImageAlpha, aStrideAlpha,
+                            aWidth, aHeight);
+    return;
+  }
+  int y;
+  for (y = 0; y < aHeight; y++) {
     unsigned char *targetRow = aBits + y * targetRowBytes;
     unsigned char *imageRow = aImageRGB + y * aStrideRGB;
     unsigned char *alphaRow = aImageAlpha + y * aStrideAlpha;
+    int x;
 
-    for (int x = 0; x < aWidth;
+    for (x = 0; x < aWidth;
          x++, targetRow += 3, imageRow += 3, alphaRow++) {
       unsigned alpha = *alphaRow;
+      if (alpha == 0)
+        continue;
+      if (alpha == 255) {
+        targetRow[0] = imageRow[0];
+        targetRow[1] = imageRow[1];
+        targetRow[2] = imageRow[2];
+        continue;
+      }
       MOZ_BLEND(targetRow[0], targetRow[0], imageRow[0], alpha);
       MOZ_BLEND(targetRow[1], targetRow[1], imageRow[1], alpha);
       MOZ_BLEND(targetRow[2], targetRow[2], imageRow[2], alpha);
@@ -677,11 +735,6 @@ nsresult nsImageWin::DrawComposited(HDC TheHDC, int aDX, int aDY,
                                     int aSX, int aSY, int aSWidth, int aSHeight,
                                     int aOrigDWidth, int aOrigDHeight)
 {
-  HDC memDC = ::CreateCompatibleDC(TheHDC);
-  if (!memDC)
-    return NS_ERROR_OUT_OF_MEMORY;
-  unsigned char *screenBits;
-
   PRBool scaling = PR_FALSE;
   /* Both scaled and unscaled images come through this code */
   if ((aDWidth != aSWidth) || (aDHeight != aSHeight)) {
@@ -692,29 +745,102 @@ nsresult nsImageWin::DrawComposited(HDC TheHDC, int aDX, int aDY,
     aSHeight = mBHead->biHeight;
   }
 
-  ALPHA24BITMAPINFO bmi(aDWidth, aDHeight);
-  HBITMAP tmpBitmap = ::CreateDIBSection(memDC, (LPBITMAPINFO)&bmi, DIB_RGB_COLORS,
-                                         (LPVOID *)&screenBits, NULL, 0);
-  if (!tmpBitmap) {
-    ::DeleteDC(memDC);
-    NS_WARNING("nsImageWin::DrawComposited failed to create tmpBitmap\n");
-    return NS_ERROR_OUT_OF_MEMORY;
+  HDC memDC = NULL;
+  HBITMAP tmpBitmap = NULL;
+  HBITMAP oldBitmap = NULL;
+  unsigned char *screenBits = nsnull;
+  PRInt32 targetRowBytes = ((aDWidth * 3) + 3) & ~3;
+  PRBool usingScratch = PR_FALSE;
+
+  if (RZ_IsScratchDIBEnabled() &&
+      aDWidth > 0 && aDHeight > 0 &&
+      aDWidth <= RZ_MAX_SCRATCH_DIB_DIM &&
+      aDHeight <= RZ_MAX_SCRATCH_DIB_DIM) {
+    if (!sScratchDC) {
+      sScratchDC = ::CreateCompatibleDC(TheHDC);
+      if (sScratchDC && !sScratchExitRegistered) {
+        atexit(nsImageWin::ReleaseScratchDIB);
+        sScratchExitRegistered = PR_TRUE;
+      }
+    }
+    if (sScratchDC) {
+      if (!sScratchBitmap || sScratchWidth < aDWidth || sScratchHeight < aDHeight) {
+        int newW = aDWidth > sScratchWidth ? aDWidth : sScratchWidth;
+        int newH = aDHeight > sScratchHeight ? aDHeight : sScratchHeight;
+        if (newW > RZ_MAX_SCRATCH_DIB_DIM) newW = RZ_MAX_SCRATCH_DIB_DIM;
+        if (newH > RZ_MAX_SCRATCH_DIB_DIM) newH = RZ_MAX_SCRATCH_DIB_DIM;
+        if (sScratchOldBitmap) {
+          ::SelectObject(sScratchDC, sScratchOldBitmap);
+          sScratchOldBitmap = NULL;
+        }
+        if (sScratchBitmap) {
+          ::DeleteObject(sScratchBitmap);
+          sScratchBitmap = NULL;
+        }
+        sScratchBits = nsnull;
+        sScratchWidth = 0;
+        sScratchHeight = 0;
+
+        ALPHA24BITMAPINFO sbmi(newW, newH);
+        HBITMAP newBmp = ::CreateDIBSection(sScratchDC, (LPBITMAPINFO)&sbmi,
+                                            DIB_RGB_COLORS,
+                                            (LPVOID *)&sScratchBits, NULL, 0);
+        if (newBmp) {
+          HBITMAP prevBmp = (HBITMAP)::SelectObject(sScratchDC, newBmp);
+          if (prevBmp && prevBmp != (HBITMAP)GDI_ERROR) {
+            sScratchBitmap = newBmp;
+            sScratchOldBitmap = prevBmp;
+            sScratchWidth = newW;
+            sScratchHeight = newH;
+          } else {
+            ::DeleteObject(newBmp);
+            sScratchBits = nsnull;
+          }
+        }
+      }
+      if (sScratchBitmap && sScratchBits &&
+          sScratchWidth >= aDWidth && sScratchHeight >= aDHeight) {
+        memDC = sScratchDC;
+        targetRowBytes = ((sScratchWidth * 3) + 3) & ~3;
+        /* Bottom-up DIB: GDI top-down y=[0..aDHeight-1] maps to rows
+         * [sScratchHeight - aDHeight .. sScratchHeight - 1] in memory. */
+        screenBits = sScratchBits + (sScratchHeight - aDHeight) * targetRowBytes;
+        usingScratch = PR_TRUE;
+      }
+    }
   }
-  HBITMAP oldBitmap = (HBITMAP)::SelectObject(memDC, tmpBitmap);
-  if (!oldBitmap || oldBitmap == (HBITMAP)GDI_ERROR) {
-    ::DeleteObject(tmpBitmap);
-    ::DeleteDC(memDC);
-    return NS_ERROR_OUT_OF_MEMORY;
+
+  if (!usingScratch) {
+    memDC = ::CreateCompatibleDC(TheHDC);
+    if (!memDC)
+      return NS_ERROR_OUT_OF_MEMORY;
+
+    ALPHA24BITMAPINFO bmi(aDWidth, aDHeight);
+    tmpBitmap = ::CreateDIBSection(memDC, (LPBITMAPINFO)&bmi, DIB_RGB_COLORS,
+                                   (LPVOID *)&screenBits, NULL, 0);
+    if (!tmpBitmap) {
+      ::DeleteDC(memDC);
+      NS_WARNING("nsImageWin::DrawComposited failed to create tmpBitmap\n");
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    oldBitmap = (HBITMAP)::SelectObject(memDC, tmpBitmap);
+    if (!oldBitmap || oldBitmap == (HBITMAP)GDI_ERROR) {
+      ::DeleteObject(tmpBitmap);
+      ::DeleteDC(memDC);
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
   }
 
   /* Copy from the HDC */
   BOOL retval = ::BitBlt(memDC, 0, 0, aDWidth, aDHeight,
                          TheHDC, aDX, aDY, SRCCOPY);
   if (!retval || !::GdiFlush()) {
-    /* select the old object again... */
-    ::SelectObject(memDC, oldBitmap);
-    ::DeleteObject(tmpBitmap);
-    ::DeleteDC(memDC);
+    if (!usingScratch) {
+      /* select the old object again... */
+      ::SelectObject(memDC, oldBitmap);
+      ::DeleteObject(tmpBitmap);
+      ::DeleteDC(memDC);
+    }
     return NS_ERROR_FAILURE;
   }
 
@@ -731,9 +857,11 @@ nsresult nsImageWin::DrawComposited(HDC TheHDC, int aDX, int aDY,
         nsMemory::Free(imageRGB);
       if (imageAlpha)
         nsMemory::Free(imageAlpha);
-      ::SelectObject(memDC, oldBitmap);
-      ::DeleteObject(tmpBitmap);
-      ::DeleteDC(memDC);
+      if (!usingScratch) {
+        ::SelectObject(memDC, oldBitmap);
+        ::DeleteObject(tmpBitmap);
+        ::DeleteDC(memDC);
+      }
       return NS_ERROR_FAILURE;
     }
 
@@ -754,7 +882,7 @@ nsresult nsImageWin::DrawComposited(HDC TheHDC, int aDX, int aDY,
 
   /* Do composite */
   DrawComposited24(screenBits, imageRGB, strideRGB, imageAlpha, strideAlpha,
-                   aDWidth, aDHeight);
+                   aDWidth, aDHeight, targetRowBytes);
 
   if (scaling) {
     /* Free scaled images */
@@ -776,17 +904,16 @@ nsresult nsImageWin::DrawComposited(HDC TheHDC, int aDX, int aDY,
                           memDC, 0, 0, aDWidth, aDHeight, SRCCOPY);
   }
 
-  if (!retval) {
+  if (!usingScratch) {
     ::SelectObject(memDC, oldBitmap);
     ::DeleteObject(tmpBitmap);
     ::DeleteDC(memDC);
+  }
+
+  if (!retval) {
     return NS_ERROR_FAILURE;
   }
 
-  /* we're done, ignore possible further errors */
-  ::SelectObject(memDC, oldBitmap);
-  ::DeleteObject(tmpBitmap);
-  ::DeleteDC(memDC);
   return NS_OK;
 }
 

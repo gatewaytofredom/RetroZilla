@@ -186,11 +186,13 @@ private:
   void DrawComposited24(unsigned char *aBits,
                         PRUint8 *aImageRGB, PRUint32 aStrideRGB,
                         PRUint8 *aImageAlpha, PRUint32 aStrideAlpha,
-                        int aWidth, int aHeight);
+                        int aWidth, int aHeight,
+                        PRInt32 aTargetRowBytes = 0);
   nsresult DrawComposited(HDC TheHDC, int aDX, int aDY, int aDWidth, int aDHeight,
                           int aSX, int aSY, int aSWidth, int aSHeight,
                           int aOrigDWidth, int aOrigDHeight);
   static PRBool CanAlphaBlend(void);
+  static void ReleaseScratchDIB(void);
 
   /** 
    * Recreate a device independent image from a device dependent image (DDB)
