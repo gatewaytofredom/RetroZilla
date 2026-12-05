@@ -403,6 +403,10 @@ public:
   NS_IMETHOD GetIMEOpenState(PRBool* aState);
   NS_IMETHOD CancelIMEComposition();
 
+  static void             NoteUserActivity(void);
+  static PRBool           HasPendingIdleTrim(void);
+  static void             MaybeTrimWorkingSet(PRBool aOnClose);
+
   PRBool IMEMouseHandling(PRUint32 aEventType, PRInt32 aAction, LPARAM lParam);
   PRBool IMECompositionHitTest(PRUint32 aEventType, POINT * ptPos);
   PRBool HandleMouseActionOfIME(PRInt32 aAction, POINT* ptPos);
@@ -451,9 +455,6 @@ protected:
 
   static nsWindow*        GetNSWindowPtr(HWND aWnd);
   static BOOL             SetNSWindowPtr(HWND aWnd, nsWindow * ptr);
-  static void             NoteUserActivity(void);
-  static PRBool           HasPendingIdleTrim(void);
-  static void             MaybeTrimWorkingSet(PRBool aOnClose);
   nsWindow*               GetParent(PRBool aStopOnFirstTopLevel);
 
   void                    DispatchPendingEvents();
