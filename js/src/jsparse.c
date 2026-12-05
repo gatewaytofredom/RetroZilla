@@ -247,6 +247,7 @@ NewParseNode(JSContext *cx, JSTokenStream *ts, JSParseNodeArity arity,
     pn->pn_pos = tp->pos;
     pn->pn_op = JSOP_NOP;
     pn->pn_arity = arity;
+    memset(&pn->pn_u, 0, sizeof(pn->pn_u));
     pn->pn_next = NULL;
     pn->pn_ts = ts;
     pn->pn_source = NULL;
@@ -1036,8 +1037,77 @@ BindDestructuringArg(JSContext *cx, BindData *data, JSAtom *atom,
 #endif /* JS_HAS_DESTRUCTURING */
 
 static JSParseNode *
-FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
-            JSBool lambda)
+MakeAsyncBody(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+              JSParseNode *genFnNode)
+{
+    JSAtom *rzAsyncAtom, *applyAtom, *argsAtom;
+    JSParseNode *rzAsyncName, *dotApply, *thisNode, *argsName;
+    JSParseNode *applyCall, *asyncCall, *retNode, *body;
+
+    rzAsyncAtom = js_Atomize(cx, "__rzAsync", 9, 0);
+    applyAtom = js_Atomize(cx, "apply", 5, 0);
+    argsAtom = cx->runtime->atomState.argumentsAtom;
+    if (!rzAsyncAtom || !applyAtom || !argsAtom)
+        return NULL;
+
+    rzAsyncName = NewParseNode(cx, ts, PN_NAME, tc);
+    dotApply = NewParseNode(cx, ts, PN_NAME, tc);
+    thisNode = NewParseNode(cx, ts, PN_NULLARY, tc);
+    argsName = NewParseNode(cx, ts, PN_NAME, tc);
+    applyCall = NewParseNode(cx, ts, PN_LIST, tc);
+    asyncCall = NewParseNode(cx, ts, PN_LIST, tc);
+    retNode = NewParseNode(cx, ts, PN_UNARY, tc);
+    body = NewParseNode(cx, ts, PN_LIST, tc);
+    if (!rzAsyncName || !dotApply || !thisNode || !argsName ||
+        !applyCall || !asyncCall || !retNode || !body) {
+        return NULL;
+    }
+
+    rzAsyncName->pn_type = TOK_NAME;
+    rzAsyncName->pn_op = JSOP_NAME;
+    rzAsyncName->pn_atom = rzAsyncAtom;
+    rzAsyncName->pn_slot = -1;
+    rzAsyncName->pn_expr = NULL;
+
+    dotApply->pn_type = TOK_DOT;
+    dotApply->pn_op = JSOP_GETPROP;
+    dotApply->pn_atom = applyAtom;
+    dotApply->pn_expr = genFnNode;
+    dotApply->pn_slot = -1;
+
+    thisNode->pn_type = TOK_PRIMARY;
+    thisNode->pn_op = JSOP_THIS;
+
+    argsName->pn_type = TOK_NAME;
+    argsName->pn_op = JSOP_NAME;
+    argsName->pn_atom = argsAtom;
+    argsName->pn_slot = -1;
+    argsName->pn_expr = NULL;
+    tc->flags |= TCF_FUN_HEAVYWEIGHT;
+
+    applyCall->pn_type = TOK_LP;
+    applyCall->pn_op = JSOP_CALL;
+    PN_INIT_LIST_1(applyCall, dotApply);
+    PN_APPEND(applyCall, thisNode);
+    PN_APPEND(applyCall, argsName);
+
+    asyncCall->pn_type = TOK_LP;
+    asyncCall->pn_op = JSOP_CALL;
+    PN_INIT_LIST_1(asyncCall, rzAsyncName);
+    PN_APPEND(asyncCall, applyCall);
+
+    retNode->pn_type = TOK_RETURN;
+    retNode->pn_op = JSOP_RETURN;
+    retNode->pn_kid = asyncCall;
+
+    body->pn_type = TOK_LC;
+    PN_INIT_LIST_1(body, retNode);
+    return body;
+}
+
+static JSParseNode *
+FunctionDefEx(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+              JSBool lambda, JSBool isAsync)
 {
     JSOp op, prevop;
     JSParseNode *pn, *body, *result;
@@ -1208,6 +1278,24 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     if (isGenerator)
         funtc.flags |= TCF_FUN_IS_GENERATOR;
 #endif
+
+    JSFunction *outerFun = NULL;
+    JSAtom *outerObjAtom = NULL;
+
+    /* RetroZilla (card 090): if isAsync, parse formals & body into genFun,
+       then wrap into outerFun at the end. */
+    if (isAsync) {
+        outerFun = fun;
+        outerObjAtom = objAtom;
+        fun = js_NewFunction(cx, NULL, NULL, 0, JSFUN_LAMBDA, varobj, NULL);
+        if (!fun)
+            return NULL;
+        objAtom = js_AtomizeObject(cx, fun->object, 0);
+        if (!objAtom)
+            return NULL;
+        isGenerator = JS_TRUE;
+        funtc.flags |= TCF_FUN_IS_GENERATOR | TCF_FUN_IS_ASYNC;
+    }
 
     /* Now parse formal argument list and compute fun->nargs. */
     MUST_MATCH_TOKEN(TOK_LP, JSMSG_PAREN_BEFORE_FORMAL);
@@ -1535,6 +1623,34 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     if (funtc.flags & TCF_FUN_HEAVYWEIGHT) {
         fun->flags |= JSFUN_HEAVYWEIGHT;
         tc->flags |= TCF_FUN_HEAVYWEIGHT;
+    }
+
+    if (isAsync) {
+        JSParseNode *genFnNode;
+        JSTreeContext outertc;
+
+        genFnNode = NewParseNode(cx, ts, PN_FUNC, tc);
+        if (!genFnNode)
+            return NULL;
+        genFnNode->pn_type = TOK_FUNCTION;
+        genFnNode->pn_op = JSOP_ANONFUNOBJ;
+        genFnNode->pn_funAtom = objAtom;
+        genFnNode->pn_body = body;
+        genFnNode->pn_flags = funtc.flags & (TCF_FUN_FLAGS | TCF_HAS_DEFXMLNS);
+        genFnNode->pn_tryCount = funtc.tryCount;
+        TREE_CONTEXT_FINISH(&funtc);
+
+        outerFun->nargs = fun->nargs;
+        outerFun->flags |= JSFUN_INTERPRETED | JSFUN_HEAVYWEIGHT;
+        fun = outerFun;
+        objAtom = outerObjAtom;
+        TREE_CONTEXT_INIT(&outertc);
+        outertc.flags |= TCF_IN_FUNCTION | TCF_FUN_HEAVYWEIGHT;
+        body = MakeAsyncBody(cx, ts, &outertc, genFnNode);
+        if (!body)
+            return NULL;
+        funtc = outertc;
+        tc->flags |= TCF_FUN_HEAVYWEIGHT;
     } else {
         /*
          * If this function is a named statement function not at top-level
@@ -1590,6 +1706,13 @@ FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     pn->pn_tryCount = funtc.tryCount;
     TREE_CONTEXT_FINISH(&funtc);
     return result;
+}
+
+static JSParseNode *
+FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+            JSBool lambda)
+{
+    return FunctionDefEx(cx, ts, tc, lambda, JS_FALSE);
 }
 
 static JSParseNode *
@@ -4012,6 +4135,377 @@ LetBlock(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc, JSBool statement)
 #endif /* JS_HAS_BLOCK_SCOPE */
 
 static JSParseNode *
+MakeRZCall1(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+            const char *fnName, JSParseNode *arg0)
+{
+    JSAtom *fnAtom;
+    JSParseNode *fnNode, *callNode;
+
+    fnAtom = js_Atomize(cx, fnName, strlen(fnName), 0);
+    if (!fnAtom) return NULL;
+    fnNode = NewParseNode(cx, ts, PN_NAME, tc);
+    callNode = NewParseNode(cx, ts, PN_LIST, tc);
+    if (!fnNode || !callNode) return NULL;
+    fnNode->pn_type = TOK_NAME;
+    fnNode->pn_op = JSOP_NAME;
+    fnNode->pn_atom = fnAtom;
+    fnNode->pn_slot = -1;
+    fnNode->pn_expr = NULL;
+    callNode->pn_type = TOK_LP;
+    callNode->pn_op = JSOP_CALL;
+    PN_INIT_LIST_1(callNode, fnNode);
+    PN_APPEND(callNode, arg0);
+    return callNode;
+}
+
+static JSParseNode *
+MakeRZCall2(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+            const char *fnName, JSParseNode *arg0, JSParseNode *arg1)
+{
+    JSParseNode *callNode = MakeRZCall1(cx, ts, tc, fnName, arg0);
+    if (!callNode) return NULL;
+    PN_APPEND(callNode, arg1);
+    return callNode;
+}
+
+static JSParseNode *
+MakeStringNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc, JSAtom *atom);
+
+static JSParseNode *
+MakeSemiNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+             JSParseNode *expr)
+{
+    JSParseNode *s = NewParseNode(cx, ts, PN_UNARY, tc);
+    if (!s) return NULL;
+    s->pn_type = TOK_SEMI;
+    s->pn_kid = expr;
+    return s;
+}
+
+static JSParseNode *
+MakeVarAssign(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+              JSAtom *varAtom, JSParseNode *rhs)
+{
+    JSParseNode *lhs, *assign, *semi;
+
+    lhs = NewParseNode(cx, ts, PN_NAME, tc);
+    if (!lhs) return NULL;
+    lhs->pn_type = TOK_NAME;
+    lhs->pn_op = JSOP_SETNAME;
+    lhs->pn_atom = varAtom;
+    lhs->pn_slot = -1;
+    lhs->pn_expr = NULL;
+    assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rhs, tc);
+    if (!assign) return NULL;
+    semi = MakeSemiNode(cx, ts, tc, assign);
+    return semi;
+}
+
+static JSParseNode *
+ParseES6Import(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
+{
+    JSAtom *defLocal = NULL;
+    JSAtom *nsLocal = NULL;
+    JSAtom *impNames[64];
+    JSAtom *locNames[64];
+    PRInt32 nNamed = 0;
+    JSAtom *fromAtom, *asAtom, *specAtom;
+    JSParseNode *block, *specNode, *impCall, *tmpSemi;
+    JSAtom *tmpAtom;
+    PRInt32 i;
+
+    fromAtom = js_Atomize(cx, "from", 4, 0);
+    asAtom = js_Atomize(cx, "as", 2, 0);
+    if (!fromAtom || !asAtom) return NULL;
+
+    /* import "spec"; */
+    if (js_MatchToken(cx, ts, TOK_STRING)) {
+        specAtom = CURRENT_TOKEN(ts).t_atom;
+        specNode = MakeStringNode(cx, ts, tc, specAtom);
+        if (!specNode) return NULL;
+        impCall = MakeRZCall1(cx, ts, tc, "__rzImport", specNode);
+        if (!impCall) return NULL;
+        js_MatchToken(cx, ts, TOK_SEMI);
+        return MakeSemiNode(cx, ts, tc, impCall);
+    }
+
+    if (js_MatchToken(cx, ts, TOK_NAME)) {
+        defLocal = CURRENT_TOKEN(ts).t_atom;
+        if (js_MatchToken(cx, ts, TOK_COMMA)) {
+            if (js_MatchToken(cx, ts, TOK_STAR)) {
+                MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR); /* as */
+                MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR);
+                nsLocal = CURRENT_TOKEN(ts).t_atom;
+            } else if (js_MatchToken(cx, ts, TOK_LC)) {
+                goto parse_named;
+            } else {
+                js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                            JSMSG_SYNTAX_ERROR);
+                return NULL;
+            }
+        }
+    } else if (js_MatchToken(cx, ts, TOK_STAR)) {
+        MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR); /* as */
+        MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR);
+        nsLocal = CURRENT_TOKEN(ts).t_atom;
+    } else if (js_MatchToken(cx, ts, TOK_LC)) {
+parse_named:
+        if (!js_MatchToken(cx, ts, TOK_RC)) {
+            do {
+                JSAtom *impA, *locA;
+                ts->flags |= TSF_KEYWORD_IS_NAME;
+                MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR);
+                ts->flags &= ~TSF_KEYWORD_IS_NAME;
+                impA = CURRENT_TOKEN(ts).t_atom;
+                locA = impA;
+                if (js_PeekToken(cx, ts) == TOK_NAME) {
+                    js_GetToken(cx, ts);
+                    if (CURRENT_TOKEN(ts).t_atom == asAtom) {
+                        ts->flags |= TSF_KEYWORD_IS_NAME;
+                        MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR);
+                        ts->flags &= ~TSF_KEYWORD_IS_NAME;
+                        locA = CURRENT_TOKEN(ts).t_atom;
+                    }
+                }
+                if (nNamed < 64) {
+                    impNames[nNamed] = impA;
+                    locNames[nNamed] = locA;
+                    nNamed++;
+                }
+            } while (js_MatchToken(cx, ts, TOK_COMMA) &&
+                     js_PeekToken(cx, ts) != TOK_RC);
+            MUST_MATCH_TOKEN(TOK_RC, JSMSG_SYNTAX_ERROR);
+        }
+    } else {
+        js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                    JSMSG_SYNTAX_ERROR);
+        return NULL;
+    }
+
+    MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR); /* from */
+    MUST_MATCH_TOKEN(TOK_STRING, JSMSG_SYNTAX_ERROR);
+    specAtom = CURRENT_TOKEN(ts).t_atom;
+    js_MatchToken(cx, ts, TOK_SEMI);
+
+    block = NewParseNode(cx, ts, PN_LIST, tc);
+    if (!block) return NULL;
+    block->pn_type = TOK_LC;
+    PN_INIT_LIST(block);
+
+    tmpAtom = js_Atomize(cx, "__rzImpTmp", 10, 0);
+    specNode = MakeStringNode(cx, ts, tc, specAtom);
+    if (!tmpAtom || !specNode) return NULL;
+    impCall = MakeRZCall1(cx, ts, tc, "__rzImport", specNode);
+    if (!impCall) return NULL;
+    tmpSemi = MakeVarAssign(cx, ts, tc, tmpAtom, impCall);
+    if (!tmpSemi) return NULL;
+    PN_APPEND(block, tmpSemi);
+
+    if (defLocal) {
+        JSParseNode *tmpRef = NewParseNode(cx, ts, PN_NAME, tc);
+        JSParseNode *dotDef = NewParseNode(cx, ts, PN_NAME, tc);
+        JSAtom *defAtom = js_Atomize(cx, "default", 7, 0);
+        if (!tmpRef || !dotDef || !defAtom) return NULL;
+        tmpRef->pn_type = TOK_NAME; tmpRef->pn_op = JSOP_NAME; tmpRef->pn_atom = tmpAtom; tmpRef->pn_slot = -1; tmpRef->pn_expr = NULL;
+        dotDef->pn_type = TOK_DOT; dotDef->pn_op = JSOP_GETPROP; dotDef->pn_atom = defAtom; dotDef->pn_expr = tmpRef; dotDef->pn_slot = -1;
+        PN_APPEND(block, MakeVarAssign(cx, ts, tc, defLocal, dotDef));
+    }
+    if (nsLocal) {
+        JSParseNode *tmpRef = NewParseNode(cx, ts, PN_NAME, tc);
+        if (!tmpRef) return NULL;
+        tmpRef->pn_type = TOK_NAME; tmpRef->pn_op = JSOP_NAME; tmpRef->pn_atom = tmpAtom; tmpRef->pn_slot = -1; tmpRef->pn_expr = NULL;
+        PN_APPEND(block, MakeVarAssign(cx, ts, tc, nsLocal, tmpRef));
+    }
+    for (i = 0; i < nNamed; i++) {
+        JSParseNode *tmpRef = NewParseNode(cx, ts, PN_NAME, tc);
+        JSParseNode *dotProp = NewParseNode(cx, ts, PN_NAME, tc);
+        if (!tmpRef || !dotProp) return NULL;
+        tmpRef->pn_type = TOK_NAME; tmpRef->pn_op = JSOP_NAME; tmpRef->pn_atom = tmpAtom; tmpRef->pn_slot = -1; tmpRef->pn_expr = NULL;
+        dotProp->pn_type = TOK_DOT; dotProp->pn_op = JSOP_GETPROP; dotProp->pn_atom = impNames[i]; dotProp->pn_expr = tmpRef; dotProp->pn_slot = -1;
+        PN_APPEND(block, MakeVarAssign(cx, ts, tc, locNames[i], dotProp));
+    }
+    return block;
+}
+
+static JSParseNode *
+ParseES6Export(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
+{
+    JSAtom *asAtom, *fromAtom, *defAtom;
+    JSParseNode *block;
+
+    asAtom = js_Atomize(cx, "as", 2, 0);
+    fromAtom = js_Atomize(cx, "from", 4, 0);
+    defAtom = js_Atomize(cx, "default", 7, 0);
+    if (!asAtom || !fromAtom || !defAtom) return NULL;
+
+    /* export default ... */
+    if (js_MatchToken(cx, ts, TOK_DEFAULT)) {
+        JSParseNode *rhs, *keyNode, *call;
+        if (js_PeekToken(cx, ts) == TOK_FUNCTION) {
+            js_GetToken(cx, ts);
+            rhs = FunctionDefEx(cx, ts, tc, JS_TRUE, JS_FALSE);
+        } else {
+            rhs = AssignExpr(cx, ts, tc);
+        }
+        if (!rhs) return NULL;
+        js_MatchToken(cx, ts, TOK_SEMI);
+        keyNode = MakeStringNode(cx, ts, tc, defAtom);
+        if (!keyNode) return NULL;
+        call = MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, rhs);
+        if (!call) return NULL;
+        return MakeSemiNode(cx, ts, tc, call);
+    }
+
+    /* export * from "spec"; */
+    if (js_MatchToken(cx, ts, TOK_STAR)) {
+        JSParseNode *specNode, *impCall, *expCall;
+        MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR); /* from */
+        MUST_MATCH_TOKEN(TOK_STRING, JSMSG_SYNTAX_ERROR);
+        specNode = MakeStringNode(cx, ts, tc, CURRENT_TOKEN(ts).t_atom);
+        js_MatchToken(cx, ts, TOK_SEMI);
+        if (!specNode) return NULL;
+        impCall = MakeRZCall1(cx, ts, tc, "__rzImport", specNode);
+        if (!impCall) return NULL;
+        expCall = MakeRZCall1(cx, ts, tc, "__rzExportAll", impCall);
+        if (!expCall) return NULL;
+        return MakeSemiNode(cx, ts, tc, expCall);
+    }
+
+    /* export { a, b as c } [from "spec"]; */
+    if (js_MatchToken(cx, ts, TOK_LC)) {
+        JSAtom *locNames[64];
+        JSAtom *expNames[64];
+        PRInt32 nExp = 0;
+        PRInt32 i;
+        JSAtom *specAtom = NULL;
+
+        if (!js_MatchToken(cx, ts, TOK_RC)) {
+            do {
+                JSAtom *locA, *expA;
+                ts->flags |= TSF_KEYWORD_IS_NAME;
+                MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR);
+                ts->flags &= ~TSF_KEYWORD_IS_NAME;
+                locA = CURRENT_TOKEN(ts).t_atom;
+                expA = locA;
+                if (js_PeekToken(cx, ts) == TOK_NAME) {
+                    js_GetToken(cx, ts);
+                    if (CURRENT_TOKEN(ts).t_atom == asAtom) {
+                        ts->flags |= TSF_KEYWORD_IS_NAME;
+                        MUST_MATCH_TOKEN(TOK_NAME, JSMSG_SYNTAX_ERROR);
+                        ts->flags &= ~TSF_KEYWORD_IS_NAME;
+                        expA = CURRENT_TOKEN(ts).t_atom;
+                    }
+                }
+                if (nExp < 64) {
+                    locNames[nExp] = locA;
+                    expNames[nExp] = expA;
+                    nExp++;
+                }
+            } while (js_MatchToken(cx, ts, TOK_COMMA) &&
+                     js_PeekToken(cx, ts) != TOK_RC);
+            MUST_MATCH_TOKEN(TOK_RC, JSMSG_SYNTAX_ERROR);
+        }
+
+        if (js_PeekToken(cx, ts) == TOK_NAME) {
+            js_GetToken(cx, ts);
+            if (CURRENT_TOKEN(ts).t_atom == fromAtom) {
+                MUST_MATCH_TOKEN(TOK_STRING, JSMSG_SYNTAX_ERROR);
+                specAtom = CURRENT_TOKEN(ts).t_atom;
+            } else {
+                js_UngetToken(ts);
+            }
+        }
+        js_MatchToken(cx, ts, TOK_SEMI);
+
+        block = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!block) return NULL;
+        block->pn_type = TOK_LC;
+        PN_INIT_LIST(block);
+
+        if (specAtom) {
+            JSAtom *tmpAtom = js_Atomize(cx, "__rzExpTmp", 10, 0);
+            JSParseNode *specNode = MakeStringNode(cx, ts, tc, specAtom);
+            JSParseNode *impCall;
+            if (!tmpAtom || !specNode) return NULL;
+            impCall = MakeRZCall1(cx, ts, tc, "__rzImport", specNode);
+            if (!impCall) return NULL;
+            PN_APPEND(block, MakeVarAssign(cx, ts, tc, tmpAtom, impCall));
+            for (i = 0; i < nExp; i++) {
+                JSParseNode *tmpRef = NewParseNode(cx, ts, PN_NAME, tc);
+                JSParseNode *dotProp = NewParseNode(cx, ts, PN_NAME, tc);
+                JSParseNode *keyNode = MakeStringNode(cx, ts, tc, expNames[i]);
+                if (!tmpRef || !dotProp || !keyNode) return NULL;
+                tmpRef->pn_type = TOK_NAME; tmpRef->pn_op = JSOP_NAME; tmpRef->pn_atom = tmpAtom; tmpRef->pn_slot = -1; tmpRef->pn_expr = NULL;
+                dotProp->pn_type = TOK_DOT; dotProp->pn_op = JSOP_GETPROP; dotProp->pn_atom = locNames[i]; dotProp->pn_expr = tmpRef; dotProp->pn_slot = -1;
+                PN_APPEND(block, MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, dotProp)));
+            }
+        } else {
+            for (i = 0; i < nExp; i++) {
+                JSParseNode *valRef = NewParseNode(cx, ts, PN_NAME, tc);
+                JSParseNode *keyNode = MakeStringNode(cx, ts, tc, expNames[i]);
+                if (!valRef || !keyNode) return NULL;
+                valRef->pn_type = TOK_NAME; valRef->pn_op = JSOP_NAME; valRef->pn_atom = locNames[i]; valRef->pn_slot = -1; valRef->pn_expr = NULL;
+                PN_APPEND(block, MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef)));
+            }
+        }
+        return block;
+    }
+
+    /* export var/let/const/function/async function/class */
+    block = NewParseNode(cx, ts, PN_LIST, tc);
+    if (!block) return NULL;
+    block->pn_type = TOK_LC;
+    PN_INIT_LIST(block);
+
+    if (js_MatchToken(cx, ts, TOK_VAR) || js_MatchToken(cx, ts, TOK_LET) ||
+        (js_PeekToken(cx, ts) == TOK_RESERVED)) {
+        JSParseNode *vars;
+        JSParseNode *v;
+        if (CURRENT_TOKEN(ts).type != TOK_VAR && CURRENT_TOKEN(ts).type != TOK_LET) {
+            /* const */
+            js_GetToken(cx, ts);
+        }
+        vars = Variables(cx, ts, tc);
+        if (!vars) return NULL;
+        js_MatchToken(cx, ts, TOK_SEMI);
+        PN_APPEND(block, MakeSemiNode(cx, ts, tc, vars));
+        if (vars->pn_arity == PN_LIST) {
+            for (v = vars->pn_head; v; v = v->pn_next) {
+                if (v->pn_type == TOK_NAME && v->pn_atom) {
+                    JSParseNode *valRef = NewParseNode(cx, ts, PN_NAME, tc);
+                    JSParseNode *keyNode = MakeStringNode(cx, ts, tc, v->pn_atom);
+                    if (!valRef || !keyNode) return NULL;
+                    valRef->pn_type = TOK_NAME; valRef->pn_op = JSOP_NAME; valRef->pn_atom = v->pn_atom; valRef->pn_slot = -1; valRef->pn_expr = NULL;
+                    PN_APPEND(block, MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef)));
+                }
+            }
+        }
+        return block;
+    }
+
+    if (js_MatchToken(cx, ts, TOK_FUNCTION)) {
+        JSParseNode *fn = FunctionStmt(cx, ts, tc);
+        if (!fn) return NULL;
+        PN_APPEND(block, fn);
+        if (fn->pn_funAtom) {
+            JSFunction *f = (JSFunction *) JS_GetPrivate(cx, ATOM_TO_OBJECT(fn->pn_funAtom));
+            if (f && f->atom) {
+                JSParseNode *valRef = NewParseNode(cx, ts, PN_NAME, tc);
+                JSParseNode *keyNode = MakeStringNode(cx, ts, tc, f->atom);
+                if (!valRef || !keyNode) return NULL;
+                valRef->pn_type = TOK_NAME; valRef->pn_op = JSOP_NAME; valRef->pn_atom = f->atom; valRef->pn_slot = -1; valRef->pn_expr = NULL;
+                PN_APPEND(block, MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef)));
+            }
+        }
+        return block;
+    }
+
+    js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                JSMSG_SYNTAX_ERROR);
+    return NULL;
+}
+
+static JSParseNode *
 Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
 {
     JSTokenType tt;
@@ -4024,6 +4518,14 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
     ts->flags |= TSF_OPERAND;
     tt = js_GetToken(cx, ts);
     ts->flags &= ~TSF_OPERAND;
+
+    /* RetroZilla (card 090): async function declaration */
+    if (tt == TOK_NAME &&
+        CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "async", 5, 0) &&
+        js_PeekToken(cx, ts) == TOK_FUNCTION) {
+        js_GetToken(cx, ts);
+        return FunctionDefEx(cx, ts, tc, JS_FALSE, JS_TRUE);
+    }
 
     /* RetroZilla (card 041): class declaration statement.  Only treat
        'class' as a keyword when followed by a name other than 'extends'. */
@@ -4049,47 +4551,10 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
     switch (tt) {
 #if JS_HAS_EXPORT_IMPORT
       case TOK_EXPORT:
-        pn = NewParseNode(cx, ts, PN_LIST, tc);
-        if (!pn)
-            return NULL;
-        PN_INIT_LIST(pn);
-        if (js_MatchToken(cx, ts, TOK_STAR)) {
-            pn2 = NewParseNode(cx, ts, PN_NULLARY, tc);
-            if (!pn2)
-                return NULL;
-            PN_APPEND(pn, pn2);
-        } else {
-            do {
-                MUST_MATCH_TOKEN(TOK_NAME, JSMSG_NO_EXPORT_NAME);
-                pn2 = NewParseNode(cx, ts, PN_NAME, tc);
-                if (!pn2)
-                    return NULL;
-                pn2->pn_op = JSOP_NAME;
-                pn2->pn_atom = CURRENT_TOKEN(ts).t_atom;
-                pn2->pn_expr = NULL;
-                pn2->pn_slot = -1;
-                pn2->pn_attrs = 0;
-                PN_APPEND(pn, pn2);
-            } while (js_MatchToken(cx, ts, TOK_COMMA));
-        }
-        pn->pn_pos.end = PN_LAST(pn)->pn_pos.end;
-        tc->flags |= TCF_FUN_HEAVYWEIGHT;
-        break;
+        return ParseES6Export(cx, ts, tc);
 
       case TOK_IMPORT:
-        pn = NewParseNode(cx, ts, PN_LIST, tc);
-        if (!pn)
-            return NULL;
-        PN_INIT_LIST(pn);
-        do {
-            pn2 = ImportExpr(cx, ts, tc);
-            if (!pn2)
-                return NULL;
-            PN_APPEND(pn, pn2);
-        } while (js_MatchToken(cx, ts, TOK_COMMA));
-        pn->pn_pos.end = PN_LAST(pn)->pn_pos.end;
-        tc->flags |= TCF_FUN_HEAVYWEIGHT;
-        break;
+        return ParseES6Import(cx, ts, tc);
 #endif /* JS_HAS_EXPORT_IMPORT */
 
       case TOK_FUNCTION:
@@ -5545,8 +6010,8 @@ ParseTemplateLiteral(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 }
 
 static JSParseNode *
-ArrowFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
-              JSParseNode *paramsNode)
+ArrowFunctionEx(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+                JSParseNode *paramsNode, JSBool isAsync)
 {
     JSFunction *fun;
     JSAtom *objAtom;
@@ -5587,6 +6052,8 @@ ArrowFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 
     TREE_CONTEXT_INIT(&funtc);
     funtc.flags |= TCF_IN_FUNCTION | TCF_IN_ARROW;
+    if (isAsync)
+        funtc.flags |= TCF_FUN_IS_GENERATOR | TCF_FUN_IS_ASYNC;
     initList = NULL;
 
     for (i = 0; i < nParams; i++) {
@@ -5772,6 +6239,35 @@ ArrowFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     pn->pn_tryCount = funtc.tryCount;
     TREE_CONTEXT_FINISH(&funtc);
 
+    if (isAsync) {
+        JSFunction *outerFun;
+        JSAtom *outerObjAtom;
+        JSTreeContext outertc;
+        JSParseNode *outerBody, *outerPn;
+
+        outerFun = js_NewFunction(cx, NULL, NULL, 0, JSFUN_LAMBDA, varobj, NULL);
+        if (!outerFun) return NULL;
+        outerFun->flags |= JSFUN_INTERPRETED | JSFUN_ARROW | JSFUN_HEAVYWEIGHT;
+        outerFun->nargs = fun->nargs;
+        outerObjAtom = js_AtomizeObject(cx, outerFun->object, 0);
+        if (!outerObjAtom) return NULL;
+        TREE_CONTEXT_INIT(&outertc);
+        outertc.flags |= TCF_IN_FUNCTION | TCF_FUN_HEAVYWEIGHT;
+        outerBody = MakeAsyncBody(cx, ts, &outertc, pn);
+        if (!outerBody) return NULL;
+        outerPn = NewParseNode(cx, ts, PN_FUNC, tc);
+        if (!outerPn) return NULL;
+        outerPn->pn_type = TOK_FUNCTION;
+        outerPn->pn_op = JSOP_ANONFUNOBJ;
+        outerPn->pn_funAtom = outerObjAtom;
+        outerPn->pn_body = outerBody;
+        outerPn->pn_flags = outertc.flags & (TCF_FUN_FLAGS | TCF_HAS_DEFXMLNS);
+        outerPn->pn_tryCount = outertc.tryCount;
+        TREE_CONTEXT_FINISH(&outertc);
+        pn = outerPn;
+        tc->flags |= TCF_FUN_HEAVYWEIGHT;
+    }
+
     if (funtc.flags & TCF_ARROW_USES_THIS) {
         JSAtom *atAtom;
         JSFunction *wrapFun;
@@ -5843,6 +6339,13 @@ ArrowFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 }
 
 static JSParseNode *
+ArrowFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+              JSParseNode *paramsNode)
+{
+    return ArrowFunctionEx(cx, ts, tc, paramsNode, JS_FALSE);
+}
+
+static JSParseNode *
 AssignExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
 {
     JSParseNode *pn, *pn2;
@@ -5894,7 +6397,26 @@ AssignExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
     if (!pn)
         return NULL;
 
+    /* RetroZilla (card 090): async x => ... / async (...) => ... */
     if (js_MatchToken(cx, ts, TOK_ARROW)) {
+        if (pn->pn_type == TOK_LP && pn->pn_head &&
+            pn->pn_head->pn_type == TOK_NAME &&
+            pn->pn_head->pn_atom == js_Atomize(cx, "async", 5, 0)) {
+            JSParseNode *paramList = NewParseNode(cx, ts, PN_LIST, tc);
+            JSParseNode *wrap = NewParseNode(cx, ts, PN_UNARY, tc);
+            if (!paramList || !wrap)
+                return NULL;
+            paramList->pn_type = TOK_COMMA;
+            PN_INIT_LIST(paramList);
+            if (pn->pn_head->pn_next) {
+                paramList->pn_head = pn->pn_head->pn_next;
+                paramList->pn_tail = pn->pn_tail;
+                paramList->pn_count = pn->pn_count - 1;
+            }
+            wrap->pn_type = TOK_RP;
+            wrap->pn_kid = (paramList->pn_count > 0) ? paramList : NULL;
+            return ArrowFunctionEx(cx, ts, tc, wrap, JS_TRUE);
+        }
         return ArrowFunction(cx, ts, tc, pn);
     }
 
@@ -6257,6 +6779,22 @@ UnaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
     ts->flags |= TSF_OPERAND;
     tt = js_GetToken(cx, ts);
     ts->flags &= ~TSF_OPERAND;
+
+    /* RetroZilla (card 090): await expr inside async function */
+    if (tt == TOK_NAME && (tc->flags & TCF_FUN_IS_ASYNC) &&
+        CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "await", 5, 0)) {
+        pn = NewParseNode(cx, ts, PN_UNARY, tc);
+        if (!pn)
+            return NULL;
+        pn->pn_type = TOK_YIELD;
+        pn->pn_op = JSOP_YIELD;
+        pn2 = UnaryExpr(cx, ts, tc);
+        if (!pn2)
+            return NULL;
+        pn->pn_kid = pn2;
+        pn->pn_pos.end = pn2->pn_pos.end;
+        return pn;
+    }
 
     switch (tt) {
       case TOK_UNARYOP:
@@ -7453,6 +7991,27 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "class", 5, 0))
         return ParseClass(cx, ts, tc, JS_TRUE);
 
+    /* RetroZilla (card 090): async function expression or async ident => ... */
+    if (tt == TOK_NAME && !afterDot &&
+        CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "async", 5, 0)) {
+        JSTokenType ptt = js_PeekToken(cx, ts);
+        if (ptt == TOK_FUNCTION) {
+            js_GetToken(cx, ts);
+            return FunctionDefEx(cx, ts, tc, JS_TRUE, JS_TRUE);
+        }
+        if (ptt == TOK_NAME) {
+            JSParseNode *argNode;
+            ts->flags |= TSF_OPERAND;
+            tt = js_GetToken(cx, ts);
+            ts->flags &= ~TSF_OPERAND;
+            argNode = PrimaryExpr(cx, ts, tc, tt, JS_FALSE);
+            if (!argNode)
+                return NULL;
+            MUST_MATCH_TOKEN(TOK_ARROW, JSMSG_SYNTAX_ERROR);
+            return ArrowFunctionEx(cx, ts, tc, argNode, JS_TRUE);
+        }
+    }
+
     switch (tt) {
       case TOK_FUNCTION:
 #if JS_HAS_XML_SUPPORT
@@ -8197,8 +8756,18 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 
 #if !JS_HAS_EXPORT_IMPORT
       case TOK_EXPORT:
-      case TOK_IMPORT:
 #endif
+      case TOK_IMPORT:
+        if (js_MatchToken(cx, ts, TOK_LP)) {
+            pn2 = AssignExpr(cx, ts, tc);
+            if (!pn2)
+                return NULL;
+            MUST_MATCH_TOKEN(TOK_RP, JSMSG_SYNTAX_ERROR);
+            pn = MakeRZCall1(cx, ts, tc, "__rzDynamicImport", pn2);
+            if (!pn)
+                return NULL;
+            break;
+        }
       case TOK_ERROR:
         /* The scanner or one of its subroutines reported the error. */
         return NULL;

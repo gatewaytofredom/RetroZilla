@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla ESM &amp; ImportMap Test</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "rz-math": "./modules/rz-esm-math.js",
+      "rz-pkg/": "./modules/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script nomodule>
+    window.__nomoduleRan = true;
+  </script>
+  <script type="module">
+    import defVal, { add, mul as times } from "rz-math";
+    import * as reexp from "rz-pkg/rz-esm-reexport.js";
+
+    var results = [];
+    function check(name, cond) {
+      results.push((cond ? "PASS: " : "FAIL: ") + name);
+    }
+
+    check("nomodule_skipped", !window.__nomoduleRan);
+    check("default_import", defVal === 42);
+    check("named_import", add(2, 3) === 5);
+    check("aliased_import", times(4, 5) === 20);
+    check("reexport_namespace_extra", reexp.extra === "reexported");
+    check("reexport_namespace_add", reexp.add(10, 1) === 11);
+    check("module_eval_once", window.__rzMathLoadCount === 1);
+
+    async function runDyn() {
+      var dyn = await import("./modules/rz-esm-dynamic.js");
+      check("dynamic_import_named", dyn.dynValue === "dynamic-ok");
+      check("dynamic_import_default", dyn.default("rz") === "hello rz");
+      document.getElementById("out").textContent = results.join("\n");
+    }
+    runDyn();
+  </script>
+</body>
+</html>

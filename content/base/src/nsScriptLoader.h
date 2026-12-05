@@ -45,8 +45,11 @@
 #include "nsIScriptLoaderObserver.h"
 #include "nsIURI.h"
 #include "nsCOMArray.h"
+#include "nsVoidArray.h"
+#include "nsString.h"
 #include "nsIDocument.h"
 #include "nsIStreamLoader.h"
+#include "jsapi.h"
 
 class nsScriptLoadRequest;
 
@@ -136,6 +139,40 @@ protected:
   nsresult EvaluateScript(nsScriptLoadRequest* aRequest,
                           const nsAFlatString& aScript);
 
+public:
+  nsresult ParseImportMap(const nsAString& aJson, nsIURI* aBaseURI);
+  nsresult ResolveModuleSpecifier(const nsACString& aSpec,
+                                  nsIURI* aBaseURI,
+                                  nsIURI** aResolvedURI,
+                                  nsACString& aOutKey);
+  void ExtractModuleSpecifiers(const nsAString& aScript,
+                               nsVoidArray& aOutSpecs);
+  nsresult FetchModuleDependencies(nsScriptLoadRequest* aRequest,
+                                   const nsAString& aScript);
+  void MaybeCompleteParentModule(nsScriptLoadRequest* aDepRequest,
+                                 nsresult aStatus);
+  JSObject* GetOrCreateModuleNamespace(JSContext* cx,
+                                       const nsACString& aSpec,
+                                       PRBool* aAlreadyEvaluated);
+  nsresult EvaluateModuleCode(JSContext* cx,
+                              nsScriptLoadRequest* aRequest,
+                              const nsAString& aScript,
+                              JSObject** aOutNamespace);
+  nsresult StartDynamicImport(JSContext* cx,
+                              const nsACString& aSpec,
+                              JSObject* aResolveFn,
+                              JSObject* aRejectFn);
+  void FinishDynamicImport(nsScriptLoadRequest* aRequest,
+                           nsresult aStatus,
+                           JSObject* aNamespace);
+  nsScriptLoader* GetLoaderFromJS(JSContext* cx);
+  JSObject* LookupModuleNamespace(const nsACString& aSpec,
+                                  PRBool* aEvaluated);
+  nsCOMPtr<nsIURI> mCurrentModuleURI;
+  JSObject* mCurrentModuleNamespace;
+
+protected:
+
   virtual void ProcessPendingRequestsAsync();
 
   // The guts of ProcessScriptElement.  If aFireErrorNotification is
@@ -152,6 +189,13 @@ protected:
   PRBool mEnabled;
   PRBool mHadPendingScripts;
   PRUint32 mBlockerCount;
+
+  // ES Module & Import Map state
+  nsVoidArray mImportMapKeys;
+  nsVoidArray mImportMapTargets;
+  nsVoidArray mModuleCache;
+  nsCString mCurrentModuleSpec;
+  JSContext* mModuleJSContext;
 };
 
 #endif //__nsScriptLoader_h__

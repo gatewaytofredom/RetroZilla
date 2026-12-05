@@ -56,13 +56,21 @@
 #include "nsIHttpChannel.h"
 #include "nsIScriptElement.h"
 #include "nsIDOMHTMLScriptElement.h"
+#include "nsIDOMElement.h"
 #include "nsIDocShell.h"
 #include "jsapi.h"
+#include "jspubtd.h"
 #include "nsContentUtils.h"
 #include "nsUnicharUtils.h"
 #include "nsAutoPtr.h"
 #include "nsIEventQueue.h"
 #include "nsEventQueueUtils.h"
+
+struct RZModuleEntry {
+  nsCString mSpec;
+  JSObject* mNamespace;
+  PRBool mEvaluated;
+};
 
 static NS_DEFINE_CID(kCharsetConverterManagerCID, NS_ICHARSETCONVERTERMANAGER_CID);
 
@@ -90,11 +98,22 @@ public:
   PRPackedBool mWasPending;          // Processed immediately or pending
   PRPackedBool mIsInline;            // Is the script inline or loaded?
   PRPackedBool mHasE4XOption;        // Has E4X=1 script type parameter
+  PRPackedBool mIsModule;            // Is this an ES module?
+  PRPackedBool mIsModuleDep;         // Is this a fetched ES module dependency?
+  PRPackedBool mDepsFetched;         // Have static module deps been scanned?
+  PRPackedBool mIsDynamicImport;     // Is this a dynamic import() request?
   nsString mScriptText;              // Holds script for loaded scripts
+  nsString mModuleScriptText;        // Saved module source across async deps
   const char* mJSVersion;            // We don't own this string
   nsCOMPtr<nsIURI> mURI;
   nsCOMPtr<nsIURI> mFinalURI;
   PRInt32 mLineNo;
+  PRInt32 mPendingDeps;
+  nsRefPtr<nsScriptLoadRequest> mParentModule;
+  nsCString mModuleSpec;
+  JSContext* mPromiseCx;
+  JSObject* mResolveFn;
+  JSObject* mRejectFn;
 };
 
 nsScriptLoadRequest::nsScriptLoadRequest(nsIScriptElement* aElement,
@@ -104,12 +123,26 @@ nsScriptLoadRequest::nsScriptLoadRequest(nsIScriptElement* aElement,
   mElement(aElement), mObserver(aObserver),
   mLoading(PR_TRUE), mWasPending(PR_FALSE),
   mIsInline(PR_TRUE), mHasE4XOption(aHasE4XOption),
-  mJSVersion(aVersionString), mLineNo(1)
+  mIsModule(PR_FALSE), mIsModuleDep(PR_FALSE),
+  mDepsFetched(PR_FALSE), mIsDynamicImport(PR_FALSE),
+  mJSVersion(aVersionString), mLineNo(1),
+  mPendingDeps(0), mPromiseCx(nsnull),
+  mResolveFn(nsnull), mRejectFn(nsnull)
 {
 }
 
 nsScriptLoadRequest::~nsScriptLoadRequest()
 {
+  if (mPromiseCx) {
+    if (mResolveFn) {
+      ::JS_RemoveRoot(mPromiseCx, &mResolveFn);
+      mResolveFn = nsnull;
+    }
+    if (mRejectFn) {
+      ::JS_RemoveRoot(mPromiseCx, &mRejectFn);
+      mRejectFn = nsnull;
+    }
+  }
 }
 
 
@@ -179,7 +212,9 @@ nsScriptLoader::nsScriptLoader()
   : mDocument(nsnull),
     mEnabled(PR_TRUE),
     mHadPendingScripts(PR_FALSE),
-    mBlockerCount(0)
+    mBlockerCount(0),
+    mCurrentModuleNamespace(nsnull),
+    mModuleJSContext(nsnull)
 {
 }
 
@@ -188,7 +223,8 @@ nsScriptLoader::~nsScriptLoader()
   mObservers.Clear();
 
   PRInt32 count = mPendingRequests.Count();
-  for (PRInt32 i = 0; i < count; i++) {
+  PRInt32 i;
+  for (i = 0; i < count; i++) {
     nsScriptLoadRequest* req = mPendingRequests[i];
     if (req) {
       req->FireScriptAvailable(NS_ERROR_ABORT, EmptyString());
@@ -196,6 +232,24 @@ nsScriptLoader::~nsScriptLoader()
   }
 
   mPendingRequests.Clear();
+
+  for (i = 0; i < mImportMapKeys.Count(); i++) {
+    delete NS_STATIC_CAST(nsCString*, mImportMapKeys[i]);
+    delete NS_STATIC_CAST(nsCString*, mImportMapTargets[i]);
+  }
+  mImportMapKeys.Clear();
+  mImportMapTargets.Clear();
+
+  for (i = 0; i < mModuleCache.Count(); i++) {
+    RZModuleEntry* entry = NS_STATIC_CAST(RZModuleEntry*, mModuleCache[i]);
+    if (entry) {
+      if (mModuleJSContext && entry->mNamespace) {
+        ::JS_RemoveRoot(mModuleJSContext, &entry->mNamespace);
+      }
+      delete entry;
+    }
+  }
+  mModuleCache.Clear();
 }
 
 NS_INTERFACE_MAP_BEGIN(nsScriptLoader)
@@ -435,6 +489,16 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
   }
 
   nsresult rv = NS_OK;
+  PRBool isModule = PR_FALSE;
+
+  // Skip classic scripts marked with nomodule
+  {
+    nsCOMPtr<nsIDOMElement> domElem(do_QueryInterface(aElement));
+    PRBool hasNoModule = PR_FALSE;
+    if (domElem && NS_SUCCEEDED(domElem->HasAttribute(NS_LITERAL_STRING("nomodule"), &hasNoModule)) && hasNoModule) {
+      return NS_OK;
+    }
+  }
 
   // Check the type attribute to determine language and version.
   aElement->GetScriptType(type);
@@ -451,27 +515,43 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
                                      mimeType);
     NS_ENSURE_SUCCESS(rv, rv);
 
-    // Table ordered from most to least likely JS MIME types.
-    // See bug 62485, feel free to add <script type="..."> survey data to it,
-    // or to a new bug once 62485 is closed.
-    static const char *jsTypes[] = {
-      "text/javascript",
-      "text/ecmascript",
-      "application/javascript",
-      "application/ecmascript",
-      "application/x-javascript",
-      nsnull
-    };
+    if (mimeType.LowerCaseEqualsASCII("importmap")) {
+      nsCOMPtr<nsIURI> srcURI = aElement->GetScriptURI();
+      if (!srcURI && mDocument) {
+        nsAutoString mapText;
+        aElement->GetScriptText(mapText);
+        ParseImportMap(mapText, mDocument->GetDocumentURI());
+      }
+      return NS_OK;
+    }
 
-    isJavaScript = PR_FALSE;
-    for (PRInt32 i = 0; jsTypes[i]; i++) {
-      if (mimeType.LowerCaseEqualsASCII(jsTypes[i])) {
-        isJavaScript = PR_TRUE;
-        break;
+    if (mimeType.LowerCaseEqualsASCII("module")) {
+      isModule = PR_TRUE;
+      isJavaScript = PR_TRUE;
+      jsVersionString = ::JS_VersionToString(JSVERSION_DEFAULT);
+    } else {
+      // Table ordered from most to least likely JS MIME types.
+      // See bug 62485, feel free to add <script type="..."> survey data to it,
+      // or to a new bug once 62485 is closed.
+      static const char *jsTypes[] = {
+        "text/javascript",
+        "text/ecmascript",
+        "application/javascript",
+        "application/ecmascript",
+        "application/x-javascript",
+        nsnull
+      };
+
+      isJavaScript = PR_FALSE;
+      for (PRInt32 i = 0; jsTypes[i]; i++) {
+        if (mimeType.LowerCaseEqualsASCII(jsTypes[i])) {
+          isJavaScript = PR_TRUE;
+          break;
+        }
       }
     }
 
-    if (isJavaScript) {
+    if (isJavaScript && !isModule) {
       JSVersion jsVersion = JSVERSION_DEFAULT;
       nsAutoString value;
       rv = mimeHdrParser->GetParameter(typeAndParams, "version",
@@ -520,6 +600,7 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
   // Create a request object for this script
   nsRefPtr<nsScriptLoadRequest> request = new nsScriptLoadRequest(aElement, aObserver, jsVersionString, hasE4XOption);
   NS_ENSURE_TRUE(request, NS_ERROR_OUT_OF_MEMORY);
+  request->mIsModule = isModule;
 
   // First check to see if this is an external script
   nsCOMPtr<nsIURI> scriptURI = aElement->GetScriptURI();
@@ -660,6 +741,34 @@ nsScriptLoader::ProcessRequest(nsScriptLoadRequest* aRequest)
   nsAFlatString* script;
   nsAutoString textData;
 
+  if (aRequest->mIsModule) {
+    if (!aRequest->mDepsFetched) {
+      if (aRequest->mIsInline && aRequest->mElement) {
+        aRequest->mElement->GetScriptText(textData);
+        aRequest->mModuleScriptText = textData;
+      } else {
+        aRequest->mModuleScriptText = aRequest->mScriptText;
+      }
+      aRequest->mDepsFetched = PR_TRUE;
+      FetchModuleDependencies(aRequest, aRequest->mModuleScriptText);
+      if (aRequest->mPendingDeps > 0) {
+        return NS_OK;
+      }
+    }
+
+    if (!aRequest->mIsModuleDep && !aRequest->mIsDynamicImport) {
+      FireScriptAvailable(NS_OK, aRequest, aRequest->mModuleScriptText);
+    }
+    nsresult rv = EvaluateScript(aRequest, aRequest->mModuleScriptText);
+    if (!aRequest->mIsModuleDep && !aRequest->mIsDynamicImport) {
+      FireScriptEvaluated(rv, aRequest);
+    }
+    if (aRequest->mParentModule) {
+      MaybeCompleteParentModule(aRequest, rv);
+    }
+    return rv;
+  }
+
   // If there's no script text, we try to get it from the element
   if (aRequest->mIsInline) {
     // XXX This is inefficient - GetText makes multiple
@@ -770,10 +879,18 @@ nsScriptLoader::EvaluateScript(nsScriptLoadRequest* aRequest,
   nsCOMPtr<nsIScriptElement> oldCurrent = mCurrentScript;
   mCurrentScript = aRequest->mElement;
 
-  PRBool isUndefined;
-  rv = context->EvaluateString(aScript, globalObject->GetGlobalJSObject(),
-                               principal, url.get(), aRequest->mLineNo,
-                               aRequest->mJSVersion, nsnull, &isUndefined);
+  if (aRequest->mIsModule) {
+    JSObject* modNs = nsnull;
+    rv = EvaluateModuleCode(cx, aRequest, aScript, &modNs);
+    if (aRequest->mIsDynamicImport) {
+      FinishDynamicImport(aRequest, rv, modNs);
+    }
+  } else {
+    PRBool isUndefined;
+    rv = context->EvaluateString(aScript, globalObject->GetGlobalJSObject(),
+                                 principal, url.get(), aRequest->mLineNo,
+                                 aRequest->mJSVersion, nsnull, &isUndefined);
+  }
 
   // Put the old script back in case it wants to do anything else.
   mCurrentScript = oldCurrent;
@@ -991,6 +1108,15 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
   }
 
   if (NS_FAILED(aStatus)) {
+    if (request->mIsModuleDep || request->mIsDynamicImport) {
+      if (request->mIsDynamicImport) {
+        FinishDynamicImport(request, aStatus, nsnull);
+      }
+      if (request->mParentModule) {
+        MaybeCompleteParentModule(request, aStatus);
+      }
+      return NS_OK;
+    }
     mPendingRequests.RemoveObject(request);
     FireScriptAvailable(aStatus, request, EmptyString());
     ProcessPendingReqests();
@@ -1000,6 +1126,15 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
   // If we don't have a document, then we need to abort further
   // evaluation.
   if (!mDocument) {
+    if (request->mIsModuleDep || request->mIsDynamicImport) {
+      if (request->mIsDynamicImport) {
+        FinishDynamicImport(request, NS_ERROR_NOT_AVAILABLE, nsnull);
+      }
+      if (request->mParentModule) {
+        MaybeCompleteParentModule(request, NS_ERROR_NOT_AVAILABLE);
+      }
+      return NS_OK;
+    }
     mPendingRequests.RemoveObject(request);
     FireScriptAvailable(NS_ERROR_NOT_AVAILABLE, request,
                         EmptyString());
@@ -1017,6 +1152,15 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
     PRBool requestSucceeded;
     rv = httpChannel->GetRequestSucceeded(&requestSucceeded);
     if (NS_SUCCEEDED(rv) && !requestSucceeded) {
+      if (request->mIsModuleDep || request->mIsDynamicImport) {
+        if (request->mIsDynamicImport) {
+          FinishDynamicImport(request, NS_ERROR_NOT_AVAILABLE, nsnull);
+        }
+        if (request->mParentModule) {
+          MaybeCompleteParentModule(request, NS_ERROR_NOT_AVAILABLE);
+        }
+        return NS_OK;
+      }
       mPendingRequests.RemoveObject(request);
       FireScriptAvailable(NS_ERROR_NOT_AVAILABLE, request,
                           EmptyString());
@@ -1030,13 +1174,24 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
   if (stringLen) {
     // Check the charset attribute to determine script charset.
     nsAutoString hintCharset;
-    request->mElement->GetScriptCharset(hintCharset);
+    if (request->mElement) {
+      request->mElement->GetScriptCharset(hintCharset);
+    }
     rv = ConvertToUTF16(channel, string, stringLen, hintCharset, mDocument,
                         request->mScriptText);
 
     NS_ASSERTION(NS_SUCCEEDED(rv),
                  "Could not convert external JavaScript to Unicode!");
     if (NS_FAILED(rv)) {
+      if (request->mIsModuleDep || request->mIsDynamicImport) {
+        if (request->mIsDynamicImport) {
+          FinishDynamicImport(request, rv, nsnull);
+        }
+        if (request->mParentModule) {
+          MaybeCompleteParentModule(request, rv);
+        }
+        return NS_OK;
+      }
       mPendingRequests.RemoveObject(request);
       FireScriptAvailable(rv, request, EmptyString());
       ProcessPendingReqests();
@@ -1044,8 +1199,19 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
     }
 
     if (!ShouldExecuteScript(mDocument, channel)) {
+      if (request->mIsDynamicImport) {
+        FinishDynamicImport(request, NS_ERROR_NOT_AVAILABLE, nsnull);
+      }
+      if (request->mParentModule) {
+        MaybeCompleteParentModule(request, NS_ERROR_NOT_AVAILABLE);
+      }
       return NS_ERROR_NOT_AVAILABLE;
     }
+  }
+
+  if (request->mIsModuleDep || request->mIsDynamicImport) {
+    ProcessRequest(request);
+    return NS_OK;
   }
 
 
@@ -1132,4 +1298,725 @@ nsScriptLoader::SetEnabled(PRBool aEnabled)
 {
   mEnabled = aEnabled;
   return NS_OK;
+}
+
+//////////////////////////////////////////////////////////////
+// ES Modules, Import Maps, and Dynamic import()
+//////////////////////////////////////////////////////////////
+
+static JSClass rz_module_loader_class = {
+  "RZModuleLoader", JSCLASS_HAS_PRIVATE,
+  JS_PropertyStub, JS_PropertyStub, JS_PropertyStub, JS_PropertyStub,
+  JS_EnumerateStub, JS_ResolveStub, JS_ConvertStub, JS_FinalizeStub,
+  JSCLASS_NO_OPTIONAL_MEMBERS
+};
+
+static nsScriptLoader*
+GetLoaderFromGlobal(JSContext* cx)
+{
+  JSObject* global = ::JS_GetGlobalObject(cx);
+  if (!global) {
+    return nsnull;
+  }
+  jsval v = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, global, "__rzModuleLoader", &v) ||
+      !JSVAL_IS_OBJECT(v) || JSVAL_IS_NULL(v)) {
+    return nsnull;
+  }
+  return NS_STATIC_CAST(nsScriptLoader*, ::JS_GetPrivate(cx, JSVAL_TO_OBJECT(v)));
+}
+
+static JSBool
+RZImportNative(JSContext* cx, JSObject* obj, uintN argc, jsval* argv, jsval* rval)
+{
+  nsScriptLoader* loader = GetLoaderFromGlobal(cx);
+  if (!loader || argc < 1) {
+    *rval = JSVAL_VOID;
+    return JS_TRUE;
+  }
+  JSString* str = ::JS_ValueToString(cx, argv[0]);
+  if (!str) {
+    return JS_FALSE;
+  }
+  const char* bytes = ::JS_GetStringBytes(str);
+  nsCAutoString spec(bytes ? bytes : "");
+  nsCOMPtr<nsIURI> resolved;
+  nsCAutoString key;
+  nsIURI* baseURI = loader->mCurrentModuleURI ?
+                    loader->mCurrentModuleURI.get() : nsnull;
+  if (NS_SUCCEEDED(loader->ResolveModuleSpecifier(spec, baseURI,
+                                                  getter_AddRefs(resolved),
+                                                  key))) {
+    PRBool evaluated = PR_FALSE;
+    JSObject* nsObj = loader->LookupModuleNamespace(key, &evaluated);
+    if (nsObj) {
+      *rval = OBJECT_TO_JSVAL(nsObj);
+      return JS_TRUE;
+    }
+  }
+  JSObject* empty = ::JS_NewObject(cx, nsnull, nsnull, nsnull);
+  *rval = empty ? OBJECT_TO_JSVAL(empty) : JSVAL_VOID;
+  return JS_TRUE;
+}
+
+static JSBool
+RZExportNative(JSContext* cx, JSObject* obj, uintN argc, jsval* argv, jsval* rval)
+{
+  nsScriptLoader* loader = GetLoaderFromGlobal(cx);
+  if (loader && loader->mCurrentModuleNamespace && argc >= 2) {
+    JSString* nameStr = ::JS_ValueToString(cx, argv[0]);
+    if (!nameStr) {
+      return JS_FALSE;
+    }
+    const char* name = ::JS_GetStringBytes(nameStr);
+    if (name) {
+      ::JS_SetProperty(cx, loader->mCurrentModuleNamespace, name, &argv[1]);
+    }
+  }
+  *rval = (argc >= 2) ? argv[1] : JSVAL_VOID;
+  return JS_TRUE;
+}
+
+static JSBool
+RZExportAllNative(JSContext* cx, JSObject* obj, uintN argc, jsval* argv, jsval* rval)
+{
+  nsScriptLoader* loader = GetLoaderFromGlobal(cx);
+  if (loader && loader->mCurrentModuleNamespace && argc >= 1 &&
+      JSVAL_IS_OBJECT(argv[0]) && !JSVAL_IS_NULL(argv[0])) {
+    JSObject* src = JSVAL_TO_OBJECT(argv[0]);
+    JSIdArray* ids = ::JS_Enumerate(cx, src);
+    if (ids) {
+      for (jsint i = 0; i < ids->length; i++) {
+        jsval idval = JSVAL_VOID;
+        if (::JS_IdToValue(cx, ids->vector[i], &idval) && JSVAL_IS_STRING(idval)) {
+          const char* prop = ::JS_GetStringBytes(JSVAL_TO_STRING(idval));
+          if (prop && strcmp(prop, "default") != 0) {
+            jsval v = JSVAL_VOID;
+            if (::JS_GetProperty(cx, src, prop, &v)) {
+              ::JS_SetProperty(cx, loader->mCurrentModuleNamespace, prop, &v);
+            }
+          }
+        }
+      }
+      ::JS_DestroyIdArray(cx, ids);
+    }
+  }
+  *rval = JSVAL_VOID;
+  return JS_TRUE;
+}
+
+static JSBool
+RZDynamicImportNative(JSContext* cx, JSObject* obj, uintN argc, jsval* argv, jsval* rval)
+{
+  nsScriptLoader* loader = GetLoaderFromGlobal(cx);
+  JSObject* global = ::JS_GetGlobalObject(cx);
+  if (!loader || !global || argc < 1) {
+    *rval = JSVAL_VOID;
+    return JS_TRUE;
+  }
+
+  JSString* specStr = ::JS_ValueToString(cx, argv[0]);
+  if (!specStr) {
+    return JS_FALSE;
+  }
+  const char* bytes = ::JS_GetStringBytes(specStr);
+  nsCAutoString spec(bytes ? bytes : "");
+
+  // Create a native Promise and capture its resolve/reject callbacks
+  jsval promiseVal = JSVAL_VOID;
+  static const char kPromiseHelper[] =
+    "(function(){ var res, rej; var p = new Promise(function(a,b){res=a;rej=b;}); "
+    "__rzDynRes=res; __rzDynRej=rej; return p; })()";
+  if (!::JS_EvaluateScript(cx, global, kPromiseHelper,
+                           sizeof(kPromiseHelper) - 1,
+                           "import()", 1, &promiseVal)) {
+    return JS_FALSE;
+  }
+
+  jsval resVal = JSVAL_VOID, rejVal = JSVAL_VOID;
+  ::JS_GetProperty(cx, global, "__rzDynRes", &resVal);
+  ::JS_GetProperty(cx, global, "__rzDynRej", &rejVal);
+  ::JS_DeleteProperty(cx, global, "__rzDynRes");
+  ::JS_DeleteProperty(cx, global, "__rzDynRej");
+
+  JSObject* resolveFn = JSVAL_IS_OBJECT(resVal) ? JSVAL_TO_OBJECT(resVal) : nsnull;
+  JSObject* rejectFn = JSVAL_IS_OBJECT(rejVal) ? JSVAL_TO_OBJECT(rejVal) : nsnull;
+
+  loader->StartDynamicImport(cx, spec, resolveFn, rejectFn);
+  *rval = promiseVal;
+  return JS_TRUE;
+}
+
+static void
+EnsureModuleHelpers(JSContext* cx, JSObject* global, nsScriptLoader* loader)
+{
+  jsval existing = JSVAL_VOID;
+  if (::JS_GetProperty(cx, global, "__rzModuleLoader", &existing) &&
+      JSVAL_IS_OBJECT(existing) && !JSVAL_IS_NULL(existing)) {
+    ::JS_SetPrivate(cx, JSVAL_TO_OBJECT(existing), loader);
+    return;
+  }
+
+  JSObject* loaderObj = ::JS_NewObject(cx, &rz_module_loader_class, nsnull, nsnull);
+  if (loaderObj) {
+    ::JS_SetPrivate(cx, loaderObj, loader);
+    jsval lv = OBJECT_TO_JSVAL(loaderObj);
+    ::JS_DefineProperty(cx, global, "__rzModuleLoader", lv, nsnull, nsnull, 0);
+  }
+
+  ::JS_DefineFunction(cx, global, "__rzImport", RZImportNative, 1, 0);
+  ::JS_DefineFunction(cx, global, "__rzExport", RZExportNative, 2, 0);
+  ::JS_DefineFunction(cx, global, "__rzExportAll", RZExportAllNative, 1, 0);
+  ::JS_DefineFunction(cx, global, "__rzDynamicImport", RZDynamicImportNative, 1, 0);
+}
+
+nsScriptLoader*
+nsScriptLoader::GetLoaderFromJS(JSContext* cx)
+{
+  return GetLoaderFromGlobal(cx);
+}
+
+JSObject*
+nsScriptLoader::LookupModuleNamespace(const nsACString& aSpec,
+                                      PRBool* aEvaluated)
+{
+  for (PRInt32 i = 0; i < mModuleCache.Count(); i++) {
+    RZModuleEntry* entry = NS_STATIC_CAST(RZModuleEntry*, mModuleCache[i]);
+    if (entry && entry->mSpec.Equals(aSpec)) {
+      if (aEvaluated) {
+        *aEvaluated = entry->mEvaluated;
+      }
+      return entry->mNamespace;
+    }
+  }
+  if (aEvaluated) {
+    *aEvaluated = PR_FALSE;
+  }
+  return nsnull;
+}
+
+JSObject*
+nsScriptLoader::GetOrCreateModuleNamespace(JSContext* cx,
+                                           const nsACString& aSpec,
+                                           PRBool* aAlreadyEvaluated)
+{
+  JSObject* existing = LookupModuleNamespace(aSpec, aAlreadyEvaluated);
+  if (existing) {
+    return existing;
+  }
+
+  JSObject* nsObj = ::JS_NewObject(cx, nsnull, nsnull, nsnull);
+  if (!nsObj) {
+    return nsnull;
+  }
+
+  RZModuleEntry* entry = new RZModuleEntry();
+  if (!entry) {
+    return nsnull;
+  }
+  entry->mSpec = aSpec;
+  entry->mNamespace = nsObj;
+  entry->mEvaluated = PR_FALSE;
+  mModuleJSContext = cx;
+  ::JS_AddNamedRoot(cx, &entry->mNamespace, "RZModuleNamespace");
+  mModuleCache.AppendElement(entry);
+
+  if (aAlreadyEvaluated) {
+    *aAlreadyEvaluated = PR_FALSE;
+  }
+  return nsObj;
+}
+
+nsresult
+nsScriptLoader::ParseImportMap(const nsAString& aJson, nsIURI* aBaseURI)
+{
+  NS_ConvertUTF16toUTF8 utf8(aJson);
+  const char* p = utf8.get();
+  if (!p) {
+    return NS_OK;
+  }
+
+  // Locate "imports" object in JSON
+  const char* importsPos = strstr(p, "\"imports\"");
+  if (!importsPos) {
+    return NS_OK;
+  }
+  const char* brace = strchr(importsPos + 9, '{');
+  if (!brace) {
+    return NS_OK;
+  }
+  brace++;
+
+  while (*brace && *brace != '}') {
+    while (*brace && (*brace == ' ' || *brace == '\t' || *brace == '\n' ||
+           *brace == '\r' || *brace == ',')) {
+      brace++;
+    }
+    if (*brace == '}' || !*brace) {
+      break;
+    }
+    if (*brace != '"') {
+      brace++;
+      continue;
+    }
+    brace++;
+    const char* keyStart = brace;
+    while (*brace && *brace != '"') {
+      if (*brace == '\\' && brace[1]) {
+        brace += 2;
+      } else {
+        brace++;
+      }
+    }
+    if (!*brace) {
+      break;
+    }
+    nsCString* key = new nsCString(keyStart, brace - keyStart);
+    brace++;
+
+    while (*brace && *brace != ':') {
+      brace++;
+    }
+    if (*brace != ':') {
+      delete key;
+      break;
+    }
+    brace++;
+    while (*brace && (*brace == ' ' || *brace == '\t' || *brace == '\n' || *brace == '\r')) {
+      brace++;
+    }
+    if (*brace != '"') {
+      delete key;
+      continue;
+    }
+    brace++;
+    const char* valStart = brace;
+    while (*brace && *brace != '"') {
+      if (*brace == '\\' && brace[1]) {
+        brace += 2;
+      } else {
+        brace++;
+      }
+    }
+    if (!*brace) {
+      delete key;
+      break;
+    }
+    nsCAutoString rawTarget(valStart, brace - valStart);
+    brace++;
+
+    nsCString* resolvedTarget = new nsCString(rawTarget);
+    if (aBaseURI) {
+      nsCOMPtr<nsIURI> uri;
+      if (NS_SUCCEEDED(NS_NewURI(getter_AddRefs(uri), rawTarget, nsnull, aBaseURI))) {
+        nsCAutoString spec;
+        if (NS_SUCCEEDED(uri->GetSpec(spec))) {
+          *resolvedTarget = spec;
+        }
+      }
+    }
+    mImportMapKeys.AppendElement(key);
+    mImportMapTargets.AppendElement(resolvedTarget);
+  }
+  return NS_OK;
+}
+
+nsresult
+nsScriptLoader::ResolveModuleSpecifier(const nsACString& aSpec,
+                                       nsIURI* aBaseURI,
+                                       nsIURI** aResolvedURI,
+                                       nsACString& aOutKey)
+{
+  nsCAutoString spec(aSpec);
+  nsCAutoString mapped(spec);
+
+  // Check exact importmap match first, then prefix match ending with '/'
+  PRInt32 i;
+  PRBool matched = PR_FALSE;
+  for (i = 0; i < mImportMapKeys.Count(); i++) {
+    nsCString* k = NS_STATIC_CAST(nsCString*, mImportMapKeys[i]);
+    nsCString* t = NS_STATIC_CAST(nsCString*, mImportMapTargets[i]);
+    if (k && t && spec.Equals(*k)) {
+      mapped = *t;
+      matched = PR_TRUE;
+      break;
+    }
+  }
+  if (!matched) {
+    for (i = 0; i < mImportMapKeys.Count(); i++) {
+      nsCString* k = NS_STATIC_CAST(nsCString*, mImportMapKeys[i]);
+      nsCString* t = NS_STATIC_CAST(nsCString*, mImportMapTargets[i]);
+      if (k && t && k->Length() > 0 && (*k)[k->Length() - 1] == '/' &&
+          StringBeginsWith(spec, *k)) {
+        mapped = *t;
+        mapped.Append(Substring(spec, k->Length()));
+        matched = PR_TRUE;
+        break;
+      }
+    }
+  }
+
+  nsIURI* base = aBaseURI;
+  if (!base && mDocument) {
+    base = mDocument->GetDocumentURI();
+  }
+
+  nsCOMPtr<nsIURI> uri;
+  nsresult rv = NS_NewURI(getter_AddRefs(uri), mapped, nsnull, base);
+  if (NS_FAILED(rv)) {
+    return rv;
+  }
+
+  rv = uri->GetSpec(aOutKey);
+  if (NS_FAILED(rv)) {
+    return rv;
+  }
+
+  NS_ADDREF(*aResolvedURI = uri);
+  return NS_OK;
+}
+
+void
+nsScriptLoader::ExtractModuleSpecifiers(const nsAString& aScript,
+                                        nsVoidArray& aOutSpecs)
+{
+  NS_ConvertUTF16toUTF8 src(aScript);
+  const char* p = src.get();
+  if (!p) {
+    return;
+  }
+
+  while (*p) {
+    // Skip whitespace
+    while (*p && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ';')) {
+      p++;
+    }
+    if (!*p) {
+      break;
+    }
+
+    // Skip // and /* */ comments
+    if (p[0] == '/' && p[1] == '/') {
+      p += 2;
+      while (*p && *p != '\n') p++;
+      continue;
+    }
+    if (p[0] == '/' && p[1] == '*') {
+      p += 2;
+      while (*p && !(p[0] == '*' && p[1] == '/')) p++;
+      if (*p) p += 2;
+      continue;
+    }
+
+    PRBool isImport = (strncmp(p, "import", 6) == 0 &&
+                       (p[6] == ' ' || p[6] == '\t' || p[6] == '\'' || p[6] == '"' || p[6] == '{' || p[6] == '*'));
+    PRBool isExport = (strncmp(p, "export", 6) == 0 &&
+                       (p[6] == ' ' || p[6] == '\t' || p[6] == '{' || p[6] == '*'));
+
+    if (isImport || isExport) {
+      p += 6;
+      // Scan until ';' or newline (or after `from "..."` / `import "..."`)
+      PRBool sawFrom = PR_FALSE;
+      while (*p && *p != ';' && *p != '\n' && *p != '\r') {
+        if (strncmp(p, "from", 4) == 0 &&
+            (p[4] == ' ' || p[4] == '\t' || p[4] == '\'' || p[4] == '"')) {
+          sawFrom = PR_TRUE;
+          p += 4;
+          continue;
+        }
+        if ((*p == '"' || *p == '\'') && (isImport || sawFrom)) {
+          char quote = *p++;
+          const char* start = p;
+          while (*p && *p != quote && *p != '\n') {
+            if (*p == '\\' && p[1]) p += 2;
+            else p++;
+          }
+          if (*p == quote) {
+            nsCString* spec = new nsCString(start, p - start);
+            aOutSpecs.AppendElement(spec);
+            p++;
+            break;
+          }
+          break;
+        }
+        if (*p == '{') {
+          while (*p && *p != '}') p++;
+          if (*p == '}') p++;
+          continue;
+        }
+        p++;
+      }
+      continue;
+    }
+
+    // Skip to next statement boundary or keyword
+    while (*p && *p != ';' && *p != '\n' && *p != '\r') {
+      if (*p == '"' || *p == '\'') {
+        char q = *p++;
+        while (*p && *p != q) {
+          if (*p == '\\' && p[1]) p += 2;
+          else p++;
+        }
+        if (*p) p++;
+      } else {
+        p++;
+      }
+    }
+  }
+}
+
+nsresult
+nsScriptLoader::FetchModuleDependencies(nsScriptLoadRequest* aRequest,
+                                        const nsAString& aScript)
+{
+  if (!mDocument) {
+    return NS_ERROR_FAILURE;
+  }
+
+  nsVoidArray specs;
+  ExtractModuleSpecifiers(aScript, specs);
+
+  nsIURI* baseURI = aRequest->mFinalURI ? aRequest->mFinalURI.get()
+                                        : aRequest->mURI.get();
+  if (!baseURI) {
+    baseURI = mDocument->GetDocumentURI();
+  }
+
+  nsCOMPtr<nsILoadGroup> loadGroup = mDocument->GetDocumentLoadGroup();
+  nsIScriptGlobalObject* globalObject = mDocument->GetScriptGlobalObject();
+  nsCOMPtr<nsIInterfaceRequestor> prompter;
+  if (globalObject) {
+    nsIDocShell* docshell = globalObject->GetDocShell();
+    prompter = do_QueryInterface(docshell);
+  }
+
+  PRInt32 i;
+  for (i = 0; i < specs.Count(); i++) {
+    nsCString* rawSpec = NS_STATIC_CAST(nsCString*, specs[i]);
+    if (!rawSpec) {
+      continue;
+    }
+
+    nsCOMPtr<nsIURI> depURI;
+    nsCAutoString key;
+    if (NS_SUCCEEDED(ResolveModuleSpecifier(*rawSpec, baseURI,
+                                            getter_AddRefs(depURI), key))) {
+      PRBool evaluated = PR_FALSE;
+      if (!LookupModuleNamespace(key, &evaluated)) {
+        nsRefPtr<nsScriptLoadRequest> depReq =
+          new nsScriptLoadRequest(nsnull, nsnull, aRequest->mJSVersion, PR_FALSE);
+        if (depReq) {
+          depReq->mIsModule = PR_TRUE;
+          depReq->mIsModuleDep = PR_TRUE;
+          depReq->mIsInline = PR_FALSE;
+          depReq->mURI = depURI;
+          depReq->mModuleSpec = key;
+          depReq->mParentModule = aRequest;
+
+          nsCOMPtr<nsIChannel> channel;
+          nsresult rv = NS_NewChannel(getter_AddRefs(channel), depURI, nsnull,
+                                      loadGroup, prompter, nsIRequest::LOAD_NORMAL);
+          if (NS_SUCCEEDED(rv) && channel) {
+            nsCOMPtr<nsIStreamLoader> loader;
+            rv = NS_NewStreamLoader(getter_AddRefs(loader), channel, this, depReq);
+            if (NS_SUCCEEDED(rv)) {
+              aRequest->mPendingDeps++;
+            }
+          }
+        }
+      }
+    }
+    delete rawSpec;
+  }
+  specs.Clear();
+  return NS_OK;
+}
+
+void
+nsScriptLoader::MaybeCompleteParentModule(nsScriptLoadRequest* aDepRequest,
+                                          nsresult aStatus)
+{
+  nsRefPtr<nsScriptLoadRequest> parent = aDepRequest->mParentModule;
+  aDepRequest->mParentModule = nsnull;
+  if (!parent) {
+    return;
+  }
+  if (parent->mPendingDeps > 0) {
+    parent->mPendingDeps--;
+  }
+  if (parent->mPendingDeps == 0) {
+    ProcessRequest(parent);
+  }
+}
+
+nsresult
+nsScriptLoader::EvaluateModuleCode(JSContext* cx,
+                                     nsScriptLoadRequest* aRequest,
+                                     const nsAString& aScript,
+                                     JSObject** aOutNamespace)
+{
+  if (!mDocument) {
+    return NS_ERROR_FAILURE;
+  }
+  nsIScriptGlobalObject* globalObject = mDocument->GetScriptGlobalObject();
+  if (!globalObject) {
+    return NS_ERROR_FAILURE;
+  }
+  nsCOMPtr<nsIScriptContext> context = globalObject->GetContext();
+  if (!context) {
+    return NS_ERROR_FAILURE;
+  }
+  JSObject* global = globalObject->GetGlobalJSObject();
+  if (!global) {
+    return NS_ERROR_FAILURE;
+  }
+
+  EnsureModuleHelpers(cx, global, this);
+
+  nsIURI* uri = aRequest->mFinalURI ? aRequest->mFinalURI.get()
+                                    : aRequest->mURI.get();
+  nsCAutoString spec(aRequest->mModuleSpec);
+  if (spec.IsEmpty() && uri) {
+    uri->GetSpec(spec);
+  }
+
+  JSObject* nsObj = nsnull;
+  if (aRequest->mIsModuleDep || !aRequest->mIsInline || aRequest->mIsDynamicImport) {
+    PRBool alreadyEvaluated = PR_FALSE;
+    nsObj = GetOrCreateModuleNamespace(cx, spec, &alreadyEvaluated);
+    if (alreadyEvaluated) {
+      if (aOutNamespace) {
+        *aOutNamespace = nsObj;
+      }
+      return NS_OK;
+    }
+  } else {
+    nsObj = ::JS_NewObject(cx, nsnull, nsnull, nsnull);
+  }
+
+  nsCAutoString savedSpec(mCurrentModuleSpec);
+  nsCOMPtr<nsIURI> savedURI(mCurrentModuleURI);
+  JSObject* savedNs = mCurrentModuleNamespace;
+
+  mCurrentModuleSpec = spec;
+  mCurrentModuleURI = uri;
+  mCurrentModuleNamespace = nsObj;
+
+  nsIPrincipal* principal = mDocument->GetPrincipal();
+  PRBool isUndefined;
+  nsresult rv = context->EvaluateString(aScript, global, principal,
+                                        spec.get(), aRequest->mLineNo,
+                                        aRequest->mJSVersion, nsnull,
+                                        &isUndefined);
+
+  if (aRequest->mIsModuleDep || !aRequest->mIsInline || aRequest->mIsDynamicImport) {
+    for (PRInt32 i = 0; i < mModuleCache.Count(); i++) {
+      RZModuleEntry* entry = NS_STATIC_CAST(RZModuleEntry*, mModuleCache[i]);
+      if (entry && entry->mSpec.Equals(spec)) {
+        entry->mEvaluated = PR_TRUE;
+        break;
+      }
+    }
+  }
+
+  mCurrentModuleSpec = savedSpec;
+  mCurrentModuleURI = savedURI;
+  mCurrentModuleNamespace = savedNs;
+
+  if (aOutNamespace) {
+    *aOutNamespace = nsObj;
+  }
+  return rv;
+}
+
+nsresult
+nsScriptLoader::StartDynamicImport(JSContext* cx,
+                                     const nsACString& aSpec,
+                                     JSObject* aResolveFn,
+                                     JSObject* aRejectFn)
+{
+  nsIURI* baseURI = mCurrentModuleURI ? mCurrentModuleURI.get()
+                                      : (mDocument ? mDocument->GetDocumentURI() : nsnull);
+  nsCOMPtr<nsIURI> targetURI;
+  nsCAutoString key;
+  nsresult rv = ResolveModuleSpecifier(aSpec, baseURI, getter_AddRefs(targetURI), key);
+  if (NS_FAILED(rv)) {
+    if (aRejectFn) {
+      jsval errVal = STRING_TO_JSVAL(::JS_NewStringCopyZ(cx, "Module resolution failed"));
+      jsval rval;
+      ::JS_CallFunctionValue(cx, nsnull, OBJECT_TO_JSVAL(aRejectFn), 1, &errVal, &rval);
+    }
+    return rv;
+  }
+
+  PRBool evaluated = PR_FALSE;
+  JSObject* cachedNs = LookupModuleNamespace(key, &evaluated);
+  if (cachedNs && evaluated) {
+    if (aResolveFn) {
+      jsval nsVal = OBJECT_TO_JSVAL(cachedNs);
+      jsval rval;
+      ::JS_CallFunctionValue(cx, nsnull, OBJECT_TO_JSVAL(aResolveFn), 1, &nsVal, &rval);
+    }
+    return NS_OK;
+  }
+
+  nsRefPtr<nsScriptLoadRequest> req =
+    new nsScriptLoadRequest(nsnull, nsnull, ::JS_VersionToString(JSVERSION_DEFAULT), PR_FALSE);
+  if (!req) {
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
+  req->mIsModule = PR_TRUE;
+  req->mIsDynamicImport = PR_TRUE;
+  req->mIsInline = PR_FALSE;
+  req->mURI = targetURI;
+  req->mModuleSpec = key;
+  req->mPromiseCx = cx;
+  req->mResolveFn = aResolveFn;
+  req->mRejectFn = aRejectFn;
+  if (req->mResolveFn) {
+    ::JS_AddNamedRoot(cx, &req->mResolveFn, "RZDynImportResolve");
+  }
+  if (req->mRejectFn) {
+    ::JS_AddNamedRoot(cx, &req->mRejectFn, "RZDynImportReject");
+  }
+
+  nsCOMPtr<nsILoadGroup> loadGroup = mDocument ? mDocument->GetDocumentLoadGroup() : nsnull;
+  nsCOMPtr<nsIInterfaceRequestor> prompter;
+  if (mDocument && mDocument->GetScriptGlobalObject()) {
+    nsIDocShell* docshell = mDocument->GetScriptGlobalObject()->GetDocShell();
+    prompter = do_QueryInterface(docshell);
+  }
+
+  nsCOMPtr<nsIChannel> channel;
+  rv = NS_NewChannel(getter_AddRefs(channel), targetURI, nsnull,
+                     loadGroup, prompter, nsIRequest::LOAD_NORMAL);
+  if (NS_SUCCEEDED(rv) && channel) {
+    nsCOMPtr<nsIStreamLoader> loader;
+    rv = NS_NewStreamLoader(getter_AddRefs(loader), channel, this, req);
+  }
+  if (NS_FAILED(rv)) {
+    FinishDynamicImport(req, rv, nsnull);
+  }
+  return rv;
+}
+
+void
+nsScriptLoader::FinishDynamicImport(nsScriptLoadRequest* aRequest,
+                                    nsresult aStatus,
+                                    JSObject* aNamespace)
+{
+  if (!aRequest || !aRequest->mPromiseCx) {
+    return;
+  }
+  JSContext* cx = aRequest->mPromiseCx;
+  jsval rval = JSVAL_VOID;
+  if (NS_SUCCEEDED(aStatus) && aNamespace && aRequest->mResolveFn) {
+    jsval nsVal = OBJECT_TO_JSVAL(aNamespace);
+    ::JS_CallFunctionValue(cx, nsnull, OBJECT_TO_JSVAL(aRequest->mResolveFn),
+                           1, &nsVal, &rval);
+  } else if (aRequest->mRejectFn) {
+    jsval errVal = STRING_TO_JSVAL(::JS_NewStringCopyZ(cx, "Failed to load module"));
+    ::JS_CallFunctionValue(cx, nsnull, OBJECT_TO_JSVAL(aRequest->mRejectFn),
+                           1, &errVal, &rval);
+  }
 }
