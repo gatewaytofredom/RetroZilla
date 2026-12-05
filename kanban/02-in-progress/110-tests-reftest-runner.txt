@@ -2,8 +2,8 @@ ID: 110
 TITLE: Build a screenshot-comparison reftest runner
 PRIORITY: P0
 AREA: scripts+tools
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/110-tests-reftest-runner
