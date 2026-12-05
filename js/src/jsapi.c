@@ -1491,22 +1491,28 @@ JS_ResolveStandardClass(JSContext *cx, JSObject *obj, jsval id,
             *resolved = JS_TRUE;
             return JS_TRUE;
         }
-        if (cstr && strcmp(cstr, "JSON") == 0) {
-            if (!js_InitJSONClass(cx, obj))
-                return JS_FALSE;
-            *resolved = JS_TRUE;
-            return JS_TRUE;
-        }
-        if (cstr && strcmp(cstr, "Symbol") == 0) {
-            if (!js_InitSymbolClass(cx, obj))
-                return JS_FALSE;
-            *resolved = JS_TRUE;
-            return JS_TRUE;
-        }
-        if (cstr && (strcmp(cstr, "Map") == 0 || strcmp(cstr, "Set") == 0 ||
+        if (cstr && (strcmp(cstr, "JSON") == 0 || strcmp(cstr, "Symbol") == 0 ||
+                     strcmp(cstr, "Map") == 0 || strcmp(cstr, "Set") == 0 ||
                      strcmp(cstr, "WeakMap") == 0 || strcmp(cstr, "WeakSet") == 0)) {
-            if (!js_InitMapSetClass(cx, obj))
-                return JS_FALSE;
+            /* Skip if the class is already defined (e.g. xpcshell eagerly ran
+               JS_InitStandardClasses); re-initializing an existing class
+               corrupts it. */
+            jsval existing;
+            if (JS_GetProperty(cx, obj, cstr, &existing) &&
+                !JSVAL_IS_VOID(existing) && !JSVAL_IS_NULL(existing)) {
+                *resolved = JS_TRUE;
+                return JS_TRUE;
+            }
+            if (strcmp(cstr, "JSON") == 0) {
+                if (!js_InitJSONClass(cx, obj))
+                    return JS_FALSE;
+            } else if (strcmp(cstr, "Symbol") == 0) {
+                if (!js_InitSymbolClass(cx, obj))
+                    return JS_FALSE;
+            } else {
+                if (!js_InitMapSetClass(cx, obj))
+                    return JS_FALSE;
+            }
             *resolved = JS_TRUE;
             return JS_TRUE;
         }
