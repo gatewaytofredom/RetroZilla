@@ -1,0 +1,49 @@
+ID: 069
+TITLE: Enable gated GCC MMX decoding in libjpeg and libpng
+PRIORITY: P1
+AREA: jpeg+modules/libimg/png
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: 067
+BASE: nightly
+BRANCH: feat/069-img-jpeg-png-gcc-mmx
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Unlock MMX-accelerated JPEG (IDCT + YUV-to-RGB) and PNG (SUB/UP/AVG/PAETH row filters) decoding for MinGW/GCC x86 builds where libjpeg currently disables MMX via !defined(__GNUC__) in jpeg/jmorecfg.h, while keeping every MMX path strictly isolated, runtime-CPUID-checked, and toggleable via gfx.mmx.enabled.
+
+CONTEXT / FILES:
+- jpeg/jmorecfg.h
+- jpeg/jidctfst.c
+- jpeg/jdmerge.c
+- jpeg/Makefile.in
+- modules/libimg/png/Makefile.in
+- modules/libimg/png/mozpngconf.h
+- modules/libimg/png/pnggccrd.c
+
+OWNS:
+- jpeg/jmorecfg.h
+- jpeg/jidctfst.c
+- jpeg/jdmerge.c
+- jpeg/jidct_mmx_gcc.c
+- jpeg/Makefile.in
+- modules/libimg/png/Makefile.in
+- modules/libimg/png/mozpngconf.h
+- rzTests/rz-img-mmx-decode-bench.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in all .c files under jpeg/ and modules/libimg/png/.
+- Leave existing VC6 HAVE_MMX_INTEL_MNEMONICS path untouched; add isolated GCC MMX translation unit compiled with -mmmx only on x86 GCC.
+- Every MMX decode function must end with _mm_empty() (emms) and respect runtime CPUID + gfx.mmx.enabled.
+
+ACCEPTANCE CRITERIA:
+- [ ] MinGW Pentium II build uses MMX fast-paths for JPEG IDCT/YUV-to-RGB and PNG row filtering when RZ_IsMMXEnabled() is true
+- [ ] Decoded pixel output matches scalar C reference (bit-exact for PNG, within standard IEEE-1180 tolerance for JPEG IDCT)
+- [ ] Non-MMX fallback works cleanly when gfx.mmx.enabled=false
+- [ ] Compiles cleanly on Linux (GCC 13) and MinGW Pentium II with 0 %xmm instructions
+- [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
+- [ ] Measured JPEG/PNG decode speedup on 366 MHz Pentium II XP
+
+NOTES:
+- JPEG IDCT and PNG row filtering operate inside L1/L2 cache (compute-bound, not 66 MHz SDRAM-bound), making them ideal MMX targets on Mobile Pentium II Dixon.
