@@ -2,7 +2,7 @@ ID: 089
 TITLE: Implement native ES6 Promise and microtask queue in SpiderMonkey
 PRIORITY: P0
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: 088
 BASE: nightly
@@ -74,3 +74,6 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5 P0; direct prerequisite for Card 090 (async/await & ES modules).
+- Merged into nightly via feat/089-js-native-promise-microtasks (commit 8f51230b).
+- Also updated js/src/xpconnect/shell/xpcshell.cpp (outside OWNS) to drain microtasks after JS_ExecuteScript in xpcshell.
+- Verified: check_vc6_compat.py passed (0 errors), client.mk build succeeded, xpcshell rz-js-promise.js passed (ALL_PASS_089), run_modern_tests.py passed (51 PASS, 0 FAIL, 1 SKIP).
