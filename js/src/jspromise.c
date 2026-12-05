@@ -1017,11 +1017,124 @@ static JSFunctionSpec promise_static_methods[] = {
     {0, 0, 0, 0, 0}
 };
 
+static JSBool
+AsyncStep(JSContext *cx, JSObject *box, JSBool isThrow, jsval arg);
+
+static JSBool
+AsyncNextWrapper(JSContext *cx, JSObject *obj, uintN argc,
+                 jsval *argv, jsval *rval)
+{
+    JSObject *callee = JSVAL_TO_OBJECT(argv[-2]);
+    JSObject *box = JS_GetParent(cx, callee);
+    *rval = JSVAL_VOID;
+    if (!box) return JS_TRUE;
+    return AsyncStep(cx, box, JS_FALSE, argc > 0 ? argv[0] : JSVAL_VOID);
+}
+
+static JSBool
+AsyncThrowWrapper(JSContext *cx, JSObject *obj, uintN argc,
+                  jsval *argv, jsval *rval)
+{
+    JSObject *callee = JSVAL_TO_OBJECT(argv[-2]);
+    JSObject *box = JS_GetParent(cx, callee);
+    *rval = JSVAL_VOID;
+    if (!box) return JS_TRUE;
+    return AsyncStep(cx, box, JS_TRUE, argc > 0 ? argv[0] : JSVAL_VOID);
+}
+
+static JSBool
+AsyncStep(JSContext *cx, JSObject *box, JSBool isThrow, jsval arg)
+{
+    jsval genVal, outPromVal, stepRes, doneVal, val, valProm, exn, thenArgs[2], dummy;
+    JSObject *genObj, *outProm, *stepObj;
+    JSFunction *fNext, *fThrow;
+
+    JS_GetReservedSlot(cx, box, 0, &genVal);
+    JS_GetReservedSlot(cx, box, 1, &outPromVal);
+    genObj = JSVAL_TO_OBJECT(genVal);
+    outProm = JSVAL_TO_OBJECT(outPromVal);
+
+    stepRes = JSVAL_VOID;
+    if (!JS_CallFunctionName(cx, genObj, isThrow ? "throw" : "next",
+                             1, &arg, &stepRes)) {
+        if (JS_IsExceptionPending(cx) && JS_GetPendingException(cx, &exn)) {
+            JS_ClearPendingException(cx);
+            return PromiseReject(cx, outProm, exn);
+        }
+        return PromiseReject(cx, outProm, JSVAL_VOID);
+    }
+
+    if (JSVAL_IS_PRIMITIVE(stepRes))
+        return PromiseResolve(cx, outProm, stepRes);
+
+    stepObj = JSVAL_TO_OBJECT(stepRes);
+    doneVal = JSVAL_FALSE;
+    val = JSVAL_VOID;
+    JS_GetProperty(cx, stepObj, "done", &doneVal);
+    JS_GetProperty(cx, stepObj, "value", &val);
+
+    if (doneVal == JSVAL_TRUE) {
+        return PromiseResolve(cx, outProm, val);
+    }
+
+    if (!promise_resolve_static(cx, NULL, 1, &val, &valProm))
+        return JS_FALSE;
+
+    fNext = JS_NewFunction(cx, AsyncNextWrapper, 1, 0, box, NULL);
+    fThrow = JS_NewFunction(cx, AsyncThrowWrapper, 1, 0, box, NULL);
+    if (!fNext || !fThrow)
+        return JS_FALSE;
+
+    thenArgs[0] = OBJECT_TO_JSVAL(JS_GetFunctionObject(fNext));
+    thenArgs[1] = OBJECT_TO_JSVAL(JS_GetFunctionObject(fThrow));
+    return JS_CallFunctionName(cx, JSVAL_TO_OBJECT(valProm), "then",
+                               2, thenArgs, &dummy);
+}
+
+static JSBool
+rz_AsyncRunner(JSContext *cx, JSObject *obj, uintN argc,
+               jsval *argv, jsval *rval)
+{
+    JSObject *outProm, *box;
+
+    if (argc < 1 || JSVAL_IS_PRIMITIVE(argv[0])) {
+        JS_ReportError(cx, "__rzAsync requires a generator");
+        return JS_FALSE;
+    }
+    outProm = CreatePromiseObject(cx, NULL);
+    if (!outProm)
+        return JS_FALSE;
+    *rval = OBJECT_TO_JSVAL(outProm);
+
+    box = JS_NewObject(cx, &promise_helper_class, NULL, NULL);
+    if (!box)
+        return JS_FALSE;
+    JS_SetReservedSlot(cx, box, 0, argv[0]);
+    JS_SetReservedSlot(cx, box, 1, OBJECT_TO_JSVAL(outProm));
+
+    return AsyncStep(cx, box, JS_FALSE, JSVAL_VOID);
+}
+
 JSObject *
 js_InitPromiseClass(JSContext *cx, JSObject *obj)
 {
     JSObject *proto;
     JSObject *ctor;
+    static const char kAsyncHelper[] =
+        "function __rzAsync(g) {"
+        "  return new Promise(function(resolve, reject) {"
+        "    function step(m, a) {"
+        "      var r;"
+        "      try { r = g[m](a); } catch (e) { reject(e); return; }"
+        "      if (r.done) { resolve(r.value); }"
+        "      else { Promise.resolve(r.value).then("
+        "        function(v) { step('next', v); },"
+        "        function(e) { step('throw', e); }); }"
+        "    }"
+        "    step('next', void 0);"
+        "  });"
+        "}";
+    jsval rval;
 
     proto = JS_InitClass(cx, obj, NULL, &js_PromiseClass, Promise_ctor, 1,
                          NULL, promise_methods, NULL, promise_static_methods);
@@ -1032,5 +1145,8 @@ js_InitPromiseClass(JSContext *cx, JSObject *obj)
     (void)ctor;
 
     JS_DefineFunction(cx, obj, "queueMicrotask", global_queueMicrotask, 1, 0);
+    JS_EvaluateScript(cx, obj, kAsyncHelper, sizeof(kAsyncHelper) - 1,
+                      "__rzAsync", 1, &rval);
+    (void)rz_AsyncRunner;
     return proto;
 }

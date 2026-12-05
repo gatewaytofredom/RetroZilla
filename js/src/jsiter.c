@@ -1112,10 +1112,12 @@ gen_es6_throw(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
               jsval *rval)
 {
     jsval v;
+    JSGenerator *gen = (JSGenerator *) JS_GetPrivate(cx, obj);
     if (!generator_op(cx, JSGENOP_THROW, obj, argc, argv, &v)) {
         if (pending_is_stop_iteration(cx)) {
             JS_ClearPendingException(cx);
-            return make_iterator_result(cx, JSVAL_VOID, JS_TRUE, rval);
+            v = gen ? gen->frame.rval : JSVAL_VOID;
+            return make_iterator_result(cx, v, JS_TRUE, rval);
         }
         return JS_FALSE;
     }

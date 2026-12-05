@@ -1483,7 +1483,8 @@ JS_ResolveStandardClass(JSContext *cx, JSObject *obj, jsval id,
     {
         const char *cstr = JS_GetStringBytes(idstr);
         if (cstr && (strcmp(cstr, "Promise") == 0 ||
-                     strcmp(cstr, "queueMicrotask") == 0)) {
+                     strcmp(cstr, "queueMicrotask") == 0 ||
+                     strcmp(cstr, "__rzAsync") == 0)) {
             if (!js_InitPromiseClass(cx, obj))
                 return JS_FALSE;
             *resolved = JS_TRUE;

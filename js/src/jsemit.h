@@ -185,6 +185,7 @@ struct JSTreeContext {              /* tree context for semantic checks */
 #define TCF_HAS_FUNCTION_STMT 0x400 /* block contains a function statement */
 #define TCF_IN_ARROW          0x800 /* parsing inside ES6 arrow function */
 #define TCF_ARROW_USES_THIS  0x1000 /* arrow body referenced lexical this */
+#define TCF_FUN_IS_ASYNC     0x2000 /* ES2017 async function / arrow */
 
 #define TREE_CONTEXT_INIT(tc)                                                 \
     ((tc)->flags = (tc)->numGlobalVars = 0,                                   \
