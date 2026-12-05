@@ -59,6 +59,7 @@
 #include "nsIPrefBranch2.h"
 #include "nsICacheService.h"
 #include "nsIObserverService.h"
+#include "nsCRT.h"
 #include "prclist.h"
 
 // For calculating max history entries and max cachable contentviewers
@@ -200,6 +201,37 @@ nsSHistory::GetMaxTotalViewers()
 
   PRUint64 kbytes;
   LL_SHR(kbytes, bytes, 10);
+
+  /* RetroZilla auto-low-RAM mode: disable bfcache on <= 192 MB systems
+   * unless overridden by memory.low_ram_mode ("auto" / "true" / "false"). */
+  {
+    PRInt32 lowRamPref = 0; /* 0 = auto, 1 = false, 2 = true */
+    nsCOMPtr<nsIPrefService> prefSvc = do_GetService(NS_PREFSERVICE_CONTRACTID);
+    if (prefSvc) {
+      nsCOMPtr<nsIPrefBranch> branch;
+      if (NS_SUCCEEDED(prefSvc->GetBranch(nsnull, getter_AddRefs(branch))) && branch) {
+        char* val = nsnull;
+        if (NS_SUCCEEDED(branch->GetCharPref("memory.low_ram_mode", &val)) && val) {
+          if (nsCRT::strcasecmp(val, "true") == 0 || nsCRT::strcmp(val, "1") == 0) {
+            lowRamPref = 2;
+          } else if (nsCRT::strcasecmp(val, "false") == 0 || nsCRT::strcmp(val, "0") == 0) {
+            lowRamPref = 1;
+          }
+          nsCRT::free(val);
+        }
+      }
+    }
+    if (lowRamPref == 2) {
+      return 0;
+    }
+    if (lowRamPref == 0) {
+      PRUint32 kb32 = 0;
+      LL_L2UI(kb32, kbytes);
+      if (kb32 > 0 && kb32 <= (192u * 1024u)) {
+        return 0;
+      }
+    }
+  }
 
   double kBytesD;
   LL_L2D(kBytesD, (PRInt64) kbytes);

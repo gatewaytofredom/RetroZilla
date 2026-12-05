@@ -74,6 +74,7 @@
 #include "nsIObserverService.h"
 #include "imgIContainer.h"
 #include "gfxIImageFrame.h"
+#include "nsHardwareCaps.h"
 #include "nsNativeCharsetUtils.h"
 #include <windows.h>
 #include <process.h>
@@ -1802,6 +1803,8 @@ nsWindow::StandardWindowCreate(nsIWidget *aParent,
         if (NS_SUCCEEDED(prefBranch->GetBoolPref("gfx.win32.scroll_coalesce.enabled",
                                                  &scrollCoalesce)))
           gScrollCoalesce = scrollCoalesce ? 1 : 0;
+        if (RZ_IsRDPOptimizeEnabled())
+          gScrollCoalesce = 1;
 
         PRBool switchKeyboardLayout;
         if (NS_SUCCEEDED(prefBranch->GetBoolPref("intl.keyboard.per_window_layout",

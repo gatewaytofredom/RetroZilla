@@ -66,6 +66,7 @@
 #include "nsAppDirectoryServiceDefs.h"
 #include "nsVoidArray.h"
 #include "nsDeleteDir.h"
+#include "nsCRT.h"
 #include <math.h>  // for log()
 
 
@@ -1353,6 +1354,32 @@ nsCacheService::CacheMemoryAvailable()
         capacity   *= 1024;
     } else {
         capacity    = 0;
+    }
+
+    /* RetroZilla auto-low-RAM mode: cap automatic memory cache at 4 MB on
+     * <= 192 MB systems unless overridden by memory.low_ram_mode. */
+    {
+        PRInt32 lowRamPref = 0; /* 0 = auto, 1 = false, 2 = true */
+        nsCOMPtr<nsIPrefBranch> prefBranch =
+            do_GetService(NS_PREFSERVICE_CONTRACTID);
+        if (prefBranch) {
+            char* val = nsnull;
+            if (NS_SUCCEEDED(prefBranch->GetCharPref("memory.low_ram_mode", &val)) && val) {
+                if (nsCRT::strcasecmp(val, "true") == 0 || nsCRT::strcmp(val, "1") == 0) {
+                    lowRamPref = 2;
+                } else if (nsCRT::strcasecmp(val, "false") == 0 || nsCRT::strcmp(val, "0") == 0) {
+                    lowRamPref = 1;
+                }
+                nsCRT::free(val);
+            }
+        }
+        PRUint32 kb32 = 0;
+        LL_L2UI(kb32, kbytes);
+        if (lowRamPref == 2 || (lowRamPref == 0 && kb32 > 0 && kb32 <= (192u * 1024u))) {
+            if (capacity > 4096) {
+                capacity = 4096;
+            }
+        }
     }
 
     return capacity;

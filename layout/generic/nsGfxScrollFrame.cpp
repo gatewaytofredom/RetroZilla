@@ -38,6 +38,7 @@
 #include "nsCOMPtr.h"
 #include "nsHTMLParts.h"
 #include "nsPresContext.h"
+#include "nsHardwareCaps.h"
 #include "nsReflowType.h"
 #include "nsIDeviceContext.h"
 #include "nsPageFrame.h"
@@ -1858,6 +1859,9 @@ void nsGfxScrollFrameInner::CurPosAttributeChanged(nsIContent* aContent, PRInt32
         return;
 
       PRBool isSmooth = aContent->HasAttr(kNameSpaceID_None, nsXULAtoms::smooth);
+      if (isSmooth && RZ_IsRDPOptimizeEnabled()) {
+        isSmooth = PR_FALSE;
+      }
         
       if (isSmooth) {
         // Make sure an attribute-setting callback occurs even if the view didn't actually move yet
