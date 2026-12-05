@@ -14,7 +14,7 @@ GOAL:
 rz-position-sticky.htm aborts (rc=134) on every attempt.
 
 OWNS:
-- to be fixed after investigation
+- layout/generic/nsHTMLReflowState.cpp
 - rzTests/expected-results.json
 
 ACCEPTANCE CRITERIA:
@@ -22,3 +22,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Found by card 092 when HTML assertions were first enforced.
+- Also crashes real sites: bbc.com/news (2 of 2) and docs.python.org (1 of 2).
+- Cause from reading the source: RZStickyOffsetDtor (layout/generic/nsHTMLReflowState.cpp:542)
+  deletes its first argument. NSPropertyDtorFunc (content/base/src/nsPropertyTable.h:69) passes
+  (aObject, aPropertyName, aPropertyValue, aData), so it frees the frame; delete the third.

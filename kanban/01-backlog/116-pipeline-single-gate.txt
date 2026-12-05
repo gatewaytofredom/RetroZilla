@@ -1,0 +1,34 @@
+ID: 116
+TITLE: Make one gate command and enforce it
+PRIORITY: P0
+AREA: scripts+docs
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 109
+BASE: nightly
+BRANCH: feat/116-pipeline-single-gate
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Combine the checks so a card cannot be called done on a partial run.
+
+CONTEXT / FILES:
+- VC6 check, Linux build, run_modern_tests.py, package_win95_release.py, check_win95_imports.py, fast reftest subset once card 111 lands
+
+OWNS:
+- scripts/gate.py (new)
+- AGENTS.md
+- kanban/README.md
+- kanban/TEMPLATE.txt
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [ ] Prints PASS, FAIL or NOT RUN for every stage; NOT RUN is never reported as success
+- [ ] A card cannot move to 04-done while known_fail still lists it or acceptance boxes are unchecked
+- [ ] AGENTS.md verification gate points at this command
+
+NOTES:
+- Wave 7. Changing AGENTS.md needs the owner's approval of the wording.

@@ -1,0 +1,34 @@
+ID: 109
+TITLE: Run rzTests/*.js inside the browser as well as in xpcshell
+PRIORITY: P0
+AREA: scripts
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 108
+BASE: nightly
+BRANCH: feat/109-tests-js-in-browser
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Features can pass in xpcshell and be absent from web pages. Run each JS test in both.
+
+CONTEXT / FILES:
+- scripts/run_modern_tests.py (collector and expected-results handling from card 092)
+
+OWNS:
+- scripts/run_modern_tests.py
+- rzTests/expected-results.json
+- rzTests/README.txt
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [ ] Each JS test gets a separate in-browser result
+- [ ] Shell-only tests are listed explicitly with a reason
+- [ ] Browser-only failures are filed against cards in known_fail
+- [ ] python3 scripts/run_modern_tests.py reports no new failures
+
+NOTES:
+- Wave 7.

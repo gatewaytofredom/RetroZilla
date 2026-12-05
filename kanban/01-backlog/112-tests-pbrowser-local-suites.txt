@@ -1,0 +1,34 @@
+ID: 112
+TITLE: Replace pbrowser crash-only smoke with real comparisons
+PRIORITY: P1
+AREA: scripts
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 110
+BASE: nightly
+BRANCH: feat/112-tests-pbrowser-local-suites
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+run_modern_tests.py --full only checks that pbrowser pages do not crash, and counts pjs exceptions inside a PASS. Compare against references and record real statuses.
+
+CONTEXT / FILES:
+- ../pbrowser/tests/reftests/{sites,wikipedia,js} and ../pbrowser/tests/conformance
+- pjs snippets: suite_pjs in scripts/run_modern_tests.py
+
+OWNS:
+- scripts/run_modern_tests.py
+- tests/suites.json
+- tests/expectations/
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [ ] sites, wikipedia, js and conformance pages are compared against references where one exists
+- [ ] pjs snippets are recorded per snippet; a newly throwing snippet fails the run
+- [ ] Pages with no reference are reported as SMOKE
+
+NOTES:
+- Wave 7.

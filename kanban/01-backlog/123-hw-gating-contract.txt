@@ -1,0 +1,38 @@
+ID: 123
+TITLE: Write the hardware gating contract and test scalar parity
+PRIORITY: P2
+AREA: gfx
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 095
+BASE: nightly
+BRANCH: feat/123-hw-gating-contract
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Before adding acceleration paths, require a scalar fallback, matching output, a runtime gate, an off switch and a measured gain.
+
+CONTEXT / FILES:
+- gfx/src/nsCPUDetect.cpp, gfx/src/nsHardwareCaps.cpp, docs/pentium2-tuning.md
+- SSE needs OS support as well as CPU support; stock Windows 95 does not preserve SSE state
+- Existing numbers predate the -O2 fix (card 079)
+
+OWNS:
+- docs/hardware-gating.md (new)
+- docs/pentium2-tuning.md
+- gfx/tests/ (new)
+- gfx/src/nsHardwareCaps.cpp
+- gfx/src/nsHardwareCaps.h
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [ ] Contract documented, including an OS support check for any future SSE path
+- [ ] MMX kernels compared with scalar output over edge cases
+- [ ] Pentium II results re-measured after -O2, with run counts
+- [ ] Idle working-set trim reported separately from memory savings
+
+NOTES:
+- Wave 7. Re-measurement needs the owner's Pentium II.

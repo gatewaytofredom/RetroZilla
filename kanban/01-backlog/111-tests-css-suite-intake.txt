@@ -1,0 +1,36 @@
+ID: 111
+TITLE: Wire WPT, Mozilla and Ladybird CSS reftests into the pipeline
+PRIORITY: P1
+AREA: scripts+tests
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 110
+BASE: nightly
+BRANCH: feat/111-tests-css-suite-intake
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Run the pinned external corpora already imported under ../pbrowser/tests/external, with a ratcheting expectations file per suite.
+
+CONTEXT / FILES:
+- ../pbrowser/tests/external/MANIFEST.md (pinned commits; WPT BSD-3, Ladybird BSD-2, Mozilla MPL-2.0)
+- Order: css-flexbox subset (about 50), then all of css-flexbox, then wpt-css2, then the rest
+
+OWNS:
+- tests/suites.json (new)
+- tests/expectations/ (new)
+- scripts/run_reftests.py
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [ ] Corpora are referenced by path, not copied; pinned commits are checked
+- [ ] A missing corpus reports NOT RUN, never success
+- [ ] Lost passes and unrecorded new passes both fail the run
+- [ ] First baseline per suite recorded in NOTES, with run time
+- [ ] A fast subset is defined for the per-card gate
+
+NOTES:
+- Wave 7.

@@ -1,0 +1,32 @@
+ID: 114
+TITLE: Add a Test262 subset for the new JavaScript syntax and built-ins
+PRIORITY: P2
+AREA: scripts+tests
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 109
+BASE: nightly
+BRANCH: feat/114-tests-js-conformance
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Cards 039-048 and 088-090 are covered only by small hand-written tests.
+
+CONTEXT / FILES:
+- Upstream: github.com/tc39/test262 (needs a one-time network fetch and a license check)
+
+OWNS:
+- scripts/run_test262.py (new)
+- tests/expectations/test262.txt (new)
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [ ] Pinned commit; subset limited to implemented features
+- [ ] Parser crashes and hangs reported separately
+- [ ] Baseline recorded; ratchet enforced
+
+NOTES:
+- Wave 7.

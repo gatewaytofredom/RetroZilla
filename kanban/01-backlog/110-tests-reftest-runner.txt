@@ -1,0 +1,36 @@
+ID: 110
+TITLE: Build a screenshot-comparison reftest runner
+PRIORITY: P0
+AREA: scripts+tools
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/110-tests-reftest-runner
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Compare test and reference renderings pixel for pixel. Launching one browser per page (about 8 s) is too slow for thousands of tests, so drive many pages from one process.
+
+CONTEXT / FILES:
+- canvas drawWindow exists (nsCanvasRenderingContext2D::DrawWindow, chrome privilege only) with toDataURL / GetImageData
+- Pairing rules to mirror: ../pbrowser/crates/app/src/reftest.rs (match, mismatch, fuzzy metadata)
+- Start with a spike: confirm drawWindow captures layout correctly here; fall back to X screenshots if not
+
+OWNS:
+- scripts/run_reftests.py (new)
+- tools/reftest/ (new)
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [ ] Supports rel=match, rel=mismatch and fuzzy metadata
+- [ ] Load errors, timeouts and crashes are distinct results, and the run resumes after a crash
+- [ ] Pairs where both sides render blank are flagged, not counted as passes
+- [ ] A deliberately broken pair fails (self-test)
+- [ ] Throwaway profile only; seconds per test recorded
+
+NOTES:
+- Wave 7.

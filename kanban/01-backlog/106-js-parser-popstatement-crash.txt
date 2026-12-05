@@ -1,0 +1,33 @@
+ID: 106
+TITLE: Fix JS parser crash in js_PopStatement on real sites
+PRIORITY: P0
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/106-js-parser-popstatement-crash
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+The browser segfaults while parsing scripts on old.reddit.com (2 of 2 tries), docs.python.org (1 of 2) and github.com (1 of 2).
+
+CONTEXT / FILES:
+- Backtraces: js_PopStatement <- FunctionBody / Statement <- FunctionDefEx; one passes through ArrowFunctionEx
+- Lead (unproven): parser changes from cards 039-048 or 088/090
+
+OWNS:
+- js/src/jsparse.c
+- rzTests/rz-js-parser-crash.js (new)
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [ ] A reduced offline test case reproduces the crash before the fix
+- [ ] The test passes and is in rzTests
+- [ ] python3 scripts/run_modern_tests.py reports no new failures
+
+NOTES:
+- Wave 7.
