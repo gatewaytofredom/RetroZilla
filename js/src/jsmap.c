@@ -345,7 +345,7 @@ coll_iter_next(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     if (!js_GetLengthProperty(cx, arr, &len))
         return JS_FALSE;
 
-    res = js_NewObject(cx, NULL, NULL, NULL);
+    res = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
     if (!res)
         return JS_FALSE;
     if (i * step >= len) {
@@ -399,7 +399,7 @@ make_iterator(JSContext *cx, JSObject *coll, jsint kind, JSBool pair,
     arr = get_store(cx, coll);
     if (!arr)
         return JS_FALSE;
-    it = js_NewObject(cx, NULL, NULL, NULL);
+    it = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
     if (!it)
         return JS_FALSE;
     sId = ATOM_TO_JSID(js_Atomize(cx, "$store", 6, 0));
