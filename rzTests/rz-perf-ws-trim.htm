@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>RetroZilla Win32 Working-Set Trim Test (Card 070)</title>
+<style>
+body { font-family: sans-serif; background: #182028; color: #eee; padding: 12px; }
+</style>
+</head>
+<body>
+<h3>Card 070: Win32 Idle &amp; Window-Close Working-Set Trim Verification</h3>
+<p id="status">Allocating temporary DOM nodes...</p>
+<div id="holder"></div>
+<script>
+(function() {
+  var holder = document.getElementById("holder");
+  var frag = document.createDocumentFragment();
+  for (var i = 0; i < 1500; i++) {
+    var d = document.createElement("div");
+    d.appendChild(document.createTextNode("Row " + i + " working set test payload"));
+    frag.appendChild(d);
+  }
+  holder.appendChild(frag);
+  setTimeout(function() {
+    holder.innerHTML = "";
+    document.getElementById("status").innerHTML = "Cleared DOM. Leave idle for 12s to verify working-set trim in Task Manager / tasklist.";
+  }, 1000);
+})();
+</script>
+</body>
+</html>

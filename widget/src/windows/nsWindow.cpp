@@ -463,6 +463,59 @@ static BYTE  gLastMouseButton = 0;
 static PRUint32 gLastInputEventTime = 0;
 
 static int gTrimOnMinimize = 2; // uninitialized, but still true
+static int gTrimOnIdle = 2;     // uninitialized, defaults to true (memory.trim_on_idle)
+static PRBool gIdleTrimPending = PR_FALSE;
+static DWORD gLastTrimTick = 0;
+
+typedef BOOL (WINAPI *RZSetProcessWorkingSetSizeProc)(HANDLE, DWORD, DWORD);
+
+void nsWindow::NoteUserActivity(void)
+{
+  gIdleTrimPending = PR_TRUE;
+}
+
+PRBool nsWindow::HasPendingIdleTrim(void)
+{
+  return (gTrimOnIdle != 0 && gIdleTrimPending) ? PR_TRUE : PR_FALSE;
+}
+
+void nsWindow::MaybeTrimWorkingSet(PRBool aOnClose)
+{
+#ifdef XP_WIN
+  static PRBool sResolved = PR_FALSE;
+  static RZSetProcessWorkingSetSizeProc sSetWS = nsnull;
+
+  if (gTrimOnIdle == 0) {
+    gIdleTrimPending = PR_FALSE;
+    return;
+  }
+
+  DWORD now = ::GetTickCount();
+  if (gLastTrimTick != 0 && (now - gLastTrimTick) < 10000) {
+    if (!aOnClose) {
+      gIdleTrimPending = PR_FALSE;
+    }
+    return;
+  }
+
+  if (!sResolved) {
+    HMODULE hKernel = ::GetModuleHandleA("kernel32.dll");
+    if (hKernel) {
+      sSetWS = (RZSetProcessWorkingSetSizeProc)::GetProcAddress(
+                  hKernel, "SetProcessWorkingSetSize");
+    }
+    sResolved = PR_TRUE;
+  }
+
+  if (sSetWS) {
+    sSetWS(::GetCurrentProcess(), (DWORD)-1, (DWORD)-1);
+  }
+  gLastTrimTick = now;
+  gIdleTrimPending = PR_FALSE;
+#else
+  (void)aOnClose;
+#endif
+}
 
 #if 0
 static PRBool is_vk_down(int vk)
@@ -1702,6 +1755,7 @@ nsWindow::StandardWindowCreate(nsIWidget *aParent,
        will have that entire bug tattooed on their backside. */
 
     gTrimOnMinimize = 0;
+    gTrimOnIdle = 1;
     nsCOMPtr<nsIPrefService> prefs = do_GetService(NS_PREFSERVICE_CONTRACTID);
     if (prefs) {
       nsCOMPtr<nsIPrefBranch> prefBranch;
@@ -1712,6 +1766,11 @@ nsWindow::StandardWindowCreate(nsIWidget *aParent,
                                                  &trimOnMinimize))
             && trimOnMinimize)
           gTrimOnMinimize = 1;
+
+        PRBool trimOnIdle;
+        if (NS_SUCCEEDED(prefBranch->GetBoolPref("memory.trim_on_idle",
+                                                 &trimOnIdle)))
+          gTrimOnIdle = trimOnIdle ? 1 : 0;
 
         PRBool switchKeyboardLayout;
         if (NS_SUCCEEDED(prefBranch->GetBoolPref("intl.keyboard.per_window_layout",
@@ -1842,6 +1901,11 @@ NS_METHOD nsWindow::Destroy()
     //it now. MMP
     if (PR_FALSE == mOnDestroyCalled)
       OnDestroy();
+  }
+
+  if (mWindowType == eWindowType_toplevel ||
+      mWindowType == eWindowType_dialog) {
+    MaybeTrimWorkingSet(PR_TRUE);
   }
 
   return NS_OK;
