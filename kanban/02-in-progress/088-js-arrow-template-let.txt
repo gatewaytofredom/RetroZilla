@@ -1,0 +1,68 @@
+ID: 088
+TITLE: Implement ES6 default let, arrow functions (=>), and template literals
+PRIORITY: P0
+AREA: js/src
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/088-js-arrow-template-let
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Enable ES6 `let` in default JS version and implement ES6 arrow functions (`=>` with lexical `this`/`arguments`) and template literals (`` `text ${expr}` `` and tagged templates) in SpiderMonkey so modern JS bundles execute instead of failing at parse time.
+
+ENGINEERING INVESTIGATION:
+- Completely file-disjoint from CSS cards (084-087); can be developed in parallel!
+- 1. `let` in JSVERSION_DEFAULT:
+  - js/src/jskeyword.tbl (line 123): `let` is currently gated to JSVERSION_1_7 (`JS_KEYWORD(let, TOK_LET, JSOP_NOP, JSVERSION_1_7)`).
+  - Change to JSVERSION_DEFAULT (or enable in jsscan.c when version >= JSVERSION_DEFAULT) and audit jsparse.c's Variables() / Statement() handling so `let x = 1;` and `for (let i = 0; ...)` work in standard `<script>` tags without requiring `type="application/javascript;version=1.7"`.
+  - Keep compatibility with legacy non-strict code that uses `let` as a property name (`obj.let`).
+- 2. Arrow functions (`=>`):
+  - js/src/jsscan.h & js/src/jsscan.c: Add `TOK_ARROW` when scanning `=` followed by `>` (check before `==`).
+  - js/src/jsparse.c:
+    - Recognize `ident => expr_or_block`, `() => expr_or_block`, and `(paramList) => expr_or_block` in AssignExpr().
+    - Note: Because `(a, b)` starts as a parenthesized expression, either look ahead for `TOK_ARROW` after matching `)` or convert a parsed parameter/comma/destructuring/default/rest parse tree into a function parameter list when followed by `TOK_ARROW` (reusing existing Cards 039/040 destructuring, default params, and rest params!).
+    - Handle expression body (`x => x + 1` -> implicit `return x + 1;`) vs block body (`x => { ... }`).
+    - Lexical `this` (and `arguments` / `super`): desugar cleanly by binding the generated function with `.bind(this)` or capturing a hidden local `__arrow_this` in the enclosing scope (similar to how Card 041 desugared `class`/`super`) and ensuring calling with `new` throws TypeError.
+- 3. Template literals (`` `...${expr}...` ``):
+  - js/src/jsscan.h & js/src/jsscan.c: Add lexing for backtick `` ` `` strings, handling `\n`, escape sequences, and `${ ... }` interpolation boundaries (tracking brace nesting depth so `${ { a: 1 }.a }` works cleanly).
+  - js/src/jsparse.c & js/src/jsemit.c:
+    - Untyped template literal `` `a${x}b` ``: emit string concatenation (`"a" + String(x) + "b"` or `"" + ...` ensuring string coercion).
+    - Tagged template `` tag`a${x}b` ``: build frozen `strings` array (with `.raw` property) and invoke `tag(strings, x)`.
+
+CONTEXT / FILES:
+- js/src/jskeyword.tbl
+- js/src/jsscan.h
+- js/src/jsscan.c
+- js/src/jsparse.h
+- js/src/jsparse.c
+- js/src/jsemit.c
+- js/src/jsfun.c
+
+OWNS:
+- js/src/jskeyword.tbl
+- js/src/jsscan.h
+- js/src/jsscan.c
+- js/src/jsparse.h
+- js/src/jsparse.c
+- js/src/jsemit.c
+- rzTests/rz-js-arrow-template-let.js
+
+VC6 / PORTABILITY NOTES:
+- STRICT C89 in all js/src/*.c files: ALL variable declarations at top of `{ ... }` blocks, `/* ... */` comments only (no `//`), use JSBool/jsint/jsuint/jsval/jschar.
+- No `<stdint.h>` or `<stdbool.h>`.
+- Verify js/src/jskwgen / keyword table regeneration works cleanly on both Linux GCC and VC6.
+
+ACCEPTANCE CRITERIA:
+- [ ] `let` works in default JS mode (declarations, block/for-loop usage) without breaking `obj.let`
+- [ ] Arrow functions work for 0, 1, and N params, default/rest/destructured params, expression and block bodies, and preserve lexical `this`
+- [ ] Calling an arrow function with `new` throws TypeError
+- [ ] Template literals support multi-line text, nested `${...}` expressions (including nested templates and object literals), and tagged templates with `.raw`
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and C89/VC6 audit
+- [ ] Verified via xpcshell with rzTests/rz-js-arrow-template-let.js (and no regressions in existing rz-js-* tests)
+
+NOTES:
+- Wave 5 P0; file-disjoint from CSS cards 084-087. Unblocks virtually all modern JS bundles.

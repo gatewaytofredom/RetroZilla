@@ -120,5 +120,5 @@ JS_KEYWORD(yield,       TOK_YIELD,      JSOP_NOP,       JSVERSION_1_7)
 #endif
 
 #if JS_HAS_BLOCK_SCOPE
-JS_KEYWORD(let,         TOK_LET,        JSOP_NOP,       JSVERSION_1_7)
+JS_KEYWORD(let,         TOK_LET,        JSOP_NOP,       JSVERSION_DEFAULT)
 #endif

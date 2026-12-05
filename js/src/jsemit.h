@@ -183,6 +183,8 @@ struct JSTreeContext {              /* tree context for semantic checks */
 #define TCF_FUN_FLAGS         0x1E0 /* flags to propagate from FunctionBody */
 #define TCF_HAS_DEFXMLNS      0x200 /* default xml namespace = ...; parsed */
 #define TCF_HAS_FUNCTION_STMT 0x400 /* block contains a function statement */
+#define TCF_IN_ARROW          0x800 /* parsing inside ES6 arrow function */
+#define TCF_ARROW_USES_THIS  0x1000 /* arrow body referenced lexical this */
 
 #define TREE_CONTEXT_INIT(tc)                                                 \
     ((tc)->flags = (tc)->numGlobalVars = 0,                                   \

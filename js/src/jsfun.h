@@ -68,6 +68,7 @@ struct JSFunction {
 };
 
 #define JSFUN_INTERPRETED    0x8000 /* use u.i if set, u.n if unset */
+#define JSFUN_ARROW          0x0400 /* ES6 arrow function (non-constructible) */
 
 #define FUN_INTERPRETED(fun) ((fun)->flags & JSFUN_INTERPRETED)
 #define FUN_NATIVE(fun)      (FUN_INTERPRETED(fun) ? NULL : (fun)->u.n.native)

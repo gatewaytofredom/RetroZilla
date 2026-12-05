@@ -1923,6 +1923,12 @@ js_InvokeConstructor(JSContext *cx, jsval *vp, uintN argc)
         fun = js_ValueToFunction(cx, vp, JSV2F_CONSTRUCT);
         if (!fun)
             return JS_FALSE;
+        if (fun->flags & JSFUN_ARROW) {
+            JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL,
+                                 JSMSG_NOT_CONSTRUCTOR,
+                                 fun->atom ? js_AtomToPrintableString(cx, fun->atom) : "arrow function");
+            return JS_FALSE;
+        }
     }
 
     clasp = &js_ObjectClass;

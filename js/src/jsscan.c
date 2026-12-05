@@ -1076,6 +1076,129 @@ ScanAsSpace(jschar c)
     return JS_FALSE;
 }
 
+static JSTokenType
+ScanTemplateSpan(JSContext *cx, JSTokenStream *ts, JSToken *tp, JSBool isHead)
+{
+    int32 c;
+    JSStringBuffer rawbuf;
+    JSAtom *cookedAtom;
+    JSAtom *rawAtom;
+    JSTokenType tt;
+
+    ts->tokenbuf.ptr = ts->tokenbuf.base;
+    js_InitStringBuffer(&rawbuf);
+
+    for (;;) {
+        c = GetChar(ts);
+        if (c == EOF) {
+            js_FinishStringBuffer(&rawbuf);
+            js_ReportCompileErrorNumber(cx, ts,
+                                        JSREPORT_TS | JSREPORT_ERROR,
+                                        JSMSG_UNTERMINATED_STRING);
+            return TOK_ERROR;
+        }
+        if (c == '`') {
+            tt = isHead ? TOK_NO_SUBS_TEMPLATE : TOK_TEMPLATE_TAIL;
+            break;
+        }
+        if (c == '$' && PeekChar(ts) == '{') {
+            GetChar(ts);
+            tt = isHead ? TOK_TEMPLATE_HEAD : TOK_TEMPLATE_MIDDLE;
+            break;
+        }
+        if (c == '\r') {
+            if (PeekChar(ts) == '\n')
+                GetChar(ts);
+            c = '\n';
+        }
+        if (c == '\\') {
+            int32 esc;
+            js_AppendChar(&rawbuf, (jschar)'\\');
+            esc = GetChar(ts);
+            if (esc == EOF) {
+                js_FinishStringBuffer(&rawbuf);
+                js_ReportCompileErrorNumber(cx, ts,
+                                            JSREPORT_TS | JSREPORT_ERROR,
+                                            JSMSG_UNTERMINATED_STRING);
+                return TOK_ERROR;
+            }
+            if (esc == '\r') {
+                if (PeekChar(ts) == '\n')
+                    GetChar(ts);
+                esc = '\n';
+            }
+            js_AppendChar(&rawbuf, (jschar)esc);
+            switch (esc) {
+              case 'b': c = '\b'; break;
+              case 'f': c = '\f'; break;
+              case 'n': c = '\n'; break;
+              case 'r': c = '\r'; break;
+              case 't': c = '\t'; break;
+              case 'v': c = '\v'; break;
+              case '\n':
+                continue;
+              case 'u': {
+                jschar cp[4];
+                if (PeekChars(ts, 4, cp) &&
+                    JS7_ISHEX(cp[0]) && JS7_ISHEX(cp[1]) &&
+                    JS7_ISHEX(cp[2]) && JS7_ISHEX(cp[3])) {
+                    int32 k;
+                    for (k = 0; k < 4; k++)
+                        js_AppendChar(&rawbuf, cp[k]);
+                    c = (((((JS7_UNHEX(cp[0]) << 4)
+                            + JS7_UNHEX(cp[1])) << 4)
+                          + JS7_UNHEX(cp[2])) << 4)
+                        + JS7_UNHEX(cp[3]);
+                    SkipChars(ts, 4);
+                } else {
+                    c = esc;
+                }
+                break;
+              }
+              case 'x': {
+                jschar cp[2];
+                if (PeekChars(ts, 2, cp) &&
+                    JS7_ISHEX(cp[0]) && JS7_ISHEX(cp[1])) {
+                    js_AppendChar(&rawbuf, cp[0]);
+                    js_AppendChar(&rawbuf, cp[1]);
+                    c = (JS7_UNHEX(cp[0]) << 4) + JS7_UNHEX(cp[1]);
+                    SkipChars(ts, 2);
+                } else {
+                    c = esc;
+                }
+                break;
+              }
+              default:
+                c = esc;
+                break;
+            }
+            js_AppendChar(&ts->tokenbuf, (jschar)c);
+            continue;
+        }
+        js_AppendChar(&rawbuf, (jschar)c);
+        js_AppendChar(&ts->tokenbuf, (jschar)c);
+    }
+
+    if (!STRING_BUFFER_OK(&ts->tokenbuf) || !STRING_BUFFER_OK(&rawbuf)) {
+        js_FinishStringBuffer(&rawbuf);
+        return TOK_ERROR;
+    }
+
+    cookedAtom = js_AtomizeChars(cx, ts->tokenbuf.base,
+                                 STRING_BUFFER_OFFSET(&ts->tokenbuf), 0);
+    rawAtom = js_AtomizeChars(cx, rawbuf.base,
+                              STRING_BUFFER_OFFSET(&rawbuf), 0);
+    js_FinishStringBuffer(&rawbuf);
+    if (!cookedAtom || !rawAtom)
+        return TOK_ERROR;
+
+    tp->pos.end.lineno = (uint16)ts->lineno;
+    tp->t_op = JSOP_STRING;
+    tp->t_atom = cookedAtom;
+    tp->t_atom2 = rawAtom;
+    return tt;
+}
+
 JSTokenType
 js_GetToken(JSContext *cx, JSTokenStream *ts)
 {
@@ -1625,7 +1748,10 @@ retry:
         break;
 
       case '=':
-        if (MatchChar(ts, c)) {
+        if (MatchChar(ts, '>')) {
+            tp->t_op = JSOP_NOP;
+            tt = TOK_ARROW;
+        } else if (MatchChar(ts, c)) {
             tp->t_op = MatchChar(ts, c) ? JSOP_NEW_EQ : (JSOp)cx->jsop_eq;
             tt = TOK_EQOP;
         } else {
@@ -1633,6 +1759,12 @@ retry:
             tt = TOK_ASSIGN;
         }
         break;
+
+      case '`':
+        tt = ScanTemplateSpan(cx, ts, tp, JS_TRUE);
+        if (tt == TOK_ERROR)
+            goto error;
+        goto out;
 
       case '!':
         if (MatchChar(ts, '=')) {
@@ -2143,4 +2275,25 @@ js_MatchToken(JSContext *cx, JSTokenStream *ts, JSTokenType tt)
         return JS_TRUE;
     js_UngetToken(ts);
     return JS_FALSE;
+}
+
+JSTokenType
+js_ContinueTemplate(JSContext *cx, JSTokenStream *ts)
+{
+    JSToken *tp;
+    JSTokenType tt;
+
+    JS_ASSERT(ts->lookahead == 0);
+    ts->cursor = (ts->cursor + 1) & NTOKENS_MASK;
+    tp = &ts->tokens[ts->cursor];
+    tp->pos.begin.lineno = (uint16)ts->lineno;
+    tp->pos.begin.index = ts->linepos +
+                          PTRDIFF(ts->linebuf.ptr, ts->linebuf.base, jschar) -
+                          ts->ungetpos;
+    tt = ScanTemplateSpan(cx, ts, tp, JS_FALSE);
+    tp->pos.end.index = ts->linepos +
+                        PTRDIFF(ts->linebuf.ptr, ts->linebuf.base, jschar) -
+                        ts->ungetpos;
+    tp->type = tt;
+    return tt;
 }
