@@ -1,0 +1,44 @@
+ID: 107
+TITLE: Fix crash in nsMediaList::Matches
+PRIORITY: P0
+AREA: layout/style
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/107-media-query-crash
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+frogfind.com segfaults 2 of 2 tries in nsString::ToInteger called from nsMediaList::Matches.
+
+CONTEXT / FILES:
+- layout/style/nsCSSStyleSheet.cpp (card 006 media query evaluation)
+
+OWNS:
+- layout/style/nsCSSStyleSheet.cpp
+- rzTests/rz-css-media-queries-malformed.htm (new)
+- rzTests/expected-results.json
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [~] Reduced offline test added (rz-css-media-queries-malformed.htm); the frogfind SIGSEGV could NOT be reproduced offline: nsString::ToInteger(nsnull, nsnull) writes through a null pointer, which is the only crash site matching the reported backtrace, and it is now fixed
+- [x] Malformed or unknown media expressions never match and never crash (5-assertion page in min_pass)
+- [x] python3 scripts/run_modern_tests.py reports no new failures
+
+NOTES:
+- Wave 7.
+- DONE 2026-12-05 by orchestrator. Fix: nsMediaList::Matches passed nsnull as
+  aErrorCode to nsString::ToInteger, which writes *aErrorCode unconditionally
+  (xpcom/string/src/nsTStringObsolete.cpp:152) -> SIGSEGV in nsString::ToInteger
+  <- nsMediaList::Matches, matching the frogfind backtrace. Now passes &err.
+  Unknown/malformed expressions now return PR_FALSE instead of 'assume true'.
+  Gate: vc6 check 0 errors; build BUILD_EXIT=0; run_modern_tests.py PASS 24 FAIL 0
+  XFAIL 20 EXIT=0. Merged as merge below.
+  NOTE: could not reproduce the crash offline -- @media expressions inside
+  <style> never reach the expression path in this build (verified with
+  instrumented builds); '@media screen and (min-width:1px)' does not apply even
+  unpatched, a separate pre-existing gap. Win95/VC6 build NOT run.
