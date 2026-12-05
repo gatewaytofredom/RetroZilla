@@ -231,6 +231,39 @@ nscoord CalcLength(const nsCSSValue& aValue,
       nscoord capHeight = ((font->size / 3) * 2); // XXX HACK!
       return NSToCoordRound(aValue.GetFloatValue() * (float)capHeight);
     }
+    case eCSSUnit_RootEM: {
+      nscoord rootSize;
+      if (aStyleContext) {
+        nsStyleContext* root = aStyleContext;
+        while (root->GetParent()) {
+          root = root->GetParent();
+        }
+        rootSize = root->GetStyleFont()->mFont.size;
+      } else if (aFont) {
+        rootSize = aFont->size;
+      } else {
+        rootSize = aPresContext->GetDefaultFont(kPresContext_DefaultVariableFont_ID)->size;
+      }
+      return NSToCoordRound(aValue.GetFloatValue() * (float)rootSize);
+    }
+    case eCSSUnit_ViewportWidth: {
+      nsRect visArea = aPresContext->GetVisibleArea();
+      return NSToCoordRound((float)visArea.width * (aValue.GetFloatValue() / 100.0f));
+    }
+    case eCSSUnit_ViewportHeight: {
+      nsRect visArea = aPresContext->GetVisibleArea();
+      return NSToCoordRound((float)visArea.height * (aValue.GetFloatValue() / 100.0f));
+    }
+    case eCSSUnit_ViewportMin: {
+      nsRect visArea = aPresContext->GetVisibleArea();
+      nscoord minDim = visArea.width < visArea.height ? visArea.width : visArea.height;
+      return NSToCoordRound((float)minDim * (aValue.GetFloatValue() / 100.0f));
+    }
+    case eCSSUnit_ViewportMax: {
+      nsRect visArea = aPresContext->GetVisibleArea();
+      nscoord maxDim = visArea.width > visArea.height ? visArea.width : visArea.height;
+      return NSToCoordRound((float)maxDim * (aValue.GetFloatValue() / 100.0f));
+    }
     default:
       NS_NOTREACHED("unexpected unit");
       break;
@@ -1978,6 +2011,21 @@ nsRuleNode::SetFont(nsPresContext* aPresContext, nsStyleContext* aContext,
       }
     } else {
       NS_NOTREACHED("unexpected value");
+    }
+  }
+  else if (aFontData.mSize.GetUnit() == eCSSUnit_RootEM) {
+    aInherited = PR_TRUE;
+    nsStyleContext* root = aContext ? aContext->GetParent() : nsnull;
+    if (root) {
+      while (root->GetParent()) {
+        root = root->GetParent();
+      }
+      nscoord rootSize = root->GetStyleFont()->mFont.size;
+      aFont->mSize = NSToCoordRound(aFontData.mSize.GetFloatValue() * (float)rootSize);
+      zoom = PR_FALSE;
+    } else {
+      aFont->mSize = NSToCoordRound(aFontData.mSize.GetFloatValue() * (float)aDefaultFont.size);
+      zoom = PR_TRUE;
     }
   }
   else if (aFontData.mSize.IsLengthUnit()) {

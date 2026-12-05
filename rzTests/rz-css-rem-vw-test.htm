@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 084: CSS rem and viewport units test</title>
+<style>
+  html {
+    font-size: 20px;
+  }
+  body {
+    font-size: 10px;
+    margin: 0;
+  }
+  #rem-box {
+    width: 10rem;
+    height: 5rem;
+    margin-top: 1rem;
+    padding-left: 2rem;
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+  #vp-box {
+    width: 50vw;
+    height: 25vh;
+    min-width: 10vmin;
+    max-width: 90vmax;
+  }
+  #math-box {
+    width: clamp(5rem, 50vw, 30rem);
+    height: min(10rem, 50vh);
+    margin-left: max(1rem, 2vw);
+  }
+</style>
+</head>
+<body>
+<div id="rem-box">rem</div>
+<div id="vp-box">viewport</div>
+<div id="math-box">math</div>
+<div id="inline-box" style="width: 2rem; height: 10vw; margin-top: 5vh; padding-left: 3vmin; padding-right: 4vmax;">inline</div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+  var remBox = document.getElementById("rem-box");
+  var remCS = getComputedStyle(remBox, null);
+  assert(remCS.width === "200px", "rem width == 200px (got " + remCS.width + ")");
+  assert(remCS.height === "100px", "rem height == 100px (got " + remCS.height + ")");
+  assert(remCS.marginTop === "20px", "rem marginTop == 20px (got " + remCS.marginTop + ")");
+  assert(remCS.paddingLeft === "40px", "rem paddingLeft == 40px (got " + remCS.paddingLeft + ")");
+  assert(remCS.fontSize === "30px", "rem fontSize == 30px (got " + remCS.fontSize + ")");
+  assert(remCS.lineHeight === "40px", "rem lineHeight == 40px (got " + remCS.lineHeight + ")");
+
+  var vpBox = document.getElementById("vp-box");
+  var vpCS = getComputedStyle(vpBox, null);
+  var w = parseFloat(vpCS.width);
+  var h = parseFloat(vpCS.height);
+  var vmin = parseFloat(vpCS.minWidth);
+  var vmax = parseFloat(vpCS.maxWidth);
+  assert(w > 0 && Math.abs(w - window.innerWidth * 0.5) < 2, "50vw matches ~half innerWidth (" + w + " vs " + window.innerWidth + ")");
+  assert(h > 0 && Math.abs(h - window.innerHeight * 0.25) < 2, "25vh matches ~quarter innerHeight (" + h + " vs " + window.innerHeight + ")");
+  var expectedMin = Math.min(window.innerWidth, window.innerHeight) * 0.1;
+  var expectedMax = Math.max(window.innerWidth, window.innerHeight) * 0.9;
+  assert(Math.abs(vmin - expectedMin) < 2, "10vmin matches (" + vmin + " vs " + expectedMin + ")");
+  assert(Math.abs(vmax - expectedMax) < 2, "90vmax matches (" + vmax + " vs " + expectedMax + ")");
+
+  var mathBox = document.getElementById("math-box");
+  var mathCS = getComputedStyle(mathBox, null);
+  var mw = parseFloat(mathCS.width);
+  var expectedClamp = Math.max(100, Math.min(window.innerWidth * 0.5, 600));
+  assert(Math.abs(mw - expectedClamp) < 2, "clamp(5rem, 50vw, 30rem) == " + expectedClamp + " (got " + mw + ")");
+  var mh = parseFloat(mathCS.height);
+  var expectedMinH = Math.min(200, window.innerHeight * 0.5);
+  assert(Math.abs(mh - expectedMinH) < 2, "min(10rem, 50vh) == " + expectedMinH + " (got " + mh + ")");
+
+  var inlineBox = document.getElementById("inline-box");
+  var cssText = inlineBox.style.cssText;
+  assert(cssText.indexOf("2rem") !== -1, "cssText preserves rem (" + cssText + ")");
+  assert(cssText.indexOf("10vw") !== -1, "cssText preserves vw (" + cssText + ")");
+  assert(cssText.indexOf("5vh") !== -1, "cssText preserves vh (" + cssText + ")");
+  assert(cssText.indexOf("3vmin") !== -1, "cssText preserves vmin (" + cssText + ")");
+  assert(cssText.indexOf("4vmax") !== -1, "cssText preserves vmax (" + cssText + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+  if (typeof dump === "function") {
+    dump(out.join("\n") + "\n");
+  }
+})();
+</script>
+</body>
+</html>
