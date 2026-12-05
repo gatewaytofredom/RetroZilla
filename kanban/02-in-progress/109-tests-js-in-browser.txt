@@ -2,8 +2,8 @@ ID: 109
 TITLE: Run rzTests/*.js inside the browser as well as in xpcshell
 PRIORITY: P0
 AREA: scripts
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 108
 BASE: nightly
 BRANCH: feat/109-tests-js-in-browser
