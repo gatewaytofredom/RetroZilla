@@ -496,9 +496,26 @@ TableBackgroundPainter::PaintRowGroup(nsTableRowGroupFrame* aFrame,
   mRowGroup.mRect.MoveTo(0, 0);
 
   /* paint */
-  for (nsTableRowFrame* row = firstRow; row; row = row->GetNextRow()) {
+  PRBool useRowCursor = aFrame->CanUsePaintRowCursor();
+  nsTableRowFrame* startRow = firstRow;
+  if (useRowCursor) {
+    nsTableRowFrame* cursor = aFrame->GetPaintRowCursor();
+    if (cursor && cursor->GetRect().y <= mDirtyRect.y) {
+      startRow = cursor;
+    }
+  }
+  for (nsTableRowFrame* row = startRow; row; row = row->GetNextRow()) {
     mRow.SetFrame(row);
-    if (mDirtyRect.YMost() >= mRow.mRect.y) { //Intersect wouldn't handle rowspans
+    if (useRowCursor) {
+      if (mRow.mRect.y >= mDirtyRect.YMost()) {
+        break;
+      }
+      if (mRow.mRect.YMost() <= mDirtyRect.y) {
+        continue;
+      }
+      nsresult rv = PaintRow(row, aPassThrough || row->HasView());
+      if (NS_FAILED(rv)) return rv;
+    } else if (mDirtyRect.YMost() >= mRow.mRect.y) { //Intersect wouldn't handle rowspans
       nsresult rv = PaintRow(row, aPassThrough || row->HasView());
       if (NS_FAILED(rv)) return rv;
     }
