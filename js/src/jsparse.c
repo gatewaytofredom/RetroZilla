@@ -4840,6 +4840,16 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
                 pn2 = ParseForOf(cx, ts, tc, &stmtInfo, pn1, tt);
                 if (!pn2)
                     return NULL;
+#if JS_HAS_BLOCK_SCOPE
+                if (pnlet) {
+                    /* Balance the PushLexicalScope for 'for (let ... of ...)':
+                       a leaked JSStmtInfo stays on tc->topStmt after this
+                       stack frame dies and later js_PopStatement calls crash. */
+                    js_PopStatement(tc);
+                    pnlet->pn_expr = pn2;
+                    pn2 = pnlet;
+                }
+#endif
                 js_PopStatement(tc);
                 return pn2;
             }
