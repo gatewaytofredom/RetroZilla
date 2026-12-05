@@ -8544,10 +8544,20 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 #endif /* JS_HAS_SHARP_VARS */
 
       case TOK_LP:
+      {
+        JSBool matched;
+
         pn = NewParseNode(cx, ts, PN_UNARY, tc);
         if (!pn)
             return NULL;
-        if (js_MatchToken(cx, ts, TOK_RP)) {
+        /*
+         * Card 096: a "/" here starts a regular expression, so the lookahead
+         * for "()" must scan in operand mode; the token is cached.
+         */
+        ts->flags |= TSF_OPERAND;
+        matched = js_MatchToken(cx, ts, TOK_RP);
+        ts->flags &= ~TSF_OPERAND;
+        if (matched) {
             if (js_MatchToken(cx, ts, TOK_ARROW)) {
                 js_UngetToken(ts);
                 pn->pn_type = TOK_RP;
@@ -8588,6 +8598,7 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             pn->pn_kid = pn2;
         }
         break;
+      }
 
 #if JS_HAS_XML_SUPPORT
       case TOK_STAR:
