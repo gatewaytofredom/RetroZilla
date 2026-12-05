@@ -17,8 +17,16 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsRZClientRect.h"
+#include "nsDOMClassInfo.h"
 
-NS_IMPL_ISUPPORTS1(nsRZClientRect, nsIDOMClientRect)
+NS_INTERFACE_MAP_BEGIN(nsRZClientRect)
+  NS_INTERFACE_MAP_ENTRY(nsIDOMClientRect)
+  NS_INTERFACE_MAP_ENTRY_AMBIGUOUS(nsISupports, nsIDOMClientRect)
+  NS_INTERFACE_MAP_ENTRY_CONTENT_CLASSINFO(RZClientRect)
+NS_INTERFACE_MAP_END
+
+NS_IMPL_ADDREF(nsRZClientRect)
+NS_IMPL_RELEASE(nsRZClientRect)
 
 nsRZClientRect::nsRZClientRect(double aX, double aY, double aW, double aH)
   : mX(aX), mY(aY), mW(aW), mH(aH)
