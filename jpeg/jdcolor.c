@@ -116,6 +116,15 @@ build_ycc_rgb_table (j_decompress_ptr cinfo)
  * offset required on that side.
  */
 
+#if defined(__GNUC__) && (defined(__i386__) || defined(_M_IX86)) && (BITS_IN_JSAMPLE == 8)
+extern int rz_jpeg_mmx_enabled(void);
+extern void rz_jpeg_ycc_rgb_convert_mmx(JSAMPROW inptr0,
+                                        JSAMPROW inptr1,
+                                        JSAMPROW inptr2,
+                                        JSAMPROW outptr,
+                                        JDIMENSION num_cols);
+#endif
+
 METHODDEF(void)
 ycc_rgb_convert (j_decompress_ptr cinfo,
 		 JSAMPIMAGE input_buf, JDIMENSION input_row,
@@ -134,6 +143,20 @@ ycc_rgb_convert (j_decompress_ptr cinfo,
   register INT32 * Crgtab = cconvert->Cr_g_tab;
   register INT32 * Cbgtab = cconvert->Cb_g_tab;
   SHIFT_TEMPS
+
+#if defined(__GNUC__) && (defined(__i386__) || defined(_M_IX86)) && (BITS_IN_JSAMPLE == 8)
+  if (rz_jpeg_mmx_enabled()) {
+    while (--num_rows >= 0) {
+      inptr0 = input_buf[0][input_row];
+      inptr1 = input_buf[1][input_row];
+      inptr2 = input_buf[2][input_row];
+      input_row++;
+      outptr = *output_buf++;
+      rz_jpeg_ycc_rgb_convert_mmx(inptr0, inptr1, inptr2, outptr, num_cols);
+    }
+    return;
+  }
+#endif
 
   while (--num_rows >= 0) {
     inptr0 = input_buf[0][input_row];

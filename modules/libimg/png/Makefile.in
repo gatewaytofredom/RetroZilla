@@ -68,6 +68,7 @@ CSRCS		= \
 		pngwtran.c \
 		pngrtran.c \
 		pngwutil.c \
+		png_mmx_gcc.c \
 		$(NULL)
 
 EXPORTS		= png.h pngconf.h mozpngconf.h
@@ -83,6 +84,12 @@ include $(topsrcdir)/config/rules.mk
 #ifeq (png,$(filter png,$(MOZ_IMG_DECODERS)))
 ifdef MOZ_IMG_DECODERS
 DEFINES		+= -DMOZ_PNG_READ
+endif
+
+ifdef GNU_CC
+ifneq (,$(filter i386 i486 i586 i686,$(TARGET_CPU)))
+png_mmx_gcc.$(OBJ_SUFFIX): CFLAGS += -mmmx
+endif
 endif
 
 #ifeq (png,$(filter png,$(MOZ_IMG_ENCODERS)))

@@ -2764,12 +2764,27 @@ png_do_read_interlace(png_structp png_ptr)
 }
 #endif /* PNG_READ_INTERLACING_SUPPORTED */
 
+#if defined(__GNUC__) && (defined(__i386__) || defined(_M_IX86))
+extern int rz_png_read_filter_row_mmx(png_bytep row,
+                                      png_bytep prev_row,
+                                      png_uint_32 rowbytes,
+                                      png_uint_32 bpp,
+                                      int filter);
+#endif
+
 void /* PRIVATE */
 png_read_filter_row(png_structp png_ptr, png_row_infop row_info, png_bytep row,
    png_bytep prev_row, int filter)
 {
    png_debug(1, "in png_read_filter_row");
    png_debug2(2, "row = %lu, filter = %d", png_ptr->row_number, filter);
+#if defined(__GNUC__) && (defined(__i386__) || defined(_M_IX86))
+   if (filter != PNG_FILTER_VALUE_NONE) {
+      png_uint_32 bpp = (row_info->pixel_depth + 7) >> 3;
+      if (rz_png_read_filter_row_mmx(row, prev_row, row_info->rowbytes, bpp, filter))
+         return;
+   }
+#endif
    switch (filter)
    {
       case PNG_FILTER_VALUE_NONE:

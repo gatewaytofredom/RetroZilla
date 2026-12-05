@@ -68,6 +68,7 @@ CSRCS		= \
 		jidctfst.c \
 		jidctflt.c \
 		jidctint.c \
+		jidct_mmx_gcc.c \
 		jdsample.c \
 		jdcolor.c \
 		jquant1.c \
@@ -118,5 +119,11 @@ endif
 
 # need static lib for some of the libimg componentry to link properly
 FORCE_STATIC_LIB = 1
+
+ifdef GNU_CC
+ifneq (,$(filter i386 i486 i586 i686,$(TARGET_CPU)))
+jidct_mmx_gcc.$(OBJ_SUFFIX): CFLAGS += -mmmx
+endif
+endif
 
 include $(topsrcdir)/config/rules.mk
