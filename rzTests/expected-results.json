@@ -20,7 +20,8 @@
     "rz-flexbox-parse-test.htm": 25,
     "rz-html-picture-srcset.htm": 9,
     "rz-html5-inline-svg.htm": 7,
-    "rz-position-sticky.htm": 4
+    "rz-position-sticky.htm": 4,
+    "rz-css-media-queries-malformed.htm": 5
   },
   "known_fail": {
     "rz-dom-customevent.htm": "098",
