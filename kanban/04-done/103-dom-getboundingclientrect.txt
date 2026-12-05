@@ -2,7 +2,7 @@ ID: 103
 TITLE: Implement Element.getBoundingClientRect and verify flexbox layout
 PRIORITY: P0
 AREA: content+layout
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: 092
 BASE: nightly
@@ -29,3 +29,8 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Found by card 092 when HTML assertions were first enforced.
+- DONE 2026-12-05 by orchestrator. Gate: vc6/build/tests/reftests PASS, win95 NOT RUN.
+  getBoundingClientRect works in content pages (nsIDOMClientRect + nsRZClientRect,
+  viewport coords via GetOffsetTo(root) - root scroll). Flexbox page runs its layout
+  assertions now; 7 failures are flexbox geometry (card 130), not this method.
+  Win95/VC6 build NOT run.
