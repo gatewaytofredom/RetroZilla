@@ -136,6 +136,7 @@ static NS_DEFINE_CID(kEventQueueServiceCID,   NS_EVENTQUEUESERVICE_CID);
 #include "nsInlineFrame.h"
 #include "nsBlockFrame.h"
 #include "nsGridContainerFrame.h"
+#include "nsFlexContainerFrame.h"
 
 #include "nsIScrollableFrame.h"
 
@@ -6791,6 +6792,20 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
     }
     // Create the grid container frame
     rv = NS_NewGridContainerFrame(mPresShell, &newFrame);
+    if (NS_SUCCEEDED(rv)) {
+      rv = ConstructBlock(aState, aDisplay, aContent,
+                          aParentFrame, nsnull, aStyleContext, &newFrame,
+                          aFrameItems, PR_FALSE);
+      addedToFrameList = PR_TRUE;
+    }
+  }
+  // RetroZilla (card 087): CSS Flexbox container
+  else if (NS_STYLE_DISPLAY_FLEX == aDisplay->mDisplay ||
+           NS_STYLE_DISPLAY_INLINE_FLEX == aDisplay->mDisplay) {
+    if (!aHasPseudoParent && !aState.mPseudoFrames.IsEmpty()) {
+      ProcessPseudoFrames(aState, aFrameItems);
+    }
+    rv = NS_NewFlexContainerFrame(mPresShell, &newFrame);
     if (NS_SUCCEEDED(rv)) {
       rv = ConstructBlock(aState, aDisplay, aContent,
                           aParentFrame, nsnull, aStyleContext, &newFrame,

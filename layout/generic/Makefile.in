@@ -121,6 +121,7 @@ CPPSRCS		= \
 		nsBulletFrame.cpp \
 		nsColumnSetFrame.cpp \
 		nsGridContainerFrame.cpp \
+		nsFlexContainerFrame.cpp \
 		nsContainerFrame.cpp \
 		nsFirstLetterFrame.cpp \
 		nsFrame.cpp \
