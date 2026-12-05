@@ -43,20 +43,33 @@
 #include "nsServiceManagerUtils.h"
 #include "nsIPrefBranch.h"
 #include "nsIPrefService.h"
+#include "nsIStringStream.h"
+#include "nsAutoPtr.h"
 #include "nsVoidArray.h"
+#include "nsHardwareCaps.h"
 
+#include "imgIDecoder.h"
+#include "imgIDecoderObserver.h"
+#include "imgILoad.h"
 #include "imgContainer.h"
 
 NS_IMPL_ISUPPORTS2(imgContainer, imgIContainer, nsIProperties)
 
-/* RetroZilla (card 059): decoded-surface memory cap.  Tracks total decoded
-   frame bytes across all imgContainers and evicts (Clears) the oldest
-   containers when the configurable pref image.mem.max_decoded_mb is
-   exceeded, so multi-megapixel pages do not exhaust RAM on 256MB-1GB
-   Win95/98 machines. */
+/* RetroZilla (cards 059 & 082): Firefox MemShrink-style discardable decoded
+   image surfaces with true LRU eviction and transparent on-demand re-decode.
+   Tracks total decoded frame bytes across all imgContainers and discards
+   oldest off-screen bitmaps when the decoded budget (12 MB in Low-RAM mode,
+   96 MB otherwise, overridable via image.mem.max_decoded_mb) is exceeded or
+   on "memory-pressure". */
 static PRUint32 gRZDecodedBytes = 0;
-static PRUint32 gRZMemCapBytes = 96u * 1024u * 1024u;   /* default 96 MB */
+static PRUint32 gRZMemCapBytes = 96u * 1024u * 1024u;
+static PRBool   gRZDiscardableEnabled = PR_TRUE;
+static PRBool   gRZPrefsLoaded = PR_FALSE;
 static nsVoidArray gRZContainerList;
+
+/* Only retain compressed bytes when decoded surface >= 64 KB and >= 3x raw size. */
+static const PRUint32 kRZMinDiscardableDecodedBytes = 64u * 1024u;
+static const PRUint32 kRZMaxDiscardableSourceBytes  = 2u * 1024u * 1024u;
 
 static PRUint32
 RZFrameBytes(gfxIImageFrame *aFrame)
@@ -72,26 +85,42 @@ RZFrameBytes(gfxIImageFrame *aFrame)
 }
 
 static void
-RZReadMemCap(void)
+RZReadMemPrefs(void)
 {
-  static PRBool done = PR_FALSE;
   nsCOMPtr<nsIPrefBranch> prefs;
-  PRInt32 mb = 96;
-  if (done)
+  PRInt32 mb = 0;
+  PRBool disc = PR_TRUE;
+
+  if (gRZPrefsLoaded)
     return;
-  done = PR_TRUE;
+  gRZPrefsLoaded = PR_TRUE;
+
+  /* Auto default: 12 MB on <= 192 MB Low-RAM systems, 96 MB otherwise. */
+  gRZMemCapBytes = RZ_IsLowRAMMode()
+                     ? (12u * 1024u * 1024u)
+                     : (96u * 1024u * 1024u);
+
   prefs = do_GetService("@mozilla.org/preferences-service;1");
   if (prefs) {
     if (NS_SUCCEEDED(prefs->GetIntPref("image.mem.max_decoded_mb", &mb)) && mb > 0)
       gRZMemCapBytes = (PRUint32)mb * 1024u * 1024u;
+    if (NS_SUCCEEDED(prefs->GetBoolPref("image.mem.discardable", &disc)))
+      gRZDiscardableEnabled = disc;
   }
 }
 
+/* Move container to tail of gRZContainerList (MRU position). */
 static void
-RZRegister(imgContainer *aC)
+RZTouchLRU(imgContainer *aC)
 {
-  if (gRZContainerList.IndexOf(aC) < 0)
-    gRZContainerList.AppendElement(aC);
+  PRInt32 count = gRZContainerList.Count();
+  if (count > 0 && gRZContainerList.ElementAt(count - 1) == aC)
+    return;
+  PRInt32 idx = gRZContainerList.IndexOf(aC);
+  if (idx >= 0) {
+    gRZContainerList.RemoveElementAt(idx);
+  }
+  gRZContainerList.AppendElement(aC);
 }
 
 static void
@@ -103,13 +132,133 @@ RZUnregister(imgContainer *aC)
 static void
 RZAccountAndEvict(imgContainer *aJustAdded)
 {
-  RZReadMemCap();
-  while (gRZDecodedBytes > gRZMemCapBytes && gRZContainerList.Count() > 0) {
-    imgContainer *c = (imgContainer *) gRZContainerList.ElementAt(0);
-    if (c == aJustAdded && gRZContainerList.Count() == 1)
-      break;   /* never evict the only/just-added container */
-    gRZContainerList.RemoveElementAt(0);
+  RZReadMemPrefs();
+  if (gRZDecodedBytes <= gRZMemCapBytes)
+    return;
+
+  /* Pass 1: prefer discarding LRU containers that have compressed source data
+     (so they re-decode transparently with zero visual loss). */
+  PRInt32 i = 0;
+  while (gRZDecodedBytes > gRZMemCapBytes && i < gRZContainerList.Count()) {
+    imgContainer *c = (imgContainer *) gRZContainerList.ElementAt(i);
+    if (c == aJustAdded || c->RZIsReDecoding() || !c->RZHasSourceData()) {
+      ++i;
+      continue;
+    }
+    gRZContainerList.RemoveElementAt(i);
     c->RZEvictFrame();
+  }
+
+  /* Pass 2: if still over hard cap, fall back to LRU eviction of non-discardable
+     containers (original card 059 safety valve). */
+  i = 0;
+  while (gRZDecodedBytes > gRZMemCapBytes && i < gRZContainerList.Count()) {
+    imgContainer *c = (imgContainer *) gRZContainerList.ElementAt(i);
+    if (c == aJustAdded || c->RZIsReDecoding()) {
+      ++i;
+      continue;
+    }
+    gRZContainerList.RemoveElementAt(i);
+    c->RZEvictFrame();
+  }
+}
+
+/* Minimal synchronous imgILoad + imgIDecoderObserver used for on-demand re-decode. */
+class RZReDecodeLoad : public imgILoad, public imgIDecoderObserver
+{
+public:
+  NS_DECL_ISUPPORTS
+
+  RZReDecodeLoad() {}
+  virtual ~RZReDecodeLoad() {}
+
+  NS_IMETHOD GetImage(imgIContainer **aImage) {
+    *aImage = mImage;
+    NS_IF_ADDREF(*aImage);
+    return NS_OK;
+  }
+  NS_IMETHOD SetImage(imgIContainer *aImage) {
+    mImage = aImage;
+    return NS_OK;
+  }
+  NS_IMETHOD GetIsMultiPartChannel(PRBool *aIsMultiPartChannel) {
+    *aIsMultiPartChannel = PR_FALSE;
+    return NS_OK;
+  }
+
+  /* imgIDecoderObserver / imgIContainerObserver stubs */
+  NS_IMETHOD OnStartRequest(imgIRequest *aRequest) { return NS_OK; }
+  NS_IMETHOD OnStartDecode(imgIRequest *aRequest) { return NS_OK; }
+  NS_IMETHOD OnStartContainer(imgIRequest *aRequest, imgIContainer *aContainer) {
+    if (!mImage && aContainer)
+      mImage = aContainer;
+    return NS_OK;
+  }
+  NS_IMETHOD OnStartFrame(imgIRequest *aRequest, gfxIImageFrame *aFrame) { return NS_OK; }
+  NS_IMETHOD OnDataAvailable(imgIRequest *aRequest, gfxIImageFrame *aFrame, const nsIntRect *aRect) { return NS_OK; }
+  NS_IMETHOD OnStopFrame(imgIRequest *aRequest, gfxIImageFrame *aFrame) { return NS_OK; }
+  NS_IMETHOD OnStopContainer(imgIRequest *aRequest, imgIContainer *aContainer) { return NS_OK; }
+  NS_IMETHOD OnStopDecode(imgIRequest *aRequest, nsresult status, const PRUnichar *statusArg) { return NS_OK; }
+  NS_IMETHOD OnStopRequest(imgIRequest *aRequest, PRBool aIsLastPart) { return NS_OK; }
+  NS_IMETHOD FrameChanged(imgIContainer *aContainer, gfxIImageFrame *aNewFrame, nsIntRect *aDirtyRect) { return NS_OK; }
+
+  imgIContainer *PeekImage() const { return mImage.get(); }
+
+private:
+  nsCOMPtr<imgIContainer> mImage;
+};
+
+NS_IMPL_ISUPPORTS3(RZReDecodeLoad, imgILoad, imgIDecoderObserver, imgIContainerObserver)
+
+/* static */ PRBool
+imgContainer::RZIsDiscardableEnabled(void)
+{
+  RZReadMemPrefs();
+  return gRZDiscardableEnabled;
+}
+
+/* static */ void
+imgContainer::RZAttachSource(imgIContainer *aImage,
+                             const nsACString &aMimeType,
+                             const nsCString &aSourceData)
+{
+  if (!aImage || aSourceData.IsEmpty() || aMimeType.IsEmpty())
+    return;
+  if (!RZIsDiscardableEnabled())
+    return;
+  if (aSourceData.Length() > kRZMaxDiscardableSourceBytes)
+    return;
+
+  /* Verify aImage is one of our live imgContainers in gRZContainerList
+     (avoids touching imgContainerGIF or custom containers). */
+  PRInt32 count = gRZContainerList.Count();
+  PRInt32 i;
+  for (i = count - 1; i >= 0; --i) {
+    imgContainer *c = (imgContainer *) gRZContainerList.ElementAt(i);
+    if (NS_STATIC_CAST(imgIContainer *, c) == aImage) {
+      PRUint32 decBytes = RZFrameBytes(c->mFrame);
+      if (decBytes >= kRZMinDiscardableDecodedBytes &&
+          decBytes >= aSourceData.Length() * 3u) {
+        c->mSourceMimeType = aMimeType;
+        c->mSourceData = aSourceData;
+      }
+      return;
+    }
+  }
+}
+
+/* static */ void
+imgContainer::RZDiscardAllDiscardable(void)
+{
+  PRInt32 i = 0;
+  while (i < gRZContainerList.Count()) {
+    imgContainer *c = (imgContainer *) gRZContainerList.ElementAt(i);
+    if (c->RZHasSourceData() && !c->RZIsReDecoding()) {
+      gRZContainerList.RemoveElementAt(i);
+      c->RZEvictFrame();
+    } else {
+      ++i;
+    }
   }
 }
 
@@ -117,15 +266,63 @@ void
 imgContainer::RZEvictFrame()
 {
   if (mFrame) {
-    gRZDecodedBytes -= RZFrameBytes(mFrame);
+    PRUint32 bytes = RZFrameBytes(mFrame);
+    if (gRZDecodedBytes >= bytes)
+      gRZDecodedBytes -= bytes;
+    else
+      gRZDecodedBytes = 0;
     mFrame = nsnull;
   }
+}
+
+PRBool
+imgContainer::RZReDecode()
+{
+  if (mReDecoding || mSourceData.IsEmpty() || mSourceMimeType.IsEmpty())
+    return PR_FALSE;
+
+  mReDecoding = PR_TRUE;
+
+  nsCAutoString conid(NS_LITERAL_CSTRING("@mozilla.org/image/decoder;2?type=") + mSourceMimeType);
+  nsCOMPtr<imgIDecoder> decoder = do_CreateInstance(conid.get());
+  nsCOMPtr<nsIStringInputStream> memStr =
+    do_CreateInstance("@mozilla.org/io/string-input-stream;1");
+
+  if (decoder && memStr) {
+    nsRefPtr<RZReDecodeLoad> loader = new RZReDecodeLoad();
+    if (loader &&
+        NS_SUCCEEDED(memStr->ShareData(mSourceData.get(), mSourceData.Length())) &&
+        NS_SUCCEEDED(decoder->Init(NS_STATIC_CAST(imgILoad *, loader.get())))) {
+      PRUint32 wrote = 0;
+      nsresult rv = decoder->WriteFrom(memStr, mSourceData.Length(), &wrote);
+      decoder->Flush();
+      decoder->Close();
+
+      if (NS_SUCCEEDED(rv)) {
+        imgIContainer *tmpContainer = loader->PeekImage();
+        if (tmpContainer) {
+          nsCOMPtr<gfxIImageFrame> newFrame;
+          if (NS_SUCCEEDED(tmpContainer->GetCurrentFrame(getter_AddRefs(newFrame))) && newFrame) {
+            tmpContainer->Clear();
+            mFrame = newFrame;
+            gRZDecodedBytes += RZFrameBytes(mFrame);
+            RZTouchLRU(this);
+            RZAccountAndEvict(this);
+          }
+        }
+      }
+    }
+  }
+
+  mReDecoding = PR_FALSE;
+  return (mFrame != nsnull) ? PR_TRUE : PR_FALSE;
 }
 
 //******************************************************************************
 imgContainer::imgContainer() :
   mSize(0,0),
-  mFrame(nsnull)
+  mFrame(nsnull),
+  mReDecoding(PR_FALSE)
 {
   mProperties = do_CreateInstance("@mozilla.org/properties;1");
 }
@@ -133,10 +330,10 @@ imgContainer::imgContainer() :
 //******************************************************************************
 imgContainer::~imgContainer()
 {
-  if (mFrame)
-    gRZDecodedBytes -= RZFrameBytes(mFrame);
+  RZEvictFrame();
   RZUnregister(this);
-  mFrame = nsnull;
+  mSourceData.Truncate();
+  mSourceMimeType.Truncate();
 }
 
 //******************************************************************************
@@ -198,7 +395,12 @@ NS_IMETHODIMP imgContainer::GetCurrentFrame(gfxIImageFrame **aCurrentFrame)
   if (!aCurrentFrame)
     return NS_ERROR_INVALID_POINTER;
 
+  if (!mFrame && !mSourceData.IsEmpty()) {
+    RZReDecode();
+  }
+
   if (mFrame) {
+    RZTouchLRU(this);
     *aCurrentFrame = mFrame;
     NS_ADDREF(*aCurrentFrame);
     return NS_OK;
@@ -216,7 +418,7 @@ NS_IMETHODIMP imgContainer::GetNumFrames(PRUint32 *aNumFrames)
   if (!aNumFrames)
     return NS_ERROR_INVALID_ARG;
 
-  *aNumFrames = mFrame ? 1 : 0;
+  *aNumFrames = (mFrame || !mSourceData.IsEmpty()) ? 1 : 0;
   return NS_OK;
 }
 
@@ -228,8 +430,17 @@ NS_IMETHODIMP imgContainer::GetFrameAt(PRUint32 index, gfxIImageFrame **_retval)
   if (!_retval)
     return NS_ERROR_INVALID_POINTER;
 
-  if (!mFrame || index != 0)
+  if (index != 0)
     return NS_ERROR_FAILURE;
+
+  if (!mFrame && !mSourceData.IsEmpty()) {
+    RZReDecode();
+  }
+
+  if (!mFrame)
+    return NS_ERROR_FAILURE;
+
+  RZTouchLRU(this);
   *_retval = mFrame;
   NS_ADDREF(*_retval);
   return NS_OK;
@@ -249,7 +460,7 @@ NS_IMETHODIMP imgContainer::AppendFrame(gfxIImageFrame *item)
 
   mFrame = item;
   gRZDecodedBytes += RZFrameBytes(item);
-  RZRegister(this);
+  RZTouchLRU(this);
   RZAccountAndEvict(this);
   return NS_OK;
 }
@@ -286,10 +497,10 @@ NS_IMETHODIMP imgContainer::DecodingComplete(void)
 /* void clear (); */
 NS_IMETHODIMP imgContainer::Clear()
 {
-  if (mFrame)
-    gRZDecodedBytes -= RZFrameBytes(mFrame);
+  RZEvictFrame();
   RZUnregister(this);
-  mFrame = nsnull;
+  mSourceData.Truncate();
+  mSourceMimeType.Truncate();
   return NS_OK;
 }
 

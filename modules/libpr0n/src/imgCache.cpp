@@ -38,6 +38,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "imgCache.h"
+#include "imgContainer.h"
 
 #include "ImageLogging.h"
 
@@ -346,8 +347,11 @@ imgCache::Observe(nsISupports* aSubject, const char* aTopic, const PRUnichar* aS
 {
   if (strcmp(aTopic, "memory-pressure") == 0 ||
       strcmp(aTopic, "chrome-flush-skin-caches") == 0 ||
-      strcmp(aTopic, "chrome-flush-caches") == 0)
+      strcmp(aTopic, "chrome-flush-caches") == 0) {
     ClearCache(PR_TRUE);
+    if (strcmp(aTopic, "memory-pressure") == 0)
+      imgContainer::RZDiscardAllDiscardable();
+  }
 
   return NS_OK;
 }
