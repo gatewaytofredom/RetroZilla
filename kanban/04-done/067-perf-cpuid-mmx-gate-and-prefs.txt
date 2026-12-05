@@ -1,0 +1,42 @@
+ID: 067
+TITLE: Add runtime CPUID/MMX detection helper and optimization kill-switch prefs
+PRIORITY: P1
+AREA: gfx/src+modules/libpref
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/067-cpuid-mmx-gate-prefs
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Introduce a single, lightweight runtime CPU capability helper (MMX / CMOV detection via CPUID leaf 1 bit 23 with Win95-safe fallback) and register standard about:config kill-switch prefs in all.js so downstream MMX image decoding, Win32 alpha compositing, and low-RAM working-set trimming optimizations are cleanly gated at compile-time, runtime, and user-pref levels.
+
+CONTEXT / FILES:
+- gfx/src/Makefile.in
+- gfx/src/nsCPUDetect.h (new)
+- gfx/src/nsCPUDetect.cpp (new)
+- modules/libpref/src/init/all.js
+
+OWNS:
+- gfx/src/nsCPUDetect.h
+- gfx/src/nsCPUDetect.cpp
+- gfx/src/Makefile.in
+- modules/libpref/src/init/all.js
+- rzTests/rz-perf-cpuid-prefs.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6-safe C++ in nsCPUDetect.cpp (no C++11, no <intrin.h>, no <mmintrin.h> in the detector itself).
+- Must never execute an MMX instruction inside detection; use EFLAGS bit 21 check before CPUID on 486/early Pentium, or dynamically resolve kernel32!IsProcessorFeaturePresent on Win98+/NT/XP.
+- On non-x86 architectures, RZ_HasMMX() must cleanly return PR_FALSE.
+
+ACCEPTANCE CRITERIA:
+- [ ] nsCPUDetect exposes cached RZ_HasMMX() and RZ_IsMMXEnabled() (combining runtime CPUID + gfx.mmx.enabled pref)
+- [ ] modules/libpref/src/init/all.js defines defaults for gfx.mmx.enabled (true), gfx.win32.scratch_dib.enabled (true), and memory.trim_on_idle (true)
+- [ ] Compiles cleanly on Linux (GCC 13) and MinGW Pentium II with 0 %xmm instructions
+- [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
+- [ ] Verified via xpcshell with rzTests/rz-perf-cpuid-prefs.js
+
+NOTES:
+- Foundation card for gated hardware/MMX optimization wave (cards 068, 069, 070).
