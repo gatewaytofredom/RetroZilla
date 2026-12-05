@@ -2,8 +2,8 @@ ID: 086
 TITLE: Parse CSS Flexbox container and item properties into style structs
 PRIORITY: P0
 AREA: layout/style
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 085
 BASE: nightly
 BRANCH: feat/086-css-flexbox-parsing
@@ -79,3 +79,6 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5 P0 foundation for Card 087 (nsFlexContainerFrame).
+- Merged into nightly via feat/086-css-flexbox-parsing (commit 04af5ec0).
+- Also updated companion files layout/style/nsCSSProps.h, layout/style/nsStyleStruct.cpp, and layout/style/nsComputedDOMStyle.h (outside OWNS) for k*KTable declarations, nsStylePosition ctor/CalcDifference, and computed style getters.
+- Verified: check_vc6_compat.py passed (0 errors), client.mk build succeeded, rz-flexbox-parse-test.htm survived xvfb-run (exit 124, 0 core dumps), run_modern_tests.py passed (48 PASS, 0 FAIL, 1 SKIP).
