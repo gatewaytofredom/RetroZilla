@@ -76,6 +76,9 @@ CLEAN :
 	-@erase "$(INTDIR)\jsfun.obj"
 	-@erase "$(INTDIR)\jsgc.obj"
 	-@erase "$(INTDIR)\jsjson.obj"
+	-@erase "$(INTDIR)\jsmap.obj"
+	-@erase "$(INTDIR)\jspromise.obj"
+	-@erase "$(INTDIR)\jssymbol.obj"
 	-@erase "$(INTDIR)\jshash.obj"
 	-@erase "$(INTDIR)\jsiter.obj"
 	-@erase "$(INTDIR)\jsinterp.obj"
@@ -173,6 +176,9 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsfun.obj" \
 	"$(INTDIR)\jsgc.obj" \
 	"$(INTDIR)\jsjson.obj" \
+	"$(INTDIR)\jsmap.obj" \
+	"$(INTDIR)\jspromise.obj" \
+	"$(INTDIR)\jssymbol.obj" \
 	"$(INTDIR)\jshash.obj" \
 	"$(INTDIR)\jsiter.obj" \
 	"$(INTDIR)\jsinterp.obj" \
@@ -234,6 +240,9 @@ CLEAN :
 	-@erase "$(INTDIR)\jsfun.obj"
 	-@erase "$(INTDIR)\jsgc.obj"
 	-@erase "$(INTDIR)\jsjson.obj"
+	-@erase "$(INTDIR)\jsmap.obj"
+	-@erase "$(INTDIR)\jspromise.obj"
+	-@erase "$(INTDIR)\jssymbol.obj"
 	-@erase "$(INTDIR)\jshash.obj"
 	-@erase "$(INTDIR)\jsiter.obj"
 	-@erase "$(INTDIR)\jsinterp.obj"
@@ -333,6 +342,9 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsfun.obj" \
 	"$(INTDIR)\jsgc.obj" \
 	"$(INTDIR)\jsjson.obj" \
+	"$(INTDIR)\jsmap.obj" \
+	"$(INTDIR)\jspromise.obj" \
+	"$(INTDIR)\jssymbol.obj" \
 	"$(INTDIR)\jshash.obj" \
 	"$(INTDIR)\jsiter.obj" \
 	"$(INTDIR)\jsinterp.obj" \

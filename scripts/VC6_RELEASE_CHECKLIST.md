@@ -15,7 +15,10 @@ Run before every Win95/98/NT4/2000 release build. All items must pass.
 
 ## VC6 SP5 build (Windows host)
 
-- [ ] `nmake -f client.mak` with VC6 SP5 succeeds with zero errors
+- [ ] Set up VC6 SP5, the Processor Pack and MozillaBuild as in `readme.md`,
+      copy `mozconfig-suite.txt` to `mozconfig`, then from the
+      `start-msvc6.bat` shell `make -f client.mk configure build` succeeds with
+      zero errors (`client.mak` is a stub that only prints a URL)
 - [ ] No C++11 constructs (checked by pre-commit hook `check_vc6_compat.py`):
       no `auto`/`nullptr`/range-`for`/lambdas/`override`/`final`/`enum class`,
       nested `>>` written as `> >`, no `stdint.h`/`stdbool.h` includes
