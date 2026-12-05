@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>RetroZilla Hacker News Table Scroll Benchmark (Cards 073/074)</title>
+<style>
+body { margin: 0; padding: 8px; font-family: Verdana, Geneva, sans-serif; font-size: 10pt; background: #f6f6ef; color: #000; }
+table.comment-tree { border-collapse: collapse; width: 100%; }
+tr.comtr td { padding: 3px 4px; vertical-align: top; }
+.comhead { font-size: 8pt; color: #828282; }
+.commtext { font-size: 9pt; line-height: 1.35; margin-top: 2px; }
+#bar { position: fixed; top: 0; right: 0; background: #ff6600; color: #fff; padding: 4px 8px; font-family: monospace; font-size: 11px; }
+</style>
+</head>
+<body>
+<div id="bar">Building 500-comment HN table...</div>
+<table class="comment-tree" id="tree"><tbody></tbody></table>
+<script>
+(function() {
+  var tbody = document.getElementById("tree").getElementsByTagName("tbody")[0];
+  var bar = document.getElementById("bar");
+  var numComments = 500;
+  var html = [];
+  for (var i = 0; i < numComments; i++) {
+    var indent = (i % 6) * 28;
+    html.push(
+      '<tr class="comtr"><td><table border="0"><tr>' +
+      '<td style="width:' + indent + 'px"></td>' +
+      '<td><div class="comhead">user' + i + ' ' + (i % 12 + 1) + ' hours ago | parent | next</div>' +
+      '<div class="commtext">Comment #' + i + ': Testing fast scrollbar dragging and vertical scrolling performance on a long nested Hacker News style HTML table on a 366 MHz Mobile Pentium II with 128 MB RAM.</div>' +
+      '</td></tr></table></td></tr>'
+    );
+  }
+  tbody.innerHTML = html.join("");
+
+  function report(q) {
+    if (location.protocol === "http:") {
+      var im = new Image();
+      im.src = "/report?" + q + "&r=" + Math.random();
+    }
+  }
+
+  window.onload = function() {
+    setTimeout(function() {
+      var maxY = document.body.scrollHeight - window.innerHeight;
+      if (maxY < 2000) maxY = 20000;
+
+      // Test 1: 50 small/medium scroll steps (180px each, hits ScrollWindowEx + table paint)
+      var steps1 = 50;
+      var s1 = 0;
+      var t0 = new Date().getTime();
+      function runSmall() {
+        if (s1 >= steps1) {
+          var dt1 = new Date().getTime() - t0;
+          bar.innerHTML = "Small scroll 50x: " + dt1 + " ms";
+          report("test=hn_scroll_small&steps=" + steps1 + "&ms=" + dt1);
+          setTimeout(startFast, 200);
+          return;
+        }
+        window.scrollTo(0, (s1 * 180) % maxY);
+        s1++;
+        setTimeout(runSmall, 0);
+      }
+
+      // Test 2: 50 fast large jumps (900px each, simulating fast scrollbar thumb drag)
+      function startFast() {
+        var steps2 = 50;
+        var s2 = 0;
+        var t1 = new Date().getTime();
+        function runFast() {
+          if (s2 >= steps2) {
+            var dt2 = new Date().getTime() - t1;
+            bar.innerHTML = "Fast scroll 50x: " + dt2 + " ms";
+            report("test=hn_scroll_fast&steps=" + steps2 + "&ms=" + dt2 + "&done=1");
+            document.title = "HN_SCROLL_DONE";
+            return;
+          }
+          window.scrollTo(0, (s2 * 900) % maxY);
+          s2++;
+          setTimeout(runFast, 0);
+        }
+        runFast();
+      }
+
+      runSmall();
+    }, 500);
+  };
+})();
+</script>
+</body>
+</html>
