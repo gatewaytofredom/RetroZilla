@@ -39,6 +39,7 @@
 #include "nsTArray.h"
 #include "nsString.h"
 #include "nsDOMError.h"
+#include "nsIDOMClassInfo.h"
 
 NS_INTERFACE_MAP_BEGIN(nsRZTokenList)
   NS_INTERFACE_MAP_ENTRY(nsIDOMTokenList)
