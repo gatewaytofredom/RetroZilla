@@ -539,9 +539,9 @@ nsHTMLReflowState::InitFrameType()
 /* RetroZilla (card 033): position: sticky support.
    Frame property destructor for the cached sticky offset (an nsPoint). */
 static void
-RZStickyOffsetDtor(void* aProperty, nsIAtom* aAtom, void* aDtorData, void* aDtorOwner)
+RZStickyOffsetDtor(void* aObject, nsIAtom* aAtom, void* aPropertyValue, void* aDtorData)
 {
-  delete NS_STATIC_CAST(nsPoint*, aProperty);
+  delete NS_STATIC_CAST(nsPoint*, aPropertyValue);
 }
 
 /* Clamp the computed relative offsets of a position:sticky frame so the

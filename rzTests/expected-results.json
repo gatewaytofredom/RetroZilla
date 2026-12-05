@@ -19,7 +19,8 @@
     "rz-css-rem-vw-test.htm": 17,
     "rz-flexbox-parse-test.htm": 25,
     "rz-html-picture-srcset.htm": 9,
-    "rz-html5-inline-svg.htm": 7
+    "rz-html5-inline-svg.htm": 7,
+    "rz-position-sticky.htm": 4
   },
   "known_fail": {
     "rz-dom-customevent.htm": "098",
@@ -29,7 +30,6 @@
     "rz-dom-mutation-observer.htm": "098",
     "rz-dom-url-searchparams.htm": "098",
     "rz-net-fetch-headers-cors.htm": "098",
-    "rz-position-sticky.htm": "099",
     "rz-css-vars-layer-test.htm": "100",
     "rz-grid-basic-test.htm": "101",
     "rz-grid-fr-gap-test.htm": "101",
