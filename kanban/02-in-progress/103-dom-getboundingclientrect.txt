@@ -2,8 +2,8 @@ ID: 103
 TITLE: Implement Element.getBoundingClientRect and verify flexbox layout
 PRIORITY: P0
 AREA: content+layout
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 092
 BASE: nightly
 BRANCH: feat/103-dom-getboundingclientrect
@@ -14,7 +14,14 @@ GOAL:
 The method does not exist, so card 087's layout assertions have never run. Flexbox geometry is unverified.
 
 OWNS:
-- to be fixed after investigation
+- dom/public/idl/core/nsIDOMClientRect.idl (new)
+- dom/public/idl/core/nsIDOMElement.idl
+- dom/public/idl/core/Makefile.in
+- dom/public/nsIDOMClassInfo.h
+- dom/src/base/nsRZClientRect.{h,cpp} (new)
+- dom/src/base/nsDOMClassInfo.cpp
+- dom/src/base/Makefile.in
+- content/base/src/nsGenericElement.{h,cpp}
 - rzTests/expected-results.json
 
 ACCEPTANCE CRITERIA:
