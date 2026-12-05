@@ -112,6 +112,7 @@ endif
 CPPSRCS = \
         nsBlender.cpp \
         nsCPUDetect.cpp \
+        nsHardwareCaps.cpp \
         nsColor.cpp \
         nsColorNames.cpp \
         nsDeviceContext.cpp \
@@ -126,7 +127,7 @@ CPPSRCS = \
         nsPrintSession.cpp \
         $(NULL)
 
-EXPORTS += nsCPUDetect.h
+EXPORTS += nsCPUDetect.h nsHardwareCaps.h
 
 CSRCS = \
         nsBlender_mmx.c \
