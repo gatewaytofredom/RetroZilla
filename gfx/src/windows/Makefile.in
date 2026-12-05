@@ -85,6 +85,10 @@ CPPSRCS		= \
 		nsUnicodeRange.cpp \
 		$(NULL)
 
+CSRCS		= \
+		nsImageWin_mmx.c \
+		$(NULL)
+
 ifneq ($(OS_ARCH), WINCE)
 CPPSRCS +=  nsPrintOptionsWin.cpp  \
 			nsPrintSettingsWin.cpp \
@@ -126,6 +130,12 @@ install:: fontEncoding.properties fontNameMap.properties
 	$(INSTALL) $^ $(DESTDIR)$(mozappdir)/res/fonts
 
 DEFINES	+= -DSTRICT 
+
+ifdef GNU_CC
+ifneq (,$(filter i386 i486 i586 i686,$(OS_TEST)))
+nsImageWin_mmx.$(OBJ_SUFFIX): CFLAGS += -mmmx
+endif
+endif
 
 ifdef NGLAYOUT_DDRAW
 DEFINES	+= DNGLAYOUT_DDRAW

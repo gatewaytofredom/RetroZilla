@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>RetroZilla Alpha Compositing Benchmark (Card 068)</title>
+<style>
+body { margin: 8px; font-family: sans-serif; background: #1a2430; color: #eee; }
+#stage { position: relative; width: 640px; height: 480px; overflow: hidden; background: #101820; border: 1px solid #557799; }
+.box { position: absolute; width: 220px; height: 180px; }
+#out { font-family: monospace; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="out">Running alpha compositing benchmark...</div>
+<script>
+(function() {
+  // Generates a 64x64 RGBA data-URI PNG or translucent layered elements
+  var stage = document.getElementById("stage");
+  var out = document.getElementById("out");
+  var colors = [
+    "rgba(220, 60, 60, 0.45)",
+    "rgba(60, 200, 90, 0.45)",
+    "rgba(60, 120, 230, 0.45)",
+    "rgba(230, 190, 50, 0.45)",
+    "rgba(190, 70, 220, 0.45)",
+    "rgba(60, 210, 210, 0.45)"
+  ];
+  var boxes = [];
+  for (var i = 0; i < colors.length; i++) {
+    var d = document.createElement("div");
+    d.className = "box";
+    d.style.backgroundColor = colors[i];
+    d.style.left = (i * 50) + "px";
+    d.style.top = (i * 35) + "px";
+    stage.appendChild(d);
+    boxes.push(d);
+  }
+  var frames = 40;
+  var f = 0;
+  var t0 = new Date().getTime();
+  function tick() {
+    if (f >= frames) {
+      var dt = new Date().getTime() - t0;
+      out.innerHTML = "PASS: " + frames + " frames in " + dt + " ms (" + (dt / frames).toFixed(1) + " ms/frame)";
+      return;
+    }
+    for (var j = 0; j < boxes.length; j++) {
+      boxes[j].style.left = ((j * 55 + f * 9) % 400) + "px";
+      boxes[j].style.top = ((j * 38 + f * 7) % 280) + "px";
+    }
+    f++;
+    setTimeout(tick, 0);
+  }
+  window.onload = function() { setTimeout(tick, 100); };
+})();
+</script>
+</body>
+</html>
