@@ -16,7 +16,7 @@
  *
  * ***** END LICENSE BLOCK ***** */
 
-#include "nsIDOMidl.idl"
+#include "nsISupports.idl"
 
 /* RetroZilla (card 103): ClientRect as returned by
    Element.getBoundingClientRect(), in viewport coordinates. */
