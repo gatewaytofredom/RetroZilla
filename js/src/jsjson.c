@@ -121,10 +121,14 @@ json_parse_string_raw(JSONParser *p, JSString **out)
         if (c == '"') {
             p->pos++;
             buf[i] = 0;
+            /* RetroZilla (card 108): JS_NewUCString takes ownership of buf
+               (js_NewString stores it as str->chars); freeing it here was a
+               double free that corrupted the heap on any JSON string. */
             str = JS_NewUCString(cx, buf, i);
-            JS_free(cx, buf);
-            if (!str)
+            if (!str) {
+                JS_free(cx, buf);
                 return JS_FALSE;
+            }
             *out = str;
             return JS_TRUE;
         }
