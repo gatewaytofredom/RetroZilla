@@ -182,6 +182,7 @@
 // CSS related includes
 #include "nsIDOMStyleSheet.h"
 #include "nsIDOMClientRect.h"
+#include "nsIDOMTokenList.h"
 #include "nsIDOMStyleSheetList.h"
 #include "nsIDOMCSSStyleDeclaration.h"
 #include "nsIDOMCSSRule.h"
@@ -597,6 +598,9 @@ static nsDOMClassInfoData sClassInfoData[] = {
                                      nsStyleSheetListSH,
                                      ARRAY_SCRIPTABLE_FLAGS)
   NS_DEFINE_CLASSINFO_DATA_WITH_NAME(RZClientRect, ClientRect,
+                                     nsDOMGenericSH,
+                                     DOM_DEFAULT_SCRIPTABLE_FLAGS)
+  NS_DEFINE_CLASSINFO_DATA_WITH_NAME(RZTokenList, TokenList,
                                      nsDOMGenericSH,
                                      DOM_DEFAULT_SCRIPTABLE_FLAGS)
 
@@ -1906,6 +1910,10 @@ nsDOMClassInfo::Init()
 
   DOM_CLASSINFO_MAP_BEGIN_NO_CLASS_IF(RZClientRect, nsIDOMClientRect)
     DOM_CLASSINFO_MAP_ENTRY(nsIDOMClientRect)
+  DOM_CLASSINFO_MAP_END
+
+  DOM_CLASSINFO_MAP_BEGIN_NO_CLASS_IF(RZTokenList, nsIDOMTokenList)
+    DOM_CLASSINFO_MAP_ENTRY(nsIDOMTokenList)
   DOM_CLASSINFO_MAP_END
   
   DOM_CLASSINFO_MAP_BEGIN(Event, nsIDOMEvent)
