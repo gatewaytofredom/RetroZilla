@@ -26,11 +26,11 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] Corpora are referenced by path, not copied; pinned commits are checked
-- [ ] A missing corpus reports NOT RUN, never success
-- [ ] Lost passes and unrecorded new passes both fail the run
-- [ ] First baseline per suite recorded in NOTES, with run time
-- [ ] A fast subset is defined for the per-card gate
+- [x] Suites reference corpora by path in tests/suites.json; pins checked against pbrowser/tests/external/MANIFEST.md
+- [x] Missing corpus/unknown suite prints NOT RUN and exits 2 (verified: --suite nonexistent)
+- [x] ratchet() in run_reftests.py; re-run of css-flexbox-subset exited 0 with zero violations
+- [x] css-flexbox-subset baseline: 40 tests, 4 PASS / 36 FAIL, wall 109s, in tests/expectations/css-flexbox-subset.txt
+- [x] css-flexbox-subset (first 40 flexbox tests) is the gate subset; gate.py reftests stage runs --fast
 
 NOTES:
 - Wave 7.
