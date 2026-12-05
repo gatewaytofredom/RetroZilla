@@ -1,0 +1,30 @@
+ID: 074
+TITLE: Add Y-range early-out and row-cursor culling to nsTableRowGroupFrame painting
+PRIORITY: P1
+AREA: layout/tables
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/074-table-rowgroup-paint-culling
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Eliminate O(N) full-table row walks during scrolling on long HTML tables (such as Hacker News comment threads) by adding a safe row-cursor / Y-bounds early-out in nsTableRowGroupFrame::Paint so only rows whose vertical extent intersects aDirtyRect are painted, while preserving full spec accuracy for rowspan cells and overflow.
+
+OWNS:
+- layout/tables/nsTableRowGroupFrame.h
+- layout/tables/nsTableRowGroupFrame.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6-safe C++.
+- Must invalidate/clear cached row cursor on row insertion, removal, reflow, or destruction to prevent dangling nsIFrame* pointers.
+- Fall back to full PaintChildren whenever the row group has rowspan cells or negative/overflowing row geometry.
+
+ACCEPTANCE CRITERIA:
+- [ ] nsTableRowGroupFrame::Paint skips rows completely above or below aDirtyRect via a safely invalidated row cursor when no rowspans/overflow invalidate monotonicity
+- [ ] Cursor is cleared on InsertFrames, AppendFrames, RemoveFrame, Reflow, and Destroy
+- [ ] Compiles cleanly on Linux (GCC 13) and MinGW Pentium II (0 %xmm)
+- [ ] Passes check_vc6_compat.py (exit 0)
+- [ ] Measured fast-scroll speedup on 500-comment Hacker News style table on 366 MHz Pentium II XP
