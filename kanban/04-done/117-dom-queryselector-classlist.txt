@@ -2,7 +2,7 @@ ID: 117
 TITLE: Implement querySelector, querySelectorAll and classList
 PRIORITY: P0
 AREA: content
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: none
 BASE: nightly
