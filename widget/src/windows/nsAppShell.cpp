@@ -38,6 +38,7 @@
 
 #include "nsAppShell.h"
 #include "nsToolkit.h"
+#include "nsWindow.h"
 #include "nsIWidget.h"
 #include "nsIEventQueueService.h"
 #include "nsIServiceManager.h"
@@ -129,6 +130,11 @@ NS_METHOD nsAppShell::Run(void)
       keepGoing = (msg.message != WM_QUIT);
 
       if (keepGoing != 0) {
+        if ((msg.message >= WM_KEYFIRST && msg.message <= WM_KEYLAST) ||
+            (msg.message >= WM_MOUSEFIRST && msg.message <= WM_MOUSELAST) ||
+            msg.message == WM_PAINT) {
+          nsWindow::NoteUserActivity();
+        }
         TranslateMessage(&msg);
         nsToolkit::mDispatchMessage(&msg);
       }
@@ -150,8 +156,17 @@ NS_METHOD nsAppShell::Run(void)
           // reeceived...
           keepGoing = 0;
         } else {
-          // Block and wait for any posted application message
-          ::WaitMessage();
+          // Block and wait for any posted application message; if idle trim
+          // is pending, wait up to 10s before reclaiming working set pages.
+          if (nsWindow::HasPendingIdleTrim()) {
+            DWORD waitRes = ::MsgWaitForMultipleObjects(0, NULL, FALSE,
+                                                        10000, QS_ALLINPUT);
+            if (waitRes == WAIT_TIMEOUT) {
+              nsWindow::MaybeTrimWorkingSet(PR_FALSE);
+            }
+          } else {
+            ::WaitMessage();
+          }
         }
       }
     }

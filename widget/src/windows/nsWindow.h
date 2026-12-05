@@ -451,6 +451,9 @@ protected:
 
   static nsWindow*        GetNSWindowPtr(HWND aWnd);
   static BOOL             SetNSWindowPtr(HWND aWnd, nsWindow * ptr);
+  static void             NoteUserActivity(void);
+  static PRBool           HasPendingIdleTrim(void);
+  static void             MaybeTrimWorkingSet(PRBool aOnClose);
   nsWindow*               GetParent(PRBool aStopOnFirstTopLevel);
 
   void                    DispatchPendingEvents();
