@@ -512,6 +512,7 @@ static void CheckFontLangGroup(nsIAtom* lang1, nsIAtom* lang2, const char* lang3
 }
 
 nsFontMetricsWin::nsFontMetricsWin()
+  : mFirstFontASCIIState(-1)
 {
 }
   
@@ -4038,6 +4039,30 @@ nsFontMetricsWin::LocateFont(HDC aDC, PRUint32 aChar, PRInt32 & aCount)
   return font;
 }
 
+nsFontWin*
+nsFontMetricsWin::GetASCIIFirstFont(void)
+{
+  if (mLoadedFonts.Count() <= 1) {
+    return nsnull;
+  }
+  nsFontWin* firstFont = (nsFontWin*)mLoadedFonts[1];
+  if (!firstFont) {
+    return nsnull;
+  }
+  if (mFirstFontASCIIState < 0) {
+    PRBool allAscii = PR_TRUE;
+    PRUint32 ch;
+    for (ch = 0x20; ch <= 0x7E; ch++) {
+      if (!firstFont->HasGlyph(ch)) {
+        allAscii = PR_FALSE;
+        break;
+      }
+    }
+    mFirstFontASCIIState = allAscii ? 1 : 0;
+  }
+  return mFirstFontASCIIState ? firstFont : nsnull;
+}
+
 nsresult
 nsFontMetricsWin::ResolveForwards(HDC                  aDC,
                                   const PRUnichar*     aString,
@@ -4056,6 +4081,22 @@ nsFontMetricsWin::ResolveForwards(HDC                  aDC,
 
   if (firstChar == lastChar)
     return NS_OK;
+
+  nsFontWin* asciiFont = GetASCIIFirstFont();
+  if (asciiFont) {
+    while (currChar < lastChar &&
+           ((PRUint32)(*currChar) - 0x20u) <= (0x7Eu - 0x20u)) {
+      ++currChar;
+    }
+    if (currChar > firstChar) {
+      fontSwitch.mFontWin = asciiFont;
+      if (!(*aFunc)(&fontSwitch, firstChar, currChar - firstChar, aData))
+        return NS_OK;
+      if (currChar == lastChar)
+        return NS_OK;
+      firstChar = currChar;
+    }
+  }
 
   count = mLoadedFonts.Count();
 

@@ -2296,6 +2296,33 @@ NS_IMETHODIMP nsRenderingContextWin :: DrawStringInternal(const PRUnichar *aStri
   SetupFontAndColor();
 
   nsFontMetricsWin* metrics = (nsFontMetricsWin*)mFontMetrics;
+
+  if (!mRightToLeftText && !aSpacing && aLength > 0) {
+    nsFontWin* asciiFont = metrics->GetASCIIFirstFont();
+    if (asciiFont) {
+      PRUint32 i;
+      for (i = 0; i < aLength; i++) {
+        if (((PRUint32)(aString[i]) - 0x20u) > (0x7Eu - 0x20u)) {
+          break;
+        }
+      }
+      if (i == aLength) {
+        nscoord tx = aX;
+        nscoord ty = aY;
+        mTranMatrix->TransformCoord(&tx, &ty);
+        PRBool switchedFont = (mCurrFont != asciiFont->mFont);
+        if (switchedFont) {
+          ::SelectObject(mDC, asciiFont->mFont);
+        }
+        asciiFont->DrawString(mDC, tx, ty, aString, aLength);
+        if (switchedFont) {
+          ::SelectObject(mDC, mCurrFont);
+        }
+        return NS_OK;
+      }
+    }
+  }
+
   DrawStringData data = {mDC, mCurrFont, mTranMatrix, 
     aX, aY, aSpacing, aLength, 0
   };
