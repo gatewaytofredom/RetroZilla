@@ -2399,3 +2399,11 @@ pref("gfx.mmx.enabled", true);
 pref("gfx.win32.scratch_dib.enabled", true);
 pref("gfx.win32.scroll_coalesce.enabled", true);
 pref("memory.trim_on_idle", true);
+
+// RetroZilla adaptive hardware capability overrides ("auto" / "true" / "false")
+pref("memory.low_ram_mode", "auto");
+pref("gfx.rdp.optimize", "auto");
+pref("gfx.ddraw.yuv_overlay", "auto");
+pref("gfx.opengl.accel", "auto");
+pref("media.dsound.hardware_dsp", "auto");
+pref("image.jpeg.fast_dct", "auto");

@@ -1,0 +1,60 @@
+ID: 076
+TITLE: Expand nsCPUDetect into nsHardwareCaps with runtime probes, GPU quirk table, and tri-state prefs
+PRIORITY: P0
+AREA: gfx/src+modules/libpref
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: 067
+BASE: nightly
+BRANCH: feat/076-hardware-caps-probes
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Introduce a unified, Win95/VC6-safe runtime hardware capability layer (nsHardwareCaps) built alongside nsCPUDetect that follows the 3-layer optimization contract:
+1. Compile-time isolation: Win32-only probes live under #ifdef XP_WIN and use dynamic LoadLibraryA/GetProcAddress (zero new link-time DLL dependencies).
+2. Runtime probe + quirk table (probed once and cached):
+   - Physical RAM (GlobalMemoryStatus on Win32, PR_GetPhysicalMemorySize fallback) -> RZ_GetPhysicalMemoryMB(), RZ_IsLowRAMMode() (<= 192 MB)
+   - Display bit depth (GetDeviceCaps(BITSPIXEL) on Win32) -> RZ_GetDisplayBPP(), RZ_IsLowColorDisplay() (<= 16bpp)
+   - Remote Desktop session (GetSystemMetrics(SM_REMOTESESSION) on Win32) -> RZ_IsRemoteSession()
+   - DirectDraw hardware YUV overlay (ddraw.dll -> DirectDrawCreate -> DDCAPS_OVERLAY + FourCC mask for YUY2/UYVY/YV12; skipped in RDP) -> RZ_HasHardwareYUVOverlay(), RZ_GetYUVOverlayFourCCMask()
+   - DirectSound hardware audio DSP (dsound.dll -> DirectSoundCreate -> DSCAPS dwMaxHwMixingAllBuffers / dwFreeHwMixingAllBuffers > 0; skipped in RDP) -> RZ_HasHardwareAudioDSP()
+   - OpenGL 1.1+ hardware tier + per-GPU quirk table (lazy-probed via opengl32.dll only when queried; skipped in RDP & Microsoft GDI Generic; detects ATI RagePRO -> RZ_GPU_QUIRK_NO_FOG | RZ_GPU_QUIRK_PREFER_RGB5) -> RZ_HasHardwareOpenGL(), RZ_GetGPUQuirks()
+3. about:config tri-state overrides ("auto" / "true" / "false") in modules/libpref/src/init/all.js:
+   - memory.low_ram_mode ("auto")
+   - gfx.rdp.optimize ("auto")
+   - gfx.ddraw.yuv_overlay ("auto")
+   - gfx.opengl.accel ("auto")
+   - media.dsound.hardware_dsp ("auto")
+   - image.jpeg.fast_dct ("auto")
+
+CONTEXT / FILES:
+- gfx/src/nsHardwareCaps.h (new)
+- gfx/src/nsHardwareCaps.cpp (new)
+- gfx/src/nsCPUDetect.h
+- gfx/src/Makefile.in
+- modules/libpref/src/init/all.js
+- rzTests/rz-perf-hwcaps-prefs.js (new)
+
+OWNS:
+- gfx/src/nsHardwareCaps.h
+- gfx/src/nsHardwareCaps.cpp
+- gfx/src/Makefile.in
+- modules/libpref/src/init/all.js
+- rzTests/rz-perf-hwcaps-prefs.js
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6-safe C++ in nsHardwareCaps.cpp (no C++11, no <ddraw.h>/<dsound.h>/<gl/gl.h> link dependencies; define minimal ABI-exact COM vtable/struct layouts or standard headers guarded cleanly).
+- Never call WinXP-only APIs directly; GetSystemMetrics(SM_REMOTESESSION) (0x1000) returns 0 safely on Win95/98/ME/NT4.
+- Dynamic LoadLibraryA/FreeLibrary for ddraw.dll, dsound.dll, opengl32.dll so RetroZilla runs cleanly even on Win95 without DirectX or OpenGL installed.
+- Zero %xmm instructions on MinGW Pentium II cross-build.
+
+ACCEPTANCE CRITERIA:
+- [ ] nsHardwareCaps.h/.cpp exports cached probes + tri-state pref resolvers (RZ_IsLowRAMMode, RZ_IsRDPOptimizeEnabled, RZ_UseFastJPEGDCT, RZ_HasHardwareYUVOverlay, RZ_GetYUVOverlayFourCCMask, RZ_HasHardwareAudioDSP, RZ_HasHardwareOpenGL, RZ_GetGPUQuirks, RZ_RefreshHardwareCapsPrefs)
+- [ ] modules/libpref/src/init/all.js defines all 6 tri-state prefs defaulting to "auto"
+- [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
+- [ ] Compiles cleanly on Linux GCC 13 and MinGW Pentium II with 0 %xmm instructions
+- [ ] Verified via Linux xpcshell (rzTests/rz-perf-hwcaps-prefs.js) and on real 366 MHz PII XP hardware (Gateway Solo 9150)
+
+NOTES:
+- Foundation card for adaptive hardware-aware RetroZilla optimizations (077, 078, and future DirectDraw/OpenGL/DirectSound tiers).
