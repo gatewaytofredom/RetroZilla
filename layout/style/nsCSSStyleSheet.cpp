@@ -4135,7 +4135,9 @@ RZSelectorListMatches(nsPresContext* aPresContext, nsIContent* aContent,
   }
   RuleProcessorData data(aPresContext, aContent, nsnull);
   for (nsCSSSelectorList* cur = list; cur; cur = cur->mNext) {
-    if (cur->mSelectors && SelectorMatchesTree(data, cur->mSelectors)) {
+    nsCSSSelector* sel = cur->mSelectors;
+    if (sel && SelectorMatches(data, sel, 0, nsnull, 0) &&
+        (!sel->mNext || SelectorMatchesTree(data, sel->mNext))) {
       return PR_TRUE;
     }
   }
