@@ -27,6 +27,12 @@ Run before every Win95/98/NT4/2000 release build. All items must pass.
 - [ ] VC6 for-loop scoping: never two sibling `for (PRInt32 i = 0; ...)` in
       one block
 
+## Win32 binaries
+
+- [ ] `python3 scripts/check_win95_imports.py <objdir>/dist/bin` reports OK
+- [ ] Preferably repeat with `--win95-dlls <dir of DLLs from a Win95 install>`;
+      the built-in list of absent functions is not complete
+
 ## Win95 runtime smoke
 
 - [ ] RetroZilla starts on Windows 95 OSR2 and NT 4.0 SP6

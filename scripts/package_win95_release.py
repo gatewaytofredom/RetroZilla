@@ -7,7 +7,8 @@ Verifies, without building:
      (--diff-range master..HEAD when on a release branch, else staged+HEAD)
   3. Forbidden Win32 API scan (XP+/Vista+ only symbols must never appear
      unguarded in widget/ or xpcom/ code targeting Win95/NT4)
-  4. Deterministic release manifest + archive layout (dry-run by default)
+  4. Import-table audit of a built Win32 tree (check_win95_imports.py)
+  5. Deterministic release manifest + archive layout (dry-run by default)
 
 Usage:
   python3 scripts/package_win95_release.py            # full audit + dry-run package
@@ -26,6 +27,8 @@ import os
 import re
 import subprocess
 import sys
+
+import check_win95_imports
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -140,6 +143,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true", help="write release archive to dist/")
     ap.add_argument("--diff-range", default=None, help="git diff range for VC6 audit")
+    ap.add_argument("--bin-dir", default=check_win95_imports.DEFAULT_BIN,
+                    help="dist/bin of a Win32 build for the import audit")
     args = ap.parse_args()
 
     failures = []
@@ -169,7 +174,20 @@ def main():
     if not problems:
         print("OK")
 
-    print("== 4. Release manifest (dry-run) ==")
+    print("== 4. Win95 import audit ==")
+    code, lines = check_win95_imports.audit(args.bin_dir)
+    for line in lines:
+        print(line)
+    unchecked = code == 2
+    if code == 1:
+        failures += [l for l in lines if l.startswith("FAIL:")]
+    elif unchecked:
+        print("SKIPPED: no Win32 binaries to audit")
+    if unchecked and args.write:
+        failures.append("refusing to package without an import audit")
+        args.write = False
+
+    print("== 5. Release manifest (dry-run) ==")
     manifest = make_manifest()
     for name, size, sha in manifest:
         print("  %-18s %10d bytes  %s" % (name, size, sha[:16]))
@@ -186,6 +204,9 @@ def main():
     if failures:
         print("\nRESULT: AUDIT FAILED (%d problems)" % len(failures))
         return 1
+    if unchecked:
+        print("\nRESULT: SOURCE AUDIT OK, BINARIES NOT CHECKED")
+        return 0
     print("\nRESULT: AUDIT OK")
     return 0
 

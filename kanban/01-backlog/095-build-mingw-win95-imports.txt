@@ -23,3 +23,5 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 6: verification and Win95 hardening.
+- Not started. Needs a fresh Win32 cross build of nightly. Lead (unproven): libwinpthread, pulled in by -pthread, references TryEnterCriticalSection.
+- Reproduce: python3 scripts/check_win95_imports.py <objdir>/dist/bin

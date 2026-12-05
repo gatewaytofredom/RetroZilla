@@ -1,0 +1,29 @@
+ID: 094
+TITLE: Audit built PE imports against the Win95 floor
+PRIORITY: P0
+AREA: scripts
+STATUS: done
+CLAIMED_BY: claude-code-orchestrator
+DEPENDS_ON: 093
+BASE: nightly
+BRANCH: feat/094-win95-import-audit
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Source scanning cannot see imports pulled in by toolchain libraries. Check the linked binaries.
+
+OWNS:
+- scripts/check_win95_imports.py (new)
+- scripts/package_win95_release.py
+- scripts/VC6_RELEASE_CHECKLIST.md
+
+ACCEPTANCE CRITERIA:
+- [x] Reads PE import tables with i686-w64-mingw32-objdump
+- [x] Flags imports absent from Win95, with file names; exit 1 on any
+- [x] Errors (not OK) when no binaries or no imports could be parsed
+
+NOTES:
+- Wave 6: verification and Win95 hardening.
+- On ../retrozilla-xp/obj-win32-pentium2: 21247 imports, 107 binaries; flags TryEnterCriticalSection (83 files), _strtoi64 and _strtoui64 (8 files each).
+- The built-in absent list is incomplete. --win95-dlls has only had its export parser tested; no Win95 DLLs were available.
