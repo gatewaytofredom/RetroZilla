@@ -523,7 +523,15 @@ morkRowObject::AliasCellYarn(
       morkAtom* atom = mRowObject_Row->GetColumnAtom(ev, inColumn);
       if ( atom )
         atom->AliasYarn(outYarn);
-      // note nil atom works and sets yarn correctly
+      else
+      {
+        // no such cell: callers read the yarn regardless, so return it empty
+        outYarn->mYarn_Buf = 0;
+        outYarn->mYarn_Fill = 0;
+        outYarn->mYarn_Size = 0;
+        outYarn->mYarn_More = 0;
+        outYarn->mYarn_Form = 0;
+      }
     }
     outErr = ev->AsErr();
   }
