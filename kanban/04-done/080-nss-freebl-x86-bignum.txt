@@ -2,8 +2,8 @@ ID: 080
 TITLE: Enable fast x86 64-bit mp_word / assembly bignum math in NSS freebl3 for MinGW Win32
 PRIORITY: P0
 AREA: security/nss/lib/freebl
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 079
 BASE: nightly
 BRANCH: feat/080-nss-freebl-x86-bignum
