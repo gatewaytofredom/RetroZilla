@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla reftest driver (card 110)</title>
+<style type="text/css">
+  html, body { margin: 0; padding: 0; border: 0; overflow: hidden; background: #fff; }
+  #frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+</style>
+<script type="text/javascript">
+/* Drives one browser process through a queue of test pages. Each page is
+   loaded into a full-window iframe; after load + settle the driver reports
+   "ready <i>" and blocks until the harness answers "next" (the harness
+   screenshots the X root window meanwhile). */
+var QUEUE = [];
+var BASE = "";
+var SKIP = {};
+var IDX = 0;
+var SETTLE_MS = 700;
+function send(msg, cb) {
+  var x = new XMLHttpRequest();
+  x.open("POST", "/rz-rt?msg=" + encodeURIComponent(msg), true);
+  x.onreadystatechange = function () {
+    if (x.readyState == 4 && cb) cb(x.responseText);
+  };
+  x.send(null);
+}
+function step() {
+  while (IDX < QUEUE.length && SKIP[IDX]) IDX++;
+  if (IDX >= QUEUE.length) { send("done", null); return; }
+  var f = document.getElementById("frame");
+  var i = IDX;
+  f.onload = function () {
+    setTimeout(function () { send("ready " + i, function (resp) {
+      if (resp == "next") { IDX++; step(); }
+      else if (resp == "quit") { send("done", null); }
+      /* else: harness busy/crashed; it will drive us via /poll */
+    }); }, SETTLE_MS);
+  };
+  f.src = BASE + QUEUE[IDX];
+}
+window.onload = function () {
+  send("hello", function (resp) {
+    var m = /^queue (.*) skip (.*) base (.*)$/.exec(resp || "");
+    if (!m) { send("error no-queue", null); return; }
+    QUEUE = m[1].split(" ");
+    m[2].split(",").forEach(function (x) { if (x !== "") SKIP[parseInt(x)] = true; });
+    BASE = m[3];
+    step();
+  });
+};
+</script>
+</head>
+<body>
+<iframe id="frame"></iframe>
+</body>
+</html>
