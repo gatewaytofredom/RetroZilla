@@ -1,0 +1,8 @@
+#!/bin/sh
+# Host-compiler shim: drop -mno-cygwin (obsolete, rejected by modern gcc).
+filtered=""
+for a in "$@"; do
+  [ "$a" = "-mno-cygwin" ] && continue
+  filtered="$filtered \"$a\""
+done
+eval "/usr/bin/gcc $filtered"

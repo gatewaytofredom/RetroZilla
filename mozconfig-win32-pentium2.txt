@@ -27,8 +27,8 @@ export STRIP="i686-w64-mingw32-strip"
 export WINDRES="i686-w64-mingw32-windres"
 export RC="i686-w64-mingw32-windres"
 
-export HOST_CC="gcc"
-export HOST_CXX="g++"
+export HOST_CC="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/host-gcc"
+export HOST_CXX="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/host-g++"
 export HOST_CFLAGS="-O2"
 export HOST_CXXFLAGS="-O2 -std=gnu++98"
 
