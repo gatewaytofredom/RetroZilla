@@ -38,6 +38,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsIDOMNode.idl"
+#include "nsIDOMClientRect.idl"
 
 /**
  * The nsIDOMElement interface represents an element in an HTML or 
@@ -53,6 +54,8 @@
 interface nsIDOMElement : nsIDOMNode
 {
   readonly attribute DOMString        tagName;
+  /* RetroZilla (card 103): viewport-coordinate bounding rect */
+  nsIDOMClientRect   getBoundingClientRect();
   DOMString          getAttribute(in DOMString name);
   void               setAttribute(in DOMString name, 
                                   in DOMString value)

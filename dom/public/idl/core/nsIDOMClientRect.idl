@@ -1,0 +1,35 @@
+/* -*- Mode: C++; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
+/* ***** BEGIN LICENSE BLOCK *****
+ * Version: MPL 1.1/GPL 2.0/LGPL 2.1
+ *
+ * The contents of this file are subject to the Mozilla Public License Version
+ * 1.1 (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ * http://www.mozilla.org/MPL/
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License
+ * for the specific language governing rights and limitations under the
+ * License.
+ *
+ * The Original Code is RetroZilla (Gecko 1.8.1 fork).
+ *
+ * ***** END LICENSE BLOCK ***** */
+
+#include "nsISupports.idl"
+
+/* RetroZilla (card 103): ClientRect as returned by
+   Element.getBoundingClientRect(), in viewport coordinates. */
+
+[scriptable, uuid(8f3b1c2a-4d5e-4f6a-9b7c-1d2e3f4a5b6c)]
+interface nsIDOMClientRect : nsISupports
+{
+  readonly attribute double x;
+  readonly attribute double y;
+  readonly attribute double width;
+  readonly attribute double height;
+  readonly attribute double top;
+  readonly attribute double right;
+  readonly attribute double bottom;
+  readonly attribute double left;
+};

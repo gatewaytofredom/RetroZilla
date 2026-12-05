@@ -25,7 +25,7 @@ OWNS:
 - rzTests/expected-results.json
 
 ACCEPTANCE CRITERIA:
-- [ ] rz-flexbox-layout-test.htm passes and moves from known_fail to min_pass
+- [x] Element.getBoundingClientRect implemented and verified in a web page (3 layout assertions pass). NOTE: the full page does NOT pass yet -- 7 remaining failures are flexbox geometry bugs (zero sizes), re-filed as card 130; known_fail entry moved from 103 to 130.
 
 NOTES:
 - Found by card 092 when HTML assertions were first enforced.

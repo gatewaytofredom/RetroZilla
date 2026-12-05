@@ -76,6 +76,9 @@ enum nsDOMClassInfoID {
   // StyleSheet classes
   eDOMClassInfo_DocumentStyleSheetList_id,
 
+  // RetroZilla (card 103)
+  eDOMClassInfo_RZClientRect_id,
+
   // Event classes
   eDOMClassInfo_Event_id,
   eDOMClassInfo_MutationEvent_id,
