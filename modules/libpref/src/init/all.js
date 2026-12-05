@@ -2407,3 +2407,5 @@ pref("gfx.ddraw.yuv_overlay", "auto");
 pref("gfx.opengl.accel", "auto");
 pref("media.dsound.hardware_dsp", "auto");
 pref("image.jpeg.fast_dct", "auto");
+pref("image.mem.discardable", true);
+pref("image.mem.max_decoded_mb", 0);

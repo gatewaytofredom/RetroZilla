@@ -178,6 +178,10 @@ private:
 
   imgCacheValidator *mValidator;
   PRBool   mIsMultiPartChannel;
+
+  /* RetroZilla card 082: capture compressed bytes for discardable surfaces. */
+  nsCString    mRawSourceData;
+  PRPackedBool mCaptureSource;
 };
 
 #endif

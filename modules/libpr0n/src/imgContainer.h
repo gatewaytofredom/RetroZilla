@@ -42,6 +42,7 @@
 #define __imgContainer_h__
 
 #include "nsCOMPtr.h"
+#include "nsString.h"
 #include "imgIContainer.h"
 #include "gfxIImageFrame.h"
 #include "nsIProperties.h"
@@ -65,13 +66,33 @@ public:
   imgContainer();
   virtual ~imgContainer();
 
-  /* RetroZilla card 059: release decoded frame for mem-cap eviction. */
+  /* RetroZilla cards 059 & 082: discardable decoded-surface memory management. */
   void RZEvictFrame();
+  PRBool RZHasSourceData() const { return !mSourceData.IsEmpty(); }
+  PRBool RZIsReDecoding() const { return mReDecoding; }
+
+  /* Attach compressed source bytes to a live imgContainer (if eligible). */
+  static void RZAttachSource(imgIContainer *aImage,
+                             const nsACString &aMimeType,
+                             const nsCString &aSourceData);
+
+  /* Discard decoded bitmaps of all discardable containers (e.g. memory-pressure). */
+  static void RZDiscardAllDiscardable(void);
+
+  /* Returns PR_TRUE if image.mem.discardable is enabled. */
+  static PRBool RZIsDiscardableEnabled(void);
 
 private:
+  PRBool RZReDecode();
+
   nsIntSize mSize;
   nsCOMPtr<gfxIImageFrame> mFrame;
   nsCOMPtr<nsIProperties>  mProperties;
+
+  /* Card 082: compressed source bytes for transparent on-demand re-decode. */
+  nsCString mSourceMimeType;
+  nsCString mSourceData;
+  PRPackedBool mReDecoding;
 };
 
 #endif /* __imgContainer_h__ */

@@ -41,6 +41,7 @@
 
 #include "imgLoader.h"
 #include "imgCache.h"
+#include "imgContainer.h"
 #include "imgRequestProxy.h"
 
 #include "imgILoader.h"
@@ -55,6 +56,7 @@
 #include "nsICachingChannel.h"
 #include "nsILoadGroup.h"
 #include "nsIInputStream.h"
+#include "nsIStringStream.h"
 #include "nsIMultiPartChannel.h"
 #include "nsIHttpChannel.h"
 
@@ -83,7 +85,8 @@ imgRequest::imgRequest() :
   mObservers(0),
   mLoading(PR_FALSE), mProcessing(PR_FALSE), mHadLastPart(PR_FALSE),
   mImageStatus(imgIRequest::STATUS_NONE), mState(0),
-  mCacheId(0), mValidator(nsnull), mIsMultiPartChannel(PR_FALSE)
+  mCacheId(0), mValidator(nsnull), mIsMultiPartChannel(PR_FALSE),
+  mCaptureSource(PR_FALSE)
 {
   /* member initializers and constructor code */
 }
@@ -793,6 +796,13 @@ NS_IMETHODIMP imgRequest::OnStopRequest(nsIRequest *aRequest, nsISupports *ctxt,
     mDecoder = nsnull; // release the decoder so that it can rest peacefully ;)
   }
 
+  /* RetroZilla card 082: hand off compressed bytes to imgContainer if eligible. */
+  if (NS_SUCCEEDED(status) && mCaptureSource && mImage && !mRawSourceData.IsEmpty()) {
+    imgContainer::RZAttachSource(mImage, mContentType, mRawSourceData);
+  }
+  mCaptureSource = PR_FALSE;
+  mRawSourceData.Truncate();
+
   // if there was an error loading the image, (mState & onStopDecode) won't be true.
   // Send an onStopDecode message
   if (!(mState & onStopDecode)) {
@@ -814,6 +824,21 @@ NS_IMETHODIMP imgRequest::OnStopRequest(nsIRequest *aRequest, nsISupports *ctxt,
 
 
 
+
+static NS_METHOD rz_capture_source_callback(nsIInputStream* in,
+                                            void* closure,
+                                            const char* fromRawSegment,
+                                            PRUint32 toOffset,
+                                            PRUint32 count,
+                                            PRUint32 *writeCount)
+{
+  nsCString *buf = NS_STATIC_CAST(nsCString*, closure);
+  if (count > 0) {
+    buf->Append(fromRawSegment, count);
+  }
+  *writeCount = count;
+  return NS_OK;
+}
 
 /* prototype for this defined below */
 static NS_METHOD sniff_mimetype_callback(nsIInputStream* in, void* closure, const char* fromRawSegment,
@@ -919,6 +944,16 @@ NS_IMETHODIMP imgRequest::OnDataAvailable(nsIRequest *aRequest, nsISupports *ctx
 
       return NS_BINDING_ABORTED;
     }
+
+    /* RetroZilla card 082: enable compressed source capture for single-frame
+       raster formats (JPEG/PNG/BMP) so decoded bitmaps can be discarded and
+       transparently re-decoded on demand. */
+    if (!mIsMultiPartChannel && imgContainer::RZIsDiscardableEnabled() &&
+        (mContentType.EqualsLiteral("image/jpeg") ||
+         mContentType.EqualsLiteral("image/png") ||
+         mContentType.EqualsLiteral("image/bmp"))) {
+      mCaptureSource = PR_TRUE;
+    }
   }
 
   if (!mDecoder) {
@@ -930,8 +965,37 @@ NS_IMETHODIMP imgRequest::OnDataAvailable(nsIRequest *aRequest, nsISupports *ctx
     return NS_BINDING_ABORTED;
   }
 
-  PRUint32 wrote;
-  nsresult rv = mDecoder->WriteFrom(inStr, count, &wrote);
+  PRUint32 wrote = 0;
+  nsresult rv = NS_OK;
+
+  if (mCaptureSource && (mRawSourceData.Length() + count <= (2u * 1024u * 1024u))) {
+    PRUint32 oldLen = mRawSourceData.Length();
+    PRUint32 captured = 0;
+    nsresult capRv = inStr->ReadSegments(rz_capture_source_callback,
+                                         &mRawSourceData, count, &captured);
+    if (NS_SUCCEEDED(capRv) && captured > 0) {
+      nsCOMPtr<nsIStringInputStream> memStr =
+        do_CreateInstance("@mozilla.org/io/string-input-stream;1");
+      if (memStr &&
+          NS_SUCCEEDED(memStr->ShareData(mRawSourceData.get() + oldLen, captured))) {
+        rv = mDecoder->WriteFrom(memStr, captured, &wrote);
+      } else {
+        mCaptureSource = PR_FALSE;
+        mRawSourceData.Truncate();
+        rv = NS_ERROR_OUT_OF_MEMORY;
+      }
+    } else if (NS_FAILED(capRv)) {
+      mCaptureSource = PR_FALSE;
+      mRawSourceData.Truncate();
+      rv = mDecoder->WriteFrom(inStr, count, &wrote);
+    }
+  } else {
+    if (mCaptureSource) {
+      mCaptureSource = PR_FALSE;
+      mRawSourceData.Truncate();
+    }
+    rv = mDecoder->WriteFrom(inStr, count, &wrote);
+  }
 
   if (NS_FAILED(rv)) {
     PR_LOG(gImgLog, PR_LOG_WARNING,
