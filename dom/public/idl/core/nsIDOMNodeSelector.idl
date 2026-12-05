@@ -35,6 +35,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "domstubs.idl"
+#include "nsIDOMNode.idl"
 
 interface nsIDOMElement;
 interface nsIDOMNodeList;
@@ -45,7 +46,7 @@ interface nsIDOMNodeList;
  * querySelectorAll), as in DOM Level 3 Selectors.
  */
 [scriptable, uuid(3f9c8b2a-7d4e-4c1a-9e5b-2a6d0f1b8c44)]
-interface nsIDOMNodeSelector : nsISupports
+interface nsIDOMNodeSelector : nsIDOMNode
 {
   nsIDOMElement querySelector(in DOMString selectors)
                               raises(DOMException);
