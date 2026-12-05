@@ -55,6 +55,9 @@
 #include "imgIRequest.h"
 
 #include "nsPrintfCString.h"
+#include "nsICSSStyleRule.h"
+#include "nsCSSDeclaration.h"
+#include "nsReadableUtils.h"
 
 #ifdef DEBUG
 // #define NOISY_DEBUG
@@ -73,7 +76,9 @@ nsStyleContext::nsStyleContext(nsStyleContext* aParent,
     mPseudoTag(aPseudoTag),
     mRuleNode(aRuleNode),
     mBits(0),
-    mRefCnt(0)
+    mRefCnt(0),
+    mCustomProps(nsnull),
+    mCustomPropsResolved(PR_FALSE)
 {
   mNextSibling = this;
   mPrevSibling = this;
@@ -106,6 +111,11 @@ nsStyleContext::~nsStyleContext()
   // Free up our data structs.
   if (mCachedStyleData.mResetData || mCachedStyleData.mInheritedData) {
     mCachedStyleData.Destroy(mBits, presContext);
+  }
+  while (mCustomProps) {
+    nsCustomPropNode* next = mCustomProps->mNext;
+    delete mCustomProps;
+    mCustomProps = next;
   }
 }
 
@@ -977,5 +987,219 @@ NS_NewStyleContext(nsStyleContext* aParentContext,
   if (context)
     context->AddRef();
   return context;
+}
+
+void
+nsStyleContext::ResolveCustomProps()
+{
+  mCustomPropsResolved = PR_TRUE;
+  nsRuleNode* node = mRuleNode;
+  while (node) {
+    nsIStyleRule* rule = node->GetRule();
+    if (rule) {
+      nsCOMPtr<nsICSSStyleRule> cssRule(do_QueryInterface(rule));
+      if (cssRule) {
+        nsCSSDeclaration* decl = cssRule->GetDeclaration();
+        if (decl && decl->HasCustomProps()) {
+          const nsCSSCustomPropData* data = decl->GetCustomData();
+          for (nsCSSCustomPropertyEntry* cp = data->mCustomProps;
+               cp; cp = cp->mNext) {
+            PRBool found = PR_FALSE;
+            for (nsCustomPropNode* cur = mCustomProps; cur; cur = cur->mNext) {
+              if (cur->mName.Equals(cp->mName)) {
+                found = PR_TRUE;
+                break;
+              }
+            }
+            if (!found) {
+              nsCustomPropNode* entry = new nsCustomPropNode();
+              if (entry) {
+                entry->mName = cp->mName;
+                entry->mValue = cp->mValue;
+                entry->mNext = mCustomProps;
+                mCustomProps = entry;
+              }
+            }
+          }
+        }
+      }
+    }
+    node = node->GetParent();
+  }
+}
+
+PRBool
+nsStyleContext::GetCustomProperty(const nsAString& aName, nsAString& aOutValue)
+{
+  if (!mCustomPropsResolved) {
+    ResolveCustomProps();
+  }
+  for (nsCustomPropNode* cur = mCustomProps; cur; cur = cur->mNext) {
+    if (cur->mName.Equals(aName)) {
+      aOutValue = cur->mValue;
+      return PR_TRUE;
+    }
+  }
+  if (mParent) {
+    return mParent->GetCustomProperty(aName, aOutValue);
+  }
+  return PR_FALSE;
+}
+
+static PRBool
+IsIdentChar(PRUnichar c)
+{
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+         (c >= '0' && c <= '9') || c == '-' || c == '_';
+}
+
+static void
+TrimASCIIWhitespace(nsAString& aStr)
+{
+  nsAutoString tmp(aStr);
+  PRUint32 len = tmp.Length();
+  PRUint32 start = 0;
+  while (start < len && (tmp[start] == ' ' || tmp[start] == '\t' ||
+         tmp[start] == '\n' || tmp[start] == '\r')) {
+    ++start;
+  }
+  PRUint32 end = len;
+  while (end > start && (tmp[end - 1] == ' ' || tmp[end - 1] == '\t' ||
+         tmp[end - 1] == '\n' || tmp[end - 1] == '\r')) {
+    --end;
+  }
+  if (start > 0 || end < len) {
+    aStr.Assign(Substring(tmp, start, end - start));
+  }
+}
+
+PRBool
+nsStyleContext::ResolveVarString(nsStyleContext* aContext,
+                                 const nsAString& aRawValue,
+                                 nsAString& aOutResolved,
+                                 PRInt32 aDepth,
+                                 const nsVoidArray* aVisited)
+{
+  if (!aContext || aDepth > 32) {
+    return PR_FALSE;
+  }
+  aOutResolved.Truncate();
+  nsAutoString raw(aRawValue);
+  PRUint32 len = raw.Length();
+  PRUint32 i = 0;
+  while (i < len) {
+    PRBool isVar = PR_FALSE;
+    if (i + 4 <= len &&
+        (raw[i] == 'v' || raw[i] == 'V') &&
+        (raw[i + 1] == 'a' || raw[i + 1] == 'A') &&
+        (raw[i + 2] == 'r' || raw[i + 2] == 'R') &&
+        raw[i + 3] == '(' &&
+        (i == 0 || !IsIdentChar(raw[i - 1]))) {
+      isVar = PR_TRUE;
+    }
+    if (!isVar) {
+      aOutResolved.Append(raw[i]);
+      ++i;
+      continue;
+    }
+
+    PRUint32 argStart = i + 4;
+    PRInt32 depth = 1;
+    PRInt32 commaPos = -1;
+    PRUint32 j = argStart;
+    PRUnichar quote = 0;
+    while (j < len && depth > 0) {
+      PRUnichar ch = raw[j];
+      if (quote) {
+        if (ch == '\\' && j + 1 < len) {
+          ++j;
+        } else if (ch == quote) {
+          quote = 0;
+        }
+      } else {
+        if (ch == '"' || ch == '\'') {
+          quote = ch;
+        } else if (ch == '(') {
+          ++depth;
+        } else if (ch == ')') {
+          --depth;
+          if (depth == 0) {
+            break;
+          }
+        } else if (ch == ',' && depth == 1 && commaPos < 0) {
+          commaPos = (PRInt32)j;
+        }
+      }
+      ++j;
+    }
+    if (depth != 0) {
+      return PR_FALSE;
+    }
+
+    PRUint32 nameEnd = (commaPos >= 0) ? (PRUint32)commaPos : j;
+    nsAutoString varName(Substring(raw, argStart, nameEnd - argStart));
+    TrimASCIIWhitespace(varName);
+    if (varName.Length() <= 2 || varName[0] != '-' || varName[1] != '-') {
+      return PR_FALSE;
+    }
+
+    PRBool hasFallback = (commaPos >= 0);
+    nsAutoString fallback;
+    if (hasFallback) {
+      fallback.Assign(Substring(raw, (PRUint32)commaPos + 1,
+                                j - (PRUint32)commaPos - 1));
+      TrimASCIIWhitespace(fallback);
+    }
+
+    PRBool isCycle = PR_FALSE;
+    if (aVisited) {
+      PRInt32 vCount = aVisited->Count();
+      PRInt32 vi;
+      for (vi = 0; vi < vCount; ++vi) {
+        const nsString* seen = NS_STATIC_CAST(const nsString*, aVisited->ElementAt(vi));
+        if (seen && seen->Equals(varName)) {
+          isCycle = PR_TRUE;
+          break;
+        }
+      }
+    }
+
+    nsAutoString resolvedVar;
+    PRBool ok = PR_FALSE;
+    if (!isCycle) {
+      nsAutoString rawVarVal;
+      if (aContext->GetCustomProperty(varName, rawVarVal)) {
+        nsVoidArray nextVisited;
+        if (aVisited) {
+          PRInt32 vCount = aVisited->Count();
+          PRInt32 vi;
+          for (vi = 0; vi < vCount; ++vi) {
+            nextVisited.AppendElement(aVisited->ElementAt(vi));
+          }
+        }
+        nextVisited.AppendElement(&varName);
+        ok = ResolveVarString(aContext, rawVarVal, resolvedVar, aDepth + 1, &nextVisited);
+      }
+    }
+
+    if (!ok) {
+      if (isCycle) {
+        // CSS Custom Properties spec: cycles make the custom property invalid;
+        // if this var() itself has a fallback, wait - a cyclic var() fails.
+        return PR_FALSE;
+      }
+      if (hasFallback) {
+        ok = ResolveVarString(aContext, fallback, resolvedVar, aDepth + 1, aVisited);
+      }
+    }
+
+    if (!ok) {
+      return PR_FALSE;
+    }
+
+    aOutResolved.Append(resolvedVar);
+    i = j + 1;
+  }
+  return PR_TRUE;
 }
 

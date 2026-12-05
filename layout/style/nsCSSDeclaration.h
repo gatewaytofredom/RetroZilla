@@ -50,6 +50,33 @@
 #include "nsCSSDataBlock.h"
 #include "nsCSSStruct.h"
 
+class nsStyleContext;
+class nsPresContext;
+
+struct nsCSSCustomPropertyEntry {
+  nsString mName;
+  nsString mValue;
+  PRBool mImportant;
+  nsCSSCustomPropertyEntry* mNext;
+};
+
+struct nsCSSPendingVarEntry {
+  nsCSSProperty mPropID;
+  nsString mPropName;
+  nsString mRawValue;
+  PRBool mImportant;
+  nsCSSPendingVarEntry* mNext;
+};
+
+struct nsCSSCustomPropData {
+  nsCSSCustomPropData() : mCustomProps(nsnull), mPendingVars(nsnull) {}
+  ~nsCSSCustomPropData();
+  nsCSSCustomPropData* Clone() const;
+
+  nsCSSCustomPropertyEntry* mCustomProps;
+  nsCSSPendingVarEntry* mPendingVars;
+};
+
 class nsCSSDeclaration {
 public:
   /**
@@ -73,6 +100,24 @@ public:
 
   nsresult GetValue(nsCSSProperty aProperty, nsAString& aValue) const;
   nsresult GetValue(const nsAString& aProperty, nsAString& aValue) const;
+
+  void SetCustomProperty(const nsAString& aName, const nsAString& aValue,
+                         PRBool aImportant);
+  PRBool GetCustomProperty(const nsAString& aName, nsAString& aValue,
+                           PRBool* aImportant = nsnull) const;
+  PRBool RemoveCustomProperty(const nsAString& aName);
+  void AddPendingVar(nsCSSProperty aPropID, const nsAString& aPropName,
+                     const nsAString& aRawValue, PRBool aImportant);
+  void RemovePendingVar(nsCSSProperty aPropID);
+  PRBool HasCustomProps() const {
+    return mCustomData && mCustomData->mCustomProps != nsnull;
+  }
+  PRBool HasPendingVars() const {
+    return mCustomData && mCustomData->mPendingVars != nsnull;
+  }
+  const nsCSSCustomPropData* GetCustomData() const { return mCustomData; }
+  void MapPendingVarsInto(nsRuleData* aRuleData, nsStyleContext* aContext,
+                          nsPresContext* aPresContext, PRBool aImportant) const;
 
   PRBool HasImportantData() const { return mImportantData != nsnull; }
   PRBool GetValueIsImportant(nsCSSProperty aProperty) const;
@@ -135,6 +180,10 @@ public:
     if (mImportantData) {
       mImportantData->Destroy();
       mImportantData = nsnull;
+    }
+    if (mCustomData) {
+      delete mCustomData;
+      mCustomData = nsnull;
     }
     mOrder.Clear();
   }
@@ -253,6 +302,7 @@ private:
     nsAutoRefCnt mRefCnt;
     nsCSSCompressedDataBlock *mData; // never null, except while expanded
     nsCSSCompressedDataBlock *mImportantData; // may be null
+    nsCSSCustomPropData *mCustomData; // null unless custom props or var() used
 };
 
 #endif /* nsCSSDeclaration_h___ */

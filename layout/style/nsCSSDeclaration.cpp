@@ -52,6 +52,13 @@
 #include "nsStyleConsts.h"
 
 #include "nsCOMPtr.h"
+#include "nsStyleContext.h"
+#include "nsRuleData.h"
+#include "nsPresContext.h"
+#include "nsIDocument.h"
+#include "nsICSSLoader.h"
+#include "nsICSSParser.h"
+#include "nsIURI.h"
 
 #define B_BORDER_TOP_STYLE    0x001
 #define B_BORDER_LEFT_STYLE   0x002
@@ -79,10 +86,57 @@
 
 MOZ_DECL_CTOR_COUNTER(nsCSSDeclaration)
 
+nsCSSCustomPropData::~nsCSSCustomPropData()
+{
+  while (mCustomProps) {
+    nsCSSCustomPropertyEntry* next = mCustomProps->mNext;
+    delete mCustomProps;
+    mCustomProps = next;
+  }
+  while (mPendingVars) {
+    nsCSSPendingVarEntry* next = mPendingVars->mNext;
+    delete mPendingVars;
+    mPendingVars = next;
+  }
+}
+
+nsCSSCustomPropData*
+nsCSSCustomPropData::Clone() const
+{
+  nsCSSCustomPropData* copy = new nsCSSCustomPropData();
+  if (!copy)
+    return nsnull;
+  nsCSSCustomPropertyEntry** tailCP = &copy->mCustomProps;
+  for (nsCSSCustomPropertyEntry* cp = mCustomProps; cp; cp = cp->mNext) {
+    nsCSSCustomPropertyEntry* e = new nsCSSCustomPropertyEntry();
+    if (!e) break;
+    e->mName = cp->mName;
+    e->mValue = cp->mValue;
+    e->mImportant = cp->mImportant;
+    e->mNext = nsnull;
+    *tailCP = e;
+    tailCP = &e->mNext;
+  }
+  nsCSSPendingVarEntry** tailPV = &copy->mPendingVars;
+  for (nsCSSPendingVarEntry* pv = mPendingVars; pv; pv = pv->mNext) {
+    nsCSSPendingVarEntry* e = new nsCSSPendingVarEntry();
+    if (!e) break;
+    e->mPropID = pv->mPropID;
+    e->mPropName = pv->mPropName;
+    e->mRawValue = pv->mRawValue;
+    e->mImportant = pv->mImportant;
+    e->mNext = nsnull;
+    *tailPV = e;
+    tailPV = &e->mNext;
+  }
+  return copy;
+}
+
 nsCSSDeclaration::nsCSSDeclaration() 
   : mOrder(eCSSProperty_COUNT_no_shorthands, 8),
     mData(nsnull),
-    mImportantData(nsnull)
+    mImportantData(nsnull),
+    mCustomData(nsnull)
 {
   MOZ_COUNT_CTOR(nsCSSDeclaration);
 }
@@ -91,7 +145,8 @@ nsCSSDeclaration::nsCSSDeclaration(const nsCSSDeclaration& aCopy)
   : mOrder(eCSSProperty_COUNT_no_shorthands, aCopy.mOrder.Count()),
     mData(aCopy.mData ? aCopy.mData->Clone() : nsnull),
     mImportantData(aCopy.mImportantData ? aCopy.mImportantData->Clone()
-                                         : nsnull)
+                                         : nsnull),
+    mCustomData(aCopy.mCustomData ? aCopy.mCustomData->Clone() : nsnull)
 {
   MOZ_COUNT_CTOR(nsCSSDeclaration);
   mOrder = aCopy.mOrder;
@@ -104,6 +159,9 @@ nsCSSDeclaration::~nsCSSDeclaration(void)
   }
   if (mImportantData) {
     mImportantData->Destroy();
+  }
+  if (mCustomData) {
+    delete mCustomData;
   }
 
   MOZ_COUNT_DTOR(nsCSSDeclaration);
@@ -177,6 +235,12 @@ nsresult
 nsCSSDeclaration::GetValue(const nsAString& aProperty,
                            nsAString& aValue) const
 {
+  if (aProperty.Length() > 2 &&
+      StringBeginsWith(aProperty, NS_LITERAL_STRING("--"))) {
+    aValue.Truncate();
+    GetCustomProperty(aProperty, aValue);
+    return NS_OK;
+  }
   nsCSSProperty propID = nsCSSProps::LookupProperty(aProperty);
   return GetValue(propID, aValue);
 }
@@ -698,6 +762,15 @@ nsCSSDeclaration::GetValue(nsCSSProperty aProperty,
 PRBool
 nsCSSDeclaration::GetValueIsImportant(const nsAString& aProperty) const
 {
+  if (aProperty.Length() > 2 &&
+      StringBeginsWith(aProperty, NS_LITERAL_STRING("--"))) {
+    nsAutoString dummy;
+    PRBool imp = PR_FALSE;
+    if (GetCustomProperty(aProperty, dummy, &imp)) {
+      return imp;
+    }
+    return PR_FALSE;
+  }
   nsCSSProperty propID = nsCSSProps::LookupProperty(aProperty);
   return GetValueIsImportant(propID);
 }
@@ -1352,6 +1425,16 @@ nsCSSDeclaration::ToString(nsAString& aString) const
         break;
     }
   }
+  if (mCustomData) {
+    for (nsCSSCustomPropertyEntry* cp = mCustomData->mCustomProps;
+         cp; cp = cp->mNext) {
+      aString.Append(cp->mName);
+      aString.AppendLiteral(": ");
+      aString.Append(cp->mValue);
+      AppendImportanceToString(cp->mImportant, aString);
+      aString.Append(PRUnichar(' '));
+    }
+  }
   if (! aString.IsEmpty()) {
     // if the string is not empty, we have a trailing whitespace we should remove
     aString.Truncate(aString.Length() - 1);
@@ -1373,7 +1456,14 @@ void nsCSSDeclaration::List(FILE* out, PRInt32 aIndent) const
 PRUint32
 nsCSSDeclaration::Count() const
 {
-  return (PRUint32)mOrder.Count();
+  PRUint32 count = (PRUint32)mOrder.Count();
+  if (mCustomData) {
+    for (nsCSSCustomPropertyEntry* cp = mCustomData->mCustomProps;
+         cp; cp = cp->mNext) {
+      ++count;
+    }
+  }
+  return count;
 }
 
 nsresult
@@ -1384,6 +1474,16 @@ nsCSSDeclaration::GetNthProperty(PRUint32 aIndex, nsAString& aReturn) const
     nsCSSProperty property = OrderValueAt(aIndex);
     if (0 <= property) {
       AppendASCIItoUTF16(nsCSSProps::GetStringValue(property), aReturn);
+    }
+  } else if (mCustomData) {
+    PRUint32 idx = (PRUint32)mOrder.Count();
+    for (nsCSSCustomPropertyEntry* cp = mCustomData->mCustomProps;
+         cp; cp = cp->mNext) {
+      if (idx == aIndex) {
+        aReturn.Assign(cp->mName);
+        break;
+      }
+      ++idx;
     }
   }
   
@@ -1402,4 +1502,155 @@ nsCSSDeclaration::InitializeEmpty()
   NS_ASSERTION(!mData && !mImportantData, "already initialized");
   mData = nsCSSCompressedDataBlock::CreateEmptyBlock();
   return mData != nsnull;
+}
+
+void
+nsCSSDeclaration::SetCustomProperty(const nsAString& aName,
+                                    const nsAString& aValue,
+                                    PRBool aImportant)
+{
+  if (!mCustomData) {
+    mCustomData = new nsCSSCustomPropData();
+    if (!mCustomData) return;
+  }
+  for (nsCSSCustomPropertyEntry* cp = mCustomData->mCustomProps;
+       cp; cp = cp->mNext) {
+    if (cp->mName.Equals(aName)) {
+      cp->mValue = aValue;
+      cp->mImportant = aImportant;
+      return;
+    }
+  }
+  nsCSSCustomPropertyEntry* entry = new nsCSSCustomPropertyEntry();
+  if (!entry) return;
+  entry->mName = aName;
+  entry->mValue = aValue;
+  entry->mImportant = aImportant;
+  entry->mNext = mCustomData->mCustomProps;
+  mCustomData->mCustomProps = entry;
+}
+
+PRBool
+nsCSSDeclaration::GetCustomProperty(const nsAString& aName,
+                                    nsAString& aValue,
+                                    PRBool* aImportant) const
+{
+  if (!mCustomData) return PR_FALSE;
+  for (nsCSSCustomPropertyEntry* cp = mCustomData->mCustomProps;
+       cp; cp = cp->mNext) {
+    if (cp->mName.Equals(aName)) {
+      aValue = cp->mValue;
+      if (aImportant) *aImportant = cp->mImportant;
+      return PR_TRUE;
+    }
+  }
+  return PR_FALSE;
+}
+
+PRBool
+nsCSSDeclaration::RemoveCustomProperty(const nsAString& aName)
+{
+  if (!mCustomData) return PR_FALSE;
+  nsCSSCustomPropertyEntry** prev = &mCustomData->mCustomProps;
+  while (*prev) {
+    if ((*prev)->mName.Equals(aName)) {
+      nsCSSCustomPropertyEntry* doomed = *prev;
+      *prev = doomed->mNext;
+      delete doomed;
+      return PR_TRUE;
+    }
+    prev = &(*prev)->mNext;
+  }
+  return PR_FALSE;
+}
+
+void
+nsCSSDeclaration::AddPendingVar(nsCSSProperty aPropID,
+                                const nsAString& aPropName,
+                                const nsAString& aRawValue,
+                                PRBool aImportant)
+{
+  RemovePendingVar(aPropID);
+  if (!mCustomData) {
+    mCustomData = new nsCSSCustomPropData();
+    if (!mCustomData) return;
+  }
+  nsCSSPendingVarEntry* entry = new nsCSSPendingVarEntry();
+  if (!entry) return;
+  entry->mPropID = aPropID;
+  entry->mPropName = aPropName;
+  entry->mRawValue = aRawValue;
+  entry->mImportant = aImportant;
+  entry->mNext = mCustomData->mPendingVars;
+  mCustomData->mPendingVars = entry;
+}
+
+void
+nsCSSDeclaration::RemovePendingVar(nsCSSProperty aPropID)
+{
+  if (!mCustomData) return;
+  nsCSSPendingVarEntry** prev = &mCustomData->mPendingVars;
+  while (*prev) {
+    if ((*prev)->mPropID == aPropID) {
+      nsCSSPendingVarEntry* doomed = *prev;
+      *prev = doomed->mNext;
+      delete doomed;
+      return;
+    }
+    prev = &(*prev)->mNext;
+  }
+}
+
+void
+nsCSSDeclaration::MapPendingVarsInto(nsRuleData* aRuleData,
+                                     nsStyleContext* aContext,
+                                     nsPresContext* aPresContext,
+                                     PRBool aImportant) const
+{
+  if (!mCustomData || !mCustomData->mPendingVars || !aContext || !aPresContext)
+    return;
+
+  nsCOMPtr<nsICSSLoader> cssLoader;
+  nsCOMPtr<nsICSSParser> cssParser;
+  nsIDocument* doc = aPresContext->GetDocument();
+  if (doc) {
+    cssLoader = doc->CSSLoader();
+    if (cssLoader) {
+      cssLoader->GetParserFor(nsnull, getter_AddRefs(cssParser));
+    }
+  }
+  if (!cssParser) {
+    NS_NewCSSParser(getter_AddRefs(cssParser));
+  }
+  if (!cssParser)
+    return;
+
+  aRuleData->mCanStoreInRuleTree = PR_FALSE;
+
+  for (nsCSSPendingVarEntry* pv = mCustomData->mPendingVars;
+       pv; pv = pv->mNext) {
+    if (pv->mImportant != aImportant)
+      continue;
+    nsAutoString resolved;
+    if (!nsStyleContext::ResolveVarString(aContext, pv->mRawValue, resolved))
+      continue;
+    nsAutoString declText(pv->mPropName);
+    declText.AppendLiteral(": ");
+    declText.Append(resolved);
+
+    nsCSSDeclaration tempDecl;
+    if (!tempDecl.InitializeEmpty())
+      continue;
+    PRBool changed = PR_FALSE;
+    nsresult rv = cssParser->ParseAndAppendDeclaration(
+                    declText, nsnull, nsnull, &tempDecl,
+                    PR_TRUE, &changed, PR_FALSE);
+    if (NS_SUCCEEDED(rv)) {
+      tempDecl.MapRuleInfoInto(aRuleData);
+    }
+  }
+
+  if (cssLoader) {
+    cssLoader->RecycleParser(cssParser);
+  }
 }

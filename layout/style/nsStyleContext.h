@@ -159,6 +159,19 @@ public:
 
   NS_HIDDEN_(const nsStyleStruct*) PeekStyleData(nsStyleStructID aSID);
 
+  struct nsCustomPropNode {
+    nsString mName;
+    nsString mValue;
+    nsCustomPropNode* mNext;
+  };
+
+  NS_HIDDEN_(PRBool) GetCustomProperty(const nsAString& aName, nsAString& aOutValue);
+  static NS_HIDDEN_(PRBool) ResolveVarString(nsStyleContext* aContext,
+                                             const nsAString& aRawValue,
+                                             nsAString& aOutResolved,
+                                             PRInt32 aDepth = 0,
+                                             const nsVoidArray* aVisited = nsnull);
+
   NS_HIDDEN_(nsStyleStruct*) GetUniqueStyleData(const nsStyleStructID& aSID);
 
   NS_HIDDEN_(void) ClearStyleData(nsPresContext* aPresContext);
@@ -211,6 +224,10 @@ protected:
   PRUint32                mBits; // Which structs are inherited from the
                                  // parent context.
   PRUint32                mRefCnt;
+  nsCustomPropNode*       mCustomProps;
+  PRPackedBool            mCustomPropsResolved;
+
+  void ResolveCustomProps();
 };
 
 NS_HIDDEN_(already_AddRefed<nsStyleContext>)

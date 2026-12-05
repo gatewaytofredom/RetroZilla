@@ -206,6 +206,7 @@ protected:
                           void* aProcessData);
   PRBool ParseFontFaceRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aProcessData);
   PRBool ParseSupportsRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData);
+  PRBool ParseLayerRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData);
   PRBool ParsePageRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aProcessData);
 
   enum nsSelectorParsingStatus {
@@ -447,6 +448,17 @@ protected:
   // This flag is set when parsing a non-box shorthand; it's used to not apply
   // some quirks during shorthand parsing
   PRPackedBool  mParsingCompoundProperty : 1;
+  PRPackedBool  mRecordingDeclTokens : 1;
+  PRPackedBool  mSawVarFunction : 1;
+
+  nsAutoString  mDeclRawValue;
+  nsVoidArray   mLayers;
+  PRInt32       mCurrentLayerIndex;
+
+  PRInt32 RegisterLayer(const nsAString& aName);
+  void ClearLayers();
+  PRBool ReadRawDeclarationValue(nsresult& aErrorCode, PRBool aCheckForBraces,
+                                 nsAString& aOutValue, PRBool& aOutImportant);
 
   // Stack of rule groups; used for @media and such.
   nsCOMArray<nsICSSGroupRule> mGroupStack;
@@ -542,7 +554,10 @@ CSSParserImpl::CSSParserImpl()
     mHTMLMediaMode(PR_FALSE),
     mHandleAlphaColors(PR_TRUE),
     mCaseSensitive(PR_FALSE),
-    mParsingCompoundProperty(PR_FALSE)
+    mParsingCompoundProperty(PR_FALSE),
+    mRecordingDeclTokens(PR_FALSE),
+    mSawVarFunction(PR_FALSE),
+    mCurrentLayerIndex(-1)
 #ifdef DEBUG
     , mScannerInited(PR_FALSE)
 #endif
@@ -555,6 +570,38 @@ CSSParserImpl::~CSSParserImpl()
 {
   mData.AssertInitialState();
   mTempData.AssertInitialState();
+  ClearLayers();
+}
+
+void
+CSSParserImpl::ClearLayers()
+{
+  PRInt32 count = mLayers.Count();
+  PRInt32 i;
+  for (i = 0; i < count; ++i) {
+    delete NS_STATIC_CAST(nsString*, mLayers.ElementAt(i));
+  }
+  mLayers.Clear();
+  mCurrentLayerIndex = -1;
+}
+
+PRInt32
+CSSParserImpl::RegisterLayer(const nsAString& aName)
+{
+  if (!aName.IsEmpty()) {
+    PRInt32 count = mLayers.Count();
+    PRInt32 i;
+    for (i = 0; i < count; ++i) {
+      nsString* existing = NS_STATIC_CAST(nsString*, mLayers.ElementAt(i));
+      if (existing && existing->Equals(aName)) {
+        return i;
+      }
+    }
+  }
+  nsString* entry = new nsString(aName);
+  if (!entry) return -1;
+  mLayers.AppendElement(entry);
+  return mLayers.Count() - 1;
 }
 
 NS_IMETHODIMP
@@ -568,6 +615,7 @@ CSSParserImpl::SetStyleSheet(nsICSSStyleSheet* aSheet)
   if (aSheet != mSheet) {
     // Switch to using the new sheet
     mGroupStack.Clear();
+    ClearLayers();
     mSheet = aSheet;
     mNameSpaceMap = mSheet->GetNameSpaceMap();
   }
@@ -1109,6 +1157,18 @@ PRBool CSSParserImpl::GetToken(nsresult& aErrorCode, PRBool aSkipWS)
       if (!mScanner.Next(aErrorCode, mToken)) {
         break;
       }
+      if (mRecordingDeclTokens &&
+          !(mToken.IsSymbol(';') || mToken.IsSymbol('}'))) {
+        if (eCSSToken_Function == mToken.mType &&
+            mToken.mIdent.LowerCaseEqualsLiteral("var")) {
+          mSawVarFunction = PR_TRUE;
+        }
+        if (eCSSToken_WhiteSpace == mToken.mType) {
+          mDeclRawValue.Append(PRUnichar(' '));
+        } else {
+          mToken.AppendToString(mDeclRawValue);
+        }
+      }
     }
     mHavePushBack = PR_FALSE;
     if (aSkipWS && (eCSSToken_WhiteSpace == mToken.mType)) {
@@ -1251,6 +1311,12 @@ PRBool CSSParserImpl::ParseAtRule(nsresult& aErrorCode, RuleAppendFunc aAppendFu
   }
   if (mToken.mIdent.LowerCaseEqualsLiteral("supports")) {
     if (ParseSupportsRule(aErrorCode, aAppendFunc, aData)) {
+      mSection = eCSSSection_General;
+      return PR_TRUE;
+    }
+  }
+  if (mToken.mIdent.LowerCaseEqualsLiteral("layer")) {
+    if (ParseLayerRule(aErrorCode, aAppendFunc, aData)) {
       mSection = eCSSSection_General;
       return PR_TRUE;
     }
@@ -1893,6 +1959,80 @@ PRBool CSSParserImpl::ParseSupportsRule(nsresult& aErrorCode,
   return PR_FALSE;
 }
 
+PRBool CSSParserImpl::ParseLayerRule(nsresult& aErrorCode,
+                                     RuleAppendFunc aAppendFunc,
+                                     void* aData)
+{
+  nsAutoString layerName;
+  PRBool isBlock = PR_FALSE;
+  PRBool firstName = PR_TRUE;
+  for (;;) {
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+    if (eCSSToken_Symbol == mToken.mType) {
+      if (';' == mToken.mSymbol) {
+        if (!layerName.IsEmpty()) {
+          RegisterLayer(layerName);
+        }
+        return PR_TRUE;
+      }
+      if ('{' == mToken.mSymbol) {
+        UngetToken();
+        isBlock = PR_TRUE;
+        break;
+      }
+      if (',' == mToken.mSymbol) {
+        if (!layerName.IsEmpty()) {
+          RegisterLayer(layerName);
+          layerName.Truncate();
+        }
+        firstName = PR_TRUE;
+        continue;
+      }
+      if ('.' == mToken.mSymbol) {
+        layerName.Append(PRUnichar('.'));
+        continue;
+      }
+    }
+    if (eCSSToken_Ident == mToken.mType) {
+      if (!firstName && !layerName.IsEmpty() &&
+          layerName[layerName.Length() - 1] != '.') {
+        layerName.Append(PRUnichar('.'));
+      }
+      layerName.Append(mToken.mIdent);
+      firstName = PR_FALSE;
+      continue;
+    }
+    SkipAtRule(aErrorCode);
+    return PR_FALSE;
+  }
+
+  if (!isBlock) {
+    return PR_TRUE;
+  }
+
+  PRInt32 layerIdx = RegisterLayer(layerName);
+  PRInt32 savedLayerIdx = mCurrentLayerIndex;
+  if (layerIdx >= 0) {
+    mCurrentLayerIndex = layerIdx;
+  }
+
+  nsRefPtr<nsCSSMediaRule> rule(new nsCSSMediaRule());
+  PRBool ok = PR_FALSE;
+  if (rule && ParseGroupRule(aErrorCode, rule, aAppendFunc, aData)) {
+    nsCOMPtr<nsMediaList> all(new nsMediaList());
+    if (all) {
+      all->SetText(NS_LITERAL_STRING("all"));
+      rule->SetMedia(all);
+    }
+    ok = PR_TRUE;
+  }
+
+  mCurrentLayerIndex = savedLayerIdx;
+  return ok;
+}
+
 PRBool CSSParserImpl::ParseFontFaceRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData)
 {
   /* RetroZilla (card 038): @font-face rules are parsed and skipped for now;
@@ -2267,7 +2407,11 @@ PRBool CSSParserImpl::ParseSelectorGroup(nsresult& aErrorCode,
   }
   aList = list;
   if (nsnull != list) {
-    list->mWeight = weight;
+    if (mCurrentLayerIndex >= 0 && mCurrentLayerIndex < 1000) {
+      list->mWeight = (mCurrentLayerIndex << 20) | (weight & 0xFFFFF);
+    } else {
+      list->mWeight = 0x3F000000 | (weight & 0xFFFFF);
+    }
   }
   return PRBool(nsnull != aList);
 }
@@ -3619,6 +3763,111 @@ PRBool CSSParserImpl::ParseTreePseudoElement(nsresult& aErrorCode,
 //----------------------------------------------------------------------
 
 PRBool
+CSSParserImpl::ReadRawDeclarationValue(nsresult& aErrorCode,
+                                       PRBool aCheckForBraces,
+                                       nsAString& aOutValue,
+                                       PRBool& aOutImportant)
+{
+  aOutValue.Truncate();
+  aOutImportant = PR_FALSE;
+
+  if (!mHavePushBack && (mToken.IsSymbol(';') || mToken.IsSymbol('}'))) {
+    if (mToken.IsSymbol('}')) {
+      if (!aCheckForBraces) {
+        return PR_FALSE;
+      }
+      UngetToken();
+    }
+    return PR_TRUE;
+  }
+
+  PRInt32 depth = 0;
+  PRBool needSpace = PR_FALSE;
+  nsCSSToken* tk = &mToken;
+  for (;;) {
+    if (!GetToken(aErrorCode, PR_FALSE)) {
+      if (aCheckForBraces) {
+        return PR_FALSE;
+      }
+      break;
+    }
+    if (depth == 0 && eCSSToken_Symbol == tk->mType) {
+      if (';' == tk->mSymbol) {
+        break;
+      }
+      if ('}' == tk->mSymbol) {
+        if (!aCheckForBraces) {
+          return PR_FALSE;
+        }
+        UngetToken();
+        break;
+      }
+    }
+    if (eCSSToken_WhiteSpace == tk->mType) {
+      if (!aOutValue.IsEmpty()) {
+        needSpace = PR_TRUE;
+      }
+      continue;
+    }
+    if (needSpace) {
+      aOutValue.Append(PRUnichar(' '));
+      needSpace = PR_FALSE;
+    }
+    if (eCSSToken_Function == tk->mType) {
+      ++depth;
+    } else if (eCSSToken_Symbol == tk->mType) {
+      if ('(' == tk->mSymbol || '[' == tk->mSymbol || '{' == tk->mSymbol) {
+        ++depth;
+      } else if (')' == tk->mSymbol || ']' == tk->mSymbol || '}' == tk->mSymbol) {
+        if (depth > 0) --depth;
+      }
+    }
+    nsAutoString tokStr;
+    tk->AppendToString(tokStr);
+    aOutValue.Append(tokStr);
+  }
+
+  // Trim trailing whitespace
+  nsAutoString val(aOutValue);
+  while (!val.IsEmpty() &&
+         (val[val.Length() - 1] == ' ' ||
+          val[val.Length() - 1] == '\t' ||
+          val[val.Length() - 1] == '\n' ||
+          val[val.Length() - 1] == '\r')) {
+    val.Truncate(val.Length() - 1);
+  }
+
+  // Check for trailing !important
+  PRInt32 bangPos = val.RFindChar(PRUnichar('!'));
+  if (bangPos >= 0) {
+    nsAutoString tail(Substring(val, bangPos + 1,
+                                val.Length() - bangPos - 1));
+    while (!tail.IsEmpty() && (tail[0] == ' ' || tail[0] == '\t')) {
+      tail.Cut(0, 1);
+    }
+    if (tail.LowerCaseEqualsLiteral("important")) {
+      aOutImportant = PR_TRUE;
+      val.Truncate(bangPos);
+      while (!val.IsEmpty() &&
+             (val[val.Length() - 1] == ' ' ||
+              val[val.Length() - 1] == '\t')) {
+        val.Truncate(val.Length() - 1);
+      }
+    }
+  }
+
+  // Trim leading whitespace
+  while (!val.IsEmpty() &&
+         (val[0] == ' ' || val[0] == '\t' ||
+          val[0] == '\n' || val[0] == '\r')) {
+    val.Cut(0, 1);
+  }
+
+  aOutValue.Assign(val);
+  return PR_TRUE;
+}
+
+PRBool
 CSSParserImpl::ParseDeclaration(nsresult& aErrorCode,
                                 nsCSSDeclaration* aDeclaration,
                                 PRBool aCheckForBraces,
@@ -3663,6 +3912,26 @@ CSSParserImpl::ParseDeclaration(nsresult& aErrorCode,
     return PR_FALSE;
   }
 
+  // Custom properties (--*)
+  if (propertyName.Length() > 2 &&
+      propertyName[0] == PRUnichar('-') &&
+      propertyName[1] == PRUnichar('-')) {
+    nsAutoString rawVal;
+    PRBool isImportant = PR_FALSE;
+    if (!ReadRawDeclarationValue(aErrorCode, aCheckForBraces,
+                                 rawVal, isImportant)) {
+      return PR_FALSE;
+    }
+    if (aDeclaration) {
+      aDeclaration->SetCustomProperty(propertyName, rawVal, isImportant);
+    }
+    if (aChanged) {
+      *aChanged = PR_TRUE;
+    }
+    CLEAR_ERROR();
+    return PR_TRUE;
+  }
+
   // Map property name to it's ID and then parse the property
   nsCSSProperty propID = nsCSSProps::LookupProperty(propertyName);
   if (eCSSProperty_UNKNOWN == propID) { // unknown property
@@ -3674,7 +3943,43 @@ CSSParserImpl::ParseDeclaration(nsresult& aErrorCode,
     OUTPUT_ERROR();
     return PR_FALSE;
   }
-  if (! ParseProperty(aErrorCode, propID)) {
+  mRecordingDeclTokens = PR_TRUE;
+  mSawVarFunction = PR_FALSE;
+  mDeclRawValue.Truncate();
+  PRBool parsed = ParseProperty(aErrorCode, propID);
+  mRecordingDeclTokens = PR_FALSE;
+  if (!parsed) {
+    if (mSawVarFunction) {
+      nsAutoString restVal;
+      PRBool isImportant = PR_FALSE;
+      if (ReadRawDeclarationValue(aErrorCode, aCheckForBraces,
+                                   restVal, isImportant)) {
+        nsAutoString fullVal(mDeclRawValue);
+        fullVal.Append(restVal);
+        // Trim whitespace
+        while (!fullVal.IsEmpty() &&
+               (fullVal[0] == ' ' || fullVal[0] == '\t' ||
+                fullVal[0] == '\n' || fullVal[0] == '\r')) {
+          fullVal.Cut(0, 1);
+        }
+        while (!fullVal.IsEmpty() &&
+               (fullVal[fullVal.Length() - 1] == ' ' ||
+                fullVal[fullVal.Length() - 1] == '\t' ||
+                fullVal[fullVal.Length() - 1] == '\n' ||
+                fullVal[fullVal.Length() - 1] == '\r')) {
+          fullVal.Truncate(fullVal.Length() - 1);
+        }
+        if (aDeclaration) {
+          aDeclaration->AddPendingVar(propID, propertyName, fullVal, isImportant);
+        }
+        if (aChanged) {
+          *aChanged = PR_TRUE;
+        }
+        CLEAR_ERROR();
+        ClearTempData(propID);
+        return PR_TRUE;
+      }
+    }
     // XXX Much better to put stuff in the value parsers instead...
     const PRUnichar *params[] = {
       propertyName.get()
@@ -3684,6 +3989,9 @@ CSSParserImpl::ParseDeclaration(nsresult& aErrorCode,
     OUTPUT_ERROR();
     ClearTempData(propID);
     return PR_FALSE;
+  }
+  if (aDeclaration) {
+    aDeclaration->RemovePendingVar(propID);
   }
   CLEAR_ERROR();
 
