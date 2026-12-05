@@ -591,6 +591,10 @@ public:
   NS_IMETHOD GetTagName(nsAString& aTagName);
   /* RetroZilla (card 103) */
   NS_IMETHOD GetBoundingClientRect(nsIDOMClientRect** aResult);
+  /* RetroZilla (card 117) */
+  NS_IMETHOD QuerySelector(const nsAString& aSelector, nsIDOMElement** aResult);
+  NS_IMETHOD QuerySelectorAll(const nsAString& aSelector, nsIDOMNodeList** aResult);
+  NS_IMETHOD GetClassList(nsIDOMTokenList** aClassList);
   NS_IMETHOD GetAttribute(const nsAString& aName,
                           nsAString& aReturn);
   NS_IMETHOD SetAttribute(const nsAString& aName,

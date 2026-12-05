@@ -1412,6 +1412,21 @@ nsHTMLDocument::CreateEntityReference(const nsAString& aName,
   return NS_ERROR_DOM_NOT_SUPPORTED_ERR;
 }
 
+/* RetroZilla (card 117): querySelector / querySelectorAll forwarders. */
+NS_IMETHODIMP
+nsHTMLDocument::QuerySelector(const nsAString& aSelector,
+                              nsIDOMElement** aResult)
+{
+  return nsDocument::QuerySelector(aSelector, aResult);
+}
+
+NS_IMETHODIMP
+nsHTMLDocument::QuerySelectorAll(const nsAString& aSelector,
+                                 nsIDOMNodeList** aResult)
+{
+  return nsDocument::QuerySelectorAll(aSelector, aResult);
+}
+
 NS_IMETHODIMP
 nsHTMLDocument::GetDoctype(nsIDOMDocumentType** aDocumentType)
 {

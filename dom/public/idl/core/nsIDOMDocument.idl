@@ -60,6 +60,10 @@ interface nsIDOMDocument : nsIDOMNode
   readonly attribute nsIDOMDocumentType         doctype;
   readonly attribute nsIDOMDOMImplementation    implementation;
   readonly attribute nsIDOMElement              documentElement;
+  nsIDOMElement                 querySelector(in DOMString selectors)
+                                  raises(DOMException);
+  nsIDOMNodeList                querySelectorAll(in DOMString selectors)
+                                  raises(DOMException);
   nsIDOMElement                 createElement(in DOMString tagName)
                                   raises(DOMException);
   nsIDOMDocumentFragment        createDocumentFragment();

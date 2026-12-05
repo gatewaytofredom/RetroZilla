@@ -63,6 +63,7 @@ SDK_XPIDLSRCS =                                 \
 	nsIDOMNamedNodeMap.idl			\
 	nsIDOMNode.idl				\
 	nsIDOMNodeList.idl			\
+	nsIDOMTokenList.idl			\
 	nsIDOMNotation.idl			\
 	nsIDOMProcessingInstruction.idl		\
 	nsIDOMText.idl				\

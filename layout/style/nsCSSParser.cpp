@@ -40,6 +40,7 @@
  *
  * ***** END LICENSE BLOCK ***** */
 #include "nsICSSParser.h"
+#include "nsDOMError.h"
 #include "nsCSSProps.h"
 #include "nsCSSKeywords.h"
 #include "nsCSSScanner.h"
@@ -102,6 +103,12 @@ public:
 #endif
 
   NS_IMETHOD SetChildLoader(nsICSSLoader* aChildLoader);
+
+  // RetroZilla: parse a standalone selector list (querySelector support)
+  nsresult ParseSelectorStringImpl(const nsAString& aSelectorString,
+                                   PRBool aCaseSensitive,
+                                   PRBool aQuirkMode,
+                                   void** aSelectorList);
 
   // nsICSSParser_MOZILLA_1_8_BRANCH
   NS_IMETHOD Parse(nsIUnicharInputStream* aInput,
@@ -502,6 +509,66 @@ NS_NewCSSParser(nsICSSParser** aInstancePtrResult)
   }
 
   return it->QueryInterface(NS_GET_IID(nsICSSParser), (void **) aInstancePtrResult);
+}
+
+// Parse a standalone CSS selector list (as used by querySelector /
+// querySelectorAll).  On success *aSelectorList receives a newly
+// allocated nsCSSSelectorList (to be freed with RZFreeSelectorList)
+// and NS_OK is returned; on a syntax error NS_ERROR_DOM_SYNTAX_ERR
+// is returned and *aSelectorList is set to nsnull.
+nsresult
+CSSParserImpl::ParseSelectorStringImpl(const nsAString& aSelectorString,
+                                       PRBool aCaseSensitive,
+                                       PRBool aQuirkMode,
+                                       void** aSelectorList)
+{
+  *aSelectorList = nsnull;
+
+  SetCaseSensitive(aCaseSensitive);
+  SetQuirkMode(aQuirkMode);
+
+  // Parse the selector list followed by a synthetic '{' so that the
+  // regular ParseSelectorList (which expects a rule terminator) drives
+  // the token stream; this avoids stale pushed-back tokens at EOF.
+  nsAutoString buf(aSelectorString);
+  buf.Append(PRUnichar('{'));
+
+  nsresult rv = InitScanner(buf, nsnull, 0, nsnull);
+  if (NS_FAILED(rv)) {
+    return rv;
+  }
+
+  mSection = eCSSSection_General;
+
+  nsresult errorCode = NS_OK;
+  nsCSSSelectorList* list = nsnull;
+  if (!ParseSelectorList(errorCode, list) || !list) {
+    ReleaseScanner();
+    return NS_ERROR_DOM_SYNTAX_ERR;
+  }
+
+  ReleaseScanner();
+  *aSelectorList = list;
+  return NS_OK;
+}
+
+nsresult
+RZParseSelectorString(const nsAString& aSelectorString,
+                      PRBool aCaseSensitive,
+                      PRBool aQuirkMode,
+                      void** aSelectorList)
+{
+  nsICSSParser* raw = nsnull;
+  nsresult rv = NS_NewCSSParser(&raw);
+  if (NS_FAILED(rv) || !raw) {
+    *aSelectorList = nsnull;
+    return NS_FAILED(rv) ? rv : NS_ERROR_OUT_OF_MEMORY;
+  }
+  CSSParserImpl* impl = NS_STATIC_CAST(CSSParserImpl*, raw);
+  rv = impl->ParseSelectorStringImpl(aSelectorString, aCaseSensitive,
+                                     aQuirkMode, aSelectorList);
+  raw->Release();
+  return rv;
 }
 
 #ifdef CSS_REPORT_PARSE_ERRORS
