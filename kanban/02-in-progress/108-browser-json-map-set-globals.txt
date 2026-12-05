@@ -2,8 +2,8 @@ ID: 108
 TITLE: Expose JSON, Map, Set and related classes to web pages
 PRIORITY: P0
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/108-browser-json-map-set-globals
