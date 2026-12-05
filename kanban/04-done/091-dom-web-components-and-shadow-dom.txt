@@ -2,8 +2,8 @@ ID: 091
 TITLE: Implement Web Components foundation (Custom Elements + Shadow DOM + Declarative Shadow DOM)
 PRIORITY: P1
 AREA: content/dom
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 085, 088, 089
 BASE: nightly
 BRANCH: feat/091-web-components-shadow-dom
@@ -60,3 +60,5 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5 P1; directly unblocks Reddit's Shreddit/Faceplate login & feed UI as well as Lit-based sites.
+- Merged into nightly: efeb2ec0.
+- Verified: check_vc6_compat.py (0 errors), client.mk build (0), xvfb-run rzTests/rz-web-components-test.htm (exit 124, 0 new core dumps), run_modern_tests.py (54 PASS, 0 FAIL, 1 SKIP).
