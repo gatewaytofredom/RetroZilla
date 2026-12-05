@@ -1,0 +1,39 @@
+ID: 072
+TITLE: Add gated MMX acceleration for nsBlender CSS opacity compositing
+PRIORITY: P1
+AREA: gfx/src
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: 067
+BASE: nightly
+BRANCH: feat/072-gfx-nsblender-mmx
+CREATED: 2026-12-04
+UPDATED: 2026-12-04
+
+GOAL:
+Accelerate Gecko 1.8.1's CSS opacity and translucent layer blending in gfx/src/nsBlender.cpp (both single-buffer DoSingleImageBlend and dual-buffer Do24Blend/Do32Blend) using an isolated, runtime-CPUID-and-pref-gated GCC MMX translation unit (gfx/src/nsBlender_mmx.c) that blends 4-8 bytes per iteration with zero branches and zero P6 movd stalls.
+
+CONTEXT / FILES:
+- gfx/src/nsBlender.cpp
+- gfx/src/nsBlender_mmx.c (new, isolated -mmmx translation unit)
+- gfx/src/Makefile.in
+- rzTests/rz-gfx-opacity-blend-bench.htm (new)
+
+OWNS:
+- gfx/src/nsBlender.cpp
+- gfx/src/nsBlender_mmx.c
+- gfx/src/Makefile.in
+- rzTests/rz-gfx-opacity-blend-bench.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in nsBlender_mmx.c; strict C++98 in nsBlender.cpp.
+- Compile ONLY nsBlender_mmx.c with -mmmx on GCC x86 (TARGET_CPU i386..i686); VC6 SP5 uses scalar fallback cleanly.
+- Always call _mm_empty() (emms) before returning from any MMX routine.
+
+ACCEPTANCE CRITERIA:
+- [ ] Single-buffer MMX blend processes 8 bytes/iter matching scalar D + (((S-D)*P)>>8) bit-for-bit
+- [ ] Dual-buffer MMX blend processes 4 bytes/iter branchlessly matching scalar Do24Blend/Do32Blend
+- [ ] Gated by RZ_IsMMXEnabled() (runtime CPUID + gfx.mmx.enabled pref)
+- [ ] Compiles cleanly on Linux (GCC 13) and MinGW Pentium II with 0 %xmm instructions
+- [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
+- [ ] Measured CSS opacity frame-time speedup on 366 MHz Pentium II XP laptop

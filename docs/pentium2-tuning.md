@@ -33,6 +33,8 @@ Measured live on Gateway Solo (`192.168.1.113`, Mobile Pentium II "Dixon" 366 MH
 | Alpha 30 frames (6 layers, XP DDB) | 6,790 ms | 6,800 ms | 6,830 ms | ~0% (XP uses `msimg32!AlphaBlend` for DDBs; Card 068 accelerates Win95/98/NT4 & unoptimized/progressive paints) |
 | Active Mem Usage (`retrozilla.exe`) | 44,336 K | 38,276 K | **38,112 K** | **-14.0%** (-6,224 K) |
 | Idle (+15s) Mem Usage (`retrozilla.exe`) | 44,336 K | **412 K** | **752 K** | **-99.1%** (-43,924 K) |
+| CSS `opacity` solid (40 frames, 4 layers — Card 072) | 2,273 ms | **1,983 ms** | — | **-12.8%** (-290 ms) |
+| CSS `opacity` dual-buffer (40 frames, 4 layers — Card 072) | 3,225 ms | **2,954 ms** | — | **-8.4%** (-271 ms) |
 
 ### Microarchitecture Notes from Hardware Testing
 - **libpng MMX row filters (`UP`/`SUB`/`AVG`/`PAETH`):** Big win (-17.8% end-to-end including HTTP + zlib + GDI) because row unfiltering runs inside L1/L2 cache and branchless 4-channel MMX Paeth eliminates P6 branch mispredictions.
