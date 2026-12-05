@@ -273,6 +273,7 @@ public:
   virtual nsFontWin* LoadSubstituteFont(HDC aDC, const nsString& aName);
 
   virtual nsFontWin* GetFontFor(HFONT aHFONT);
+  nsFontWin*         GetASCIIFirstFont(void);
 
   nsCOMPtr<nsIAtom>   mLangGroup;
   nsStringArray       mFonts;
@@ -288,6 +289,7 @@ public:
   PRBool              mTriedAllGenerics;
   PRBool              mTriedAllPref;
   PRBool              mIsUserDefined;
+  PRInt8              mFirstFontASCIIState;
 
   static PRUint16*    gEmptyCCMap;
   static PLHashTable* gFontMaps;
@@ -443,6 +445,7 @@ public:
   virtual nsFontWin* LoadSubstituteFont(HDC aDC, const nsString& aName);
 
   virtual nsFontWin* GetFontFor(HFONT aHFONT);
+  nsFontWin*         GetASCIIFirstFont(void);
 
   virtual nsresult
   ResolveForwards(HDC                  aDC,
