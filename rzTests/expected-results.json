@@ -23,7 +23,8 @@
     "rz-position-sticky.htm": 4,
     "rz-css-media-queries-malformed.htm": 5,
     "rz5-json-test.htm": 19,
-    "rz-browser-globals.htm": 14
+    "rz-browser-globals.htm": 14,
+    "rz-dom-queryselector-classlist.htm": 35
   },
   "known_fail": {
     "rz-dom-customevent.htm": "098",
