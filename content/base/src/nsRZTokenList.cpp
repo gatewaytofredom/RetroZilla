@@ -40,7 +40,11 @@
 #include "nsString.h"
 #include "nsDOMError.h"
 
-NS_IMPL_ISUPPORTS1(nsRZTokenList, nsIDOMTokenList)
+NS_INTERFACE_MAP_BEGIN(nsRZTokenList)
+  NS_INTERFACE_MAP_ENTRY(nsIDOMTokenList)
+  NS_INTERFACE_MAP_ENTRY_AMBIGUOUS(nsISupports, nsIDOMTokenList)
+  NS_INTERFACE_MAP_ENTRY_CONTENT_CLASSINFO(RZTokenList)
+NS_INTERFACE_MAP_END
 
 nsRZTokenList::nsRZTokenList(nsIContent* aElement)
   : mElement(aElement)
