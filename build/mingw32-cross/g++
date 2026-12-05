@@ -1,0 +1,18 @@
+#!/bin/sh
+# RetroZilla MinGW cross shim: autoconf 2.13 links with "-o conftest" and
+# expects the output file without extension, but mingw gcc appends .exe.
+# Rename the output back so configure's "test -s conftest" succeeds (the
+# program still cannot run on Linux, which is how autoconf detects cross).
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out="$a"; fi
+  prev="$a"
+done
+/usr/bin/i686-w64-mingw32-g++ "$@"
+rc=$?
+case "$out" in */conftest|conftest) ;; *) out="" ;; esac
+if [ $rc -eq 0 ] && [ -n "$out" ] && [ ! -e "$out" ] && [ -e "$out.exe" ]; then
+  case " $* " in *" -c "*|*" -S "*) ;; *) mv "$out.exe" "$out" ;; esac
+fi
+exit $rc
