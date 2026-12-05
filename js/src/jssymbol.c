@@ -41,12 +41,28 @@ symbol_toString(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     ds = js_ValueToString(cx, desc);
     if (!ds)
         return JS_FALSE;
-    s = js_ConcatStrings(cx, js_NewStringCopyZ(cx, "Symbol(", 0), ds);
-    if (!s)
-        return JS_FALSE;
-    s = js_ConcatStrings(cx, s, js_NewStringCopyZ(cx, ")", 0));
-    if (!s)
-        return JS_FALSE;
+    /* RetroZilla (card 108): build "Symbol(<desc>)" in one buffer; the
+       previous js_ConcatStrings chain produced garbled output. */
+    {
+        jsuint dl = JS_GetStringLength(ds);
+        jschar *out = (jschar *) JS_malloc(cx, (dl + 9) * sizeof(jschar));
+        const jschar *dc;
+        jsuint i;
+        if (!out)
+            return JS_FALSE;
+        out[0] = 'S'; out[1] = 'y'; out[2] = 'm'; out[3] = 'b'; out[4] = 'o';
+        out[5] = 'l'; out[6] = '(';
+        dc = JS_GetStringChars(ds);
+        for (i = 0; i < dl; i++)
+            out[7 + i] = dc[i];
+        out[7 + dl] = ')';
+        out[8 + dl] = 0;
+        s = JS_NewUCString(cx, out, dl + 8); /* takes ownership of out */
+        if (!s) {
+            JS_free(cx, out);
+            return JS_FALSE;
+        }
+    }
     *rval = STRING_TO_JSVAL(s);
     return JS_TRUE;
 }
@@ -92,7 +108,7 @@ symbol_for(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
     if (!OBJ_GET_PROPERTY(cx, obj, regId, &regv))
         return JS_FALSE;
     if (JSVAL_IS_VOID(regv) || JSVAL_IS_NULL(regv)) {
-        registry = js_NewObject(cx, NULL, NULL, NULL);
+        registry = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
         if (!registry)
             return JS_FALSE;
         regv = OBJECT_TO_JSVAL(registry);
@@ -178,7 +194,7 @@ iterator_next(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     if (!js_GetLengthProperty(cx, arr, &len))
         return JS_FALSE;
 
-    res = js_NewObject(cx, NULL, NULL, NULL);
+    res = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
     if (!res)
         return JS_FALSE;
     if (i >= len) {
@@ -212,7 +228,7 @@ iterable_iterator(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
 
     /* obj is the |this| value (the array or string wrapper) */
     thisv = OBJECT_TO_JSVAL(obj);
-    it = js_NewObject(cx, NULL, NULL, NULL);
+    it = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
     if (!it)
         return JS_FALSE;
     arrId = ATOM_TO_JSID(js_Atomize(cx, "$arr", 4, 0));

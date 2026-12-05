@@ -345,7 +345,7 @@ coll_iter_next(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     if (!js_GetLengthProperty(cx, arr, &len))
         return JS_FALSE;
 
-    res = js_NewObject(cx, NULL, NULL, NULL);
+    res = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
     if (!res)
         return JS_FALSE;
     if (i * step >= len) {
@@ -399,7 +399,7 @@ make_iterator(JSContext *cx, JSObject *coll, jsint kind, JSBool pair,
     arr = get_store(cx, coll);
     if (!arr)
         return JS_FALSE;
-    it = js_NewObject(cx, NULL, NULL, NULL);
+    it = js_NewObject(cx, &js_ObjectClass, NULL, NULL);
     if (!it)
         return JS_FALSE;
     sId = ATOM_TO_JSID(js_Atomize(cx, "$store", 6, 0));
@@ -636,9 +636,25 @@ set_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
             return JS_FALSE;
         arr = JSVAL_TO_OBJECT(sv);
         for (i = 0; i < len; i++) {
+            jsuint alen, j;
+            JSBool dup = JS_FALSE;
             if (!OBJ_GET_PROPERTY(cx, src, INT_TO_JSID((jsint)i), &e))
                 return JS_FALSE;
-            if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &e))
+            /* RetroZilla (card 108): Set(iterable) must dedup like Set.add */
+            if (!js_GetLengthProperty(cx, arr, &alen))
+                return JS_FALSE;
+            for (j = 0; j < alen; j++) {
+                jsval existing;
+                if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)j), &existing))
+                    return JS_FALSE;
+                if (same_value_zero(existing, e)) {
+                    dup = JS_TRUE;
+                    break;
+                }
+            }
+            if (dup)
+                continue;
+            if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)alen), &e))
                 return JS_FALSE;
         }
     }
