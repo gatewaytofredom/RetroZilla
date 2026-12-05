@@ -2391,6 +2391,136 @@ nsComputedDOMStyle::GetBoxSizing(nsIFrame *aFrame,
 }
 
 nsresult
+nsComputedDOMStyle::GetFlexDirection(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRUint8 v = positionData ? positionData->mFlexDirection : NS_STYLE_FLEX_DIRECTION_ROW;
+  val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kFlexDirectionKTable));
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetFlexWrap(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRUint8 v = positionData ? positionData->mFlexWrap : NS_STYLE_FLEX_WRAP_NOWRAP;
+  val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kFlexWrapKTable));
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetJustifyContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRUint8 v = positionData ? positionData->mJustifyContent : NS_STYLE_JUSTIFY_CONTENT_FLEX_START;
+  val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kJustifyContentKTable));
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetAlignItems(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRUint8 v = positionData ? positionData->mAlignItems : NS_STYLE_ALIGN_ITEMS_STRETCH;
+  val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kAlignItemsKTable));
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetAlignSelf(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRUint8 v = positionData ? positionData->mAlignSelf : NS_STYLE_ALIGN_SELF_AUTO;
+  val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kAlignSelfKTable));
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetAlignContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRUint8 v = positionData ? positionData->mAlignContent : NS_STYLE_ALIGN_CONTENT_STRETCH;
+  val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kAlignContentKTable));
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetFlexGrow(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  float v = positionData ? positionData->mFlexGrow : 0.0f;
+  val->SetNumber(v);
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetFlexShrink(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  float v = positionData ? positionData->mFlexShrink : 1.0f;
+  val->SetNumber(v);
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetFlexBasis(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  if (positionData) {
+    nsStyleUnit unit = positionData->mFlexBasis.GetUnit();
+    if (unit == eStyleUnit_Coord) {
+      val->SetTwips(positionData->mFlexBasis.GetCoordValue());
+    } else if (unit == eStyleUnit_Percent) {
+      val->SetPercent(positionData->mFlexBasis.GetPercentValue());
+    } else {
+      val->SetIdent(NS_LITERAL_CSTRING("auto"));
+    }
+  } else {
+    val->SetIdent(NS_LITERAL_CSTRING("auto"));
+  }
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetOrder(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRInt32 v = positionData ? positionData->mOrder : 0;
+  val->SetNumber((float)v);
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
 nsComputedDOMStyle::GetFloatEdge(nsIFrame *aFrame,
                                  nsIDOMCSSValue** aValue)
 {
@@ -3832,6 +3962,16 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     COMPUTED_STYLE_MAP_ENTRY(box_orient,                    BoxOrient),
     COMPUTED_STYLE_MAP_ENTRY(box_pack,                      BoxPack),
     COMPUTED_STYLE_MAP_ENTRY(box_sizing,                    BoxSizing),
+    COMPUTED_STYLE_MAP_ENTRY(flex_direction,                FlexDirection),
+    COMPUTED_STYLE_MAP_ENTRY(flex_wrap,                     FlexWrap),
+    COMPUTED_STYLE_MAP_ENTRY(justify_content,               JustifyContent),
+    COMPUTED_STYLE_MAP_ENTRY(align_items,                   AlignItems),
+    COMPUTED_STYLE_MAP_ENTRY(align_self,                    AlignSelf),
+    COMPUTED_STYLE_MAP_ENTRY(align_content,                 AlignContent),
+    COMPUTED_STYLE_MAP_ENTRY(flex_grow,                     FlexGrow),
+    COMPUTED_STYLE_MAP_ENTRY(flex_shrink,                   FlexShrink),
+    COMPUTED_STYLE_MAP_ENTRY(flex_basis,                    FlexBasis),
+    COMPUTED_STYLE_MAP_ENTRY(order,                         Order),
     COMPUTED_STYLE_MAP_ENTRY(_moz_column_count,             ColumnCount),
     COMPUTED_STYLE_MAP_ENTRY(_moz_column_width,             ColumnWidth),
     COMPUTED_STYLE_MAP_ENTRY(_moz_column_gap,               ColumnGap),

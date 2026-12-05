@@ -346,6 +346,52 @@
 #define NS_STYLE_DISPLAY_DECK                   26
 #define NS_STYLE_DISPLAY_POPUP                  27
 #define NS_STYLE_DISPLAY_GROUPBOX               28
+#define NS_STYLE_DISPLAY_FLEX                   29
+#define NS_STYLE_DISPLAY_INLINE_FLEX            30
+
+/* RetroZilla (card 086): CSS Flexbox constants */
+#define NS_STYLE_FLEX_DIRECTION_ROW             0
+#define NS_STYLE_FLEX_DIRECTION_ROW_REVERSE     1
+#define NS_STYLE_FLEX_DIRECTION_COLUMN          2
+#define NS_STYLE_FLEX_DIRECTION_COLUMN_REVERSE  3
+
+#define NS_STYLE_FLEX_WRAP_NOWRAP               0
+#define NS_STYLE_FLEX_WRAP_WRAP                 1
+#define NS_STYLE_FLEX_WRAP_WRAP_REVERSE         2
+
+#define NS_STYLE_JUSTIFY_CONTENT_FLEX_START     0
+#define NS_STYLE_JUSTIFY_CONTENT_FLEX_END       1
+#define NS_STYLE_JUSTIFY_CONTENT_CENTER         2
+#define NS_STYLE_JUSTIFY_CONTENT_SPACE_BETWEEN  3
+#define NS_STYLE_JUSTIFY_CONTENT_SPACE_AROUND   4
+#define NS_STYLE_JUSTIFY_CONTENT_SPACE_EVENLY   5
+#define NS_STYLE_JUSTIFY_CONTENT_START          6
+#define NS_STYLE_JUSTIFY_CONTENT_END            7
+
+#define NS_STYLE_ALIGN_ITEMS_STRETCH            0
+#define NS_STYLE_ALIGN_ITEMS_FLEX_START         1
+#define NS_STYLE_ALIGN_ITEMS_FLEX_END           2
+#define NS_STYLE_ALIGN_ITEMS_CENTER             3
+#define NS_STYLE_ALIGN_ITEMS_BASELINE           4
+#define NS_STYLE_ALIGN_ITEMS_START              5
+#define NS_STYLE_ALIGN_ITEMS_END                6
+
+#define NS_STYLE_ALIGN_SELF_AUTO                0
+#define NS_STYLE_ALIGN_SELF_STRETCH             1
+#define NS_STYLE_ALIGN_SELF_FLEX_START          2
+#define NS_STYLE_ALIGN_SELF_FLEX_END            3
+#define NS_STYLE_ALIGN_SELF_CENTER              4
+#define NS_STYLE_ALIGN_SELF_BASELINE            5
+#define NS_STYLE_ALIGN_SELF_START               6
+#define NS_STYLE_ALIGN_SELF_END                 7
+
+#define NS_STYLE_ALIGN_CONTENT_STRETCH          0
+#define NS_STYLE_ALIGN_CONTENT_FLEX_START       1
+#define NS_STYLE_ALIGN_CONTENT_FLEX_END         2
+#define NS_STYLE_ALIGN_CONTENT_CENTER           3
+#define NS_STYLE_ALIGN_CONTENT_SPACE_BETWEEN    4
+#define NS_STYLE_ALIGN_CONTENT_SPACE_AROUND     5
+#define NS_STYLE_ALIGN_CONTENT_SPACE_EVENLY     6
 
 /* RetroZilla (card 030): sentinel stored as an eCSSUnit_Enumerated value in
    grid-column / grid-row nsCSSValue arrays to mark the '/' separator between

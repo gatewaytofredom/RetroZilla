@@ -473,6 +473,19 @@ CSS_PROP_POSITION(row-gap, row_gap, RowGap, Position, mRowGap, eCSSType_Value, n
 CSS_PROP_POSITION(column-gap, column_gap, ColumnGap, Position, mColumnGap, eCSSType_Value, nsnull)
 /* RetroZilla (card 034): aspect-ratio, stored as eCSSUnit_Array of 1-2 numbers */
 CSS_PROP_POSITION(aspect-ratio, aspect_ratio, AspectRatio, Position, mAspectRatio, eCSSType_Value, nsnull)
+/* RetroZilla (card 086): CSS Flexbox properties */
+CSS_PROP_POSITION(flex-direction, flex_direction, FlexDirection, Position, mFlexDirection, eCSSType_Value, kFlexDirectionKTable)
+CSS_PROP_POSITION(flex-wrap, flex_wrap, FlexWrap, Position, mFlexWrap, eCSSType_Value, kFlexWrapKTable)
+CSS_PROP_SHORTHAND(flex-flow, flex_flow, FlexFlow)
+CSS_PROP_POSITION(justify-content, justify_content, JustifyContent, Position, mJustifyContent, eCSSType_Value, kJustifyContentKTable)
+CSS_PROP_POSITION(align-items, align_items, AlignItems, Position, mAlignItems, eCSSType_Value, kAlignItemsKTable)
+CSS_PROP_POSITION(align-self, align_self, AlignSelf, Position, mAlignSelf, eCSSType_Value, kAlignSelfKTable)
+CSS_PROP_POSITION(align-content, align_content, AlignContent, Position, mAlignContent, eCSSType_Value, kAlignContentKTable)
+CSS_PROP_POSITION(flex-grow, flex_grow, FlexGrow, Position, mFlexGrow, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(flex-shrink, flex_shrink, FlexShrink, Position, mFlexShrink, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(flex-basis, flex_basis, FlexBasis, Position, mFlexBasis, eCSSType_Value, nsnull)
+CSS_PROP_SHORTHAND(flex, flex, Flex)
+CSS_PROP_POSITION(order, order, Order, Position, mOrder, eCSSType_Value, nsnull)
 
 CSS_PROP_XUL(-moz-box-align, box_align, MozBoxAlign, XUL, mBoxAlign, eCSSType_Value, kBoxAlignKTable) // XXX bug 3935
 CSS_PROP_XUL(-moz-box-direction, box_direction, MozBoxDirection, XUL, mBoxDirection, eCSSType_Value, kBoxDirectionKTable) // XXX bug 3935

@@ -1,0 +1,81 @@
+ID: 086
+TITLE: Parse CSS Flexbox container and item properties into style structs
+PRIORITY: P0
+AREA: layout/style
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: 085
+BASE: nightly
+BRANCH: feat/086-css-flexbox-parsing
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Parse all CSS Flexible Box Layout Module Level 1 properties (display: flex | inline-flex, flex-direction, flex-wrap, flex-flow, justify-content, align-items, align-self, align-content, flex-grow, flex-shrink, flex-basis, flex shorthand, order) and store them in Gecko style structs ready for nsFlexContainerFrame (card 087).
+
+ENGINEERING INVESTIGATION:
+- Mirrors Card 030 (CSS Grid property parsing) and reuses existing gap / row-gap / column-gap fields already added in Cards 030/032.
+- layout/base/nsStyleConsts.h:
+  - Add NS_STYLE_DISPLAY_FLEX and NS_STYLE_DISPLAY_INLINE_FLEX after existing display constants (~line 345).
+  - Add enum constants for:
+    - NS_STYLE_FLEX_DIRECTION_{ROW, ROW_REVERSE, COLUMN, COLUMN_REVERSE}
+    - NS_STYLE_FLEX_WRAP_{NOWRAP, WRAP, WRAP_REVERSE}
+    - NS_STYLE_JUSTIFY_CONTENT_{FLEX_START, FLEX_END, CENTER, SPACE_BETWEEN, SPACE_AROUND, SPACE_EVENLY, START, END}
+    - NS_STYLE_ALIGN_ITEMS_{STRETCH, FLEX_START, FLEX_END, CENTER, BASELINE, START, END}
+    - NS_STYLE_ALIGN_SELF_{AUTO, STRETCH, FLEX_START, FLEX_END, CENTER, BASELINE, START, END}
+    - NS_STYLE_ALIGN_CONTENT_{STRETCH, FLEX_START, FLEX_END, CENTER, SPACE_BETWEEN, SPACE_AROUND, SPACE_EVENLY}
+- layout/style/nsCSSKeywordList.h:
+  - Add all new keywords (flex, inline-flex, row, row-reverse, column, column-reverse, wrap, wrap-reverse, flex-start, flex-end, space-between, space-around, space-evenly, stretch, etc.) in STRICT alphabetical order.
+- layout/style/nsCSSPropList.h & layout/style/nsCSSProps.cpp:
+  - Add flex-direction, flex-wrap, flex-flow (shorthand), justify-content, align-items, align-self, align-content, flex-grow, flex-shrink, flex-basis, flex (shorthand), order.
+  - Add eCSSKeyword_flex -> NS_STYLE_DISPLAY_FLEX and eCSSKeyword_inline_flex -> NS_STYLE_DISPLAY_INLINE_FLEX to kDisplayKTable in nsCSSProps.cpp (learned from Card 030!).
+  - Add keyword tables for each enumerated flex property in nsCSSProps.cpp.
+- dom/public/idl/css/nsIDOMCSS2Properties.idl:
+  - Add IDL tearoff attributes for every new CSS_PROP in nsCSSPropList.h (required by Gecko's prop-list codegen in nsDOMCSSDeclaration — learned from Card 030!).
+- layout/style/nsCSSParser.cpp:
+  - Implement ParseFlex() shorthand (flex: none | auto | <grow> [<shrink>] [<basis>]) and ParseFlexFlow() shorthand (flex-flow: <direction> || <wrap>).
+- layout/style/nsCSSStruct.h, layout/style/nsStyleStruct.h, layout/style/nsRuleNode.cpp:
+  - Store flex container/item fields on nsStylePosition (or nsStyleDisplay) with spec defaults (flex-direction: row, flex-wrap: nowrap, flex-grow: 0.0f, flex-shrink: 1.0f, flex-basis: auto, align-items: stretch, align-self: auto, order: 0).
+  - Update nsStylePosition::CalcDifference() so dynamic style changes trigger NS_STYLE_HINT_REFLOW.
+  - Update nsComputedDOMStyle.cpp to serialize flex properties in getComputedStyle().
+
+CONTEXT / FILES:
+- layout/base/nsStyleConsts.h
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSStruct.h
+- layout/style/nsStyleStruct.h
+- layout/style/nsRuleNode.cpp
+- layout/style/nsComputedDOMStyle.cpp
+- dom/public/idl/css/nsIDOMCSS2Properties.idl
+
+OWNS:
+- layout/base/nsStyleConsts.h
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSStruct.h
+- layout/style/nsStyleStruct.h
+- layout/style/nsRuleNode.cpp
+- layout/style/nsComputedDOMStyle.cpp
+- dom/public/idl/css/nsIDOMCSS2Properties.idl
+- rzTests/rz-flexbox-parse-test.htm
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 (no auto, no nullptr—use nsnull, PRBool/PR_TRUE/PR_FALSE).
+- Watch VC6 for-loop scoping; keep nsCSSKeywordList.h strictly alphabetical.
+- Verify nsIDOMCSS2Properties.idl matches nsCSSPropList.h method names 1:1.
+
+ACCEPTANCE CRITERIA:
+- [ ] Parser accepts display: flex | inline-flex and all flex container/item properties and shorthands (flex, flex-flow)
+- [ ] flex: 1 expands to flex-grow: 1, flex-shrink: 1, flex-basis: 0%; flex: none -> 0 0 auto; flex: auto -> 1 1 auto
+- [ ] getComputedStyle() reflects parsed and default values for all flex properties
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes python3 scripts/check_vc6_compat.py and VC6/C++98 audit
+- [ ] Verified with rzTests/rz-flexbox-parse-test.htm under xvfb-run
+
+NOTES:
+- Wave 5 P0 foundation for Card 087 (nsFlexContainerFrame).

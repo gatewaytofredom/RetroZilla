@@ -287,6 +287,8 @@ protected:
 
   // Property specific parsing routines
   PRBool ParseAzimuth(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseFlex(nsresult& aErrorCode);
+  PRBool ParseFlexFlow(nsresult& aErrorCode);
   PRBool ParseBackground(nsresult& aErrorCode);
   PRBool ParseBackgroundPosition(nsresult& aErrorCode);
   PRBool ParseBorderColor(nsresult& aErrorCode);
@@ -5040,6 +5042,11 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
     return ParseBackgroundSize(aErrorCode, aPropID);
   case eCSSProperty_object_fit:
     return ParseObjectFit(aErrorCode, aPropID);
+  /* RetroZilla (card 086): CSS Flexbox shorthands */
+  case eCSSProperty_flex:
+    return ParseFlex(aErrorCode);
+  case eCSSProperty_flex_flow:
+    return ParseFlexFlow(aErrorCode);
   case eCSSProperty_row_gap:
   case eCSSProperty_column_gap:
     {
@@ -5183,6 +5190,8 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_aspect_ratio:
   case eCSSProperty_transform:
   case eCSSProperty_transform_origin:
+  case eCSSProperty_flex:
+  case eCSSProperty_flex_flow:
   case eCSSProperty_COUNT:
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:
@@ -5361,6 +5370,33 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_box_sizing:
     return ParseVariant(aErrorCode, aValue, VARIANT_HK,
                         nsCSSProps::kBoxSizingKTable);
+  case eCSSProperty_flex_direction:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kFlexDirectionKTable);
+  case eCSSProperty_flex_wrap:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kFlexWrapKTable);
+  case eCSSProperty_justify_content:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kJustifyContentKTable);
+  case eCSSProperty_align_items:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kAlignItemsKTable);
+  case eCSSProperty_align_self:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kAlignSelfKTable);
+  case eCSSProperty_align_content:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kAlignContentKTable);
+  case eCSSProperty_flex_grow:
+  case eCSSProperty_flex_shrink:
+    return ParsePositiveVariant(aErrorCode, aValue,
+                                VARIANT_INHERIT | VARIANT_NUMBER, nsnull);
+  case eCSSProperty_flex_basis:
+    return ParsePositiveVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
+  case eCSSProperty_order:
+    return ParseVariant(aErrorCode, aValue,
+                        VARIANT_INHERIT | VARIANT_INTEGER, nsnull);
   case eCSSProperty_height:
   case eCSSProperty_width:
     return ParsePositiveVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
@@ -7880,3 +7916,144 @@ PRBool CSSParserImpl::ParseMarker(nsresult& aErrorCode)
   return PR_FALSE;
 }
 #endif
+
+PRBool CSSParserImpl::ParseFlex(nsresult& aErrorCode)
+{
+  nsCSSValue grow, shrink, basis;
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType) {
+    if (mToken.mIdent.LowerCaseEqualsLiteral("inherit")) {
+      if (!ExpectEndProperty(aErrorCode, PR_TRUE)) return PR_FALSE;
+      grow.SetInheritValue();
+      shrink.SetInheritValue();
+      basis.SetInheritValue();
+      AppendValue(eCSSProperty_flex_grow, grow);
+      AppendValue(eCSSProperty_flex_shrink, shrink);
+      AppendValue(eCSSProperty_flex_basis, basis);
+      aErrorCode = NS_OK;
+      return PR_TRUE;
+    }
+    if (mToken.mIdent.LowerCaseEqualsLiteral("none")) {
+      if (!ExpectEndProperty(aErrorCode, PR_TRUE)) return PR_FALSE;
+      grow.SetFloatValue(0.0f, eCSSUnit_Number);
+      shrink.SetFloatValue(0.0f, eCSSUnit_Number);
+      basis.SetAutoValue();
+      AppendValue(eCSSProperty_flex_grow, grow);
+      AppendValue(eCSSProperty_flex_shrink, shrink);
+      AppendValue(eCSSProperty_flex_basis, basis);
+      aErrorCode = NS_OK;
+      return PR_TRUE;
+    }
+  }
+  UngetToken();
+
+  PRBool haveGrow = PR_FALSE;
+  PRBool haveShrink = PR_FALSE;
+  PRBool haveBasis = PR_FALSE;
+
+  for (PRInt32 pass = 0; pass < 3; ++pass) {
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      break;
+    }
+    if (eCSSToken_Symbol == mToken.mType ||
+        (eCSSToken_Ident == mToken.mType &&
+         !mToken.mIdent.LowerCaseEqualsLiteral("auto"))) {
+      UngetToken();
+      break;
+    }
+    if (!haveGrow && eCSSToken_Number == mToken.mType && mToken.mNumber >= 0.0f) {
+      grow.SetFloatValue(mToken.mNumber, eCSSUnit_Number);
+      haveGrow = PR_TRUE;
+      if (GetToken(aErrorCode, PR_TRUE)) {
+        if (eCSSToken_Number == mToken.mType && mToken.mNumber >= 0.0f) {
+          shrink.SetFloatValue(mToken.mNumber, eCSSUnit_Number);
+          haveShrink = PR_TRUE;
+        } else {
+          UngetToken();
+        }
+      }
+    } else if (!haveBasis) {
+      UngetToken();
+      if (!ParsePositiveVariant(aErrorCode, basis, VARIANT_AUTO | VARIANT_LP, nsnull)) {
+        return PR_FALSE;
+      }
+      haveBasis = PR_TRUE;
+    } else {
+      UngetToken();
+      break;
+    }
+  }
+
+  if (!haveGrow && !haveBasis) {
+    return PR_FALSE;
+  }
+  if (!ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+
+  if (!haveGrow) {
+    grow.SetFloatValue(1.0f, eCSSUnit_Number);
+  }
+  if (!haveShrink) {
+    shrink.SetFloatValue(1.0f, eCSSUnit_Number);
+  }
+  if (!haveBasis) {
+    basis.SetPercentValue(0.0f);
+  }
+
+  AppendValue(eCSSProperty_flex_grow, grow);
+  AppendValue(eCSSProperty_flex_shrink, shrink);
+  AppendValue(eCSSProperty_flex_basis, basis);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+PRBool CSSParserImpl::ParseFlexFlow(nsresult& aErrorCode)
+{
+  nsCSSValue dir, wrap;
+  PRBool haveDir = PR_FALSE;
+  PRBool haveWrap = PR_FALSE;
+
+  for (PRInt32 pass = 0; pass < 2; ++pass) {
+    nsCSSValue val;
+    if (!haveDir && ParseVariant(aErrorCode, val, VARIANT_HK,
+                                 nsCSSProps::kFlexDirectionKTable)) {
+      if (val.GetUnit() == eCSSUnit_Inherit) {
+        if (pass != 0 || !ExpectEndProperty(aErrorCode, PR_TRUE)) return PR_FALSE;
+        AppendValue(eCSSProperty_flex_direction, val);
+        AppendValue(eCSSProperty_flex_wrap, val);
+        aErrorCode = NS_OK;
+        return PR_TRUE;
+      }
+      dir = val;
+      haveDir = PR_TRUE;
+    } else if (!haveWrap && ParseVariant(aErrorCode, val, VARIANT_HK,
+                                         nsCSSProps::kFlexWrapKTable)) {
+      wrap = val;
+      haveWrap = PR_TRUE;
+    } else {
+      break;
+    }
+  }
+
+  if (!haveDir && !haveWrap) {
+    return PR_FALSE;
+  }
+  if (!ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+
+  if (!haveDir) {
+    dir.SetIntValue(NS_STYLE_FLEX_DIRECTION_ROW, eCSSUnit_Enumerated);
+  }
+  if (!haveWrap) {
+    wrap.SetIntValue(NS_STYLE_FLEX_WRAP_NOWRAP, eCSSUnit_Enumerated);
+  }
+
+  AppendValue(eCSSProperty_flex_direction, dir);
+  AppendValue(eCSSProperty_flex_wrap, wrap);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}

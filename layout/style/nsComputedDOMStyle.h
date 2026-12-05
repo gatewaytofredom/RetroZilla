@@ -152,6 +152,16 @@ private:
   nsresult GetBoxOrient(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetBoxPack(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetBoxSizing(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetFlexDirection(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetFlexWrap(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetJustifyContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetAlignItems(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetAlignSelf(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetAlignContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetFlexGrow(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetFlexShrink(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetFlexBasis(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetOrder(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
 
   nsresult GetWidth(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetHeight(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
