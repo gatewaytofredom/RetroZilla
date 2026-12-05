@@ -929,12 +929,14 @@ HTMLContentSink::CreateContentObject(const nsIParserNode& aNode,
     nsresult rv = NS_NewElement(getter_AddRefs(content), kNameSpaceID_SVG,
                                 nodeInfo);
     NS_ENSURE_SUCCESS(rv, nsnull);
-    /* nsGenericHTMLElement and nsIContent share the same base subobject
-       address in this single-inheritance chain */
-    nsGenericHTMLElement* result =
-      NS_REINTERPRET_CAST(nsGenericHTMLElement*, content.get());
-    result->SetContentID(mDocument->GetAndIncrementContentID());
-    return result;
+    NS_ENSURE_TRUE(content, nsnull);
+    content->SetContentID(mDocument->GetAndIncrementContentID());
+    /* Transfer the owning ref out of nsCOMPtr before returning
+       already_AddRefed<nsGenericHTMLElement>; nsSVGElement/nsXMLElement and
+       nsGenericHTMLElement all share nsGenericElement as primary base. */
+    nsIContent* rawContent = nsnull;
+    content.swap(rawContent);
+    return NS_REINTERPRET_CAST(nsGenericHTMLElement*, rawContent);
   }
 
   if (aNodeType == eHTMLTag_userdefined) {
@@ -1330,10 +1332,6 @@ SinkContext::OpenContainer(const nsIParserNode& aNode)
 nsresult
 SinkContext::CloseContainer(const nsHTMLTag aTag)
 {
-  /* RetroZilla (card 056): leaving </svg> restores HTML mode */
-  if (aTag == eHTMLTag_svg && mSink->mSVGDepth > 0) {
-    mSink->mSVGDepth--;
-  }
   nsresult result = NS_OK;
 
   // Flush any collected text content. Release the last text
@@ -1353,6 +1351,11 @@ SinkContext::CloseContainer(const nsHTMLTag aTag)
 
   --mStackPos;
   nsHTMLTag nodeType = mStack[mStackPos].mType;
+  /* RetroZilla (card 056): leaving an <svg> container restores HTML mode
+     (check popped nodeType so implicit closes also decrement mSVGDepth) */
+  if (nodeType == eHTMLTag_svg && mSink->mSVGDepth > 0) {
+    mSink->mSVGDepth--;
+  }
 
   nsGenericHTMLElement* content = mStack[mStackPos].mContent;
 
