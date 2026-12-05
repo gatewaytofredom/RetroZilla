@@ -2,8 +2,8 @@ ID: 106
 TITLE: Fix JS parser crash in js_PopStatement on real sites
 PRIORITY: P0
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/106-js-parser-popstatement-crash
