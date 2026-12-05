@@ -1,0 +1,30 @@
+ID: 096
+TITLE: Fix regex literals after "(" being a SyntaxError (browser fails to start)
+PRIORITY: P0
+AREA: js/src
+STATUS: done
+CLAIMED_BY: claude-code-orchestrator
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/096-js-regexp-after-paren
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+`(/x/.test(v))` is a SyntaxError since the arrow-function lookahead for "()" in
+PrimaryExpr scans the following token without TSF_OPERAND. Chrome script
+crashrecovery.js fails to parse and the browser stops at the alert
+"Error launching browser window:no XBL binding for browser".
+
+OWNS:
+- js/src/jsparse.c
+- rzTests/rz-js-regexp-positions.js (new)
+
+ACCEPTANCE CRITERIA:
+- [x] Regex literals parse after ( [ and in other operand positions
+- [x] () => still parses
+- [x] Browser opens a window and loads a test page under xvfb
+
+NOTES:
+- Found while implementing card 092.
+- Verified: rz-js-regexp-positions.js ALL_PASS_096 (failed before fix); all rzTests JS pass; VC6 check 0; Linux build 0; xvfb screenshot shows browser window rendering rz-flexbox-layout-test.htm.
