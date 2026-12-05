@@ -1,15 +1,19 @@
 #!/bin/sh
-# RetroZilla MinGW cross shim: autoconf 2.13 links with "-o conftest" and
-# expects the output file without extension, but mingw gcc appends .exe.
-# Rename the output back so configure's "test -s conftest" succeeds (the
-# program still cannot run on Linux, which is how autoconf detects cross).
+# RetroZilla MinGW cross shim (g++): autoconf 2.13 links with "-o conftest"
+# and expects the output without extension, but mingw-w64 appends .exe, so
+# rename conftest.exe back.  Also drop the obsolete -mno-cygwin flag.
 out=""
 prev=""
 for a in "$@"; do
   if [ "$prev" = "-o" ]; then out="$a"; fi
   prev="$a"
 done
-/usr/bin/i686-w64-mingw32-g++ "$@"
+filtered=""
+for a in "$@"; do
+  [ "$a" = "-mno-cygwin" ] && continue
+  filtered="$filtered \"$a\""
+done
+eval "/usr/bin/i686-w64-mingw32-g++ $filtered"
 rc=$?
 case "$out" in */conftest|conftest) ;; *) out="" ;; esac
 if [ $rc -eq 0 ] && [ -n "$out" ] && [ ! -e "$out" ] && [ -e "$out.exe" ]; then
