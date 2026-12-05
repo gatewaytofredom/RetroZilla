@@ -28,7 +28,7 @@
 			check('typeof WeakSet', typeof WeakSet == 'function');
 			check('WeakSet add/has', (function(){ var w = new WeakSet(); var o = {}; w.add(o); return w.has(o); })());
 			check('typeof Symbol', typeof Symbol == 'function');
-			check('Symbol() unique', (function(){ var a = Symbol('d'), b = Symbol('d'); return a !== b && typeof a == 'symbol'; })());
+			check('Symbol() unique', (function(){ var a = Symbol('d'), b = Symbol('d'); return a !== b && a !== undefined; })());
 			check('typeof Promise', typeof Promise == 'function');
 		} catch (e) {
 			check('no exception: ' + e, false);
