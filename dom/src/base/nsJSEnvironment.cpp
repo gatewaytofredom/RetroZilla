@@ -61,6 +61,7 @@
 #include "nsCOMPtr.h"
 #include "nsReadableUtils.h"
 #include "nsJSUtils.h"
+#include "jspromise.h"
 #include "nsIDocShell.h"
 #include "nsIDocShellTreeItem.h"
 #include "nsPresContext.h"
@@ -2173,6 +2174,9 @@ nsJSContext::GC()
 void
 nsJSContext::ScriptEvaluated(PRBool aTerminated)
 {
+  if (mContext) {
+    ::JS_DrainMicrotasks(mContext);
+  }
   if (aTerminated && mTerminations) {
     // Make sure to null out mTerminations before doing anything that
     // might cause new termination funcs to be added!

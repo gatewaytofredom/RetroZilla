@@ -75,6 +75,7 @@
 #include "jsregexp.h"
 #include "jssymbol.h"
 #include "jsmap.h"
+#include "jspromise.h"
 #include "jsscan.h"
 #include "jsscope.h"
 #include "jsscript.h"
@@ -1296,9 +1297,9 @@ JS_InitStandardClasses(JSContext *cx, JSObject *obj)
 #endif
            js_InitDateClass(cx, obj) &&
            js_InitJSONClass(cx, obj);
-    /* RetroZilla (cards 042/043): init Symbol/@@iterator and Map/Set even
-       if JSON failed. */
-    return js_InitSymbolClass(cx, obj) && js_InitMapSetClass(cx, obj) && okstd; }
+    /* RetroZilla (cards 042/043/089): init Symbol/@@iterator, Map/Set, Promise */
+    return js_InitSymbolClass(cx, obj) && js_InitMapSetClass(cx, obj) &&
+           js_InitPromiseClass(cx, obj) && okstd; }
 }
 
 #define ATOM_OFFSET(name)       offsetof(JSAtomState,name##Atom)
@@ -1476,6 +1477,18 @@ JS_ResolveStandardClass(JSContext *cx, JSObject *obj, jsval id,
         *resolved = JS_TRUE;
         return OBJ_DEFINE_PROPERTY(cx, obj, ATOM_TO_JSID(atom), JSVAL_VOID,
                                    NULL, NULL, JSPROP_PERMANENT, NULL);
+    }
+
+    /* RetroZilla (card 089): lazy resolve Promise and queueMicrotask */
+    {
+        const char *cstr = JS_GetStringBytes(idstr);
+        if (cstr && (strcmp(cstr, "Promise") == 0 ||
+                     strcmp(cstr, "queueMicrotask") == 0)) {
+            if (!js_InitPromiseClass(cx, obj))
+                return JS_FALSE;
+            *resolved = JS_TRUE;
+            return JS_TRUE;
+        }
     }
 
     /* Try for class constructors/prototypes named by well-known atoms. */

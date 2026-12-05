@@ -71,6 +71,7 @@ extern void js_WeakCollectionsGC(JSContext *cx);
 #include "jsiter.h"
 #include "jslock.h"
 #include "jsnum.h"
+#include "jspromise.h"
 #include "jsobj.h"
 #include "jsscope.h"
 #include "jsscript.h"
@@ -2889,6 +2890,7 @@ restart:
     js_MarkWatchPoints(cx);
     js_MarkScriptFilenames(rt, keepAtoms);
     js_MarkNativeIteratorStates(cx);
+    js_MarkMicrotaskQueue(cx);
 
 #if JS_HAS_GENERATORS
     genTodoTail = MarkScheduledGenerators(cx);
