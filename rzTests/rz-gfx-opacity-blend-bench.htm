@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>RetroZilla CSS Opacity nsBlender Benchmark (Card 072)</title>
+<style>
+body { margin: 0; padding: 8px; font-family: sans-serif; background: #1c2838; color: #fff; }
+#stage { position: relative; width: 640px; height: 420px; overflow: hidden; background: #223344; border: 1px solid #6688aa; }
+.bggrid { position: absolute; left: 0; top: 0; width: 640px; height: 420px; background: #2c4058; }
+.op-solid { position: absolute; width: 280px; height: 200px; opacity: 0.62; -moz-opacity: 0.62; color: #fff; padding: 12px; font-size: 16px; }
+.op-dual  { position: absolute; width: 280px; height: 200px; opacity: 0.55; -moz-opacity: 0.55; padding: 12px; border: 4px solid #ffd060; }
+.op-dual .inner { width: 160px; height: 90px; background: #e05070; color: #fff; padding: 8px; }
+#log { font-family: monospace; font-size: 12px; margin-top: 6px; white-space: pre; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="bggrid"></div>
+</div>
+<div id="log">Starting CSS opacity nsBlender benchmark...</div>
+<script>
+(function() {
+  var stage = document.getElementById("stage");
+  var logEl = document.getElementById("log");
+
+  function report(q) {
+    if (location.protocol === "http:") {
+      var im = new Image();
+      im.src = "/report?" + q + "&r=" + Math.random();
+    }
+  }
+
+  // Test 1: 4 overlapping solid-background CSS opacity layers (single-buffer DoSingleImageBlend)
+  function runSolid(next) {
+    stage.innerHTML = '<div class="bggrid"></div>';
+    var colors = ["#c84040", "#38a858", "#3878d0", "#c89828"];
+    var els = [];
+    for (var i = 0; i < colors.length; i++) {
+      var d = document.createElement("div");
+      d.className = "op-solid";
+      d.style.backgroundColor = colors[i];
+      d.style.left = (i * 55) + "px";
+      d.style.top = (i * 35) + "px";
+      d.appendChild(document.createTextNode("Opacity Solid Layer " + i));
+      stage.appendChild(d);
+      els.push(d);
+    }
+    var frames = 40;
+    var f = 0;
+    var t0 = new Date().getTime();
+    function tick() {
+      if (f >= frames) {
+        var dt = new Date().getTime() - t0;
+        logEl.innerHTML += "\nSOLID opacity 40 frames: " + dt + " ms (" + (dt / frames).toFixed(1) + " ms/frame)";
+        report("test=opacity_solid&frames=" + frames + "&ms=" + dt);
+        setTimeout(next, 200);
+        return;
+      }
+      for (var j = 0; j < els.length; j++) {
+        els[j].style.left = ((j * 60 + f * 9) % 340) + "px";
+        els[j].style.top = ((j * 40 + f * 7) % 200) + "px";
+      }
+      f++;
+      setTimeout(tick, 0);
+    }
+    setTimeout(tick, 100);
+  }
+
+  // Test 2: 4 overlapping transparent-bg CSS opacity containers with children (dual-buffer Do24Blend)
+  function runDual(next) {
+    stage.innerHTML = '<div class="bggrid"></div>';
+    var els = [];
+    for (var i = 0; i < 4; i++) {
+      var d = document.createElement("div");
+      d.className = "op-dual";
+      d.style.left = (i * 55) + "px";
+      d.style.top = (i * 35) + "px";
+      var inner = document.createElement("div");
+      inner.className = "inner";
+      inner.appendChild(document.createTextNode("Dual-Buffer Opacity " + i));
+      d.appendChild(inner);
+      stage.appendChild(d);
+      els.push(d);
+    }
+    var frames = 40;
+    var f = 0;
+    var t0 = new Date().getTime();
+    function tick() {
+      if (f >= frames) {
+        var dt = new Date().getTime() - t0;
+        logEl.innerHTML += "\nDUAL  opacity 40 frames: " + dt + " ms (" + (dt / frames).toFixed(1) + " ms/frame)";
+        report("test=opacity_dual&frames=" + frames + "&ms=" + dt + "&done=1");
+        if (next) next();
+        return;
+      }
+      for (var j = 0; j < els.length; j++) {
+        els[j].style.left = ((j * 60 + f * 9) % 340) + "px";
+        els[j].style.top = ((j * 40 + f * 7) % 200) + "px";
+      }
+      f++;
+      setTimeout(tick, 0);
+    }
+    setTimeout(tick, 100);
+  }
+
+  window.onload = function() {
+    setTimeout(function() {
+      runSolid(function() {
+        runDual(function() {
+          document.title = "OPACITY_BENCH_DONE";
+        });
+      });
+    }, 400);
+  };
+})();
+</script>
+</body>
+</html>
