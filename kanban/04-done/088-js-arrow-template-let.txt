@@ -2,8 +2,8 @@ ID: 088
 TITLE: Implement ES6 default let, arrow functions (=>), and template literals
 PRIORITY: P0
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/088-js-arrow-template-let
@@ -66,3 +66,6 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5 P0; file-disjoint from CSS cards 084-087. Unblocks virtually all modern JS bundles.
+- Merged into nightly via feat/088-js-arrow-template-let (commit 3784062f).
+- Also updated js/src/jsemit.h (companion header to jsemit.c), js/src/jsfun.h, and js/src/jsinterp.c (minimal 6-line check for JSFUN_ARROW) so `new arrowFn()` throws TypeError.
+- Verified: check_vc6_compat.py passed (0 errors), client.mk build succeeded, xpcshell rz-js-arrow-template-let.js passed (ALL_PASS_088), run_modern_tests.py passed (50 PASS, 0 FAIL, 1 SKIP).
