@@ -4121,3 +4121,29 @@ nsCSSRuleProcessor::GetRuleCascade(nsPresContext* aPresContext)
   }
   return cascade;
 }
+
+// RetroZilla: match an element against a parsed selector list
+// (used by querySelector / querySelectorAll).  aSelectorList must
+// have been produced by RZParseSelectorString.
+PRBool
+RZSelectorListMatches(nsPresContext* aPresContext, nsIContent* aContent,
+                      void* aSelectorList)
+{
+  nsCSSSelectorList* list = NS_STATIC_CAST(nsCSSSelectorList*, aSelectorList);
+  if (!list || !aPresContext || !aContent) {
+    return PR_FALSE;
+  }
+  RuleProcessorData data(aPresContext, aContent, nsnull);
+  for (nsCSSSelectorList* cur = list; cur; cur = cur->mNext) {
+    if (cur->mSelectors && SelectorMatchesTree(data, cur->mSelectors)) {
+      return PR_TRUE;
+    }
+  }
+  return PR_FALSE;
+}
+
+void
+RZFreeSelectorList(void* aSelectorList)
+{
+  delete NS_STATIC_CAST(nsCSSSelectorList*, aSelectorList);
+}

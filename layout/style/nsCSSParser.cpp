@@ -103,6 +103,12 @@ public:
 
   NS_IMETHOD SetChildLoader(nsICSSLoader* aChildLoader);
 
+  // RetroZilla: parse a standalone selector list (querySelector support)
+  nsresult ParseSelectorStringImpl(const nsAString& aSelectorString,
+                                   PRBool aCaseSensitive,
+                                   PRBool aQuirkMode,
+                                   void** aSelectorList);
+
   // nsICSSParser_MOZILLA_1_8_BRANCH
   NS_IMETHOD Parse(nsIUnicharInputStream* aInput,
                    nsIURI*                aSheetURI,
@@ -502,6 +508,76 @@ NS_NewCSSParser(nsICSSParser** aInstancePtrResult)
   }
 
   return it->QueryInterface(NS_GET_IID(nsICSSParser), (void **) aInstancePtrResult);
+}
+
+// Parse a standalone CSS selector list (as used by querySelector /
+// querySelectorAll).  On success *aSelectorList receives a newly
+// allocated nsCSSSelectorList (to be freed with RZFreeSelectorList)
+// and NS_OK is returned; on a syntax error NS_ERROR_DOM_SYNTAX_ERR
+// is returned and *aSelectorList is set to nsnull.
+nsresult
+CSSParserImpl::ParseSelectorStringImpl(const nsAString& aSelectorString,
+                                       PRBool aCaseSensitive,
+                                       PRBool aQuirkMode,
+                                       void** aSelectorList)
+{
+  *aSelectorList = nsnull;
+
+  SetCaseSensitive(aCaseSensitive);
+  SetQuirkMode(aQuirkMode);
+
+  nsresult rv = InitScanner(aSelectorString, nsnull, 0, nsnull);
+  if (NS_FAILED(rv)) {
+    return rv;
+  }
+
+  mSection = eCSSSection_General;
+
+  nsresult errorCode = NS_OK;
+  nsCSSSelectorList* list = nsnull;
+  if (!ParseSelectorGroup(errorCode, list) || !list) {
+    ReleaseScanner();
+    return NS_ERROR_DOM_SYNTAX_ERR;
+  }
+
+  // Handle comma-separated selector groups; anything else (including
+  // a second '{' or stray tokens) is a syntax error.
+  nsCSSSelectorList* tail = list;
+  while (GetToken(errorCode, PR_TRUE)) {
+    if (mToken.IsSymbol(',')) {
+      nsCSSSelectorList* group = nsnull;
+      if (!ParseSelectorGroup(errorCode, group) || !group) {
+        delete list;
+        ReleaseScanner();
+        return NS_ERROR_DOM_SYNTAX_ERR;
+      }
+      tail->mNext = group;
+      tail = group;
+    } else {
+      delete list;
+      ReleaseScanner();
+      return NS_ERROR_DOM_SYNTAX_ERR;
+    }
+  }
+
+  ReleaseScanner();
+  *aSelectorList = list;
+  return NS_OK;
+}
+
+nsresult
+RZParseSelectorString(const nsAString& aSelectorString,
+                      PRBool aCaseSensitive,
+                      PRBool aQuirkMode,
+                      void** aSelectorList)
+{
+  nsCOMPtr<CSSParserImpl> parser = new CSSParserImpl();
+  if (!parser) {
+    *aSelectorList = nsnull;
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
+  return parser->ParseSelectorStringImpl(aSelectorString, aCaseSensitive,
+                                         aQuirkMode, aSelectorList);
 }
 
 #ifdef CSS_REPORT_PARSE_ERRORS

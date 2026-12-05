@@ -39,6 +39,8 @@
 
 #include "nsIDOMNode.idl"
 #include "nsIDOMClientRect.idl"
+#include "nsIDOMNodeSelector.idl"
+#include "nsIDOMTokenList.idl"
 
 /**
  * The nsIDOMElement interface represents an element in an HTML or 
@@ -51,9 +53,10 @@
  */
 
 [scriptable, uuid(a6cf9078-15b3-11d2-932e-00805f8add32)]
-interface nsIDOMElement : nsIDOMNode
+interface nsIDOMElement : nsIDOMNodeSelector
 {
   readonly attribute DOMString        tagName;
+  readonly attribute nsIDOMTokenList  classList;
   /* RetroZilla (card 103): viewport-coordinate bounding rect */
   nsIDOMClientRect   getBoundingClientRect();
   DOMString          getAttribute(in DOMString name);

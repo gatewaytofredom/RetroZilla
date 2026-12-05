@@ -46,6 +46,7 @@
 #include "nsIInterfaceRequestor.h"
 #include "nsIInterfaceRequestorUtils.h"
 #include "nsDocument.h"
+#include "nsRZSelectorUtils.h"
 #include "nsUnicharUtils.h"
 #include "nsIPrivateDOMEvent.h"
 #include "nsIEventStateManager.h"
@@ -2832,6 +2833,20 @@ nsDocument::CreateEntityReference(const nsAString& aName,
 
   *aReturn = nsnull;
   return NS_OK;
+}
+
+/* RetroZilla (card 117): querySelector / querySelectorAll on Document. */
+NS_IMETHODIMP
+nsDocument::QuerySelector(const nsAString& aSelector, nsIDOMElement** aResult)
+{
+  return RZQuerySelector(this, aSelector, aResult);
+}
+
+NS_IMETHODIMP
+nsDocument::QuerySelectorAll(const nsAString& aSelector,
+                             nsIDOMNodeList** aResult)
+{
+  return RZQuerySelectorAll(this, aSelector, aResult);
 }
 
 NS_IMETHODIMP

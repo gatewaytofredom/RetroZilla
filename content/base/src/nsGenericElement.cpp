@@ -62,6 +62,8 @@
 #include "nsIScrollableFrame.h"
 #include "nsRZClientRect.h"
 #include "nsPresContext.h"
+#include "nsRZSelectorUtils.h"
+#include "nsRZTokenList.h"
 #include "nsStyleConsts.h"
 #include "nsIView.h"
 #include "nsIViewManager.h"
@@ -2695,6 +2697,34 @@ nsGenericElement::GetBoundingClientRect(nsIDOMClientRect** aResult)
     }
   }
   return NS_NewRZClientRect(aResult, x, y, w, h);
+}
+
+/* RetroZilla (card 117): querySelector / querySelectorAll / classList. */
+NS_IMETHODIMP
+nsGenericElement::QuerySelector(const nsAString& aSelector,
+                                nsIDOMElement** aResult)
+{
+  return RZQuerySelector(this, aSelector, aResult);
+}
+
+NS_IMETHODIMP
+nsGenericElement::QuerySelectorAll(const nsAString& aSelector,
+                                   nsIDOMNodeList** aResult)
+{
+  return RZQuerySelectorAll(this, aSelector, aResult);
+}
+
+NS_IMETHODIMP
+nsGenericElement::GetClassList(nsIDOMTokenList** aClassList)
+{
+  NS_ENSURE_ARG_POINTER(aClassList);
+  *aClassList = nsnull;
+  nsRZTokenList* list = new nsRZTokenList(this);
+  if (!list) {
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
+  NS_ADDREF(*aClassList = list);
+  return NS_OK;
 }
 
 void

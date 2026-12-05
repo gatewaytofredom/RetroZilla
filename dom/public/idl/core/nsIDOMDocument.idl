@@ -38,6 +38,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsIDOMNode.idl"
+#include "nsIDOMNodeSelector.idl"
 
 /**
  * The nsIDOMDocument interface represents the entire HTML or XML document.
@@ -55,7 +56,7 @@
  */
 
 [scriptable, uuid(a6cf9075-15b3-11d2-932e-00805f8add32)]
-interface nsIDOMDocument : nsIDOMNode
+interface nsIDOMDocument : nsIDOMNodeSelector
 {
   readonly attribute nsIDOMDocumentType         doctype;
   readonly attribute nsIDOMDOMImplementation    implementation;

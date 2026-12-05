@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla querySelector/classList test (card 117)</title>
+	<style type="text/css">
+		.rzqs-mark { color: red; }
+	</style>
+</head>
+<body>
+	<div id="out"></div>
+	<div id="qs-root">
+		<p id="p1" class="rzqs-mark intro">one</p>
+		<p id="p2" class="intro">two</p>
+		<div id="qs-sub">
+			<span id="s1" class="rzqs-mark">s1</span>
+			<span id="s2">s2</span>
+		</div>
+		<p id="p3" data-role="test">three</p>
+	</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('out');
+			var line = document.createElement('div');
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			check('typeof document.querySelector', typeof document.querySelector == 'function');
+			check('typeof document.querySelectorAll', typeof document.querySelectorAll == 'function');
+			check('typeof Element querySelector', typeof document.getElementById('qs-root').querySelector == 'function');
+			check('typeof classList', typeof document.getElementById('p1').classList == 'object');
+
+			check('qS by id', document.querySelector('#p2') && document.querySelector('#p2').id == 'p2');
+			check('qS by class', document.querySelector('.rzqs-mark').id == 'p1');
+			check('qS by tag', document.querySelector('span').id == 's1');
+			check('qS descendant', document.querySelector('#qs-sub span').id == 's1');
+			check('qS child', document.querySelector('#qs-root > p').id == 'p1');
+			check('qS attr', document.querySelector('[data-role="test"]').id == 'p3');
+			check('qS list first', document.querySelector('#nope, #p3').id == 'p3');
+			check('qS first-child', document.querySelector('p:first-child').id == 'p1');
+			check('qS no match', document.querySelector('#does-not-exist') === null);
+
+			var all = document.querySelectorAll('.intro');
+			check('qSA class count', all.length == 2);
+			check('qSA order', all.item(0).id == 'p1' && all.item(1).id == 'p2');
+			check('qSA index access', all[1].id == 'p2');
+			var spans = document.querySelectorAll('#qs-sub span');
+			check('qSA descendant count', spans.length == 2 && spans[0].id == 's1');
+			check('qSA list', document.querySelectorAll('#s1, #s2').length == 2);
+			check('qSA no match', document.querySelectorAll('.nothing-here').length == 0);
+
+			var sub = document.getElementById('qs-sub');
+			check('element qS scoped', sub.querySelector('span').id == 's1');
+			check('element qS excludes self scope', sub.querySelectorAll('span').length == 2);
+			check('element qS misses outside', sub.querySelector('#p1') === null);
+			check('element qSA', sub.querySelectorAll('.rzqs-mark').length == 1);
+
+			var threw = false;
+			try { document.querySelector('p..broken'); } catch (e) { threw = true; }
+			check('qS syntax error throws', threw);
+			var threw2 = false;
+			try { document.querySelectorAll('##['); } catch (e) { threw2 = true; }
+			check('qSA syntax error throws', threw2);
+
+			var p1 = document.getElementById('p1');
+			var cl = p1.classList;
+			check('classList contains', cl.contains('rzqs-mark') && cl.contains('intro'));
+			check('classList length', cl.length == 2);
+			check('classList item', cl.item(0) == 'rzqs-mark' && cl.item(1) == 'intro');
+			check('classList item oob', cl.item(5) === null || cl.item(5) === undefined);
+			cl.add('extra');
+			check('classList add', cl.contains('extra') && cl.length == 3 && p1.className.indexOf('extra') != -1);
+			cl.add('extra');
+			check('classList add dedup', cl.length == 3);
+			cl.remove('intro');
+			check('classList remove', !cl.contains('intro') && cl.length == 2 && p1.className.indexOf('intro') == -1);
+			var t1 = cl.toggle('extra');
+			check('classList toggle off', !cl.contains('extra') && cl.length == 1 && t1 === false);
+			var t2 = cl.toggle('extra');
+			check('classList toggle on', cl.contains('extra') && cl.length == 2 && t2 === true);
+			check('classList reflects className', p1.className == cl.item(0) + ' ' + cl.item(1));
+		} catch (e) {
+			check('no exception: ' + e, false);
+		}
+	</script>
+</body>
+</html>
