@@ -2,7 +2,7 @@ ID: 087
 TITLE: Implement CSS Flexbox layout container frame (nsFlexContainerFrame)
 PRIORITY: P0
 AREA: layout/generic
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: 086
 BASE: nightly
@@ -61,3 +61,5 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 5 P0; completes modern CSS layout alongside Grid (030-032).
+- Merged into nightly via feat/087-css-flexbox-layout (commit e242f80c).
+- Verified: check_vc6_compat.py passed (0 errors), client.mk build succeeded, rz-flexbox-layout-test.htm survived xvfb-run (exit 124, 0 core dumps), run_modern_tests.py passed (49 PASS, 0 FAIL, 1 SKIP).
