@@ -102,6 +102,8 @@
 #include "nsIBaseWindow.h"
 
 #include "jsapi.h"
+#include "nsIScriptContext.h"
+#include "nsIXPConnect.h"
 
 #include "nsIDOMXPathEvaluator.h"
 #include "nsNodeInfoManager.h"
@@ -1982,6 +1984,11 @@ nsGenericElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
   NS_POSTCONDITION(aParent == GetParent(), "Bound to wrong parent");
   NS_POSTCONDITION(aBindingParent == GetBindingParent(),
                    "Bound to wrong binding parent");
+
+  if (aDocument && IsInDoc()) {
+    NotifyCustomElementLifecycle(aDocument, "connected", nsnull,
+                                 nsnull, PR_FALSE, nsnull, PR_FALSE);
+  }
   
   return NS_OK;
 }
@@ -2034,6 +2041,11 @@ nsGenericElement::UnbindFromTree(PRBool aDeep, PRBool aNullParent)
       // parent, though, since this only walks non-anonymous kids.
       mAttrsAndChildren.ChildAt(i)->UnbindFromTree(PR_TRUE, PR_FALSE);
     }
+  }
+
+  if (document) {
+    NotifyCustomElementLifecycle(document, "disconnected", nsnull,
+                                 nsnull, PR_FALSE, nsnull, PR_FALSE);
   }
 }
 
@@ -4051,6 +4063,13 @@ nsGenericElement::SetAttr(PRInt32 aNamespaceID, nsIAtom* aName,
     mNodeInfo->GetDocument()->AddXMLEventsContent(this);
   }
 
+  if (document && aNamespaceID == kNameSpaceID_None) {
+    nsAutoString newStr(aValue);
+    NotifyCustomElementLifecycle(document, "attributeChanged", aName,
+                                 oldValue.get(), modification,
+                                 newStr.get(), PR_TRUE);
+  }
+
   return NS_OK;
 }
 
@@ -4167,7 +4186,110 @@ nsGenericElement::UnsetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
     }
   }
 
+  if (document && aNameSpaceID == kNameSpaceID_None) {
+    nsAutoString oldStr;
+    oldValue.ToString(oldStr);
+    NotifyCustomElementLifecycle(document, "attributeChanged", aName,
+                                 oldStr.get(), PR_TRUE, nsnull, PR_FALSE);
+  }
+
   return NS_OK;
+}
+
+void
+nsGenericElement::NotifyCustomElementLifecycle(nsIDocument* aDoc,
+                                               const char* aEvent,
+                                               nsIAtom* aAttrName,
+                                               const PRUnichar* aOldVal,
+                                               PRBool aHasOldVal,
+                                               const PRUnichar* aNewVal,
+                                               PRBool aHasNewVal)
+{
+  if (!aDoc || !mNodeInfo) {
+    return;
+  }
+
+  nsIAtom* tag = mNodeInfo->NameAtom();
+  if (!tag) {
+    return;
+  }
+  const char* utf8 = nsnull;
+  tag->GetUTF8String(&utf8);
+  if (!utf8 || !strchr(utf8, '-')) {
+    return;
+  }
+
+  nsIScriptGlobalObject* sgo = aDoc->GetScriptGlobalObject();
+  if (!sgo) {
+    return;
+  }
+  nsCOMPtr<nsIScriptContext> scx = sgo->GetContext();
+  if (!scx) {
+    return;
+  }
+  JSContext* cx = (JSContext*)scx->GetNativeContext();
+  JSObject* global = sgo->GetGlobalJSObject();
+  if (!cx || !global) {
+    return;
+  }
+
+  jsval fnVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, global, "__rzLifecycle", &fnVal) ||
+      JSVAL_IS_PRIMITIVE(fnVal)) {
+    return;
+  }
+
+  nsCOMPtr<nsIDOMElement> domElem(do_QueryInterface(
+    NS_STATIC_CAST(nsIContent*, this)));
+  if (!domElem) {
+    return;
+  }
+  nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
+  nsresult rv = nsContentUtils::XPConnect()->WrapNative(
+    cx, global, domElem, NS_GET_IID(nsIDOMElement), getter_AddRefs(holder));
+  if (NS_FAILED(rv) || !holder) {
+    return;
+  }
+  JSObject* elObj = nsnull;
+  holder->GetJSObject(&elObj);
+  if (!elObj) {
+    return;
+  }
+
+  jsval argv[5];
+  argv[0] = OBJECT_TO_JSVAL(elObj);
+  JSString* evStr = ::JS_NewStringCopyZ(cx, aEvent);
+  if (!evStr) {
+    return;
+  }
+  argv[1] = STRING_TO_JSVAL(evStr);
+
+  if (aAttrName) {
+    nsAutoString attrStr;
+    aAttrName->ToString(attrStr);
+    JSString* jsAttr = ::JS_NewUCStringCopyN(cx, (const jschar*)attrStr.get(),
+                                             attrStr.Length());
+    argv[2] = jsAttr ? STRING_TO_JSVAL(jsAttr) : JSVAL_NULL;
+  } else {
+    argv[2] = JSVAL_NULL;
+  }
+
+  if (aHasOldVal && aOldVal) {
+    JSString* jsOld = ::JS_NewUCStringCopyZ(cx, (const jschar*)aOldVal);
+    argv[3] = jsOld ? STRING_TO_JSVAL(jsOld) : JSVAL_NULL;
+  } else {
+    argv[3] = JSVAL_NULL;
+  }
+
+  if (aHasNewVal && aNewVal) {
+    JSString* jsNew = ::JS_NewUCStringCopyZ(cx, (const jschar*)aNewVal);
+    argv[4] = jsNew ? STRING_TO_JSVAL(jsNew) : JSVAL_NULL;
+  } else {
+    argv[4] = JSVAL_NULL;
+  }
+
+  jsval rval = JSVAL_VOID;
+  ::JS_CallFunctionValue(cx, global, fnVal, 5, argv, &rval);
 }
 
 nsresult

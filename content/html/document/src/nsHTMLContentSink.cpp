@@ -69,6 +69,8 @@
 #include "nsIDOMComment.h"
 #include "nsIDOMDocument.h"
 #include "nsIDOMNSDocument.h"
+#include "nsIDOMElement.h"
+#include "nsIDOMCharacterData.h"
 #include "nsIDOMDOMImplementation.h"
 #include "nsIDOMDocumentType.h"
 #include "nsIDOMHTMLScriptElement.h"
@@ -1329,6 +1331,72 @@ SinkContext::OpenContainer(const nsIParserNode& aNode)
   return NS_OK;
 }
 
+static void
+RZRewriteDsdStyleHost(nsIContent* aRoot, const nsAString& aHostSelector)
+{
+  if (!aRoot) {
+    return;
+  }
+  if (aRoot->Tag() == nsHTMLAtoms::style) {
+    PRUint32 count = aRoot->GetChildCount();
+    for (PRUint32 i = 0; i < count; i++) {
+      nsIContent* kid = aRoot->GetChildAt(i);
+      nsCOMPtr<nsIDOMCharacterData> cdata(do_QueryInterface(kid));
+      if (cdata) {
+        nsAutoString cssText;
+        cdata->GetData(cssText);
+        PRInt32 pos = 0;
+        while ((pos = cssText.Find(NS_LITERAL_STRING(":host"), PR_FALSE, pos)) >= 0) {
+          cssText.Replace(pos, 5, aHostSelector);
+          pos += aHostSelector.Length();
+        }
+        cdata->SetData(cssText);
+      }
+    }
+    return;
+  }
+  PRUint32 n = aRoot->GetChildCount();
+  for (PRUint32 j = 0; j < n; j++) {
+    RZRewriteDsdStyleHost(aRoot->GetChildAt(j), aHostSelector);
+  }
+}
+
+static nsIContent*
+RZFindSlotInSubtree(nsIContent* aRoot, const nsAString& aSlotName, PRBool aDefaultOnly)
+{
+  if (!aRoot || !aRoot->IsContentOfType(nsIContent::eELEMENT)) {
+    return nsnull;
+  }
+  nsAutoString tagName;
+  aRoot->Tag()->ToString(tagName);
+  if (tagName.LowerCaseEqualsLiteral("slot")) {
+    nsCOMPtr<nsIDOMElement> slotDom(do_QueryInterface(aRoot));
+    nsAutoString nameAttr;
+    PRBool hasName = PR_FALSE;
+    if (slotDom) {
+      slotDom->HasAttribute(NS_LITERAL_STRING("name"), &hasName);
+      if (hasName) {
+        slotDom->GetAttribute(NS_LITERAL_STRING("name"), nameAttr);
+      }
+    }
+    if (aDefaultOnly) {
+      if (!hasName || nameAttr.IsEmpty()) {
+        return aRoot;
+      }
+    } else if (hasName && nameAttr.Equals(aSlotName)) {
+      return aRoot;
+    }
+  }
+  PRUint32 n = aRoot->GetChildCount();
+  for (PRUint32 i = 0; i < n; i++) {
+    nsIContent* found = RZFindSlotInSubtree(aRoot->GetChildAt(i), aSlotName, aDefaultOnly);
+    if (found) {
+      return found;
+    }
+  }
+  return nsnull;
+}
+
 nsresult
 SinkContext::CloseContainer(const nsHTMLTag aTag)
 {
@@ -1395,8 +1463,117 @@ SinkContext::CloseContainer(const nsHTMLTag aTag)
 
   DidAddContent(content, PR_FALSE);
 
+  // Declarative Shadow DOM: when a DSD host closes, project light-DOM children into <slot>
+  {
+    nsCOMPtr<nsIDOMElement> hostDom(do_QueryInterface(content));
+    nsAutoString countStr;
+    if (hostDom &&
+        NS_SUCCEEDED(hostDom->GetAttribute(NS_LITERAL_STRING("data-rz-dsd-shadow-count"), countStr)) &&
+        !countStr.IsEmpty()) {
+      PRInt32 err = 0;
+      PRInt32 shadowCount = countStr.ToInteger(&err);
+      PRUint32 total = content->GetChildCount();
+      if (shadowCount > 0 && (PRUint32)shadowCount < total) {
+        nsVoidArray lightKids;
+        PRUint32 idx;
+        for (idx = (PRUint32)shadowCount; idx < total; idx++) {
+          nsIContent* lk = content->GetChildAt(idx);
+          if (lk) {
+            NS_ADDREF(lk);
+            lightKids.AppendElement(lk);
+          }
+        }
+        for (idx = (PRUint32)lightKids.Count(); idx > 0; idx--) {
+          content->RemoveChildAt((PRUint32)shadowCount + idx - 1, PR_TRUE);
+        }
+        PRInt32 lIdx;
+        for (lIdx = 0; lIdx < lightKids.Count(); lIdx++) {
+          nsIContent* lk = NS_STATIC_CAST(nsIContent*, lightKids[lIdx]);
+          nsAutoString slotAttr;
+          nsCOMPtr<nsIDOMElement> lkDom(do_QueryInterface(lk));
+          if (lkDom) {
+            lkDom->GetAttribute(NS_LITERAL_STRING("slot"), slotAttr);
+          }
+          nsIContent* targetSlot = nsnull;
+          PRInt32 sIdx;
+          for (sIdx = 0; sIdx < shadowCount && sIdx < (PRInt32)content->GetChildCount(); sIdx++) {
+            nsIContent* sRoot = content->GetChildAt(sIdx);
+            targetSlot = RZFindSlotInSubtree(sRoot, slotAttr, slotAttr.IsEmpty());
+            if (targetSlot) {
+              break;
+            }
+          }
+          if (targetSlot) {
+            // Clear fallback content on first slotted node
+            nsCOMPtr<nsIDOMElement> slotDom(do_QueryInterface(targetSlot));
+            PRBool cleared = PR_FALSE;
+            if (slotDom) {
+              slotDom->HasAttribute(NS_LITERAL_STRING("data-rz-has-slotted"), &cleared);
+              if (!cleared) {
+                while (targetSlot->GetChildCount() > 0) {
+                  targetSlot->RemoveChildAt(0, PR_TRUE);
+                }
+                slotDom->SetAttribute(NS_LITERAL_STRING("data-rz-has-slotted"), NS_LITERAL_STRING("1"));
+              }
+            }
+            targetSlot->AppendChildTo(lk, PR_TRUE);
+          } else {
+            content->AppendChildTo(lk, PR_TRUE);
+          }
+          NS_RELEASE(lk);
+        }
+        mStack[mStackPos].mNumFlushed = content->GetChildCount();
+      }
+    }
+  }
+
   // Special handling for certain tags
   switch (nodeType) {
+  case eHTMLTag_template:
+    if (mStackPos > 0) {
+      nsCOMPtr<nsIDOMElement> tmplDom(do_QueryInterface(content));
+      nsAutoString shadowMode;
+      if (tmplDom &&
+          NS_SUCCEEDED(tmplDom->GetAttribute(NS_LITERAL_STRING("shadowrootmode"), shadowMode)) &&
+          (shadowMode.LowerCaseEqualsLiteral("open") || shadowMode.LowerCaseEqualsLiteral("closed"))) {
+        nsGenericHTMLElement* host = mStack[mStackPos - 1].mContent;
+        nsCOMPtr<nsIDOMElement> hostDom(do_QueryInterface(host));
+        if (host && hostDom) {
+          static PRUint32 sDsdHostId = 0;
+          sDsdHostId++;
+          nsAutoString idStr;
+          idStr.AppendInt(sDsdHostId);
+          nsAutoString hostSel(NS_LITERAL_STRING("[data-rz-dsd-id=\""));
+          hostSel.Append(idStr);
+          hostSel.AppendLiteral("\"]");
+
+          hostDom->SetAttribute(NS_LITERAL_STRING("data-rz-dsd-mode"), shadowMode);
+          hostDom->SetAttribute(NS_LITERAL_STRING("data-rz-dsd-id"), idStr);
+
+          PRInt32 tmplIdx = host->IndexOf(content);
+          if (tmplIdx >= 0) {
+            host->RemoveChildAt(tmplIdx, PR_TRUE);
+          }
+
+          PRUint32 shadowCount = content->GetChildCount();
+          nsAutoString countStr;
+          countStr.AppendInt((PRInt32)shadowCount);
+          hostDom->SetAttribute(NS_LITERAL_STRING("data-rz-dsd-shadow-count"), countStr);
+
+          PRUint32 k;
+          for (k = 0; k < shadowCount; k++) {
+            nsCOMPtr<nsIContent> kid = content->GetChildAt(0);
+            content->RemoveChildAt(0, PR_FALSE);
+            if (kid) {
+              RZRewriteDsdStyleHost(kid, hostSel);
+              host->AppendChildTo(kid, PR_TRUE);
+            }
+          }
+          mStack[mStackPos - 1].mNumFlushed = host->GetChildCount();
+        }
+      }
+    }
+    break;
   case eHTMLTag_noembed:
   case eHTMLTag_noframes:
     // Fix bug 40216
