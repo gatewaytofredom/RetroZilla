@@ -35,6 +35,7 @@
 #ifndef nsRZNodeList_h__
 #define nsRZNodeList_h__
 
+#include "nsIDOMNode.h"
 #include "nsGenericDOMNodeList.h"
 #include "nsCOMArray.h"
 

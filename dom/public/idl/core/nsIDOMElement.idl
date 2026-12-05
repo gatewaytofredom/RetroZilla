@@ -39,7 +39,6 @@
 
 #include "nsIDOMNode.idl"
 #include "nsIDOMClientRect.idl"
-#include "nsIDOMNodeSelector.idl"
 #include "nsIDOMTokenList.idl"
 
 /**
@@ -53,10 +52,14 @@
  */
 
 [scriptable, uuid(a6cf9078-15b3-11d2-932e-00805f8add32)]
-interface nsIDOMElement : nsIDOMNodeSelector
+interface nsIDOMElement : nsIDOMNode
 {
   readonly attribute DOMString        tagName;
   readonly attribute nsIDOMTokenList  classList;
+  nsIDOMElement querySelector(in DOMString selectors)
+                              raises(DOMException);
+  nsIDOMNodeList querySelectorAll(in DOMString selectors)
+                                  raises(DOMException);
   /* RetroZilla (card 103): viewport-coordinate bounding rect */
   nsIDOMClientRect   getBoundingClientRect();
   DOMString          getAttribute(in DOMString name);

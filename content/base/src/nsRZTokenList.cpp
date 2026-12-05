@@ -37,6 +37,8 @@
 #include "nsINameSpaceManager.h"
 #include "nsIAtom.h"
 #include "nsTArray.h"
+#include "nsString.h"
+#include "nsDOMError.h"
 
 NS_IMPL_ISUPPORTS1(nsRZTokenList, nsIDOMTokenList)
 
@@ -92,17 +94,20 @@ static void
 RZSplitTokens(const nsAString& aValue, nsTArray<nsString>& aTokens)
 {
   PRUint32 len = aValue.Length();
+  const PRUnichar* buf = aValue.BeginReading();
   PRUint32 i = 0;
   while (i < len) {
-    while (i < len && RZIsAsciiWhitespace(aValue.CharAt(i))) {
+    while (i < len && RZIsAsciiWhitespace(buf[i])) {
       ++i;
     }
     PRUint32 start = i;
-    while (i < len && !RZIsAsciiWhitespace(aValue.CharAt(i))) {
+    while (i < len && !RZIsAsciiWhitespace(buf[i])) {
       ++i;
     }
     if (i > start) {
-      aTokens.AppendElement(Substring(aValue, start, i - start));
+      nsAutoString tok;
+      tok.Append(buf + start, i - start);
+      aTokens.AppendElement(tok);
     }
   }
 }
@@ -115,8 +120,9 @@ RZTokenValid(const nsAString& aToken, nsresult* aError)
     return PR_FALSE;
   }
   PRUint32 len = aToken.Length();
+  const PRUnichar* buf = aToken.BeginReading();
   for (PRUint32 i = 0; i < len; ++i) {
-    if (RZIsAsciiWhitespace(aToken.CharAt(i))) {
+    if (RZIsAsciiWhitespace(buf[i])) {
       *aError = NS_ERROR_DOM_INVALID_CHARACTER_ERR;
       return PR_FALSE;
     }
