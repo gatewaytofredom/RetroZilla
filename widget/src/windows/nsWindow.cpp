@@ -465,12 +465,14 @@ static PRUint32 gLastInputEventTime = 0;
 static int gTrimOnMinimize = 2; // uninitialized, but still true
 static int gTrimOnIdle = 2;     // uninitialized, defaults to true (memory.trim_on_idle)
 static PRBool gIdleTrimPending = PR_FALSE;
+static DWORD gLastUserActivityTick = 0;
 static DWORD gLastTrimTick = 0;
 
 typedef BOOL (WINAPI *RZSetProcessWorkingSetSizeProc)(HANDLE, DWORD, DWORD);
 
 void nsWindow::NoteUserActivity(void)
 {
+  gLastUserActivityTick = ::GetTickCount();
   gIdleTrimPending = PR_TRUE;
 }
 
@@ -491,6 +493,14 @@ void nsWindow::MaybeTrimWorkingSet(PRBool aOnClose)
   }
 
   DWORD now = ::GetTickCount();
+  if (!aOnClose) {
+    if (!gIdleTrimPending) {
+      return;
+    }
+    if (gLastUserActivityTick != 0 && (now - gLastUserActivityTick) < 10000) {
+      return;
+    }
+  }
   if (gLastTrimTick != 0 && (now - gLastTrimTick) < 10000) {
     if (!aOnClose) {
       gIdleTrimPending = PR_FALSE;

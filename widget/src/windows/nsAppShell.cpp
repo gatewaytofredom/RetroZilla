@@ -157,12 +157,17 @@ NS_METHOD nsAppShell::Run(void)
           keepGoing = 0;
         } else {
           // Block and wait for any posted application message; if idle trim
-          // is pending, wait up to 10s before reclaiming working set pages.
+          // is pending, check elapsed time since last real user/paint activity.
           if (nsWindow::HasPendingIdleTrim()) {
-            DWORD waitRes = ::MsgWaitForMultipleObjects(0, NULL, FALSE,
-                                                        10000, QS_ALLINPUT);
-            if (waitRes == WAIT_TIMEOUT) {
-              nsWindow::MaybeTrimWorkingSet(PR_FALSE);
+            nsWindow::MaybeTrimWorkingSet(PR_FALSE);
+            if (nsWindow::HasPendingIdleTrim()) {
+              DWORD waitRes = ::MsgWaitForMultipleObjects(0, NULL, FALSE,
+                                                          2000, QS_ALLINPUT);
+              if (waitRes == WAIT_TIMEOUT) {
+                nsWindow::MaybeTrimWorkingSet(PR_FALSE);
+              }
+            } else {
+              ::WaitMessage();
             }
           } else {
             ::WaitMessage();

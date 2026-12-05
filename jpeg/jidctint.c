@@ -144,26 +144,11 @@
  * Perform dequantization and inverse DCT on one block of coefficients.
  */
 
-#if defined(__GNUC__) && (defined(__i386__) || defined(_M_IX86)) && (BITS_IN_JSAMPLE == 8)
-extern int rz_jpeg_mmx_enabled(void);
-extern void rz_jpeg_idct_islow_mmx(j_decompress_ptr cinfo,
-                                   jpeg_component_info *compptr,
-                                   JCOEFPTR coef_block,
-                                   JSAMPARRAY output_buf,
-                                   JDIMENSION output_col);
-#endif
-
 GLOBAL(void)
 jpeg_idct_islow (j_decompress_ptr cinfo, jpeg_component_info * compptr,
 		 JCOEFPTR coef_block,
 		 JSAMPARRAY output_buf, JDIMENSION output_col)
 {
-#if defined(__GNUC__) && (defined(__i386__) || defined(_M_IX86)) && (BITS_IN_JSAMPLE == 8)
-  if (rz_jpeg_mmx_enabled()) {
-    rz_jpeg_idct_islow_mmx(cinfo, compptr, coef_block, output_buf, output_col);
-    return;
-  }
-#endif
   INT32 tmp0, tmp1, tmp2, tmp3;
   INT32 tmp10, tmp11, tmp12, tmp13;
   INT32 z1, z2, z3, z4, z5;
