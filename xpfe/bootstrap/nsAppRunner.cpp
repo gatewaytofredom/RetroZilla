@@ -1573,8 +1573,15 @@ public:
 };
 #endif
 
+#ifdef XP_WIN
+#include "nsCrashReporterWin.h"
+#endif
+
 int main(int argc, char* argv[])
 {
+#ifdef XP_WIN
+  RZ_InstallCrashReporter();
+#endif
 #ifdef XP_WIN32
   if (argc > 4 && !strcmp(argv[1], "-osint"))
     return 1;
