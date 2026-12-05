@@ -2,8 +2,8 @@ ID: 092
 TITLE: Enforce HTML test assertions in the test runner
 PRIORITY: P0
 AREA: scripts+rzTests
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: claude-code-orchestrator
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/092-html-results

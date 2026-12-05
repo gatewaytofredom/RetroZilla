@@ -1,0 +1,18 @@
+{
+  "smoke_only": [
+    "rz3-test.htm",
+    "rz4-css-unprefixed.htm",
+    "rz6-html5-semantic.htm",
+    "rz7-css-rgba-hsla.htm",
+    "rz8-css-media-queries.htm",
+    "rz-font-face-supports.htm",
+    "rz-gfx-alpha-composite-bench.htm",
+    "rz-gfx-image-scaling-memcap.htm",
+    "rz-gfx-opacity-blend-bench.htm",
+    "rz-img-mmx-decode-bench.htm",
+    "rz-net-websocket.htm",
+    "rz-perf-hn-scroll-bench.htm",
+    "rz-perf-ws-trim.htm"
+  ],
+  "min_pass": {}
+}
