@@ -2,8 +2,8 @@ ID: 099
 TITLE: Fix abort when loading the position:sticky test
 PRIORITY: P0
 AREA: layout
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 092
 BASE: nightly
 BRANCH: feat/099-position-sticky-abort
