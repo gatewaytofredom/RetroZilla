@@ -464,9 +464,25 @@ static PRUint32 gLastInputEventTime = 0;
 
 static int gTrimOnMinimize = 2; // uninitialized, but still true
 static int gTrimOnIdle = 2;     // uninitialized, defaults to true (memory.trim_on_idle)
+static int gScrollCoalesce = 1; // defaults to true (gfx.win32.scroll_coalesce.enabled)
 static PRBool gIdleTrimPending = PR_FALSE;
 static DWORD gLastUserActivityTick = 0;
 static DWORD gLastTrimTick = 0;
+
+static PRBool HasQueuedScrollInput(void)
+{
+  if (!gScrollCoalesce)
+    return PR_FALSE;
+  MSG peekMsg;
+  if (::PeekMessage(&peekMsg, NULL, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_NOREMOVE) &&
+      (peekMsg.wParam & MK_LBUTTON)) {
+    return PR_TRUE;
+  }
+  if (::PeekMessage(&peekMsg, NULL, WM_MOUSEWHEEL, WM_MOUSEWHEEL, PM_NOREMOVE)) {
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
 
 typedef BOOL (WINAPI *RZSetProcessWorkingSetSizeProc)(HANDLE, DWORD, DWORD);
 
@@ -1781,6 +1797,11 @@ nsWindow::StandardWindowCreate(nsIWidget *aParent,
         if (NS_SUCCEEDED(prefBranch->GetBoolPref("memory.trim_on_idle",
                                                  &trimOnIdle)))
           gTrimOnIdle = trimOnIdle ? 1 : 0;
+
+        PRBool scrollCoalesce;
+        if (NS_SUCCEEDED(prefBranch->GetBoolPref("gfx.win32.scroll_coalesce.enabled",
+                                                 &scrollCoalesce)))
+          gScrollCoalesce = scrollCoalesce ? 1 : 0;
 
         PRBool switchKeyboardLayout;
         if (NS_SUCCEEDED(prefBranch->GetBoolPref("intl.keyboard.per_window_layout",
@@ -3518,9 +3539,28 @@ NS_METHOD nsWindow::Scroll(PRInt32 aDx, PRInt32 aDy, nsRect *aClipRect)
     trect.bottom = aClipRect->YMost();
   }
 
-  ::ScrollWindowEx(mWnd, aDx, aDy, (nsnull != aClipRect) ? &trect : NULL, NULL,
-                   NULL, NULL, SW_INVALIDATE | SW_SCROLLCHILDREN);
-  ::UpdateWindow(mWnd);
+  PRBool fullInvalidate = PR_FALSE;
+  if (gScrollCoalesce && nsnull == aClipRect) {
+    RECT clientRect;
+    if (::GetClientRect(mWnd, &clientRect)) {
+      PRInt32 cw = clientRect.right - clientRect.left;
+      PRInt32 ch = clientRect.bottom - clientRect.top;
+      if ((ch > 0 && PR_ABS(aDy) >= ch) || (cw > 0 && PR_ABS(aDx) >= cw)) {
+        fullInvalidate = PR_TRUE;
+      }
+    }
+  }
+
+  if (fullInvalidate) {
+    ::InvalidateRect(mWnd, NULL, FALSE);
+  } else {
+    ::ScrollWindowEx(mWnd, aDx, aDy, (nsnull != aClipRect) ? &trect : NULL, NULL,
+                     NULL, NULL, SW_INVALIDATE | SW_SCROLLCHILDREN);
+  }
+
+  if (!HasQueuedScrollInput()) {
+    ::UpdateWindow(mWnd);
+  }
   return NS_OK;
 }
 
@@ -3529,7 +3569,9 @@ NS_IMETHODIMP nsWindow::ScrollWidgets(PRInt32 aDx, PRInt32 aDy)
   // Scroll the entire contents of the window + change the offset of any child windows
   ::ScrollWindowEx(mWnd, aDx, aDy, NULL, NULL, NULL,
                    NULL, SW_INVALIDATE | SW_SCROLLCHILDREN);
-  ::UpdateWindow(mWnd); // Force synchronous generation of NS_PAINT
+  if (!HasQueuedScrollInput()) {
+    ::UpdateWindow(mWnd); // Force synchronous generation of NS_PAINT
+  }
   return NS_OK;
 }
 
@@ -3546,7 +3588,9 @@ NS_IMETHODIMP nsWindow::ScrollRect(nsRect &aRect, PRInt32 aDx, PRInt32 aDy)
   // Child windows are not scrolled.
   ::ScrollWindowEx(mWnd, aDx, aDy, &trect, NULL, NULL,
                    NULL, SW_INVALIDATE);
-  ::UpdateWindow(mWnd); // Force synchronous generation of NS_PAINT
+  if (!HasQueuedScrollInput()) {
+    ::UpdateWindow(mWnd); // Force synchronous generation of NS_PAINT
+  }
   return NS_OK;
 }
 
@@ -4898,15 +4942,33 @@ PRBool nsWindow::ProcessMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT 
       // creation instead of user input.
     {
       POINT mp;
-      DWORD pos = ::GetMessagePos();
-      mp.x      = GET_X_LPARAM(pos);
-      mp.y      = GET_Y_LPARAM(pos);
+      PRBool coalesced = PR_FALSE;
+      if (gScrollCoalesce && (wParam & MK_LBUTTON)) {
+        MSG nextMsg;
+        while (::PeekMessage(&nextMsg, mWnd, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_NOREMOVE) &&
+               nextMsg.wParam == wParam) {
+          ::PeekMessage(&nextMsg, mWnd, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_REMOVE);
+          lParam = nextMsg.lParam;
+          mp = nextMsg.pt;
+          coalesced = PR_TRUE;
+        }
+      }
+      if (!coalesced) {
+        DWORD pos = ::GetMessagePos();
+        mp.x      = GET_X_LPARAM(pos);
+        mp.y      = GET_Y_LPARAM(pos);
+      }
       PRBool userMovedMouse = PR_FALSE;
       if ((gLastMouseMovePoint.x != mp.x) || (gLastMouseMovePoint.y != mp.y)) {
         userMovedMouse = PR_TRUE;
       }
 
-      result = DispatchMouseEvent(NS_MOUSE_MOVE, wParam);
+      if (coalesced) {
+        nsPoint pt(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+        result = DispatchMouseEvent(NS_MOUSE_MOVE, wParam, &pt);
+      } else {
+        result = DispatchMouseEvent(NS_MOUSE_MOVE, wParam);
+      }
       if (userMovedMouse) {
         DispatchPendingEvents();
       }

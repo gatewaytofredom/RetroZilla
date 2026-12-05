@@ -2397,4 +2397,5 @@ pref("network.gopher.port-restricted", true);
 // RetroZilla gated hardware/MMX and low-RAM optimization kill-switches
 pref("gfx.mmx.enabled", true);
 pref("gfx.win32.scratch_dib.enabled", true);
+pref("gfx.win32.scroll_coalesce.enabled", true);
 pref("memory.trim_on_idle", true);
