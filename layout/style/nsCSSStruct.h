@@ -369,6 +369,17 @@ struct nsCSSPosition : public nsCSSStruct  {
   nsCSSValue  mRowGap;
   nsCSSValue  mColumnGap;
   nsCSSValue  mAspectRatio;   /* RetroZilla (card 034) */
+  /* RetroZilla: CSS Flexbox (card 086) */
+  nsCSSValue  mFlexDirection;
+  nsCSSValue  mFlexWrap;
+  nsCSSValue  mJustifyContent;
+  nsCSSValue  mAlignItems;
+  nsCSSValue  mAlignSelf;
+  nsCSSValue  mAlignContent;
+  nsCSSValue  mFlexGrow;
+  nsCSSValue  mFlexShrink;
+  nsCSSValue  mFlexBasis;
+  nsCSSValue  mOrder;
 };
 
 struct nsRuleDataPosition : public nsCSSPosition {

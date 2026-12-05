@@ -432,6 +432,43 @@ interface nsIDOMCSS2Properties : nsISupports
 
            attribute DOMString        aspectRatio;
                                         // raises(DOMException) on setting
+
+           /* RetroZilla: CSS Flexbox (card 086) */
+           attribute DOMString        flexDirection;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        flexWrap;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        flexFlow;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        justifyContent;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        alignItems;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        alignSelf;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        alignContent;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        flexGrow;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        flexShrink;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        flexBasis;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        flex;
+                                        // raises(DOMException) on setting
+
+           attribute DOMString        order;
+                                        // raises(DOMException) on setting
 };
 
 [scriptable, uuid(06b42e9d-61b5-400d-9561-b43f0e9883c0)]

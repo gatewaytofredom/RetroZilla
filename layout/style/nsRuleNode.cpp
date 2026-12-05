@@ -4121,6 +4121,73 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
     pos->mBoxSizing = parentPos->mBoxSizing;
   }
 
+  // RetroZilla (card 086): CSS Flexbox properties
+  if (eCSSUnit_Enumerated == posData.mFlexDirection.GetUnit()) {
+    pos->mFlexDirection = posData.mFlexDirection.GetIntValue();
+  } else if (eCSSUnit_Inherit == posData.mFlexDirection.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mFlexDirection = parentPos->mFlexDirection;
+  }
+
+  if (eCSSUnit_Enumerated == posData.mFlexWrap.GetUnit()) {
+    pos->mFlexWrap = posData.mFlexWrap.GetIntValue();
+  } else if (eCSSUnit_Inherit == posData.mFlexWrap.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mFlexWrap = parentPos->mFlexWrap;
+  }
+
+  if (eCSSUnit_Enumerated == posData.mJustifyContent.GetUnit()) {
+    pos->mJustifyContent = posData.mJustifyContent.GetIntValue();
+  } else if (eCSSUnit_Inherit == posData.mJustifyContent.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mJustifyContent = parentPos->mJustifyContent;
+  }
+
+  if (eCSSUnit_Enumerated == posData.mAlignItems.GetUnit()) {
+    pos->mAlignItems = posData.mAlignItems.GetIntValue();
+  } else if (eCSSUnit_Inherit == posData.mAlignItems.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mAlignItems = parentPos->mAlignItems;
+  }
+
+  if (eCSSUnit_Enumerated == posData.mAlignSelf.GetUnit()) {
+    pos->mAlignSelf = posData.mAlignSelf.GetIntValue();
+  } else if (eCSSUnit_Inherit == posData.mAlignSelf.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mAlignSelf = parentPos->mAlignSelf;
+  }
+
+  if (eCSSUnit_Enumerated == posData.mAlignContent.GetUnit()) {
+    pos->mAlignContent = posData.mAlignContent.GetIntValue();
+  } else if (eCSSUnit_Inherit == posData.mAlignContent.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mAlignContent = parentPos->mAlignContent;
+  }
+
+  if (eCSSUnit_Number == posData.mFlexGrow.GetUnit()) {
+    pos->mFlexGrow = posData.mFlexGrow.GetFloatValue();
+  } else if (eCSSUnit_Inherit == posData.mFlexGrow.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mFlexGrow = parentPos->mFlexGrow;
+  }
+
+  if (eCSSUnit_Number == posData.mFlexShrink.GetUnit()) {
+    pos->mFlexShrink = posData.mFlexShrink.GetFloatValue();
+  } else if (eCSSUnit_Inherit == posData.mFlexShrink.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mFlexShrink = parentPos->mFlexShrink;
+  }
+
+  SetCoord(posData.mFlexBasis, pos->mFlexBasis, parentPos->mFlexBasis,
+           SETCOORD_LPAH, aContext, mPresContext, inherited);
+
+  if (eCSSUnit_Integer == posData.mOrder.GetUnit()) {
+    pos->mOrder = posData.mOrder.GetIntValue();
+  } else if (eCSSUnit_Inherit == posData.mOrder.GetUnit()) {
+    inherited = PR_TRUE;
+    pos->mOrder = parentPos->mOrder;
+  }
+
   /* RetroZilla (card 030): CSS Grid parsed values. These are [reset]
      properties; carry the parsed nsCSSValue (Array for track/line/gap lists)
      through verbatim so grid layout frames can consume them. */

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 086: CSS Flexbox Property Parsing Test</title>
+<style>
+  #flex-container {
+    display: flex;
+    flex-flow: column wrap-reverse;
+    justify-content: space-between;
+    align-items: center;
+    align-content: space-around;
+  }
+  #inline-flex-container {
+    display: inline-flex;
+    flex-direction: row-reverse;
+    flex-wrap: wrap;
+    justify-content: space-evenly;
+    align-items: baseline;
+    align-content: flex-end;
+  }
+  #item1 {
+    flex: 1;
+    align-self: flex-end;
+    order: -2;
+  }
+  #item2 {
+    flex: none;
+    align-self: stretch;
+    order: 5;
+  }
+  #item3 {
+    flex: auto;
+  }
+  #item4 {
+    flex: 2 0 120px;
+  }
+  #item5 {
+    flex-grow: 3;
+    flex-shrink: 0.5;
+    flex-basis: 50%;
+  }
+</style>
+</head>
+<body>
+<div id="default-el">default</div>
+<div id="flex-container">
+  <div id="item1">1</div>
+  <div id="item2">2</div>
+  <div id="item3">3</div>
+  <div id="item4">4</div>
+  <div id="item5">5</div>
+</div>
+<div id="inline-flex-container">inline-flex</div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+
+  var defCS = getComputedStyle(document.getElementById("default-el"), null);
+  assert(defCS.flexDirection === "row", "default flexDirection == row (" + defCS.flexDirection + ")");
+  assert(defCS.flexWrap === "nowrap", "default flexWrap == nowrap (" + defCS.flexWrap + ")");
+  assert(defCS.justifyContent === "flex-start", "default justifyContent == flex-start (" + defCS.justifyContent + ")");
+  assert(defCS.alignItems === "stretch", "default alignItems == stretch (" + defCS.alignItems + ")");
+  assert(defCS.alignSelf === "auto", "default alignSelf == auto (" + defCS.alignSelf + ")");
+  assert(defCS.alignContent === "stretch", "default alignContent == stretch (" + defCS.alignContent + ")");
+  assert(defCS.flexGrow === "0", "default flexGrow == 0 (" + defCS.flexGrow + ")");
+  assert(defCS.flexShrink === "1", "default flexShrink == 1 (" + defCS.flexShrink + ")");
+  assert(defCS.flexBasis === "auto", "default flexBasis == auto (" + defCS.flexBasis + ")");
+  assert(defCS.order === "0", "default order == 0 (" + defCS.order + ")");
+
+  var fcCS = getComputedStyle(document.getElementById("flex-container"), null);
+  assert(fcCS.display === "flex", "display == flex (" + fcCS.display + ")");
+  assert(fcCS.flexDirection === "column", "flex-flow direction == column (" + fcCS.flexDirection + ")");
+  assert(fcCS.flexWrap === "wrap-reverse", "flex-flow wrap == wrap-reverse (" + fcCS.flexWrap + ")");
+  assert(fcCS.justifyContent === "space-between", "justifyContent == space-between (" + fcCS.justifyContent + ")");
+  assert(fcCS.alignItems === "center", "alignItems == center (" + fcCS.alignItems + ")");
+  assert(fcCS.alignContent === "space-around", "alignContent == space-around (" + fcCS.alignContent + ")");
+
+  var ifcCS = getComputedStyle(document.getElementById("inline-flex-container"), null);
+  assert(ifcCS.display === "inline-flex", "display == inline-flex (" + ifcCS.display + ")");
+  assert(ifcCS.flexDirection === "row-reverse", "flexDirection == row-reverse (" + ifcCS.flexDirection + ")");
+
+  var i1 = getComputedStyle(document.getElementById("item1"), null);
+  assert(i1.flexGrow === "1" && i1.flexShrink === "1" && i1.flexBasis === "0%",
+         "flex: 1 -> 1 1 0% (got " + i1.flexGrow + " " + i1.flexShrink + " " + i1.flexBasis + ")");
+  assert(i1.alignSelf === "flex-end", "alignSelf == flex-end (" + i1.alignSelf + ")");
+  assert(i1.order === "-2", "order == -2 (" + i1.order + ")");
+
+  var i2 = getComputedStyle(document.getElementById("item2"), null);
+  assert(i2.flexGrow === "0" && i2.flexShrink === "0" && i2.flexBasis === "auto",
+         "flex: none -> 0 0 auto (got " + i2.flexGrow + " " + i2.flexShrink + " " + i2.flexBasis + ")");
+
+  var i3 = getComputedStyle(document.getElementById("item3"), null);
+  assert(i3.flexGrow === "1" && i3.flexShrink === "1" && i3.flexBasis === "auto",
+         "flex: auto -> 1 1 auto (got " + i3.flexGrow + " " + i3.flexShrink + " " + i3.flexBasis + ")");
+
+  var i4 = getComputedStyle(document.getElementById("item4"), null);
+  assert(i4.flexGrow === "2" && i4.flexShrink === "0" && i4.flexBasis === "120px",
+         "flex: 2 0 120px (got " + i4.flexGrow + " " + i4.flexShrink + " " + i4.flexBasis + ")");
+
+  var i5 = getComputedStyle(document.getElementById("item5"), null);
+  assert(i5.flexGrow === "3" && i5.flexShrink === "0.5" && i5.flexBasis === "50%",
+         "longhands 3 0.5 50% (got " + i5.flexGrow + " " + i5.flexShrink + " " + i5.flexBasis + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

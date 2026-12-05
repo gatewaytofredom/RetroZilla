@@ -921,6 +921,16 @@ nsStylePosition::nsStylePosition(void)
   mMaxHeight.Reset();
   mBoxSizing = NS_STYLE_BOX_SIZING_CONTENT;
   mZIndex.SetAutoValue();
+  mFlexDirection = NS_STYLE_FLEX_DIRECTION_ROW;
+  mFlexWrap = NS_STYLE_FLEX_WRAP_NOWRAP;
+  mJustifyContent = NS_STYLE_JUSTIFY_CONTENT_FLEX_START;
+  mAlignItems = NS_STYLE_ALIGN_ITEMS_STRETCH;
+  mAlignSelf = NS_STYLE_ALIGN_SELF_AUTO;
+  mAlignContent = NS_STYLE_ALIGN_CONTENT_STRETCH;
+  mFlexGrow = 0.0f;
+  mFlexShrink = 1.0f;
+  mFlexBasis.SetAutoValue();
+  mOrder = 0;
 }
 
 nsStylePosition::~nsStylePosition(void) 
@@ -945,7 +955,17 @@ nsChangeHint nsStylePosition::CalcDifference(const nsStylePosition& aOther) cons
       (mHeight == aOther.mHeight) &&
       (mMinHeight == aOther.mMinHeight) &&
       (mMaxHeight == aOther.mMaxHeight) &&
-      (mBoxSizing == aOther.mBoxSizing))
+      (mBoxSizing == aOther.mBoxSizing) &&
+      (mFlexDirection == aOther.mFlexDirection) &&
+      (mFlexWrap == aOther.mFlexWrap) &&
+      (mJustifyContent == aOther.mJustifyContent) &&
+      (mAlignItems == aOther.mAlignItems) &&
+      (mAlignSelf == aOther.mAlignSelf) &&
+      (mAlignContent == aOther.mAlignContent) &&
+      (mFlexGrow == aOther.mFlexGrow) &&
+      (mFlexShrink == aOther.mFlexShrink) &&
+      (mFlexBasis == aOther.mFlexBasis) &&
+      (mOrder == aOther.mOrder))
     return NS_STYLE_HINT_NONE;
   
   return nsChangeHint_ReflowFrame;

@@ -135,6 +135,12 @@ public:
 #endif
   static const PRInt32 kBoxPropSourceKTable[];
   static const PRInt32 kBoxSizingKTable[];
+  static const PRInt32 kFlexDirectionKTable[];
+  static const PRInt32 kFlexWrapKTable[];
+  static const PRInt32 kJustifyContentKTable[];
+  static const PRInt32 kAlignItemsKTable[];
+  static const PRInt32 kAlignSelfKTable[];
+  static const PRInt32 kAlignContentKTable[];
   static const PRInt32 kCaptionSideKTable[];
   static const PRInt32 kClearKTable[];
   static const PRInt32 kColorKTable[];

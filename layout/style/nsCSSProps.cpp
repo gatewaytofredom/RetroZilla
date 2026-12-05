@@ -374,6 +374,67 @@ const PRInt32 nsCSSProps::kBoxSizingKTable[] = {
   eCSSKeyword_UNKNOWN,-1
 };
 
+const PRInt32 nsCSSProps::kFlexDirectionKTable[] = {
+  eCSSKeyword_row,            NS_STYLE_FLEX_DIRECTION_ROW,
+  eCSSKeyword_row_reverse,    NS_STYLE_FLEX_DIRECTION_ROW_REVERSE,
+  eCSSKeyword_column,         NS_STYLE_FLEX_DIRECTION_COLUMN,
+  eCSSKeyword_column_reverse, NS_STYLE_FLEX_DIRECTION_COLUMN_REVERSE,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kFlexWrapKTable[] = {
+  eCSSKeyword_nowrap,         NS_STYLE_FLEX_WRAP_NOWRAP,
+  eCSSKeyword_wrap,           NS_STYLE_FLEX_WRAP_WRAP,
+  eCSSKeyword_wrap_reverse,   NS_STYLE_FLEX_WRAP_WRAP_REVERSE,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kJustifyContentKTable[] = {
+  eCSSKeyword_flex_start,     NS_STYLE_JUSTIFY_CONTENT_FLEX_START,
+  eCSSKeyword_flex_end,       NS_STYLE_JUSTIFY_CONTENT_FLEX_END,
+  eCSSKeyword_center,         NS_STYLE_JUSTIFY_CONTENT_CENTER,
+  eCSSKeyword_space_between,  NS_STYLE_JUSTIFY_CONTENT_SPACE_BETWEEN,
+  eCSSKeyword_space_around,   NS_STYLE_JUSTIFY_CONTENT_SPACE_AROUND,
+  eCSSKeyword_space_evenly,   NS_STYLE_JUSTIFY_CONTENT_SPACE_EVENLY,
+  eCSSKeyword_start,          NS_STYLE_JUSTIFY_CONTENT_START,
+  eCSSKeyword_end,            NS_STYLE_JUSTIFY_CONTENT_END,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kAlignItemsKTable[] = {
+  eCSSKeyword_stretch,        NS_STYLE_ALIGN_ITEMS_STRETCH,
+  eCSSKeyword_flex_start,     NS_STYLE_ALIGN_ITEMS_FLEX_START,
+  eCSSKeyword_flex_end,       NS_STYLE_ALIGN_ITEMS_FLEX_END,
+  eCSSKeyword_center,         NS_STYLE_ALIGN_ITEMS_CENTER,
+  eCSSKeyword_baseline,       NS_STYLE_ALIGN_ITEMS_BASELINE,
+  eCSSKeyword_start,          NS_STYLE_ALIGN_ITEMS_START,
+  eCSSKeyword_end,            NS_STYLE_ALIGN_ITEMS_END,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kAlignSelfKTable[] = {
+  eCSSKeyword_auto,           NS_STYLE_ALIGN_SELF_AUTO,
+  eCSSKeyword_stretch,        NS_STYLE_ALIGN_SELF_STRETCH,
+  eCSSKeyword_flex_start,     NS_STYLE_ALIGN_SELF_FLEX_START,
+  eCSSKeyword_flex_end,       NS_STYLE_ALIGN_SELF_FLEX_END,
+  eCSSKeyword_center,         NS_STYLE_ALIGN_SELF_CENTER,
+  eCSSKeyword_baseline,       NS_STYLE_ALIGN_SELF_BASELINE,
+  eCSSKeyword_start,          NS_STYLE_ALIGN_SELF_START,
+  eCSSKeyword_end,            NS_STYLE_ALIGN_SELF_END,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kAlignContentKTable[] = {
+  eCSSKeyword_stretch,        NS_STYLE_ALIGN_CONTENT_STRETCH,
+  eCSSKeyword_flex_start,     NS_STYLE_ALIGN_CONTENT_FLEX_START,
+  eCSSKeyword_flex_end,       NS_STYLE_ALIGN_CONTENT_FLEX_END,
+  eCSSKeyword_center,         NS_STYLE_ALIGN_CONTENT_CENTER,
+  eCSSKeyword_space_between,  NS_STYLE_ALIGN_CONTENT_SPACE_BETWEEN,
+  eCSSKeyword_space_around,   NS_STYLE_ALIGN_CONTENT_SPACE_AROUND,
+  eCSSKeyword_space_evenly,   NS_STYLE_ALIGN_CONTENT_SPACE_EVENLY,
+  eCSSKeyword_UNKNOWN,-1
+};
+
 const PRInt32 nsCSSProps::kCaptionSideKTable[] = {
   eCSSKeyword_top,    NS_SIDE_TOP,
   eCSSKeyword_right,  NS_SIDE_RIGHT,
@@ -538,6 +599,8 @@ const PRInt32 nsCSSProps::kDisplayKTable[] = {
   eCSSKeyword__moz_inline_grid,   NS_STYLE_DISPLAY_INLINE_GRID,
   eCSSKeyword_grid,               NS_STYLE_DISPLAY_GRID,
   eCSSKeyword_inline_grid,        NS_STYLE_DISPLAY_INLINE_GRID,
+  eCSSKeyword_flex,               NS_STYLE_DISPLAY_FLEX,
+  eCSSKeyword_inline_flex,        NS_STYLE_DISPLAY_INLINE_FLEX,
   eCSSKeyword__moz_grid_group,    NS_STYLE_DISPLAY_GRID_GROUP,
   eCSSKeyword__moz_grid_line,     NS_STYLE_DISPLAY_GRID_LINE,
   eCSSKeyword__moz_stack,         NS_STYLE_DISPLAY_STACK,
@@ -1440,6 +1503,19 @@ static const nsCSSProperty gMozPaddingEndSubpropTable[] = {
 static const nsCSSProperty gPauseSubpropTable[] = {
   eCSSProperty_pause_after,
   eCSSProperty_pause_before,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gFlexSubpropTable[] = {
+  eCSSProperty_flex_grow,
+  eCSSProperty_flex_shrink,
+  eCSSProperty_flex_basis,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gFlexFlowSubpropTable[] = {
+  eCSSProperty_flex_direction,
+  eCSSProperty_flex_wrap,
   eCSSProperty_UNKNOWN
 };
 

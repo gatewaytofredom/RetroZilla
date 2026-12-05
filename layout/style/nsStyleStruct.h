@@ -696,6 +696,17 @@ struct nsStylePosition : public nsStyleStruct {
   nsCSSValue    mRowGap;                // [reset]
   nsCSSValue    mColumnGap;             // [reset]
   nsCSSValue    mAspectRatio;           // [reset] RetroZilla (card 034)
+  /* RetroZilla: CSS Flexbox (card 086). [reset] */
+  PRUint8       mFlexDirection;         // [reset] see nsStyleConsts.h
+  PRUint8       mFlexWrap;              // [reset] see nsStyleConsts.h
+  PRUint8       mJustifyContent;        // [reset] see nsStyleConsts.h
+  PRUint8       mAlignItems;            // [reset] see nsStyleConsts.h
+  PRUint8       mAlignSelf;             // [reset] see nsStyleConsts.h
+  PRUint8       mAlignContent;          // [reset] see nsStyleConsts.h
+  float         mFlexGrow;              // [reset]
+  float         mFlexShrink;            // [reset]
+  nsStyleCoord  mFlexBasis;             // [reset] coord, percent, auto, inherit
+  PRInt32       mOrder;                 // [reset]
 };
 
 struct nsStyleTextReset : public nsStyleStruct {
