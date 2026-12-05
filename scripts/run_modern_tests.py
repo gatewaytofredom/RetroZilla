@@ -55,12 +55,17 @@ PJS = os.path.normpath(os.path.join(REPO, "..", "pjs"))
 EXPECTED_JSON = os.path.join(RZTETS, "expected-results.json")
 REPORT_PATH = "/__rz_report"
 
-# Injected after each rzTests page. Must stay ES3 so that a regression in newer
-# syntax cannot take the reporter down with it. Text nodes are joined with
-# newlines because some pages append one <div> per assertion.
-COLLECTOR = """
-<script type="text/javascript">
+# Injected at the top of <head> (so that errors in the page's own scripts are
+# seen). Must stay ES3 so that a regression in newer syntax cannot take the
+# reporter down with it. Text nodes are joined with newlines because some pages
+# append one <div> per assertion.
+COLLECTOR = """<script type="text/javascript">
 (function() {
+  var errors = [];
+  window.onerror = function(msg, url, line) {
+    errors.push("UNCAUGHT: " + msg + " (line " + line + ")");
+    return false;
+  };
   function gather(node, acc) {
     var c;
     if (node.nodeType == 3) { acc.push(node.nodeValue); return; }
@@ -74,15 +79,26 @@ COLLECTOR = """
     }
     x = new XMLHttpRequest();
     x.open("POST", "%s?page=" + encodeURIComponent("@PAGE@"), true);
-    x.send(acc.join("\\n"));
+    x.send(acc.concat(errors).join("\\n"));
   }
   window.setInterval(send, 500);
 })();
 </script>
 """ % REPORT_PATH
 
+
+def inject(body, name):
+    """Insert the collector after <head>, else after the doctype, else first.
+    Never ahead of the doctype: that would switch the page to quirks mode."""
+    script = COLLECTOR.replace("@PAGE@", name).encode("utf-8")
+    m = (re.search(rb"<head[^>]*>", body, re.I) or
+         re.search(rb"<!DOCTYPE[^>]*>", body, re.I))
+    at = m.end() if m else 0
+    return body[:at] + script + body[at:]
+
 RESULT_LINE = re.compile(r"^\s*(PASS|FAIL)\b", re.M)
 FAILED_SUMMARY = re.compile(r"\b[1-9]\d* CHECKS? FAILED\b")
+UNCAUGHT_LINE = re.compile(r"^UNCAUGHT: .*$", re.M)
 
 SMOKE_SECONDS = 8          # browser must survive this long
 XPC_TIMEOUT = 60
@@ -203,7 +219,7 @@ class ReportHandler(http.server.SimpleHTTPRequestHandler):
         if "/" in name or not name.endswith((".htm", ".html")) or not os.path.isfile(path):
             return super().do_GET()
         with open(path, "rb") as fh:
-            body = fh.read() + COLLECTOR.replace("@PAGE@", name).encode("utf-8")
+            body = inject(fh.read(), name)
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -223,23 +239,45 @@ class ReportHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
 
+NO_ENTRY = "%d pass and no problems, but page has no min_pass entry"
+
+
 def judge(text, minimum):
     """Judge a page's collected report. Returns (status, detail)."""
     if text is None:
         return "FAIL", "page never reported (collector did not run)"
-    verdicts = RESULT_LINE.findall(text)
-    passed = verdicts.count("PASS")
-    failed = [l.strip() for l in text.splitlines() if re.match(r"\s*FAIL\b", l)]
-    if failed:
-        return "FAIL", "%d pass, %d fail: %s" % (passed, len(failed), " | ".join(failed[:4]))
+    passed = RESULT_LINE.findall(text).count("PASS")
+    problems = [l.strip() for l in text.splitlines() if re.match(r"\s*FAIL\b", l)]
+    problems += UNCAUGHT_LINE.findall(text)
     summary = FAILED_SUMMARY.search(text)
-    if summary:
-        return "FAIL", summary.group(0)
+    if summary and not problems:
+        problems = [summary.group(0)]
+    if problems:
+        return "FAIL", "%d pass, %d problem(s): %s" % (
+            passed, len(problems), " | ".join(problems[:4]))
     if minimum is None:
-        return "FAIL", "%d pass, but page has no entry in expected-results.json" % passed
+        if passed:
+            return "FAIL", NO_ENTRY % passed
+        return "FAIL", "no assertions reported"
     if passed < minimum:
         return "FAIL", "only %d of %d expected assertions reported" % (passed, minimum)
     return "PASS", "%d assertions" % passed
+
+
+def apply_known(result, known):
+    """Turn an expected failure into XFAIL. A listed page that comes up clean
+    stays FAIL, so that the list has to be updated when a bug is fixed."""
+    card = known.get(result.name)
+    if card is None:
+        return result
+    if result.status == "FAIL" and "no min_pass entry" not in result.detail:
+        result.status = "XFAIL"
+        result.detail = "card %s: %s" % (card, result.detail)
+    else:
+        result.status = "FAIL"
+        result.detail = ("listed in known_fail (card %s) but now clean: remove it "
+                         "and record min_pass. %s" % (card, result.detail))
+    return result
 
 
 def assert_page(server, name, minimum, home):
@@ -276,7 +314,9 @@ def suite_rztests(results, tmp, only=None):
                     url = "file://" + os.path.join(RZTETS, f)
                     r = smoke_page(url, f, "rzTests-html", tmp)
                 else:
-                    r = assert_page(server, f, expected["min_pass"].get(f), tmp)
+                    r = apply_known(
+                        assert_page(server, f, expected["min_pass"].get(f), tmp),
+                        expected.get("known_fail", {}))
                 log("%-6s %s  %s" % (r.status, r.name, r.detail))
                 results.append(r)
     finally:
@@ -396,7 +436,7 @@ def main():
         return 0
 
     # ------------------------------------------------------------- summary
-    counts = {"PASS": 0, "FAIL": 0, "SMOKE": 0, "SKIP": 0}
+    counts = {"PASS": 0, "FAIL": 0, "XFAIL": 0, "SMOKE": 0, "SKIP": 0}
     for r in results:
         counts[r.status] = counts.get(r.status, 0) + 1
     print("\n================ SUMMARY ================")
@@ -406,11 +446,15 @@ def main():
             line += "  (%s)" % r.detail
         print(line)
     print("-----------------------------------------")
-    print("PASS: %d  FAIL: %d  SMOKE: %d  SKIP: %d  TOTAL: %d" % (
-        counts["PASS"], counts["FAIL"], counts["SMOKE"], counts["SKIP"], len(results)))
+    print("PASS: %d  FAIL: %d  XFAIL: %d  SMOKE: %d  SKIP: %d  TOTAL: %d" % (
+        counts["PASS"], counts["FAIL"], counts["XFAIL"], counts["SMOKE"],
+        counts["SKIP"], len(results)))
     if counts.get("FAIL", 0):
         print("RESULT: REGRESSION (%d unexpected failures)" % counts["FAIL"])
         return 1
+    if counts["XFAIL"]:
+        print("RESULT: NO NEW FAILURES (%d known failures remain)" % counts["XFAIL"])
+        return 0
     print("RESULT: BASELINE OK")
     return 0
 
