@@ -137,14 +137,13 @@ ifeq (,$(filter-out WINNT WIN95,$(OS_TARGET)))
 ifndef USE_64
 # 32-bit Windows
 ifdef NS_USE_GCC
-# Ideally, we want to use assembler
-#     ASFILES  = mpi_x86.s
-#     DEFINES += -DMP_ASSEMBLY_MULTIPLY -DMP_ASSEMBLY_SQUARE \
-#                -DMP_ASSEMBLY_DIV_2DX1D
-# but we haven't figured out how to make it work, so we are not
-# using assembler right now.
+# RetroZilla Card 080: enable native 64-bit mp_word (32x32->64 mul/adc) and
+# little-endian fast paths instead of 16-bit MP_NO_MP_WORD software multiply.
     ASFILES  =
-    DEFINES += -DMP_NO_MP_WORD -DMP_USE_UINT_DIGIT
+    DEFINES += -DMP_USE_UINT_DIGIT -DMP_IS_LITTLE_ENDIAN
+    ifdef BUILD_OPT
+	OPTIMIZER += -O2 -fomit-frame-pointer
+    endif
 else
 # MSVC
     MPI_SRCS += mpi_x86_asm.c
