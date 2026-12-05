@@ -636,9 +636,25 @@ set_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
             return JS_FALSE;
         arr = JSVAL_TO_OBJECT(sv);
         for (i = 0; i < len; i++) {
+            jsuint alen, j;
+            JSBool dup = JS_FALSE;
             if (!OBJ_GET_PROPERTY(cx, src, INT_TO_JSID((jsint)i), &e))
                 return JS_FALSE;
-            if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &e))
+            /* RetroZilla (card 108): Set(iterable) must dedup like Set.add */
+            if (!js_GetLengthProperty(cx, arr, &alen))
+                return JS_FALSE;
+            for (j = 0; j < alen; j++) {
+                jsval existing;
+                if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)j), &existing))
+                    return JS_FALSE;
+                if (same_value_zero(existing, e)) {
+                    dup = JS_TRUE;
+                    break;
+                }
+            }
+            if (dup)
+                continue;
+            if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)alen), &e))
                 return JS_FALSE;
         }
     }
