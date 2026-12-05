@@ -14,7 +14,7 @@ mk_add_options AUTOCONF=autoconf2.13
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-win32-pentium2
 
 export CROSS_COMPILE=1
-export MOZ_TOOLS=/tmp/moz-tools
+export MOZ_TOOLS=/home/gateway/.local
 # autoconf 2.13 vs mingw: shims rename conftest.exe so configure detects cross
 export ac_exeext=.exe
 export CC="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/i686-w64-mingw32-gcc"
