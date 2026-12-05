@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla browser globals test (card 108)</title>
+</head>
+<body>
+	<div id="out"></div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('out');
+			var line = document.createElement('div');
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			check('typeof JSON', typeof JSON == 'object' && JSON !== null);
+			check('JSON.stringify', JSON.stringify({a:1, b:[2,3]}) == '{"a":1,"b":[2,3]}');
+			check('JSON.parse', JSON.parse('{"x":[1,2]}').x[1] == 2);
+			check('typeof Map', typeof Map == 'function');
+			check('Map set/get', (function(){ var m = new Map(); m.set('k', 42); return m.get('k') == 42 && m.size == 1; })());
+			check('typeof Set', typeof Set == 'function');
+			check('Set add/has', (function(){ var s = new Set(); s.add(1); s.add(1); return s.has(1) && s.size == 1; })());
+			check('typeof WeakMap', typeof WeakMap == 'function');
+			check('WeakMap set/get', (function(){ var w = new WeakMap(); var o = {}; w.set(o, 7); return w.get(o) == 7; })());
+			check('typeof WeakSet', typeof WeakSet == 'function');
+			check('WeakSet add/has', (function(){ var w = new WeakSet(); var o = {}; w.add(o); return w.has(o); })());
+			check('typeof Symbol', typeof Symbol == 'function');
+			check('Symbol() unique', (function(){ var a = Symbol('d'), b = Symbol('d'); return a !== b && typeof a == 'symbol'; })());
+			check('typeof Promise', typeof Promise == 'function');
+		} catch (e) {
+			check('no exception: ' + e, false);
+		}
+	</script>
+</body>
+</html>

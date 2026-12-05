@@ -1480,12 +1480,32 @@ JS_ResolveStandardClass(JSContext *cx, JSObject *obj, jsval id,
     }
 
     /* RetroZilla (card 089): lazy resolve Promise and queueMicrotask */
+    /* RetroZilla (card 108): lazy resolve JSON, Symbol, Map/Set/WeakMap/WeakSet */
     {
         const char *cstr = JS_GetStringBytes(idstr);
         if (cstr && (strcmp(cstr, "Promise") == 0 ||
                      strcmp(cstr, "queueMicrotask") == 0 ||
                      strcmp(cstr, "__rzAsync") == 0)) {
             if (!js_InitPromiseClass(cx, obj))
+                return JS_FALSE;
+            *resolved = JS_TRUE;
+            return JS_TRUE;
+        }
+        if (cstr && strcmp(cstr, "JSON") == 0) {
+            if (!js_InitJSONClass(cx, obj))
+                return JS_FALSE;
+            *resolved = JS_TRUE;
+            return JS_TRUE;
+        }
+        if (cstr && strcmp(cstr, "Symbol") == 0) {
+            if (!js_InitSymbolClass(cx, obj))
+                return JS_FALSE;
+            *resolved = JS_TRUE;
+            return JS_TRUE;
+        }
+        if (cstr && (strcmp(cstr, "Map") == 0 || strcmp(cstr, "Set") == 0 ||
+                     strcmp(cstr, "WeakMap") == 0 || strcmp(cstr, "WeakSet") == 0)) {
+            if (!js_InitMapSetClass(cx, obj))
                 return JS_FALSE;
             *resolved = JS_TRUE;
             return JS_TRUE;
