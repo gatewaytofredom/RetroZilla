@@ -27,6 +27,7 @@ ACCEPTANCE CRITERIA:
 - [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
 - [ ] Passes VC6/C++98 portability audit
 - [ ] Verified with targeted HTML/CSS/JS tests (rzTests / pbrowser reftests)
+- [ ] python3 scripts/gate.py --card <ID> exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - (none yet)

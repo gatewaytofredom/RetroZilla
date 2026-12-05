@@ -54,12 +54,15 @@ Keep git history clean, linear, and easy to bisect or upstream:
    - Keep commits self-contained, descriptive, and scoped to one kanban card.
    - The `.git/hooks/pre-commit` hook runs `scripts/check_vc6_compat.py` automatically — never bypass it with `--no-verify`.
    - Never commit build outputs (`obj-*/`, `*.o`, `*.so`, `*.a`, `*.dll`), temp files, or unrelated formatting churn.
-4. **Verification gate required BEFORE merging into `nightly`:**
-   - `python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD` exits `0` (0 errors).
-   - Incremental build of touched directories + full link succeeds:
-     `MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build` (fast incremental when `obj-linux-release/` exists).
-   - JS tests pass via `./obj-linux-release/dist/bin/run-mozilla.sh ./obj-linux-release/dist/bin/xpcshell` (for any `js/src/` or DOM JS change).
-   - Smoke test passes under `xvfb-run` without crashing on `rzTests/rz3-test.htm` and any new test page added in `rzTests/`.
+4. **Verification gate required BEFORE merging into `nightly`:** run the single gate
+   `python3 scripts/gate.py --card <NNN>` (kanban card 116). It prints `PASS`, `FAIL` or
+   `NOT RUN` for every stage — `vc6` (`check_vc6_compat.py --diff-range nightly..HEAD`),
+   `build` (`MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build`), `tests`
+   (`run_modern_tests.py`, which covers xpcshell JS, in-browser JS and asserting HTML
+   pages under `xvfb-run`), `reftests` (fast subset, once card 111 lands) and `win95`
+   (import audit, needs a Win32 tree). `NOT RUN` is never a pass, and with `--card` the
+   gate also fails while the card has unchecked acceptance boxes or `known_fail`
+   entries. A card may move to `04-done/` only when the gate exits 0.
 5. **Merging & cleanup:**
    - Merge into `nightly` using `--no-ff` (or fast-forward if single clean commit), move the card from `kanban/02-in-progress/` (or `03-review/`) to `kanban/04-done/` with `STATUS: done`, and delete the merged feature branch (`git branch -d feat/<id>-<slug>`).
    - If a card is blocked by a missing dependency or unresolved build error, do NOT merge — move it to `kanban/05-blocked/`, record the exact blocker in `NOTES:`, and move on to the next unblocked card.
