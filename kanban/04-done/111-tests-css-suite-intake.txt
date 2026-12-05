@@ -2,7 +2,7 @@ ID: 111
 TITLE: Wire WPT, Mozilla and Ladybird CSS reftests into the pipeline
 PRIORITY: P1
 AREA: scripts+tests
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: 110
 BASE: nightly
@@ -34,3 +34,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 7.
+- DONE 2026-12-05 by orchestrator. Gate: vc6/build/tests/reftests PASS, win95 NOT RUN.
+  Baselines recorded: css-flexbox-subset 40 tests 4 PASS/36 FAIL (109s).
+  Remaining suites (css-flexbox full, wpt-css2, ladybird, mozilla, sites, wikipedia, js)
+  get baselines when first run with --update-expectations.
