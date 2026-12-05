@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla Web Components &amp; Shadow DOM Test</title>
+  <style>
+    :root { --accent: rgb(10, 120, 200); }
+  </style>
+</head>
+<body>
+  <!-- 1. Declarative Shadow DOM (upgrades during HTML parsing) -->
+  <dsd-card id="dsd-open">
+    <template shadowrootmode="open">
+      <style>
+        :host { display: block; border: 2px solid var(--accent); padding: 8px; }
+        .hdr { font-weight: bold; color: var(--accent); }
+      </style>
+      <div class="hdr"><slot name="title">Fallback Title</slot></div>
+      <div class="body"><slot>Fallback Body</slot></div>
+    </template>
+    <span slot="title">DSD Title</span>
+    <p>DSD Body</p>
+  </dsd-card>
+
+  <dsd-secret id="dsd-closed">
+    <template shadowrootmode="closed">
+      <p>Closed DSD</p>
+    </template>
+  </dsd-secret>
+
+  <!-- 2. Pre-existing element to be upgraded by customElements.define -->
+  <x-counter id="pre-counter" count="5"></x-counter>
+  <div id="mount"></div>
+  <pre id="out">running...</pre>
+
+  <script>
+    var log = [];
+    function check(name, cond) {
+      log.push((cond ? "PASS: " : "FAIL: ") + name);
+    }
+
+    // Declarative Shadow DOM checks
+    var dsdOpen = document.getElementById("dsd-open");
+    var dsdClosed = document.getElementById("dsd-closed");
+    check("dsd_open_shadowRoot", !!dsdOpen.shadowRoot && dsdOpen.shadowRoot.mode === "open");
+    check("dsd_closed_hidden", dsdClosed.shadowRoot === null);
+    check("dsd_slotted_title", dsdOpen.textContent.indexOf("DSD Title") !== -1);
+    check("dsd_slotted_body", dsdOpen.textContent.indexOf("DSD Body") !== -1);
+
+    // Custom Elements + Lifecycle + Shadow DOM
+    var events = [];
+    class XCounter extends HTMLElement {
+      static get observedAttributes() {
+        return ["count"];
+      }
+      connectedCallback() {
+        events.push("connected:" + this.id);
+        if (!this.shadowRoot) {
+          var sr = this.attachShadow({ mode: "open" });
+          sr.innerHTML =
+            "<style>:host { display: block; color: var(--accent); } .val { font-weight: bold; }</style>" +
+            "<span class='val'><slot>0</slot></span>";
+        }
+      }
+      disconnectedCallback() {
+        events.push("disconnected:" + this.id);
+      }
+      attributeChangedCallback(name, oldVal, newVal) {
+        events.push("attr:" + name + ":" + oldVal + "->" + newVal);
+      }
+    }
+
+    var whenPromise = customElements.whenDefined("x-counter");
+    customElements.define("x-counter", XCounter);
+
+    check("ce_get", customElements.get("x-counter") === XCounter);
+    check("ce_pre_upgraded", events.indexOf("connected:pre-counter") !== -1);
+    check("ce_initial_attr", events.indexOf("attr:count:null->5") !== -1);
+
+    var pre = document.getElementById("pre-counter");
+    pre.setAttribute("count", "6");
+    check("ce_attr_changed", events.indexOf("attr:count:5->6") !== -1);
+    check("shadow_open_root", !!pre.shadowRoot && pre.shadowRoot.mode === "open");
+
+    // Create + attach + remove
+    var dyn = document.createElement("x-counter");
+    dyn.id = "dyn-counter";
+    var lightSpan = document.createElement("span");
+    lightSpan.textContent = "LightSlot";
+    dyn.appendChild(lightSpan);
+    var mount = document.getElementById("mount");
+    mount.appendChild(dyn);
+    check("ce_dyn_connected", events.indexOf("connected:dyn-counter") !== -1);
+    var slotEl = dyn.shadowRoot.querySelector("slot");
+    check("slot_assignedNodes", slotEl && slotEl.assignedNodes().length === 1);
+    check("slot_assignedElements", slotEl && slotEl.assignedElements().length === 1);
+
+    mount.removeChild(dyn);
+    check("ce_dyn_disconnected", events.indexOf("disconnected:dyn-counter") !== -1);
+
+    // Closed attachShadow
+    var closedHost = document.createElement("div");
+    var closedSr = closedHost.attachShadow({ mode: "closed" });
+    closedSr.innerHTML = "<span>Secret</span>";
+    check("attachShadow_closed", closedHost.shadowRoot === null && closedSr.mode === "closed");
+
+    whenPromise.then(function(ctor) {
+      check("ce_whenDefined", ctor === XCounter);
+      document.getElementById("out").textContent = log.join("\n");
+    });
+  </script>
+</body>
+</html>

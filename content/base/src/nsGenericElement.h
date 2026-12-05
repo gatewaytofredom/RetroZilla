@@ -757,6 +757,14 @@ protected:
     return !(mFlagsOrSlots & GENERIC_ELEMENT_DOESNT_HAVE_DOMSLOTS);
   }
 
+  void NotifyCustomElementLifecycle(nsIDocument* aDoc,
+                                    const char* aEvent,
+                                    nsIAtom* aAttrName,
+                                    const PRUnichar* aOldVal,
+                                    PRBool aHasOldVal,
+                                    const PRUnichar* aNewVal,
+                                    PRBool aHasNewVal);
+
   nsDOMSlots *GetDOMSlots()
   {
     if (!HasDOMSlots()) {
