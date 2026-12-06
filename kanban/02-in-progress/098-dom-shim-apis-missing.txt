@@ -2,8 +2,8 @@ ID: 098
 TITLE: Make the script-shim DOM APIs actually exist in the browser
 PRIORITY: P0
 AREA: dom
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 092
 BASE: nightly
 BRANCH: feat/098-dom-shim-apis-missing
