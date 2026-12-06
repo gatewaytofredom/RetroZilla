@@ -21,8 +21,8 @@ OWNS:
 - netwerk/system/win32/nsNotifyAddrListener.cpp
 
 ACCEPTANCE CRITERIA:
-- [ ] Win32 cross build completes (exit 0)
-- [ ] check_win95_imports.py obj-win32-pentium2/dist/bin still OK
+- [x] Win32 cross build completes (exit 0)
+- [x] check_win95_imports.py obj-win32-pentium2/dist/bin still OK
 
 NOTES:
 - Found by the orchestrator's final win32 rebuild 2026-12-06 (log
@@ -48,3 +48,5 @@ NOTES:
   * xpinstall/src/nsWinShortcut.cpp:65 (CreateDirectory)
   * nsprpub/pr/src/md/windows/w95io.c:1067,1091 (CreateDirectory, if NSPR
     inherits CFLAGS -include winshim.h)
+- Orchestrator also fixed 4 Win32 jschar* -> const PRUnichar* casts in content/base/src/nsRZDataset.cpp (outside original OWNS; required for Win32 cross-build where PRUnichar is wchar_t and jschar is unsigned short).
+- Full MOZCONFIG=mozconfig-win32-pentium2.txt make -f client.mk build exited 0 (fresh retrozilla.exe + gklayout.dll + js3250.dll built); check_win95_imports.py checked 19,982 imports across 108 binaries: RESULT: OK.
