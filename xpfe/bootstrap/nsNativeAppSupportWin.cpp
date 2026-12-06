@@ -580,7 +580,7 @@ nsSplashScreenWin::DialogProc( HWND dlg, UINT msg, WPARAM wp, LPARAM lp ) {
                                                     0 );
             if ( hbitmap ) {
                 BITMAP bitmap;
-                if ( GetObject( hbitmap, sizeof bitmap, &bitmap ) ) {
+                if ( GetObjectW( hbitmap, sizeof bitmap, &bitmap ) ) {
                     SetWindowPos( dlg,
                                   NULL,
                                   GetSystemMetrics(SM_CXSCREEN)/2 - bitmap.bmWidth/2,
