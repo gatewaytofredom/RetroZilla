@@ -5630,7 +5630,7 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
             uintN callArgc;
             if (js_Emit1(cx, cg, JSOP_PUSHOBJ) < 0)
                 return JS_FALSE;
-            for (pn2 = pn->pn_head->pn_next; pn2; pn2 = pn->pn_next) {
+            for (pn2 = pn->pn_head->pn_next; pn2; pn2 = pn2->pn_next) {
                 if (!js_EmitTree(cx, cg, pn2))
                     return JS_FALSE;
             }
