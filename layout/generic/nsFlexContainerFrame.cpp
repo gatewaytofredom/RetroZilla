@@ -233,6 +233,7 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
 
     nsReflowStatus childStatus = NS_FRAME_COMPLETE;
     ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
+    FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
 
     it->reflowState = childRS;
     it->metrics = childMetrics;
@@ -409,17 +410,24 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     nscoord lineCross = 0;
     for (i = 0; i < ln->count; ++i) {
       RZFlexItem* it = NS_STATIC_CAST(RZFlexItem*, items.ElementAt(ln->startIdx + i));
+      nsSize avail2(availW, heightDefinite ? availH : NS_UNCONSTRAINEDSIZE);
+      nsHTMLReflowState rs2(aPresContext, aReflowState, it->frame, avail2);
+      rs2.reason = eReflowReason_Resize;
       if (isRow) {
         nscoord contentW = it->targetMain - it->mainBP;
         if (contentW < 0) contentW = 0;
-        it->reflowState->mComputedWidth = contentW;
+        rs2.mComputedWidth = contentW;
+        rs2.availableWidth = it->targetMain;
       } else {
         nscoord contentH = it->targetMain - it->mainBP;
         if (contentH < 0) contentH = 0;
-        it->reflowState->mComputedHeight = contentH;
+        rs2.mComputedHeight = contentH;
+        rs2.availableHeight = it->targetMain;
       }
+      it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
       nsReflowStatus st = NS_FRAME_COMPLETE;
-      ReflowChild(it->frame, aPresContext, *it->metrics, *it->reflowState, 0, 0, 0, st);
+      ReflowChild(it->frame, aPresContext, *it->metrics, rs2, 0, 0, 0, st);
+      FinishReflowChild(it->frame, aPresContext, &rs2, *it->metrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
       it->crossSize = isRow ? it->metrics->height : it->metrics->width;
       if (it->crossSize > lineCross) {
         lineCross = it->crossSize;
@@ -531,16 +539,30 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
 
       nscoord itemCross = it->crossSize;
       nscoord crossOffset = 0;
+      nsSize avail3(availW, heightDefinite ? availH : NS_UNCONSTRAINEDSIZE);
+      nsHTMLReflowState rs3(aPresContext, aReflowState, it->frame, avail3);
+      rs3.reason = eReflowReason_Resize;
+      if (isRow) {
+        nscoord cw = it->targetMain - it->mainBP;
+        if (cw < 0) cw = 0;
+        rs3.mComputedWidth = cw;
+        rs3.availableWidth = it->targetMain;
+      } else {
+        nscoord ch = it->targetMain - it->mainBP;
+        if (ch < 0) ch = 0;
+        rs3.mComputedHeight = ch;
+        rs3.availableHeight = it->targetMain;
+      }
       if (it->alignSelf == NS_STYLE_ALIGN_SELF_STRETCH && it->crossAuto) {
         itemCross = ln->crossSize;
         if (isRow) {
           nscoord ch = itemCross - it->crossBP;
           if (ch < 0) ch = 0;
-          it->reflowState->mComputedHeight = ch;
+          rs3.mComputedHeight = ch;
         } else {
           nscoord cw = itemCross - it->crossBP;
           if (cw < 0) cw = 0;
-          it->reflowState->mComputedWidth = cw;
+          rs3.mComputedWidth = cw;
         }
       } else if (it->alignSelf == NS_STYLE_ALIGN_SELF_CENTER) {
         crossOffset = (ln->crossSize - itemCross) / 2;
@@ -552,10 +574,11 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
       nscoord x = bpLeft + (isRow ? mainCursor : (ln->crossPos + crossOffset));
       nscoord y = bpTop  + (isRow ? (ln->crossPos + crossOffset) : mainCursor);
 
+      it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
       nsReflowStatus st = NS_FRAME_COMPLETE;
-      ReflowChild(it->frame, aPresContext, *it->metrics, *it->reflowState,
+      ReflowChild(it->frame, aPresContext, *it->metrics, rs3,
                   x, y, 0, st);
-      FinishReflowChild(it->frame, aPresContext, it->reflowState, *it->metrics,
+      FinishReflowChild(it->frame, aPresContext, &rs3, *it->metrics,
                         x, y, 0);
 
       mainCursor += it->targetMain + mainGap + mainExtraGap;
