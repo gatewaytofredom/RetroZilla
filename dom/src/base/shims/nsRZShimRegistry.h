@@ -60,6 +60,9 @@ void RZInstallWindowShims(nsGlobalWindow* aWin);
 /* RetroZilla (card 155): defined in dom/src/base/shims/nsRZConsoleShim.cpp */
 PRBool RZInstallConsoleShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 
+/* RetroZilla (card 156): defined in dom/src/base/shims/nsRZPerformanceShim.cpp */
+PRBool RZInstallPerformanceShim(nsGlobalWindow* aWin, JSObject* aGlobal);
+
 /* RetroZilla (card 062): defined in dom/src/base/shims/nsRZWebSocketShim.cpp */
 PRBool RZInstallWebSocketShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 
