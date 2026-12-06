@@ -66,17 +66,17 @@ HRESULT InitializeXPIStub()
     wsprintf(szBuf, "Error loading library: %s\n", szXPIStubFile);
     PrintError(szBuf, ERROR_CODE_SHOW, 1);
   }
-  if(((FARPROC)pfnXpiInit = GetProcAddress(hXPIStubInst, "XPI_Init")) == NULL)
+  if((pfnXpiInit = (void*)GetProcAddress(hXPIStubInst, "XPI_Init")) == NULL)
   {
     wsprintf(szBuf, "GetProcAddress() failed: XPI_Init\n");
     PrintError(szBuf, ERROR_CODE_SHOW, 1);
   }
-  if(((FARPROC)pfnXpiInstall = GetProcAddress(hXPIStubInst, "XPI_Install")) == NULL)
+  if((pfnXpiInstall = (void*)GetProcAddress(hXPIStubInst, "XPI_Install")) == NULL)
   {
     wsprintf(szBuf, "GetProcAddress() failed: XPI_Install\n");
     PrintError(szBuf, ERROR_CODE_SHOW, 1);
   }
-  if(((FARPROC)pfnXpiExit = GetProcAddress(hXPIStubInst, "XPI_Exit")) == NULL)
+  if((pfnXpiExit = (void*)GetProcAddress(hXPIStubInst, "XPI_Exit")) == NULL)
   {
     wsprintf(szBuf, "GetProcAddress() failed: XPI_Exit\n");
     PrintError(szBuf, ERROR_CODE_SHOW, 1);

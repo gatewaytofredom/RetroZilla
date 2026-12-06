@@ -113,6 +113,12 @@ include $(topsrcdir)/config/rules.mk
 
 PROGS	= $(OBJDIR)/now$(PROG_SUFFIX)
 
+# RetroZilla cross (mingw on Linux): now is a host tool, needs host OS define.
+ifneq (,$(CROSS_COMPILE))
+CFLAGS += -DXP_UNIX
+XCFLAGS += -DXP_UNIX
+endif
+
 ifneq (,$(filter WINNT OS2,$(OS_ARCH)))
 TARGETS = $(PROGS)
 else

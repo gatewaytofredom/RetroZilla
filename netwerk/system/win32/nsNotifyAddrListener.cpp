@@ -36,6 +36,11 @@
  *
  * ***** END LICENSE BLOCK ***** */
 
+#if defined(__MINGW32__)
+/* mingw-w64 gates the GAA types (IP_PREFIX_ORIGIN etc.) on _WIN32_WINNT;
+   0x0501 is only used for declarations - the APIs are loaded dynamically. */
+#define _WIN32_WINNT 0x0501
+#endif
 #include <stdarg.h>
 #include <windef.h>
 #include <winbase.h>
@@ -43,6 +48,13 @@
 #include <winuser.h>
 #include <winsock2.h>
 #include <iprtrmib.h>
+#if defined(__MINGW32__)
+#include <ipifcons.h>
+/* mingw-w64 names these NL_*_ORIGIN (nldef.h); values are identical. */
+typedef NL_PREFIX_ORIGIN IP_PREFIX_ORIGIN;
+typedef NL_SUFFIX_ORIGIN IP_SUFFIX_ORIGIN;
+typedef NL_DAD_STATE IP_DAD_STATE;
+#endif
 #include <time.h>
 #include "prmem.h"
 #include "prthread.h"
@@ -67,6 +79,7 @@
 
 #define IF_TYPE_SOFTWARE_LOOPBACK       24
 
+#if !defined(__MINGW32__) /* mingw-w64 headers provide these */
 typedef enum {
     IpPrefixOriginOther = 0,
     IpPrefixOriginManual,
@@ -91,6 +104,7 @@ typedef enum {
     IpDadStateDeprecated,
     IpDadStatePreferred
 } IP_DAD_STATE;
+#endif /* !__MINGW32__ */
 
 typedef struct _IP_ADAPTER_UNICAST_ADDRESS {
     union {

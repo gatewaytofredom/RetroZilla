@@ -76,6 +76,9 @@
 #define PR_EXTERN(__type)       extern __declspec(export) __type
 #define PR_PUBLIC_API(__type)   __declspec(export) __type
 #elif defined(XP_WIN)
+#if defined(__MINGW32__)
+#define _declspec __declspec
+#endif
 #define PR_EXTERN(__type)       extern _declspec(dllexport) __type
 #define PR_PUBLIC_API(__type)   _declspec(dllexport) __type
 #else /* XP_UNIX */

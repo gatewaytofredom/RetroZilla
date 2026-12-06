@@ -121,7 +121,7 @@ endif
 
 ifeq ($(OS_ARCH), WINNT)
 ifdef NS_USE_GCC
-EXTRA_DLL_LIBS =-L$(dist_libdir) -l$(LDAP_LIBNAME) \
+EXTRA_DLL_LIBS =-L$(dist_libdir) -l$(LDAP_LIBNAME) -l$(LBER_LIBNAME) -lws2_32 \
 	-l$(PLC_BASENAME) -l$(PLDS_BASENAME) -l$(NSPR_BASENAME)
 else
 EXTRA_LIBS =wsock32.lib kernel32.lib user32.lib gdi32.lib winspool.lib \

@@ -97,8 +97,10 @@ SRCS		= abandon.c \
 		  vlistctrl.c
 
 ifeq ($(OS_ARCH),WINNT)
-SRCS		+= dllmain.c \
-                   mozock.c
+SRCS		+= dllmain.c
+ifndef NS_USE_GCC
+SRCS		+= mozock.c
+endif
 endif
 RELEASE_LIBS	= $(SHARED_LIBRARY) $(DLLLDAP)
 
@@ -190,7 +192,7 @@ endif
 
 ifeq ($(OS_ARCH), WINNT)
 ifdef NS_USE_GCC
-EXTRA_DLL_LIBS=-L$(dist_libdir) -l$(LBER_LIBNAME)
+EXTRA_DLL_LIBS=-L$(dist_libdir) -l$(LBER_LIBNAME) -lws2_32
 else
 EXTRA_LIBS =wsock32.lib kernel32.lib user32.lib gdi32.lib winspool.lib \
             comdlg32.lib advapi32.lib shell32.lib ole32.lib oleaut32.lib \

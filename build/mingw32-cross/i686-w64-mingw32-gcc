@@ -1,0 +1,48 @@
+#!/bin/sh
+# RetroZilla MinGW cross shim (gcc): autoconf 2.13 links with "-o conftest"
+# and expects the output without extension, but mingw-w64 appends .exe, so
+# rename conftest.exe back.  Also drop the obsolete -mno-cygwin flag.
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out="$a"; fi
+  prev="$a"
+done
+# rebuild "$@" without -mno-cygwin, preserving argument quoting
+n=0
+for a in "$@"; do
+  [ "$a" = "-mno-cygwin" ] && continue
+  n=$((n + 1))
+  eval "arg$n=\$a"
+done
+j=1
+set --
+while [ $j -le $n ]; do
+  eval "set -- \"\$@\" \"\$arg$j\""
+  j=$((j + 1))
+done
+# Link the Win95 CRT compat object (own strtoll/strtoull/wcstoll/wcstoull)
+# into every link so libmingwex's scanf never pulls the _strtoi64/_strtoui64
+# import stubs, which do not exist in the Windows 95 msvcrt.dll.
+is_compile=0
+for a in "$@"; do
+  case "$a" in -c|-S|-E) is_compile=1 ;; esac
+done
+if [ $is_compile -eq 0 ]; then
+  self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+  compat_src="$self_dir/mingw_crt_compat.c"
+  compat_dir="${TMPDIR:-/tmp}/rz-mingw32-crt-compat"
+  compat_obj="$compat_dir/mingw_crt_compat.o"
+  if [ -f "$compat_src" ] && { [ ! -f "$compat_obj" ] || [ "$compat_src" -nt "$compat_obj" ]; }; then
+    mkdir -p "$compat_dir"
+    /usr/bin/i686-w64-mingw32-gcc -O2 -c -o "$compat_obj" "$compat_src" || exit 1
+  fi
+  [ -f "$compat_obj" ] && set -- "$@" "$compat_obj"
+fi
+/usr/bin/i686-w64-mingw32-gcc "$@"
+rc=$?
+case "$out" in */conftest|conftest) ;; *) out="" ;; esac
+if [ $rc -eq 0 ] && [ -n "$out" ] && [ ! -e "$out" ] && [ -e "$out.exe" ]; then
+  case " $* " in *" -c "*|*" -S "*) ;; *) mv "$out.exe" "$out" ;; esac
+fi
+exit $rc

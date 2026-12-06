@@ -1859,7 +1859,7 @@ case "$target" in
     *-mingw*)
 	CYGPATH_W=echo
 	CYGPATH_S=cat
-	MOZ_BUILD_ROOT=`cd $MOZ_BUILD_ROOT && pwd -W`
+	MOZ_BUILD_ROOT=`cd $MOZ_BUILD_ROOT && pwd`
 	;;
     *-cygwin*|*-msvc*|*-mks*)
 	CYGPATH_W="cygpath -a -w"
@@ -2373,10 +2373,13 @@ case "$target" in
     *-darwin*)
         MOZ_COMPONENTS_VERSION_SCRIPT_LDFLAGS='-Wl,-exported_symbols_list -Wl,$(BUILD_TOOLS)/gnu-ld-scripts/components-export-list'
         ;;
-    *-cygwin*|*-mingw*|*-mks*|*-msvc|*-wince)
+    *-cygwin*)
         if test -n "$GNU_CC"; then
            MOZ_COMPONENTS_VERSION_SCRIPT_LDFLAGS='-Wl,--version-script,$(BUILD_TOOLS)/gnu-ld-scripts/components-version-script'
         fi
+        ;;
+    *-mingw*|*-mks*|*-msvc|*-wince)
+        dnl RetroZilla: PE targets have no ELF version scripts
         ;;
 esac
 
