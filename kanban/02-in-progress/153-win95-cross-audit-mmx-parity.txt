@@ -33,7 +33,7 @@ ACCEPTANCE CRITERIA:
 - [x] scripts/check_no_sse.py verifies 0 %xmm instructions in Pentium II Win32 binaries via objdump
 - [x] gfx/tests/ scalar-vs-MMX parity test passes across edge widths and alignments
 - [x] Findings documented in docs/win95-cross-audit.md
-- [ ] python3 scripts/gate.py --card 153 exits 0
+- [x] python3 scripts/gate.py --card 153 exits 0
 
 NOTES:
 - Wave B (M4 Linux-side prep) card from master execution plan.
