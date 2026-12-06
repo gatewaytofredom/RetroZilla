@@ -1200,7 +1200,8 @@ nsresult CNavDTD::HandleDefaultStartToken(CToken* aToken,eHTMLTags aChildTag,nsC
 
             eHTMLTags theAncestor=gHTMLElements[aChildTag].mRequiredAncestor;
             if(eHTMLTag_unknown!=theAncestor){
-              theChildAgrees=HasOpenContainer(theAncestor);
+              theChildAgrees=HasOpenContainer(theAncestor) ||
+                             HasOpenContainer(eHTMLTag_template);
             }
             
             if(theChildAgrees && theChildIsContainer) {
@@ -1586,28 +1587,36 @@ nsresult CNavDTD::HandleStartToken(CToken* aToken) {
       PRBool isTokenHandled =PR_FALSE;
       PRBool theHeadIsParent=PR_FALSE;
 
+      PRBool inTemplate = HasOpenContainer(eHTMLTag_template);
+
       if(nsHTMLElement::IsSectionTag(theChildTag)){
-        switch(theChildTag){
-          case eHTMLTag_html:
-            if(mBodyContext->GetCount()>0) {
-              result=OpenContainer(theNode,theChildTag,PR_FALSE);
-              isTokenHandled=PR_TRUE;
-            }
-            break;
-          case eHTMLTag_body:
-            if(mFlags & NS_DTD_FLAG_HAS_OPEN_BODY) {
-              result=OpenContainer(theNode,theChildTag,PR_FALSE);
-              isTokenHandled=PR_TRUE;
-            }
-            break;
-          case eHTMLTag_head:
-            if(mFlags & (NS_DTD_FLAG_HAD_BODY | NS_DTD_FLAG_HAD_FRAMESET)) {
-              result=HandleOmittedTag(aToken,theChildTag,theParent,theNode);
-              isTokenHandled=PR_TRUE;
-            }
-            break;
-          default:
-            break;
+        if (inTemplate) {
+          /* RetroZilla (card 149): ignore <html>/<head>/<body>/<frameset>
+             inside an open <template>. */
+          isTokenHandled = PR_TRUE;
+        } else {
+          switch(theChildTag){
+            case eHTMLTag_html:
+              if(mBodyContext->GetCount()>0) {
+                result=OpenContainer(theNode,theChildTag,PR_FALSE);
+                isTokenHandled=PR_TRUE;
+              }
+              break;
+            case eHTMLTag_body:
+              if(mFlags & NS_DTD_FLAG_HAS_OPEN_BODY) {
+                result=OpenContainer(theNode,theChildTag,PR_FALSE);
+                isTokenHandled=PR_TRUE;
+              }
+              break;
+            case eHTMLTag_head:
+              if(mFlags & (NS_DTD_FLAG_HAD_BODY | NS_DTD_FLAG_HAD_FRAMESET)) {
+                result=HandleOmittedTag(aToken,theChildTag,theParent,theNode);
+                isTokenHandled=PR_TRUE;
+              }
+              break;
+            default:
+              break;
+          }
         }
       }
 
@@ -1658,7 +1667,7 @@ nsresult CNavDTD::HandleStartToken(CToken* aToken) {
         // body have been explicitly opened) then check that we haven't seen the
         // body (true until the <body> tag has really been seen). Otherwise,
         // check if the head has been explicitly opened. See bug 307122.
-        theHeadIsParent = theHeadIsParent &&
+        theHeadIsParent = !inTemplate && theHeadIsParent &&
           (isExclusive ||
            (prefersBody
             ? (mFlags & NS_DTD_FLAG_HAS_OPEN_HEAD)
@@ -1856,8 +1865,10 @@ nsresult CNavDTD::HandleEndToken(CToken* aToken) {
       break;
 
     case eHTMLTag_head:
-      StripWSFollowingTag(theChildTag,mTokenizer, mTokenAllocator, mLineNumber);
-      result = CloseContainer(eHTMLTag_head, theChildTag, PR_FALSE);
+      if (!HasOpenContainer(eHTMLTag_template)) {
+        StripWSFollowingTag(theChildTag,mTokenizer, mTokenAllocator, mLineNumber);
+        result = CloseContainer(eHTMLTag_head, theChildTag, PR_FALSE);
+      }
       break;
 
     case eHTMLTag_form:
@@ -1890,8 +1901,18 @@ nsresult CNavDTD::HandleEndToken(CToken* aToken) {
         }
         else {
           eHTMLTags theParentTag=mBodyContext->Last();
+          PRInt32 theTargetIdx = nsHTMLElement::GetIndexOfChildOrSynonym(*mBodyContext,theChildTag);
 
-          if(kNotFound==nsHTMLElement::GetIndexOfChildOrSynonym(*mBodyContext,theChildTag)) {
+          /* RetroZilla (card 149): <template> is a hard scope boundary; an end
+             tag inside <template> cannot close any ancestor outside it. */
+          if (theChildTag != eHTMLTag_template && HasOpenContainer(eHTMLTag_template)) {
+            PRInt32 tmplIdx = mBodyContext->LastOf(eHTMLTag_template);
+            if (theTargetIdx <= tmplIdx) {
+              return result;
+            }
+          }
+
+          if(kNotFound==theTargetIdx) {
 
             // Ref: bug 30487
             // Make sure that we don't cross boundaries, of certain elements,
@@ -2404,6 +2425,18 @@ PRBool CNavDTD::CanContain(PRInt32 aParent,PRInt32 aChild) const
     }
   }
 
+  /* RetroZilla (card 149): inside <template>, allow metadata/style elements
+     (<style>, <link>, <meta>, <base>) inside any container (e.g. <div>) so
+     they stay in place within the inert template fragment. */
+  if (!result && HasOpenContainer(eHTMLTag_template)) {
+    if (aChild == eHTMLTag_style || aChild == eHTMLTag_link ||
+        aChild == eHTMLTag_meta || aChild == eHTMLTag_base) {
+      if (nsHTMLElement::IsContainer((eHTMLTags)aParent)) {
+        result = PR_TRUE;
+      }
+    }
+  }
+
   return result;
 } 
 
@@ -2523,7 +2556,7 @@ PRBool CNavDTD::CanOmit(eHTMLTags aParent,eHTMLTags aChild,PRBool& aParentContai
 
   theAncestor=gHTMLElements[aChild].mRequiredAncestor;
   if(eHTMLTag_unknown!=theAncestor){
-    if(!HasOpenContainer(theAncestor)) {
+    if(!HasOpenContainer(theAncestor) && !HasOpenContainer(eHTMLTag_template)) {
       if(!CanPropagate(aParent,aChild,aParentContains)) {
         return PR_TRUE;
       }

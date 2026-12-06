@@ -1465,8 +1465,8 @@ const nsHTMLElement gHTMLElements[] = {
     /*req-parent excl-parent*/          eHTMLTag_unknown,eHTMLTag_unknown,
     /*rootnodes,endrootnodes*/          &gRootTags,&gRootTags,
     /*autoclose starttags and endtags*/ 0,0,0,0,
-    /*parent,incl,exclgroups*/          kInlineEntity, (kSelf|kFlowEntity), kNone,
-    /*special props, prop-range*/       0,kDefaultPropRange,
+    /*parent,incl,exclgroups*/          kInlineEntity, (kSelf|kFlowEntity|kTable|kDLChild|kHeadContent|kHeadMisc|kBlockMisc), kNone, /* MUST NOT include kCDATA (nsHTMLTokenizer checks CanContainType(kCDATA)) */
+    /*special props, prop-range*/       (kNoStyleLeaksIn|kNoStyleLeaksOut|kRequiresBody),kDefaultPropRange,
     /*special parents,kids,skip*/       0,0,eHTMLTag_unknown,
     /*contain-func*/                    0
   },
@@ -2256,6 +2256,12 @@ PRBool nsHTMLElement::CanAutoCloseTag(nsDTDContext& aContext,PRInt32 aIndex,
 eHTMLTags nsHTMLElement::GetCloseTargetForEndTag(nsDTDContext& aContext,PRInt32 anIndex,nsDTDMode aMode) const{
   eHTMLTags result=eHTMLTag_unknown;
 
+  if (mTagID == eHTMLTag_template) {
+    /* RetroZilla (card 149): </template> closes back to the innermost open
+       <template>, unwinding any unclosed children (including table markup). */
+    return eHTMLTag_template;
+  }
+
   int theCount=aContext.GetCount();
   int theIndex=theCount;
 
@@ -2428,6 +2434,27 @@ PRBool nsHTMLElement::CanContain(eHTMLTags aChild,nsDTDMode aMode) const{
 
 
   if(IsContainer(mTagID)){
+
+    /* RetroZilla (card 149): HTML5 <template> can directly contain arbitrary
+       HTML markup (including <tr>, <td>, <th>, <thead>, <tbody>, <tfoot>,
+       <caption>, <col>, <colgroup>, <option>, <style>, <script>, <link>,
+       nested <template>, etc.) except document section root tags. */
+    if (mTagID == eHTMLTag_template) {
+      if (aChild != eHTMLTag_html && aChild != eHTMLTag_head &&
+          aChild != eHTMLTag_body && aChild != eHTMLTag_frameset) {
+        return PR_TRUE;
+      }
+      return PR_FALSE;
+    }
+
+    /* Allow <template> inside any non-rawtext container (e.g. <table>, <tbody>,
+       <tr>, <select>, <div>, etc.). */
+    if (aChild == eHTMLTag_template &&
+        mTagID != eHTMLTag_script && mTagID != eHTMLTag_style &&
+        mTagID != eHTMLTag_title && mTagID != eHTMLTag_textarea &&
+        mTagID != eHTMLTag_xmp && mTagID != eHTMLTag_plaintext) {
+      return PR_TRUE;
+    }
 
     if(gHTMLElements[aChild].HasSpecialProperty(kLegalOpen)) {
       // Some tags could be opened anywhere, in the document, as they please.

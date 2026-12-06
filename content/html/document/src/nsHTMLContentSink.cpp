@@ -63,6 +63,7 @@
 #include "nsInt64.h"
 
 #include "nsGenericHTMLElement.h"
+#include "nsIDOMDocumentFragment.h"
 #include "nsITextContent.h"
 
 #include "nsIDOMText.h"
@@ -357,6 +358,8 @@ protected:
   PRInt32 mNumOpenIFRAMES;
   /* RetroZilla (card 056): >0 while inside an inline <svg> element */
   PRInt32 mSVGDepth;
+  /* RetroZilla (card 149): >0 while parsing inside HTML5 <template> */
+  PRInt32 mTemplateDepth;
   nsCOMPtr<nsIRequest> mDummyParserRequest;
 
   nsString mBaseHREF;
@@ -741,8 +744,16 @@ public:
   struct Node {
     nsHTMLTag mType;
     nsGenericHTMLElement* mContent;
+    /* RetroZilla (card 149): non-null for <template>, pointing to its inert
+       DocumentFragment so parsed children attach to the fragment instead of
+       the live DOM. */
+    nsIContent* mChildTarget;
     PRUint32 mNumFlushed;
     PRInt32 mInsertionPoint;
+
+    nsIContent* GetInsertTarget() const {
+      return mChildTarget ? mChildTarget : NS_STATIC_CAST(nsIContent*, mContent);
+    }
   };
 
   Node* mStack;
@@ -965,7 +976,8 @@ HTMLContentSink::CreateContentObject(const nsIParserNode& aNode,
 
   // Make the content object
   nsGenericHTMLElement* result = MakeContentObject(aNodeType, nodeInfo, aForm,
-                                             !!mInsideNoXXXTag, PR_TRUE).get();
+                                             !!(mInsideNoXXXTag || mTemplateDepth),
+                                             PR_TRUE).get();
   if (!result) {
     return nsnull;
   }
@@ -1099,6 +1111,7 @@ SinkContext::~SinkContext()
   if (mStack) {
     for (PRInt32 i = 0; i < mStackPos; i++) {
       NS_RELEASE(mStack[i].mContent);
+      NS_IF_RELEASE(mStack[i].mChildTarget);
     }
     delete [] mStack;
   }
@@ -1121,6 +1134,7 @@ SinkContext::Begin(nsHTMLTag aNodeType,
 
   mStack[0].mType = aNodeType;
   mStack[0].mContent = aRoot;
+  mStack[0].mChildTarget = nsnull;
   mStack[0].mNumFlushed = aNumFlushed;
   mStack[0].mInsertionPoint = aInsertionPoint;
   NS_ADDREF(aRoot);
@@ -1167,6 +1181,12 @@ SinkContext::GetCurrentContainer()
 void
 SinkContext::DidAddContent(nsIContent* aContent, PRBool aDidNotify)
 {
+  /* RetroZilla (card 149): content appended inside <template>'s inert
+     DocumentFragment is never in the live document; skip reflow notifications. */
+  if (mSink->mTemplateDepth > 0) {
+    return;
+  }
+
   // If there was a notification done for this content, update the
   // parent's notification count.
   if (aDidNotify && (0 < mStackPos)) {
@@ -1252,6 +1272,7 @@ SinkContext::OpenContainer(const nsIParserNode& aNode)
 
   mStack[mStackPos].mType = nodeType;
   mStack[mStackPos].mContent = content;
+  mStack[mStackPos].mChildTarget = nsnull;
   mStack[mStackPos].mNumFlushed = 0;
   mStack[mStackPos].mInsertionPoint = -1;
   ++mStackPos;
@@ -1259,6 +1280,21 @@ SinkContext::OpenContainer(const nsIParserNode& aNode)
      SVG foreign-content mode */
   if (nodeType == eHTMLTag_svg) {
     mSink->mSVGDepth++;
+  }
+  /* RetroZilla (card 149): entering <template> redirects parsed children into
+     its inert DocumentFragment instead of the live DOM. */
+  if (nodeType == eHTMLTag_template) {
+    nsCOMPtr<nsIRZHTMLTemplateElement> tmpl(do_QueryInterface(content));
+    if (tmpl) {
+      nsIDOMDocumentFragment* frag = tmpl->GetContentFragment();
+      if (frag) {
+        nsCOMPtr<nsIContent> fragContent(do_QueryInterface(frag));
+        if (fragContent) {
+          fragContent.swap(mStack[mStackPos - 1].mChildTarget);
+        }
+      }
+    }
+    mSink->mTemplateDepth++;
   }
 
   // Make sure to add base tag info, if needed, before setting any other
@@ -1293,7 +1329,7 @@ SinkContext::OpenContainer(const nsIParserNode& aNode)
   
   rv = mSink->AddAttributes(aNode, content);
 
-  nsGenericHTMLElement* parent = mStack[mStackPos - 2].mContent;
+  nsIContent* parent = mStack[mStackPos - 2].GetInsertTarget();
 
   if (mStack[mStackPos - 2].mInsertionPoint != -1) {
     parent->InsertChildAt(content,
@@ -1424,15 +1460,21 @@ SinkContext::CloseContainer(const nsHTMLTag aTag)
   if (nodeType == eHTMLTag_svg && mSink->mSVGDepth > 0) {
     mSink->mSVGDepth--;
   }
+  /* RetroZilla (card 149): leaving <template> restores outer parse depth. */
+  if (nodeType == eHTMLTag_template && mSink->mTemplateDepth > 0) {
+    mSink->mTemplateDepth--;
+  }
 
   nsGenericHTMLElement* content = mStack[mStackPos].mContent;
+  nsIContent* childTarget = mStack[mStackPos].mChildTarget;
+  mStack[mStackPos].mChildTarget = nsnull;
 
   content->Compact();
 
   // If we're in a state where we do append notifications as
   // we go up the tree, and we're at the level where the next
   // notification needs to be done, do the notification.
-  if (mNotifyLevel >= mStackPos) {
+  if (mSink->mTemplateDepth == 0 && mNotifyLevel >= mStackPos) {
     // Check to see if new content has been added after our last
     // notification
 
@@ -1530,7 +1572,7 @@ SinkContext::CloseContainer(const nsHTMLTag aTag)
   // Special handling for certain tags
   switch (nodeType) {
   case eHTMLTag_template:
-    if (mStackPos > 0) {
+    if (mStackPos > 0 && mSink->mTemplateDepth == 0) {
       nsCOMPtr<nsIDOMElement> tmplDom(do_QueryInterface(content));
       nsAutoString shadowMode;
       if (tmplDom &&
@@ -1555,15 +1597,17 @@ SinkContext::CloseContainer(const nsHTMLTag aTag)
             host->RemoveChildAt(tmplIdx, PR_TRUE);
           }
 
-          PRUint32 shadowCount = content->GetChildCount();
+          nsIContent* srcContainer =
+            childTarget ? childTarget : NS_STATIC_CAST(nsIContent*, content);
+          PRUint32 shadowCount = srcContainer->GetChildCount();
           nsAutoString countStr;
           countStr.AppendInt((PRInt32)shadowCount);
           hostDom->SetAttribute(NS_LITERAL_STRING("data-rz-dsd-shadow-count"), countStr);
 
           PRUint32 k;
           for (k = 0; k < shadowCount; k++) {
-            nsCOMPtr<nsIContent> kid = content->GetChildAt(0);
-            content->RemoveChildAt(0, PR_FALSE);
+            nsCOMPtr<nsIContent> kid = srcContainer->GetChildAt(0);
+            srcContainer->RemoveChildAt(0, PR_FALSE);
             if (kid) {
               RZRewriteDsdStyleHost(kid, hostSel);
               host->AppendChildTo(kid, PR_TRUE);
@@ -1612,6 +1656,7 @@ SinkContext::CloseContainer(const nsHTMLTag aTag)
     break;
   }
 
+  NS_IF_RELEASE(childTarget);
   NS_IF_RELEASE(content);
 
 #ifdef DEBUG
@@ -1724,7 +1769,7 @@ SinkContext::AddLeaf(nsGenericHTMLElement* aContent)
     return NS_ERROR_FAILURE;
   }
 
-  nsGenericHTMLElement* parent = mStack[mStackPos - 1].mContent;
+  nsIContent* parent = mStack[mStackPos - 1].GetInsertTarget();
 
   // If the parent has an insertion point, insert rather than append.
   if (mStack[mStackPos - 1].mInsertionPoint != -1) {
@@ -1774,11 +1819,12 @@ SinkContext::AddComment(const nsIParserNode& aNode)
     return NS_ERROR_FAILURE;
   }
 
-  nsGenericHTMLElement* parent;
-  if (!mSink->mBody && !mSink->mFrameset && mSink->mHead) {
+  nsIContent* parent;
+  if (mSink->mTemplateDepth == 0 &&
+      !mSink->mBody && !mSink->mFrameset && mSink->mHead) {
     parent = mSink->mHead;
   } else {
-    parent = mStack[mStackPos - 1].mContent;
+    parent = mStack[mStackPos - 1].GetInsertTarget();
   }
 
   // If the parent has an insertion point, insert rather than append.
@@ -1806,6 +1852,7 @@ SinkContext::End()
 {
   for (PRInt32 i = 0; i < mStackPos; i++) {
     NS_RELEASE(mStack[i].mContent);
+    NS_IF_RELEASE(mStack[i].mChildTarget);
   }
 
   mStackPos = 0;
@@ -1919,6 +1966,10 @@ SinkContext::FlushTags(PRBool aNotify)
     nsGenericHTMLElement* content;
 
     while (stackPos < mStackPos) {
+      if (mStack[stackPos].mType == eHTMLTag_template) {
+        /* RetroZilla (card 149): stop before detached <template> descendants. */
+        break;
+      }
       content = mStack[stackPos].mContent;
       childCount = content->GetChildCount();
 
@@ -2023,7 +2074,7 @@ SinkContext::FlushText(PRBool* aDidFlush, PRBool aReleaseLast)
         return NS_ERROR_FAILURE;
       }
 
-      nsGenericHTMLElement* parent = mStack[mStackPos - 1].mContent;
+      nsIContent* parent = mStack[mStackPos - 1].GetInsertTarget();
       if (mStack[mStackPos - 1].mInsertionPoint != -1) {
         parent->InsertChildAt(mLastTextNode,
                               mStack[mStackPos - 1].mInsertionPoint++,
@@ -2086,6 +2137,7 @@ NS_NewHTMLContentSink(nsIHTMLContentSink** aResult,
 HTMLContentSink::HTMLContentSink()
 {
   mSVGDepth = 0;
+  mTemplateDepth = 0;
   // Note: operator new zeros our memory
 
 
@@ -2661,18 +2713,21 @@ HTMLContentSink::BeginContext(PRInt32 aPosition)
   PRInt32 insertionPoint = -1;
   nsHTMLTag nodeType      = mCurrentContext->mStack[aPosition].mType;
   nsGenericHTMLElement* content = mCurrentContext->mStack[aPosition].mContent;
+  nsIContent* insertTarget = mCurrentContext->mStack[aPosition].GetInsertTarget();
 
   // If the content under which the new context is created
   // has a child on the stack, the insertion point is
   // before the last child.
   if (aPosition < (mCurrentContext->mStackPos - 1)) {
-    insertionPoint = content->GetChildCount() - 1;
+    insertionPoint = insertTarget->GetChildCount() - 1;
   }
 
   sc->Begin(nodeType,
             content,
             mCurrentContext->mStack[aPosition].mNumFlushed,
             insertionPoint);
+  sc->mStack[0].mChildTarget = mCurrentContext->mStack[aPosition].mChildTarget;
+  NS_IF_ADDREF(sc->mStack[0].mChildTarget);
   NS_ADDREF(sc->mSink);
 
   mContextStack.AppendElement(mCurrentContext);
@@ -2703,6 +2758,7 @@ HTMLContentSink::EndContext(PRInt32 aPosition)
 
   for (PRInt32 i = 0; i<mCurrentContext->mStackPos; i++) {
     NS_IF_RELEASE(mCurrentContext->mStack[i].mContent);
+    NS_IF_RELEASE(mCurrentContext->mStack[i].mChildTarget);
   }
 
   delete [] mCurrentContext->mStack;
@@ -3989,10 +4045,10 @@ nsresult
 HTMLContentSink::ProcessBASETag(const nsIParserNode& aNode)
 {
   nsresult result = NS_OK;
-  nsGenericHTMLElement* parent = nsnull;
+  nsIContent* parent = nsnull;
 
   if (mCurrentContext) {
-    parent = mCurrentContext->mStack[mCurrentContext->mStackPos - 1].mContent;
+    parent = mCurrentContext->mStack[mCurrentContext->mStackPos - 1].GetInsertTarget();
   }
 
   if (parent) {
@@ -4014,7 +4070,7 @@ HTMLContentSink::ProcessBASETag(const nsIParserNode& aNode)
     NS_ENSURE_SUCCESS(result, result);
 
     parent->AppendChildTo(element, PR_FALSE);
-    if (!mInsideNoXXXTag) {
+    if (!mInsideNoXXXTag && mTemplateDepth == 0) {
       nsAutoString value;
       if (element->GetAttr(kNameSpaceID_None, nsHTMLAtoms::href,
                            value) == NS_CONTENT_ATTR_HAS_VALUE) {
@@ -4035,10 +4091,10 @@ nsresult
 HTMLContentSink::ProcessLINKTag(const nsIParserNode& aNode)
 {
   nsresult  result = NS_OK;
-  nsGenericHTMLElement* parent = nsnull;
+  nsIContent* parent = nsnull;
 
   if (mCurrentContext) {
-    parent = mCurrentContext->mStack[mCurrentContext->mStackPos - 1].mContent;
+    parent = mCurrentContext->mStack[mCurrentContext->mStackPos - 1].GetInsertTarget();
   }
 
   if (parent) {
@@ -4057,7 +4113,12 @@ HTMLContentSink::ProcessLINKTag(const nsIParserNode& aNode)
 
     if (ssle) {
       // XXX need prefs. check here.
-      if (!mInsideNoXXXTag) {
+      if (mTemplateDepth > 0) {
+        /* RetroZilla (card 149): keep <link> inert inside <template> without
+           permanently disabling style loading once cloned into a live doc. */
+        ssle->InitStyleLinkElement(nsnull, PR_FALSE);
+        ssle->SetEnableUpdates(PR_FALSE);
+      } else if (!mInsideNoXXXTag) {
         ssle->InitStyleLinkElement(mParser, PR_FALSE);
         ssle->SetEnableUpdates(PR_FALSE);
       } else {
@@ -4076,21 +4137,23 @@ HTMLContentSink::ProcessLINKTag(const nsIParserNode& aNode)
 
     if (ssle) {
       ssle->SetEnableUpdates(PR_TRUE);
-      result = ssle->UpdateStyleSheet(nsnull, nsnull);
+      if (mTemplateDepth == 0) {
+        result = ssle->UpdateStyleSheet(nsnull, nsnull);
 
-      // look for <link rel="next" href="url">
-      nsAutoString relVal;
-      element->GetAttr(kNameSpaceID_None, nsHTMLAtoms::rel, relVal);
-      if (!relVal.IsEmpty()) {
-        // XXX seems overkill to generate this string array
-        nsStringArray linkTypes;
-        nsStyleLinkElement::ParseLinkTypes(relVal, linkTypes);
-        PRBool hasPrefetch = (linkTypes.IndexOf(NS_LITERAL_STRING("prefetch")) != -1);
-        if (hasPrefetch || linkTypes.IndexOf(NS_LITERAL_STRING("next")) != -1) {
-          nsAutoString hrefVal;
-          element->GetAttr(kNameSpaceID_None, nsHTMLAtoms::href, hrefVal);
-          if (!hrefVal.IsEmpty()) {
-            PrefetchHref(hrefVal, hasPrefetch);
+        // look for <link rel="next" href="url">
+        nsAutoString relVal;
+        element->GetAttr(kNameSpaceID_None, nsHTMLAtoms::rel, relVal);
+        if (!relVal.IsEmpty()) {
+          // XXX seems overkill to generate this string array
+          nsStringArray linkTypes;
+          nsStyleLinkElement::ParseLinkTypes(relVal, linkTypes);
+          PRBool hasPrefetch = (linkTypes.IndexOf(NS_LITERAL_STRING("prefetch")) != -1);
+          if (hasPrefetch || linkTypes.IndexOf(NS_LITERAL_STRING("next")) != -1) {
+            nsAutoString hrefVal;
+            element->GetAttr(kNameSpaceID_None, nsHTMLAtoms::href, hrefVal);
+            if (!hrefVal.IsEmpty()) {
+              PrefetchHref(hrefVal, hasPrefetch);
+            }
           }
         }
       }
@@ -4125,10 +4188,10 @@ HTMLContentSink::ProcessMAPTag(nsIContent* aContent)
 nsresult
 HTMLContentSink::ProcessMETATag(const nsIParserNode& aNode)
 {
-  nsGenericHTMLElement* parent = nsnull;
+  nsIContent* parent = nsnull;
 
   if (mCurrentContext) {
-    parent = mCurrentContext->mStack[mCurrentContext->mStackPos - 1].mContent;
+    parent = mCurrentContext->mStack[mCurrentContext->mStackPos - 1].GetInsertTarget();
   }
 
   if (!parent) {
@@ -4164,7 +4227,7 @@ HTMLContentSink::ProcessMETATag(const nsIParserNode& aNode)
   // XXX It's just not sufficient to check if the parent is head. Also
   // check for the preference.
   // Bug 40072: Don't evaluate METAs after FRAMESET.
-  if (!mInsideNoXXXTag && !mFrameset) {
+  if (!mInsideNoXXXTag && !mFrameset && mTemplateDepth == 0) {
     rv = nsContentSink::ProcessMETATag(it);
   }
 
@@ -4337,8 +4400,8 @@ HTMLContentSink::ProcessSCRIPTTag(const nsIParserNode& aNode)
   // Inserting the element into the document may execute a script.
   // This can potentially make the parent go away. So, hold
   // on to it till we are done.
-  nsRefPtr<nsGenericHTMLElement> parent =
-    mCurrentContext->mStack[mCurrentContext->mStackPos - 1].mContent;
+  nsCOMPtr<nsIContent> parent =
+    mCurrentContext->mStack[mCurrentContext->mStackPos - 1].GetInsertTarget();
   nsCOMPtr<nsIContent> element;
   nsCOMPtr<nsINodeInfo> nodeInfo;
   mNodeInfoManager->GetNodeInfo(nsHTMLAtoms::script, nsnull, kNameSpaceID_None,
@@ -4384,6 +4447,19 @@ HTMLContentSink::ProcessSCRIPTTag(const nsIParserNode& aNode)
     text->SetText(script, PR_TRUE);
 
     element->AppendChildTo(text, PR_FALSE);
+  }
+
+  if (mTemplateDepth > 0) {
+    /* RetroZilla (card 149): <script> inside <template> is inert; append to
+       the template DocumentFragment without flushing, blocking, or executing. */
+    if (mCurrentContext->mStack[mCurrentContext->mStackPos - 1].mInsertionPoint != -1) {
+      parent->InsertChildAt(element,
+                            mCurrentContext->mStack[mCurrentContext->mStackPos - 1].mInsertionPoint++,
+                            PR_FALSE);
+    } else {
+      parent->AppendChildTo(element, PR_FALSE);
+    }
+    return NS_OK;
   }
 
   nsCOMPtr<nsIScriptLoader> loader;
@@ -4454,10 +4530,10 @@ nsresult
 HTMLContentSink::ProcessSTYLETag(const nsIParserNode& aNode)
 {
   nsresult rv = NS_OK;
-  nsGenericHTMLElement* parent = nsnull;
+  nsIContent* parent = nsnull;
 
   if (mCurrentContext) {
-    parent = mCurrentContext->mStack[mCurrentContext->mStackPos - 1].mContent;
+    parent = mCurrentContext->mStack[mCurrentContext->mStackPos - 1].GetInsertTarget();
   }
 
   if (!parent) {
@@ -4482,7 +4558,12 @@ HTMLContentSink::ProcessSTYLETag(const nsIParserNode& aNode)
 
   if (ssle) {
     // XXX need prefs. check here.
-    if (!mInsideNoXXXTag) {
+    if (mTemplateDepth > 0) {
+      /* RetroZilla (card 149): keep <style> inert inside <template> without
+         permanently disabling it when cloned into a live document or DSD. */
+      ssle->InitStyleLinkElement(nsnull, PR_FALSE);
+      ssle->SetEnableUpdates(PR_FALSE);
+    } else if (!mInsideNoXXXTag) {
       ssle->InitStyleLinkElement(mParser, PR_FALSE);
       ssle->SetEnableUpdates(PR_FALSE);
     } else {
@@ -4527,7 +4608,9 @@ HTMLContentSink::ProcessSTYLETag(const nsIParserNode& aNode)
 
   if (ssle) {
     ssle->SetEnableUpdates(PR_TRUE);
-    rv = ssle->UpdateStyleSheet(nsnull, nsnull);
+    if (mTemplateDepth == 0) {
+      rv = ssle->UpdateStyleSheet(nsnull, nsnull);
+    }
   }
 
   return rv;

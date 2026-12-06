@@ -1889,7 +1889,8 @@ nsHTMLInputElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
                                                      aCompileEventHandlers);
   NS_ENSURE_SUCCESS(rv, rv);
 
-  if (mType == NS_FORM_INPUT_IMAGE) {
+  /* RetroZilla (card 149): only load image input when bound to a document. */
+  if (aDocument && mType == NS_FORM_INPUT_IMAGE) {
     // Our base URI may have changed; claim that our URI changed, and the
     // nsImageLoadingContent will decide whether a new image load is warranted.
     nsAutoString uri;

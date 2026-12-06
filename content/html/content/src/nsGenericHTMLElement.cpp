@@ -143,6 +143,9 @@
 #include "nsNodeInfoManager.h"
 
 #include "nsIEditor.h"
+#include "nsIXPConnect.h"
+#include "nsIJSContextStack.h"
+#include "nsRZSelectorUtils.h"
 
 class nsGlobalWindow;
 PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
@@ -4405,9 +4408,160 @@ nsGenericHTMLElement::InsertAdjacentHTML(const nsAString& aPosition,
   return NS_OK;
 }
 
-/* RetroZilla (card 052): JS shims for HTMLElement.dataset (camelCase <->
-   data-* mapping) and <template>.content (inert DocumentFragment), installed
-   on the window global. */
+/* RetroZilla (card 149): native JS helpers for HTMLTemplateElement.content
+   and DocumentFragment.prototype.querySelector / querySelectorAll. */
+static JSBool
+RZGetTemplateContent(JSContext* aCx, JSObject* aObj, PRUint32 aArgc,
+                     jsval* aArgv, jsval* aRval)
+{
+  *aRval = JSVAL_NULL;
+  if (aArgc < 1 || !JSVAL_IS_OBJECT(aArgv[0]) || JSVAL_IS_NULL(aArgv[0])) {
+    return JS_TRUE;
+  }
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  if (!xpc) {
+    return JS_TRUE;
+  }
+  nsCOMPtr<nsIXPConnectWrappedNative> wn;
+  if (NS_FAILED(xpc->GetWrappedNativeOfJSObject(aCx, JSVAL_TO_OBJECT(aArgv[0]),
+                                                getter_AddRefs(wn))) || !wn) {
+    return JS_TRUE;
+  }
+  nsCOMPtr<nsIRZHTMLTemplateElement> tmpl = do_QueryInterface(wn->Native());
+  if (!tmpl) {
+    return JS_TRUE;
+  }
+  nsIDOMDocumentFragment* frag = tmpl->GetContentFragment();
+  if (!frag) {
+    return JS_TRUE;
+  }
+  JSObject* scope = JS_GetGlobalObject(aCx);
+  if (!scope) {
+    scope = aObj;
+  }
+  nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
+  nsresult rv = xpc->WrapNative(aCx, scope, frag,
+                                NS_GET_IID(nsIDOMDocumentFragment),
+                                getter_AddRefs(holder));
+  if (NS_SUCCEEDED(rv) && holder) {
+    JSObject* fragObj = nsnull;
+    holder->GetJSObject(&fragObj);
+    if (fragObj) {
+      *aRval = OBJECT_TO_JSVAL(fragObj);
+    }
+  }
+  return JS_TRUE;
+}
+
+static JSBool
+RZFragQuerySelector(JSContext* aCx, JSObject* aObj, PRUint32 aArgc,
+                    jsval* aArgv, jsval* aRval)
+{
+  *aRval = JSVAL_NULL;
+  if (aArgc < 2 || !JSVAL_IS_OBJECT(aArgv[0]) || JSVAL_IS_NULL(aArgv[0])) {
+    return JS_TRUE;
+  }
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  if (!xpc) {
+    return JS_TRUE;
+  }
+  nsCOMPtr<nsIXPConnectWrappedNative> wn;
+  if (NS_FAILED(xpc->GetWrappedNativeOfJSObject(aCx, JSVAL_TO_OBJECT(aArgv[0]),
+                                                getter_AddRefs(wn))) || !wn) {
+    return JS_TRUE;
+  }
+  nsCOMPtr<nsIDOMNode> node = do_QueryInterface(wn->Native());
+  if (!node) {
+    return JS_TRUE;
+  }
+  JSString* jsStr = JS_ValueToString(aCx, aArgv[1]);
+  if (!jsStr) {
+    return JS_FALSE;
+  }
+  nsDependentString sel(
+    NS_REINTERPRET_CAST(const PRUnichar*, JS_GetStringChars(jsStr)),
+    JS_GetStringLength(jsStr));
+  nsCOMPtr<nsIDOMElement> result;
+  nsresult rv = RZQuerySelector(node, sel, getter_AddRefs(result));
+  if (NS_FAILED(rv)) {
+    JS_ReportError(aCx, "An invalid or illegal selector was specified");
+    return JS_FALSE;
+  }
+  if (result) {
+    JSObject* scope = JS_GetGlobalObject(aCx);
+    if (!scope) {
+      scope = aObj;
+    }
+    nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
+    rv = xpc->WrapNative(aCx, scope, result, NS_GET_IID(nsIDOMElement),
+                         getter_AddRefs(holder));
+    if (NS_SUCCEEDED(rv) && holder) {
+      JSObject* elObj = nsnull;
+      holder->GetJSObject(&elObj);
+      if (elObj) {
+        *aRval = OBJECT_TO_JSVAL(elObj);
+      }
+    }
+  }
+  return JS_TRUE;
+}
+
+static JSBool
+RZFragQuerySelectorAll(JSContext* aCx, JSObject* aObj, PRUint32 aArgc,
+                       jsval* aArgv, jsval* aRval)
+{
+  *aRval = JSVAL_NULL;
+  if (aArgc < 2 || !JSVAL_IS_OBJECT(aArgv[0]) || JSVAL_IS_NULL(aArgv[0])) {
+    return JS_TRUE;
+  }
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  if (!xpc) {
+    return JS_TRUE;
+  }
+  nsCOMPtr<nsIXPConnectWrappedNative> wn;
+  if (NS_FAILED(xpc->GetWrappedNativeOfJSObject(aCx, JSVAL_TO_OBJECT(aArgv[0]),
+                                                getter_AddRefs(wn))) || !wn) {
+    return JS_TRUE;
+  }
+  nsCOMPtr<nsIDOMNode> node = do_QueryInterface(wn->Native());
+  if (!node) {
+    return JS_TRUE;
+  }
+  JSString* jsStr = JS_ValueToString(aCx, aArgv[1]);
+  if (!jsStr) {
+    return JS_FALSE;
+  }
+  nsDependentString sel(
+    NS_REINTERPRET_CAST(const PRUnichar*, JS_GetStringChars(jsStr)),
+    JS_GetStringLength(jsStr));
+  nsCOMPtr<nsIDOMNodeList> list;
+  nsresult rv = RZQuerySelectorAll(node, sel, getter_AddRefs(list));
+  if (NS_FAILED(rv)) {
+    JS_ReportError(aCx, "An invalid or illegal selector was specified");
+    return JS_FALSE;
+  }
+  if (list) {
+    JSObject* scope = JS_GetGlobalObject(aCx);
+    if (!scope) {
+      scope = aObj;
+    }
+    nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
+    rv = xpc->WrapNative(aCx, scope, list, NS_GET_IID(nsIDOMNodeList),
+                         getter_AddRefs(holder));
+    if (NS_SUCCEEDED(rv) && holder) {
+      JSObject* listObj = nsnull;
+      holder->GetJSObject(&listObj);
+      if (listObj) {
+        *aRval = OBJECT_TO_JSVAL(listObj);
+      }
+    }
+  }
+  return JS_TRUE;
+}
+
+/* RetroZilla (card 052, card 149): JS shims for HTMLElement.dataset (camelCase
+   <-> data-* mapping), <template>.content (inert DocumentFragment), and
+   DocumentFragment ParentNode/querySelector helpers, installed on window. */
 static const char kRZDOMShimsJS[] =
   "(function(){"
   "  var w = window;"
@@ -4422,6 +4576,8 @@ static const char kRZDOMShimsJS[] =
   "    w.HTMLElement.prototype.__defineGetter__('content', function(){\n"
   "      var tn = this.tagName;"
   "      if (tn && tn.toLowerCase() == 'template'){"
+  "        var nf = w.__rzGetTemplateContent ? w.__rzGetTemplateContent(this) : null;"
+  "        if (nf) return nf;"
   "        if (!this.__rzContentFrag){"
   "          var f = document.createDocumentFragment();"
   "          while (this.firstChild) f.appendChild(this.firstChild);"
@@ -4432,6 +4588,55 @@ static const char kRZDOMShimsJS[] =
   "      return undefined;"
   "    });"
   "  }"
+  "  if (w.DocumentFragment && w.DocumentFragment.prototype &&"
+  "      !w.DocumentFragment.prototype.querySelector){"
+  "    w.DocumentFragment.prototype.querySelector = function(sel){"
+  "      return w.__rzFragQuerySelector(this, sel);"
+  "    };"
+  "    w.DocumentFragment.prototype.querySelectorAll = function(sel){"
+  "      return w.__rzFragQuerySelectorAll(this, sel);"
+  "    };"
+  "    w.DocumentFragment.prototype.getElementById = function(id){"
+  "      var target = String(id);"
+  "      function walk(node){"
+  "        for (var c = node.firstChild; c; c = c.nextSibling){"
+  "          if (c.nodeType == 1){"
+  "            if (c.id === target) return c;"
+  "            var hit = walk(c);"
+  "            if (hit) return hit;"
+  "          }"
+  "        }"
+  "        return null;"
+  "      }"
+  "      return walk(this);"
+  "    };"
+  "    w.DocumentFragment.prototype.__defineGetter__('children', function(){"
+  "      var arr = [];"
+  "      for (var c = this.firstChild; c; c = c.nextSibling){"
+  "        if (c.nodeType == 1) arr.push(c);"
+  "      }"
+  "      return arr;"
+  "    });"
+  "    w.DocumentFragment.prototype.__defineGetter__('firstElementChild', function(){"
+  "      for (var c = this.firstChild; c; c = c.nextSibling){"
+  "        if (c.nodeType == 1) return c;"
+  "      }"
+  "      return null;"
+  "    });"
+  "    w.DocumentFragment.prototype.__defineGetter__('lastElementChild', function(){"
+  "      for (var c = this.lastChild; c; c = c.previousSibling){"
+  "        if (c.nodeType == 1) return c;"
+  "      }"
+  "      return null;"
+  "    });"
+  "    w.DocumentFragment.prototype.__defineGetter__('childElementCount', function(){"
+  "      var n = 0;"
+  "      for (var c = this.firstChild; c; c = c.nextSibling){"
+  "        if (c.nodeType == 1) n++;"
+  "      }"
+  "      return n;"
+  "    });"
+  "  }"
   "})();";
 
 PRBool
@@ -4439,6 +4644,23 @@ RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
   if (!aWin || !aGlobal) {
     return PR_FALSE;
+  }
+  nsCOMPtr<nsIThreadJSContextStack> stack =
+    do_GetService("@mozilla.org/js/xpc/ContextStack;1");
+  JSContext* cx = nsnull;
+  if (stack) {
+    stack->Peek(&cx);
+    if (!cx) {
+      stack->GetSafeJSContext(&cx);
+    }
+  }
+  if (cx) {
+    JS_DefineFunction(cx, aGlobal, "__rzGetTemplateContent",
+                      RZGetTemplateContent, 1, 0);
+    JS_DefineFunction(cx, aGlobal, "__rzFragQuerySelector",
+                      RZFragQuerySelector, 2, 0);
+    JS_DefineFunction(cx, aGlobal, "__rzFragQuerySelectorAll",
+                      RZFragQuerySelectorAll, 2, 0);
   }
   return RZShimEvalOnWindow(aWin, aGlobal, kRZDOMShimsJS, "rz-dom-shims");
 }

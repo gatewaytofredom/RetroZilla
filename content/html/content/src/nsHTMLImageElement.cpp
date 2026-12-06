@@ -854,6 +854,12 @@ nsHTMLImageElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
                                                  aCompileEventHandlers);
   NS_ENSURE_SUCCESS(rv, rv);
 
+  /* RetroZilla (card 149): do not trigger image fetches when bound to a
+     disconnected tree (such as an inert <template> DocumentFragment). */
+  if (!aDocument) {
+    return rv;
+  }
+
   // Our base URI may have changed; claim that our URI changed, and the
   // nsImageLoadingContent will decide whether a new image load is warranted.
   // RetroZilla (card 058): honor srcset / <picture><source> selection.
