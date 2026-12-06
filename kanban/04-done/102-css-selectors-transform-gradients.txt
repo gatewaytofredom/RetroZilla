@@ -2,7 +2,7 @@ ID: 102
 TITLE: Fix modern selectors, 2D transform and background-size/object-fit
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: 092
 BASE: nightly
