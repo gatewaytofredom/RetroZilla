@@ -8,7 +8,7 @@ DEPENDS_ON: 109
 BASE: nightly
 BRANCH: feat/114-tests-js-conformance
 CREATED: 2026-12-05
-UPDATED: 2026-12-05
+UPDATED: 2026-12-06
 
 GOAL:
 Cards 039-048 and 088-090 are covered only by small hand-written tests.
@@ -17,6 +17,7 @@ CONTEXT / FILES:
 - Upstream: github.com/tc39/test262 (needs a one-time network fetch and a license check)
 
 OWNS:
+- tools/import_test262.py (new)
 - scripts/run_test262.py (new)
 - tests/expectations/test262.txt (new)
 
@@ -24,9 +25,37 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] Pinned commit; subset limited to implemented features
-- [ ] Parser crashes and hangs reported separately
-- [ ] Baseline recorded; ratchet enforced
+- [x] Pinned commit; subset limited to implemented features
+- [x] Parser crashes and hangs reported separately
+- [x] Baseline recorded; ratchet enforced
 
 NOTES:
 - Wave 7.
+- Upstream pin: https://github.com/tc39/test262.git commit b0f0d0972a66d8d35665c16edba725889faef15b
+- License: BSD-3-Clause (cloned strictly outside the source tree at /tmp/rz-test262; cases exported to /tmp/rz-test262-cases.json)
+- Subset size: 399 deterministic curated tests across 24 implemented JS feature buckets (arrow-function, let, const, template-literal, destructuring, spread-rest, class, promise, async-await, json, object-{defineProperty,create,getPrototypeOf,keys,values,entries,assign,freeze}, optional-chaining, nullish-coalescing, map, set, symbol, for-of); runs in ~6.5s via xpcshell (--jobs 4).
+- Baseline breakdown (tests/expectations/test262.txt):
+  - PASS:    192 / 399 (48.1%)
+  - FAIL:    196 / 399
+  - CRASH:    10 / 399 (all SIGSEGV(sig=11); Object/{entries,values}/exception-during-enumeration.js intermittently flip between SIGSEGV and FAIL, both recorded as CRASH)
+  - TIMEOUT:   1 / 399 (language/expressions/optional-chaining/optional-chain-prod-arguments.js)
+- Crash cases (SIGSEGV):
+  - built-ins/Object/assign/target-set-user-error.js
+  - built-ins/Object/entries/exception-during-enumeration.js (intermittent SIGSEGV/FAIL)
+  - built-ins/Object/keys/15.2.3.14-1-5.js
+  - built-ins/Object/values/exception-during-enumeration.js (intermittent SIGSEGV/FAIL)
+  - built-ins/Object/values/exception-not-object-coercible.js
+  - language/expressions/call/eval-spread-empty-leading.js
+  - language/expressions/call/eval-spread-empty-trailing.js
+  - language/expressions/class/accessor-name-inst-computed-in.js
+  - language/statements/class/definition/methods-gen-yield-as-logical-or-expression.js
+  - language/statements/class/params-dflt-gen-meth-ref-arguments.js
+- Top failure clusters:
+  - 39x: evaluated past $DONOTEVALUATE (missing early parse SyntaxError rejections)
+  - 18x: Expected a TypeError to be thrown but no exception was thrown (e.g. sloppy const reassign, non-object receivers)
+  - 14x: Expected SameValue(...) to be true (semantic edge-case mismatches)
+  - 13x: Expected a TypeError but got a Error (builtins throwing Error instead of TypeError)
+  - 12x: TypeError: Array.isArray is not a function (missing/unresolved in xpcshell)
+  - 18x: SyntaxError: invalid property id / missing : after property id (computed/shorthand/accessor property syntax)
+  -  9x: Expected a ReferenceError to be thrown (missing TDZ checks for let/const)
+- Verification: 3 consecutive ratchet runs without --update-expectations exited 0; synthetic lost-PASS test exited 1; missing cases/binary exited 2 with NOT RUN.
