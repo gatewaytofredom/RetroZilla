@@ -2,7 +2,7 @@ ID: 119
 TITLE: Support margins and automatic minimum size in flexbox
 PRIORITY: P1
 AREA: layout/generic
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: 103, 111, 120
 BASE: nightly
