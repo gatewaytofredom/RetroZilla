@@ -63,6 +63,7 @@ public:
   NS_IMETHOD ReflowDirtyChild(nsIPresShell* aPresShell,
                               nsIFrame*     aChild);
   virtual nsIAtom* GetType() const;
+  virtual PRBool IsContainingBlock() const { return PR_TRUE; }
   virtual PRIntn GetSkipSides() const { return 0; }
 #ifdef DEBUG
   NS_IMETHOD GetFrameName(nsString& aResult) const;
