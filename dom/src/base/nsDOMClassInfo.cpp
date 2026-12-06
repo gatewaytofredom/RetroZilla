@@ -10008,14 +10008,12 @@ nsStorageSH::NewResolve(nsIXPConnectWrappedNative *wrapper, JSContext *cx,
 
   nsCOMPtr<nsIDOMStorage> storage(do_QueryWrappedNative(wrapper));
 
-  // GetItem() will return null if the caller can't access the session
-  // storage item.
-  nsCOMPtr<nsIDOMStorageItem> item;
-  nsresult rv = storage->GetItem(nsDependentJSString(jsstr),
-                                 getter_AddRefs(item));
+  // GetItem() will return a void string if not found or inaccessible.
+  nsAutoString val;
+  nsresult rv = storage->GetItem(nsDependentJSString(jsstr), val);
   NS_ENSURE_SUCCESS(rv, rv);
 
-  if (item) {
+  if (!val.IsVoid()) {
     if (!::JS_DefineUCProperty(cx, realObj, ::JS_GetStringChars(jsstr),
                                ::JS_GetStringLength(jsstr), JSVAL_VOID, nsnull,
                                nsnull, 0)) {
@@ -10032,16 +10030,44 @@ nsresult
 nsStorageSH::GetNamedItem(nsISupports *aNative, const nsAString& aName,
                           nsISupports **aResult)
 {
-  nsCOMPtr<nsIDOMStorage> storage(do_QueryInterface(aNative));
-  NS_ENSURE_TRUE(storage, NS_ERROR_UNEXPECTED);
+  *aResult = nsnull;
+  return NS_OK;
+}
 
-  // Weak, transfer the ownership over to aResult
-  nsIDOMStorageItem* item = nsnull;
-  nsresult rv = storage->GetItem(aName, &item);
+NS_IMETHODIMP
+nsStorageSH::GetProperty(nsIXPConnectWrappedNative *wrapper,
+                         JSContext *cx, JSObject *obj, jsval id,
+                         jsval *vp, PRBool *_retval)
+{
+  if (JSVAL_IS_STRING(id) && !ObjectIsNativeWrapper(cx, obj)) {
+    JSString *jsstr = JSVAL_TO_STRING(id);
+    JSObject *realObj;
+    wrapper->GetJSObject(&realObj);
+    JSObject *proto = ::JS_GetPrototype(cx, realObj);
+    JSBool hasProp;
+    if (proto &&
+        (::JS_HasUCProperty(cx, proto, ::JS_GetStringChars(jsstr),
+                            ::JS_GetStringLength(jsstr), &hasProp) &&
+         hasProp)) {
+      return NS_OK;
+    }
 
-  *aResult = item;
+    nsCOMPtr<nsIDOMStorage> storage(do_QueryWrappedNative(wrapper));
+    NS_ENSURE_TRUE(storage, NS_ERROR_UNEXPECTED);
 
-  return rv;
+    nsAutoString val;
+    nsresult rv = storage->GetItem(nsDependentJSString(jsstr), val);
+    NS_ENSURE_SUCCESS(rv, rv);
+
+    if (!val.IsVoid()) {
+      JSString *str = ::JS_NewUCStringCopyN(cx, val.get(), val.Length());
+      NS_ENSURE_TRUE(str, NS_ERROR_OUT_OF_MEMORY);
+      *vp = STRING_TO_JSVAL(str);
+      return NS_SUCCESS_I_DID_SOMETHING;
+    }
+  }
+
+  return nsNamedArraySH::GetProperty(wrapper, cx, obj, id, vp, _retval);
 }
 
 NS_IMETHODIMP

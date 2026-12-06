@@ -60,4 +60,9 @@ interface nsIDOMStorageWindow : nsISupports
    * Global storage, accessible by domain.
    */
   readonly attribute nsIDOMStorageList globalStorage;
+
+  /**
+   * Local storage for the current origin.
+   */
+  readonly attribute nsIDOMStorage localStorage;
 };

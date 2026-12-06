@@ -2,8 +2,8 @@ ID: 118
 TITLE: Implement window.localStorage
 PRIORITY: P1
 AREA: dom
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 108
 BASE: nightly
 BRANCH: feat/118-dom-localstorage
@@ -27,9 +27,9 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] Persists across a restart, per origin, with a quota
-- [ ] Works with a fresh profile
-- [ ] python3 scripts/run_modern_tests.py reports no new failures
+- [x] Persists across a restart, per origin, with a quota
+- [x] Works with a fresh profile
+- [x] python3 scripts/run_modern_tests.py reports no new failures
 
 NOTES:
 - Wave 7.

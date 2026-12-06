@@ -74,9 +74,9 @@ interface nsIDOMStorage : nsISupports
    * Retrieve an item with a given key
    *
    * @param key key to retrieve
-   * @returns found item or null if the key was not found
+   * @returns found value or null if the key was not found
    */
-  nsIDOMStorageItem getItem(in DOMString key);
+  DOMString getItem(in DOMString key);
 
   /**
    * Assign a value with a key. If the key does not exist already, a new
@@ -95,4 +95,9 @@ interface nsIDOMStorage : nsISupports
    * @param key key to remove
    */
   void removeItem(in DOMString key);
+
+  /**
+   * Remove all keys from this storage area.
+   */
+  void clear();
 };
