@@ -38,9 +38,10 @@
 DEPTH		= ../../..
 topsrcdir	= @top_srcdir@
 srcdir		= @srcdir@
-VPATH		= @srcdir@
 
 include $(DEPTH)/config/autoconf.mk
+
+VPATH		:= $(srcdir) $(srcdir)/shims
 
 MODULE		= dom
 LIBRARY_NAME	= jsdombase_s
@@ -91,6 +92,12 @@ ifdef MOZ_JSDEBUGGER
 REQUIRES	+= jsdebug
 endif
 
+SHIM_CPPSRCS = \
+	nsRZShimRegistry.cpp \
+	nsRZWebSocketShim.cpp \
+	nsRZWebComponentsShim.cpp \
+	$(NULL)
+
 CPPSRCS =			\
 	nsBarProps.cpp          \
 	nsDOMException.cpp 	\
@@ -112,13 +119,21 @@ CPPSRCS =			\
 	nsDOMClassInfo.cpp	\
 	nsScriptNameSpaceManager.cpp \
 	nsDOMScriptObjectFactory.cpp \
+	$(SHIM_CPPSRCS) \
 	$(NULL)
+
+ifeq ($(OS_ARCH),WINNT)
+GARBAGE		+= $(SHIM_CPPSRCS) $(addprefix $(srcdir)/,$(SHIM_CPPSRCS))
+SRCS_IN_OBJDIR	= 1
+endif
 
 # we don't want the shared lib, but we want to force the creation of a
 # static lib.
 FORCE_STATIC_LIB = 1
 
 LOCAL_INCLUDES = \
+		-I$(srcdir) \
+		-I$(srcdir)/shims \
 		-I$(srcdir)/../events \
 		-I$(srcdir)/../storage \
 		-I$(topsrcdir)/content/xbl/src \
@@ -132,3 +147,9 @@ DEFINES += -DMOZ_JSDEBUGGER
 endif
 
 include $(topsrcdir)/config/rules.mk
+
+# The use of multiple VPATH dirs is broken in cygwin make.
+ifeq ($(OS_ARCH),WINNT)
+export:: $(addprefix $(srcdir)/shims/,$(SHIM_CPPSRCS))
+	$(INSTALL) $^ .
+endif
