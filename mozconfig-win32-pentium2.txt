@@ -36,14 +36,14 @@ export HOST_CXX="/home/gateway/Documents/software-projects/retrozilla/build/ming
 export HOST_CFLAGS="-O2 -D_X86_=1"
 export HOST_CXXFLAGS="-O2 -std=gnu++98 -D_X86_=1"
 
-export CFLAGS="-include /home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/winshim.h -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -D_X86_=1 -O2 -fomit-frame-pointer -fno-math-errno"
-export CXXFLAGS="-include /home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/winshim.h -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -std=gnu++98 -D_X86_=1 -fpermissive -fno-delete-null-pointer-checks -fno-strict-aliasing -O2 -fomit-frame-pointer -fno-math-errno"
+export CFLAGS="-include /home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/winshim.h -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -D_X86_=1 -O2 -fomit-frame-pointer -fno-math-errno -fcommon"
+export CXXFLAGS="-include /home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/winshim.h -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -std=gnu++98 -D_X86_=1 -fpermissive -fno-delete-null-pointer-checks -fno-strict-aliasing -fcommon -O2 -fomit-frame-pointer -fno-math-errno -fcommon"
 
 ac_add_options --target=i686-pc-mingw32
 ac_add_options --host=i686-pc-mingw32
 ac_add_options --build=x86_64-pc-linux-gnu
 ac_add_options --enable-application=suite
-ac_add_options --enable-optimize="-O2 -fomit-frame-pointer -fno-math-errno"
+ac_add_options --enable-optimize="-O2 -fomit-frame-pointer -fno-math-errno -fcommon"
 ac_add_options --enable-strip
 ac_add_options --disable-debug
 ac_add_options --disable-tests
