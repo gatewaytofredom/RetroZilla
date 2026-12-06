@@ -2010,7 +2010,8 @@ PRBool CSSParserImpl::ParseSupportsRule(nsresult& aErrorCode,
   PRBool supported = RZEvalSupportsCond(condUTF8.get(), condUTF8.Length());
 
   if (!supported) {
-    /* skip the whole block */
+    /* consume '{' first, then skip until matching '}' */
+    ExpectSymbol(aErrorCode, '{', PR_TRUE);
     SkipUntil(aErrorCode, '}');
     return PR_TRUE;
   }
@@ -3516,37 +3517,53 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
       }
       break;
     case eCSSToken_Function:
-      if (mToken.mIdent.LowerCaseEqualsLiteral("rgb")) {
-        // rgb ( component , component , component )
-        PRUint8 r, g, b;
+      if (mToken.mIdent.LowerCaseEqualsLiteral("rgb") ||
+          mToken.mIdent.LowerCaseEqualsLiteral("-moz-rgba") ||
+          (mHandleAlphaColors && mToken.mIdent.LowerCaseEqualsLiteral("rgba"))) {
+        PRBool isRgba = !mToken.mIdent.LowerCaseEqualsLiteral("rgb");
+        PRUint8 r, g, b, a = 255;
         PRInt32 type = COLOR_TYPE_UNKNOWN;
-        if (ExpectSymbol(aErrorCode, '(', PR_FALSE) && // this won't fail
-            ParseColorComponent(aErrorCode, r, type, ',') &&
-            ParseColorComponent(aErrorCode, g, type, ',') &&
-            ParseColorComponent(aErrorCode, b, type, ')')) {
-          aValue.SetColorValue(NS_RGB(r,g,b));
+        if (!ExpectSymbol(aErrorCode, '(', PR_FALSE) ||
+            !ParseColorComponent(aErrorCode, r, type, 0)) {
+          return PR_FALSE;
+        }
+        if (ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
+          // Comma-separated: rgb(r, g, b) or rgba(r, g, b, a)
+          if (!ParseColorComponent(aErrorCode, g, type, ',')) {
+            return PR_FALSE;
+          }
+          if (!isRgba) {
+            if (ParseColorComponent(aErrorCode, b, type, ')')) {
+              aValue.SetColorValue(NS_RGB(r, g, b));
+              return PR_TRUE;
+            }
+          } else {
+            if (ParseColorComponent(aErrorCode, b, type, ',') &&
+                ParseColorOpacity(aErrorCode, a)) {
+              aValue.SetColorValue(NS_RGBA(r, g, b, a));
+              return PR_TRUE;
+            }
+          }
+          return PR_FALSE;
+        }
+        // Space-separated CSS Color 4: rgb(r g b) or rgb(r g b / a)
+        if (!ParseColorComponent(aErrorCode, g, type, 0) ||
+            !ParseColorComponent(aErrorCode, b, type, 0)) {
+          return PR_FALSE;
+        }
+        if (ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+          aValue.SetColorValue(NS_RGB(r, g, b));
           return PR_TRUE;
         }
-        return PR_FALSE;  // already pushed back
-      }
-      else if (mToken.mIdent.LowerCaseEqualsLiteral("-moz-rgba") ||
-               (mHandleAlphaColors && mToken.mIdent.LowerCaseEqualsLiteral("rgba"))) {
-        // rgba ( component , component , component , opacity )
-        PRUint8 r, g, b, a;
-        PRInt32 type = COLOR_TYPE_UNKNOWN;
-        if (ExpectSymbol(aErrorCode, '(', PR_FALSE) && // this won't fail
-            ParseColorComponent(aErrorCode, r, type, ',') &&
-            ParseColorComponent(aErrorCode, g, type, ',') &&
-            ParseColorComponent(aErrorCode, b, type, ',') &&
+        if (ExpectSymbol(aErrorCode, '/', PR_TRUE) &&
             ParseColorOpacity(aErrorCode, a)) {
           aValue.SetColorValue(NS_RGBA(r, g, b, a));
           return PR_TRUE;
         }
-        return PR_FALSE;  // already pushed back
+        return PR_FALSE;
       }
       else if (mToken.mIdent.LowerCaseEqualsLiteral("hsl")) {
-        // hsl ( hue , saturation , lightness )
-        // "hue" is a number, "saturation" and "lightness" are percentages.
+        // hsl ( hue , saturation , lightness ) or hsl(h s l [/ a])
         if (ParseHSLColor(aErrorCode, rgba, ')')) {
           aValue.SetColorValue(rgba);
           return PR_TRUE;
@@ -3555,9 +3572,7 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
       }
       else if (mToken.mIdent.LowerCaseEqualsLiteral("-moz-hsla") ||
                (mHandleAlphaColors && mToken.mIdent.LowerCaseEqualsLiteral("hsla"))) {
-        // hsla ( hue , saturation , lightness , opacity )
-        // "hue" is a number, "saturation" and "lightness" are percentages,
-        // "opacity" is a number.
+        // hsla ( hue , saturation , lightness , opacity ) or hsla(h s l / a)
         PRUint8 a;
         if (ParseHSLColor(aErrorCode, rgba, ',') &&
             ParseColorOpacity(aErrorCode, a)) {
@@ -3656,7 +3671,7 @@ PRBool CSSParserImpl::ParseColorComponent(nsresult& aErrorCode,
         NS_NOTREACHED("Someone forgot to add the new color component type in here");
     }
 
-    if (!mToken.mIntegerValid) {
+    if (!mToken.mIntegerValid && aStop != 0) {
       REPORT_UNEXPECTED_TOKEN(PEExpectedInt);
       UngetToken();
       return PR_FALSE;
@@ -3684,7 +3699,7 @@ PRBool CSSParserImpl::ParseColorComponent(nsresult& aErrorCode,
     UngetToken();
     return PR_FALSE;
   }
-  if (ExpectSymbol(aErrorCode, aStop, PR_TRUE)) {
+  if (aStop == 0 || ExpectSymbol(aErrorCode, aStop, PR_TRUE)) {
     if (value < 0.0f) value = 0.0f;
     if (value > 255.0f) value = 255.0f;
     aComponent = (PRUint8) value;
@@ -3724,10 +3739,7 @@ PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
   // hue values are wraparound
   h = h - floor(h);
   
-  if (!ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
-    REPORT_UNEXPECTED_TOKEN(PEExpectedComma);
-    return PR_FALSE;
-  }
+  PRBool commaSep = ExpectSymbol(aErrorCode, ',', PR_TRUE);
   
   // Get the saturation
   if (!GetToken(aErrorCode, PR_TRUE)) {
@@ -3743,7 +3755,7 @@ PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
   if (s < 0.0f) s = 0.0f;
   if (s > 1.0f) s = 1.0f;
   
-  if (!ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
+  if (commaSep && !ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
     REPORT_UNEXPECTED_TOKEN(PEExpectedComma);
     return PR_FALSE;
   }
@@ -3762,9 +3774,29 @@ PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
   if (l < 0.0f) l = 0.0f;
   if (l > 1.0f) l = 1.0f;
         
-  if (ExpectSymbol(aErrorCode, aStop, PR_TRUE)) {
-    aColor = NS_HSL2RGB(h, s, l);
-    return PR_TRUE;
+  if (commaSep) {
+    if (ExpectSymbol(aErrorCode, aStop, PR_TRUE)) {
+      aColor = NS_HSL2RGB(h, s, l);
+      return PR_TRUE;
+    }
+  } else {
+    if (aStop == ')' && ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+      aColor = NS_HSL2RGB(h, s, l);
+      return PR_TRUE;
+    }
+    if (ExpectSymbol(aErrorCode, '/', PR_TRUE)) {
+      if (aStop == ',') {
+        aColor = NS_HSL2RGB(h, s, l);
+        return PR_TRUE;
+      }
+      PRUint8 a = 255;
+      if (ParseColorOpacity(aErrorCode, a)) {
+        nscolor rgb = NS_HSL2RGB(h, s, l);
+        aColor = NS_RGBA(NS_GET_R(rgb), NS_GET_G(rgb), NS_GET_B(rgb), a);
+        return PR_TRUE;
+      }
+      return PR_FALSE;
+    }
   }
   
   const PRUnichar stopString[] = { PRUnichar(aStop), PRUnichar(0) };
@@ -3852,8 +3884,10 @@ CSSParserImpl::ReadRawDeclarationValue(nsresult& aErrorCode,
 
   PRInt32 depth = 0;
   PRBool needSpace = PR_FALSE;
+  PRBool skipFirstAppend = mHavePushBack;
   nsCSSToken* tk = &mToken;
   for (;;) {
+    PRBool wasPushBack = mHavePushBack;
     if (!GetToken(aErrorCode, PR_FALSE)) {
       if (aCheckForBraces) {
         return PR_FALSE;
@@ -3872,6 +3906,18 @@ CSSParserImpl::ReadRawDeclarationValue(nsresult& aErrorCode,
         break;
       }
     }
+    if (eCSSToken_Symbol == tk->mType) {
+      if ('(' == tk->mSymbol || '[' == tk->mSymbol || '{' == tk->mSymbol) {
+        ++depth;
+      } else if (')' == tk->mSymbol || ']' == tk->mSymbol || '}' == tk->mSymbol) {
+        if (depth > 0) --depth;
+      }
+    }
+    if (skipFirstAppend && wasPushBack) {
+      skipFirstAppend = PR_FALSE;
+      continue;
+    }
+    skipFirstAppend = PR_FALSE;
     if (eCSSToken_WhiteSpace == tk->mType) {
       if (!aOutValue.IsEmpty()) {
         needSpace = PR_TRUE;
@@ -3881,15 +3927,6 @@ CSSParserImpl::ReadRawDeclarationValue(nsresult& aErrorCode,
     if (needSpace) {
       aOutValue.Append(PRUnichar(' '));
       needSpace = PR_FALSE;
-    }
-    if (eCSSToken_Function == tk->mType) {
-      ++depth;
-    } else if (eCSSToken_Symbol == tk->mType) {
-      if ('(' == tk->mSymbol || '[' == tk->mSymbol || '{' == tk->mSymbol) {
-        ++depth;
-      } else if (')' == tk->mSymbol || ']' == tk->mSymbol || '}' == tk->mSymbol) {
-        if (depth > 0) --depth;
-      }
     }
     nsAutoString tokStr;
     tk->AppendToString(tokStr);
@@ -3965,6 +4002,26 @@ CSSParserImpl::ParseDeclaration(nsresult& aErrorCode,
         return PR_FALSE;
       }
       break;
+    }
+    if (tk->IsSymbol('-')) {
+      if (GetToken(aErrorCode, PR_FALSE) &&
+          eCSSToken_Ident == tk->mType &&
+          tk->mIdent.Length() > 1 &&
+          tk->mIdent[0] == PRUnichar('-')) {
+        propertyName.Assign(PRUnichar('-'));
+        propertyName.Append(tk->mIdent);
+        if (!ExpectSymbol(aErrorCode, ':', PR_TRUE)) {
+          REPORT_UNEXPECTED_TOKEN(PEParseDeclarationNoColon);
+          REPORT_UNEXPECTED(PEDeclDropped);
+          OUTPUT_ERROR();
+          return PR_FALSE;
+        }
+        break;
+      }
+      REPORT_UNEXPECTED_TOKEN(PEParseDeclarationDeclExpected);
+      REPORT_UNEXPECTED(PEDeclSkipped);
+      OUTPUT_ERROR();
+      return PR_FALSE;
     }
     if (tk->IsSymbol(';')) {
       // dangling semicolons are skipped
@@ -6160,34 +6217,10 @@ PRBool
 CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
                              PRBool aLineMode)
 {
-  nsCSSValue value;
-  if (! ParseGridListItem(aErrorCode, value, aLineMode)) {
-    return PR_FALSE;
-  }
-  if (eCSSUnit_Enumerated == value.GetUnit()) {
-    PRInt32 kw = value.GetIntValue();
-    if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-        eCSSKeyword__moz_initial == kw ||
-        (!aLineMode && eCSSKeyword_auto == kw)) {
-      if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
-        aValue = value;
-        return PR_TRUE;
-      }
-      return PR_FALSE;
-    }
-  }
-
   nsVoidArray items;
-  nsCSSValue* item = new nsCSSValue(value);
-  if (! item) {
-    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
-    return PR_FALSE;
-  }
-  items.AppendElement(item);
-
   PRBool ok = PR_TRUE;
   while (ok) {
-    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    if (items.Count() > 0 && ExpectEndProperty(aErrorCode, PR_TRUE)) {
       break;
     }
     /* RetroZilla (card 032): expand repeat(N, ...) / repeat(auto-fill|auto-fit, ...)
@@ -6292,7 +6325,7 @@ CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
       }
       UngetToken();
     }
-    item = new nsCSSValue();
+    nsCSSValue* item = new nsCSSValue();
     if (! item) {
       aErrorCode = NS_ERROR_OUT_OF_MEMORY;
       ok = PR_FALSE;
@@ -6304,8 +6337,22 @@ CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
       break;
     }
     items.AppendElement(item);
+    if (1 == items.Count() && eCSSUnit_Enumerated == item->GetUnit()) {
+      PRInt32 kw = item->GetIntValue();
+      if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
+          eCSSKeyword__moz_initial == kw ||
+          (!aLineMode && eCSSKeyword_auto == kw)) {
+        if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+          aValue = *item;
+          delete item;
+          return PR_TRUE;
+        }
+        ok = PR_FALSE;
+        break;
+      }
+    }
   }
-  if (! ok) {
+  if (! ok || 0 == items.Count()) {
     PRInt32 i;
     for (i = 0; i < items.Count(); i++) {
       delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));

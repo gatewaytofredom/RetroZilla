@@ -1192,17 +1192,23 @@ nsSVGOuterSVGFrame::CalculateAvailableSpace(nsRect *maxRect,
                                             const nsHTMLReflowState& aReflowState)
 {
   *preferredRect = aPresContext->GetVisibleArea();
-  
-  if (aReflowState.availableWidth != NS_INTRINSICSIZE)
+
+  if (aReflowState.mComputedWidth != NS_INTRINSICSIZE) {
+    maxRect->width = aReflowState.mComputedWidth;
+    preferredRect->width = aReflowState.mComputedWidth;
+  } else if (aReflowState.availableWidth != NS_INTRINSICSIZE)
     maxRect->width = aReflowState.availableWidth;
   else if (aReflowState.parentReflowState &&
            aReflowState.parentReflowState->mComputedWidth != NS_INTRINSICSIZE)
     maxRect->width = aReflowState.parentReflowState->mComputedWidth;
   else
     maxRect->width = NS_MAXSIZE;
-  
-  if (aReflowState.availableHeight != NS_INTRINSICSIZE)
-    maxRect->height = aReflowState.availableHeight;    
+
+  if (aReflowState.mComputedHeight != NS_INTRINSICSIZE) {
+    maxRect->height = aReflowState.mComputedHeight;
+    preferredRect->height = aReflowState.mComputedHeight;
+  } else if (aReflowState.availableHeight != NS_INTRINSICSIZE)
+    maxRect->height = aReflowState.availableHeight;
   else if (aReflowState.parentReflowState &&
            aReflowState.parentReflowState->mComputedHeight != NS_INTRINSICSIZE)
     maxRect->height = aReflowState.parentReflowState->mComputedHeight;
