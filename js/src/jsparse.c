@@ -1107,7 +1107,7 @@ MakeAsyncBody(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 
 static JSParseNode *
 FunctionDefEx(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
-              JSBool lambda, JSBool isAsync)
+              JSBool lambda, JSBool isAsync, JSBool genMethod)
 {
     JSOp op, prevop;
     JSParseNode *pn, *body, *result;
@@ -1136,7 +1136,12 @@ FunctionDefEx(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 
 #if JS_HAS_GENERATORS
     /* RetroZilla (card 046): ES6 generator function* ... */
-    if (js_PeekToken(cx, ts) == TOK_STAR) {
+    /* RetroZilla (card 159): genMethod forces the generator flag for
+       concise generator methods { *g() {} }, where the '*' was already
+       consumed by the object literal parser. */
+    if (genMethod) {
+        isGenerator = JS_TRUE;
+    } else if (js_PeekToken(cx, ts) == TOK_STAR) {
         js_GetToken(cx, ts);
         isGenerator = JS_TRUE;
     }
@@ -1712,7 +1717,7 @@ static JSParseNode *
 FunctionDef(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             JSBool lambda)
 {
-    return FunctionDefEx(cx, ts, tc, lambda, JS_FALSE);
+    return FunctionDefEx(cx, ts, tc, lambda, JS_FALSE, JS_FALSE);
 }
 
 static JSParseNode *
@@ -4540,7 +4545,7 @@ ParseES6Export(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
         JSParseNode *rhs, *keyNode, *call;
         if (js_PeekToken(cx, ts) == TOK_FUNCTION) {
             js_GetToken(cx, ts);
-            rhs = FunctionDefEx(cx, ts, tc, JS_TRUE, JS_FALSE);
+            rhs = FunctionDefEx(cx, ts, tc, JS_TRUE, JS_FALSE, JS_FALSE);
         } else {
             rhs = AssignExpr(cx, ts, tc);
         }
@@ -4739,7 +4744,7 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
         CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "async", 5, 0) &&
         js_PeekToken(cx, ts) == TOK_FUNCTION) {
         js_GetToken(cx, ts);
-        return FunctionDefEx(cx, ts, tc, JS_FALSE, JS_TRUE);
+        return FunctionDefEx(cx, ts, tc, JS_FALSE, JS_TRUE, JS_FALSE);
     }
 
     /* RetroZilla (card 041): class declaration statement.  Only treat
@@ -8222,7 +8227,7 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         JSTokenType ptt = js_PeekToken(cx, ts);
         if (ptt == TOK_FUNCTION) {
             js_GetToken(cx, ts);
-            return FunctionDefEx(cx, ts, tc, JS_TRUE, JS_TRUE);
+            return FunctionDefEx(cx, ts, tc, JS_TRUE, JS_TRUE, JS_FALSE);
         }
         if (ptt == TOK_NAME) {
             JSParseNode *argNode;
@@ -8557,9 +8562,60 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         afterComma = JS_FALSE;
         for (;;) {
             JSBool keyWasName;
+            JSBool methodGen, methodAsync;
+            JSTokenType ptt;
+
+            methodGen = JS_FALSE;
+            methodAsync = JS_FALSE;
             ts->flags |= TSF_KEYWORD_IS_NAME;
             tt = js_GetToken(cx, ts);
             ts->flags &= ~TSF_KEYWORD_IS_NAME;
+#if JS_HAS_GENERATORS
+            /* RetroZilla (card 159): generator method { *g() {} }. */
+            if (tt == TOK_STAR) {
+                methodGen = JS_TRUE;
+                ts->flags |= TSF_KEYWORD_IS_NAME;
+                tt = js_GetToken(cx, ts);
+                ts->flags &= ~TSF_KEYWORD_IS_NAME;
+            }
+#endif
+            /* RetroZilla (card 159): async method { async f() {} } (and
+               async generator { async *g() {} }).  A plain property named
+               "async" ({ async: 1 }, { async }, { async = d }, { async() {} })
+               is left alone: the next token decides. */
+            if (tt == TOK_NAME &&
+                CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "async", 5, 0)) {
+                ts->flags |= TSF_KEYWORD_IS_NAME;
+                ptt = js_PeekToken(cx, ts);
+                ts->flags &= ~TSF_KEYWORD_IS_NAME;
+                if (ptt == TOK_NAME || ptt == TOK_NUMBER || ptt == TOK_STRING
+#if JS_HAS_GENERATORS
+                    || ptt == TOK_STAR
+#endif
+                    ) {
+                    methodAsync = JS_TRUE;
+#if JS_HAS_GENERATORS
+                    if (ptt == TOK_STAR) {
+                        methodGen = JS_TRUE;
+                        js_GetToken(cx, ts);
+                    }
+#endif
+                    ts->flags |= TSF_KEYWORD_IS_NAME;
+                    tt = js_GetToken(cx, ts);
+                    ts->flags &= ~TSF_KEYWORD_IS_NAME;
+                }
+            }
+#if JS_HAS_GENERATORS
+            /* RetroZilla (card 159): a generator '*' prefix (from { *g() {} }
+               or { async *g() {} }) must be followed by a property key. */
+            if (methodGen && tt != TOK_NAME && tt != TOK_NUMBER &&
+                tt != TOK_STRING) {
+                js_ReportCompileErrorNumber(cx, ts,
+                                            JSREPORT_TS | JSREPORT_ERROR,
+                                            JSMSG_BAD_PROP_ID);
+                return NULL;
+            }
+#endif
             keyWasName = (tt == TOK_NAME);
             if (tt == TOK_TRIPLEDOT) {
                 /* RetroZilla (card 040): object spread {...x} */
@@ -8655,6 +8711,38 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                     return NULL;
             }
 #endif
+            /* RetroZilla (card 159): ES6 concise method definition, e.g.
+               { foo(a, b) { ... } }, { 123(x) { ... } }, { "a-b"() {} },
+               { default() {} }, { async load() {} }, { *iter() {} }. */
+            if (tt == TOK_LP) {
+                JSParseNode *funcNode, *colon;
+
+                /* Push the '(' back, then fake the key token as 'function'
+                   (the key atom/dval is already saved in pn3) so that
+                   FunctionDefEx parses the formals and the body. */
+                js_UngetToken(ts);
+                CURRENT_TOKEN(ts).t_op = JSOP_NOP;
+                CURRENT_TOKEN(ts).type = TOK_FUNCTION;
+                funcNode = FunctionDefEx(cx, ts, tc, JS_TRUE, methodAsync,
+                                         methodGen);
+                if (!funcNode)
+                    return NULL;
+                colon = NewBinary(cx, TOK_COLON, JSOP_NOP, pn3, funcNode, tc);
+                if (!colon)
+                    return NULL;
+                PN_APPEND(pn, colon);
+                tt = js_GetToken(cx, ts);
+                if (tt == TOK_RC)
+                    goto end_obj_init;
+                if (tt != TOK_COMMA) {
+                    js_ReportCompileErrorNumber(cx, ts,
+                                                JSREPORT_TS | JSREPORT_ERROR,
+                                                JSMSG_CURLY_AFTER_LIST);
+                    return NULL;
+                }
+                afterComma = JS_TRUE;
+                continue;
+            }
             if (tt != TOK_COLON) {
                 /* RetroZilla (card 039): shorthand {a} means {a: a}. */
                 if (keyWasName && tt == TOK_ASSIGN) {
