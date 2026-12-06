@@ -2,7 +2,7 @@ ID: 104
 TITLE: Fix aliased ES module imports and the web components test syntax error
 PRIORITY: P1
 AREA: js/src+content
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-webcomponents
 DEPENDS_ON: 092
 BASE: nightly
@@ -31,3 +31,7 @@ NOTES:
   1. js/src/jsparse.c (ParseClass / RewriteSuperTree): Guarded default ctor Super.apply(this, arguments), super(args), super(...args), and static prototype inheritance (Name.__proto__ = Super) with typeof Super.apply/call === "function" so extending native XPConnect DOM interfaces (e.g. HTMLElement, where .apply/.call are undefined) succeeds without TypeError; also allowed empty ';' in class bodies.
   2. dom/src/base/shims/nsRZWebComponentsShim.cpp: Replaced missing ES5 Array.isArray and String.prototype.trim with ES3 helpers (isArr/trimStr); fixed copyProto() to walk only non-native JS prototype chain own properties (preserving getters/setters) instead of copying XPConnect WrappedNative prototype methods onto upgraded elements (which caused NS_ERROR_XPC_BAD_OP_ON_WN_PROTO on el.hasAttribute); wrapped setAttribute/removeAttribute on upgraded custom elements with a deduplication flag so attributeChangedCallback fires reliably for HTML elements (whose nsGenericHTMLElement::SetAttr bypasses nsGenericElement::SetAttr).
   3. Removed rz-web-components-test.htm from known_fail in rzTests/expected-results.json and added sidecar rzTests/expectations/rz-web-components-test.json (min_pass: 15, covering all 15 check() assertions).
+
+DONE-NOTES:
+- gate.py --card 104: ALL 5 STAGES PASS (vc6 0.0s, build 62.2s, tests 44.1s, reftests 82.4s, win95 0.5s; total 189.2s).
+- rz-web-components-test.htm: 15/15 PASS; rzTests known_fail is now empty (0 FAIL, 0 XFAIL!).
