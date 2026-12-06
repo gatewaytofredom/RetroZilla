@@ -1,0 +1,31 @@
+ID: 136
+TITLE: Support CSS @layer and CSS nesting (&) in nsCSSParser
+PRIORITY: P2
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 132
+BASE: nightly
+BRANCH: feat/136-css-at-layer-and-nesting
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Parse CSS @layer blocks/statements and CSS nesting (&) rules cleanly instead of dropping nested/layered rules on GitHub and MDN.
+
+CONTEXT / FILES:
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSRuleProcessor.cpp
+
+OWNS:
+- layout/style/nsCSSParser.cpp
+- rzTests/rz-css-layer-nesting.htm (new)
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [ ] @layer { ... } and @layer name { ... } rules parse and apply
+- [ ] Basic CSS nesting (&) inside style rules parses without dropping inner rules
+- [ ] python3 scripts/gate.py --card 136 exits 0
+
+NOTES:
+- Created from Card 121 triage (docs/site-triage.md).
