@@ -373,6 +373,99 @@ nsStyleSet::GetContext(nsPresContext* aPresContext,
   return result;
 }
 
+extern PRBool RZRuleProcessorHasLayers(nsIStyleRuleProcessor* aProcessor,
+                                       nsPresContext* aPresContext);
+extern PRInt32 RZRuleProcessorGetRuleLayerRank(nsIStyleRuleProcessor* aProcessor,
+                                               nsPresContext* aPresContext,
+                                               nsICSSStyleRule* aRule);
+
+struct RZImportantRuleItem {
+  nsIStyleRule* mImpRule; // owning ref
+  PRInt32       mRank;
+  PRInt32       mOrigIdx;
+};
+
+static void
+RZAddLayeredImportantRules(nsRuleWalker* aRuleWalker,
+                           nsRuleNode* aCurrLevelNode,
+                           nsRuleNode* aLastPrevLevelNode,
+                           nsIStyleRuleProcessor* aDocProcessor,
+                           nsPresContext* aPresContext)
+{
+  // First count nodes in this level.
+  PRInt32 totalNodes = 0;
+  nsRuleNode* node = aCurrLevelNode;
+  while (node && node != aLastPrevLevelNode) {
+    ++totalNodes;
+    node = node->GetParent();
+  }
+  if (totalNodes == 0)
+    return;
+
+  RZImportantRuleItem stackBuf[32];
+  RZImportantRuleItem* items = stackBuf;
+  if (totalNodes > 32) {
+    items = new RZImportantRuleItem[totalNodes];
+    if (!items)
+      return;
+  }
+
+  // Collect in reverse (leaf -> root), then fix mOrigIdx so root -> leaf is 0..count-1.
+  PRInt32 count = 0;
+  node = aCurrLevelNode;
+  while (node && node != aLastPrevLevelNode) {
+    nsIStyleRule* rule = node->GetRule();
+    nsCOMPtr<nsICSSStyleRule> cssRule(do_QueryInterface(rule));
+    if (cssRule) {
+      nsCOMPtr<nsIStyleRule> impRule = cssRule->GetImportantRule();
+      if (impRule) {
+        items[count].mImpRule = impRule.get();
+        NS_ADDREF(items[count].mImpRule);
+        items[count].mRank =
+          RZRuleProcessorGetRuleLayerRank(aDocProcessor, aPresContext, cssRule);
+        items[count].mOrigIdx = 0;
+        ++count;
+      }
+    }
+    node = node->GetParent();
+  }
+
+  // Reverse into forward cascade order (0 = earliest/lowest normal rule).
+  PRInt32 i;
+  for (i = 0; i < count / 2; ++i) {
+    RZImportantRuleItem tmp = items[i];
+    items[i] = items[count - 1 - i];
+    items[count - 1 - i] = tmp;
+  }
+  for (i = 0; i < count; ++i) {
+    items[i].mOrigIdx = i;
+  }
+
+  // CSS Cascade 5: !important reverses layer precedence (unlayered first =
+  // lowest, later layers next, earlier layers last = highest), while
+  // preserving specificity and source order (mOrigIdx ascending) within a layer.
+  for (i = 1; i < count; ++i) {
+    RZImportantRuleItem key = items[i];
+    PRInt32 j = i - 1;
+    while (j >= 0 &&
+           (items[j].mRank < key.mRank ||
+            (items[j].mRank == key.mRank && items[j].mOrigIdx > key.mOrigIdx))) {
+      items[j + 1] = items[j];
+      --j;
+    }
+    items[j + 1] = key;
+  }
+
+  for (i = 0; i < count; ++i) {
+    aRuleWalker->Forward(items[i].mImpRule);
+    NS_RELEASE(items[i].mImpRule);
+  }
+
+  if (items != stackBuf) {
+    delete [] items;
+  }
+}
+
 void
 nsStyleSet::AddImportantRules(nsRuleNode* aCurrLevelNode,
                               nsRuleNode* aLastPrevLevelNode)
@@ -471,6 +564,7 @@ nsStyleSet::FileRules(nsIStyleRuleProcessor::EnumFunc aCollectorFunc,
   }
   if (!cutOffInheritance && mRuleProcessors[eDocSheet]) // NOTE: different
     (*aCollectorFunc)(mRuleProcessors[eDocSheet], aData);
+  nsRuleNode* lastDocRN = mRuleWalker->GetCurrentNode();
   if (mRuleProcessors[eStyleAttrSheet])
     (*aCollectorFunc)(mRuleProcessors[eStyleAttrSheet], aData);
 
@@ -479,7 +573,14 @@ nsStyleSet::FileRules(nsIStyleRuleProcessor::EnumFunc aCollectorFunc,
   nsRuleNode* lastOvrRN = mRuleWalker->GetCurrentNode();
 
   // There should be no important rules in the preshint or HTMLpreshint level
-  AddImportantRules(lastOvrRN, lastHTMLPresHintRN);  // doc and override
+  if (!cutOffInheritance && mRuleProcessors[eDocSheet] && aData &&
+      RZRuleProcessorHasLayers(mRuleProcessors[eDocSheet], aData->mPresContext)) {
+    RZAddLayeredImportantRules(mRuleWalker, lastDocRN, lastHTMLPresHintRN,
+                               mRuleProcessors[eDocSheet], aData->mPresContext);
+  } else {
+    AddImportantRules(lastDocRN, lastHTMLPresHintRN);  // doc
+  }
+  AddImportantRules(lastOvrRN, lastDocRN);  // style attr and override
 #ifdef DEBUG
   AssertNoCSSRules(lastHTMLPresHintRN, lastUserRN);
   AssertNoImportantRules(lastHTMLPresHintRN, lastUserRN); // HTML preshints

@@ -43,3 +43,10 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave C (M2) card from master execution plan.
+- Worker implementation notes (worker-css-modern):
+  - Touched `layout/style/nsCSSParser.cpp` (card listed `nsCSSParserModern.cpp` which does not exist in tree), `layout/style/nsCSSStyleSheet.cpp`, `layout/style/nsStyleSet.cpp`, `layout/style/nsRuleNode.cpp`, and `layout/style/nsCSSValue.h` (added `NS_CSS_MATH_CALC`, `NS_CSS_MATH_ADD`, `NS_CSS_MATH_SUB`, `NS_CSS_MATH_MUL`, `NS_CSS_MATH_DIV` sentinels alongside `NS_CSS_MATH_MIN`/`MAX`/`CLAMP`).
+  - `@layer`: sheet-level layer registry + document-wide `RZLayerTree` post-order cascade ranking in `nsCSSRuleProcessor::GetRuleCascade` (handles unlayered > later layer > earlier layer regardless of specificity, cross-stylesheet `@layer` order, nested sub-layers before parent layer, anonymous layers, empty `@layer`-only sheets via `nsCSSStyleSheet::HasRules()`, and reversed layer order for `!important` in `nsStyleSet::FileRules` / `RZAddLayeredImportantRules`).
+  - `light-dark(<color1>, <color2>)`: parsed & validated in `nsCSSParser.cpp` (`ParseColor` / `ParseVariant` / `ParseLightDarkColor`), resolving to `<color1>` in default light mode, with full `var(...)` compatibility via pending-var deferral.
+  - `min()`/`max()`/`clamp()`/`calc()`: recursive-descent arithmetic expression parser (`+`, `-`, `*`, `/`, parens, nested math functions, unary sign, arbitrary arg count) and type-aware evaluator in `nsRuleNode.cpp` with containing-block percentage resolution (`width`/`height`/`font-size`/`line-height`), spec-correct `clamp(MIN, VAL, MAX) = max(MIN, min(VAL, MAX))`, and `aInherited = PR_TRUE` for percent/relative units.
+  - Added browser test `rzTests/rz-css-layer-cascade-math.htm` (30 assertions) + sidecar `rzTests/expectations/rz-css-layer-cascade-math.json`.
+  - Ready for orchestrator full build + `python3 scripts/gate.py --card 144`.
