@@ -2271,30 +2271,49 @@ static JSBool obj_keys(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, js
 static JSBool obj_values(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 static JSBool obj_entries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 static JSBool obj_fromEntries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_defineProperty(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_defineProperties(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_create(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_getPrototypeOf(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_setPrototypeOf(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_getOwnPropertyNames(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_getOwnPropertyDescriptor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_freeze(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_seal(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_preventExtensions(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_isFrozen(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_isSealed(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_isExtensible(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 
 static JSFunctionSpec object_static_methods[] = {
-    {"assign",          obj_assign,         1,0,0},
-    {"keys",            obj_keys,           1,0,0},
-    {"values",          obj_values,         1,0,0},
-    {"entries",         obj_entries,        1,0,0},
-    {"fromEntries",     obj_fromEntries,    1,0,0},
+    {"assign",                   obj_assign,                   1,0,0},
+    {"keys",                     obj_keys,                     1,0,0},
+    {"values",                   obj_values,                   1,0,0},
+    {"entries",                  obj_entries,                  1,0,0},
+    {"fromEntries",              obj_fromEntries,              1,0,0},
+    {"defineProperty",           obj_defineProperty,           3,0,0},
+    {"defineProperties",         obj_defineProperties,         2,0,0},
+    {"create",                   obj_create,                   1,0,0},
+    {"getPrototypeOf",           obj_getPrototypeOf,           1,0,0},
+    {"setPrototypeOf",           obj_setPrototypeOf,           2,0,0},
+    {"getOwnPropertyNames",      obj_getOwnPropertyNames,      1,0,0},
+    {"getOwnPropertyDescriptor", obj_getOwnPropertyDescriptor, 2,0,0},
+    {"freeze",                   obj_freeze,                   1,0,0},
+    {"seal",                     obj_seal,                     1,0,0},
+    {"preventExtensions",        obj_preventExtensions,        1,0,0},
+    {"isFrozen",                 obj_isFrozen,                 1,0,0},
+    {"isSealed",                 obj_isSealed,                 1,0,0},
+    {"isExtensible",             obj_isExtensible,             1,0,0},
     {0,0,0,0,0}
 };
 
-/* RetroZilla (card 045): install Object.assign/keys/values/entries/fromEntries
-   on the Object constructor. Called from js_InitFunctionAndObjectClasses so the
+/* RetroZilla (card 045 / 124): install Object static methods on the
+   Object constructor. Called from js_InitFunctionAndObjectClasses so the
    methods exist even when the Object prototype was cached. */
 JSBool
 js_InitObjectStaticMethods(JSContext *cx, JSObject *ctor)
 {
-    if (!JS_DefineFunction(cx, ctor, "assign", obj_assign, 1, 0) ||
-        !JS_DefineFunction(cx, ctor, "keys", obj_keys, 1, 0) ||
-        !JS_DefineFunction(cx, ctor, "values", obj_values, 1, 0) ||
-        !JS_DefineFunction(cx, ctor, "entries", obj_entries, 1, 0) ||
-        !JS_DefineFunction(cx, ctor, "fromEntries", obj_fromEntries, 1, 0)) {
-        return JS_FALSE;
-    }
-    return JS_TRUE;
+    return JS_DefineFunctions(cx, ctor, object_static_methods);
 }
 
 static JSBool
@@ -2433,6 +2452,505 @@ obj_fromEntries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     }
     JS_POP_TEMP_ROOT(cx, &tvr);
     *rval = OBJECT_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
+/* RetroZilla (card 124): Object.defineProperty / defineProperties / create /
+   getPrototypeOf / setPrototypeOf / getOwnPropertyNames /
+   getOwnPropertyDescriptor / freeze / seal / preventExtensions / isFrozen /
+   isSealed / isExtensible. */
+static JSBool
+rz_GetBoolProp(JSContext *cx, JSObject *obj, const char *name,
+               JSBool defaultVal, JSBool *outHas)
+{
+    JSBool has = JS_FALSE;
+    jsval v = JSVAL_VOID;
+    JSBool b = defaultVal;
+
+    if (!JS_HasProperty(cx, obj, name, &has))
+        return JS_FALSE;
+    if (outHas)
+        *outHas = has;
+    if (has) {
+        if (!JS_GetProperty(cx, obj, name, &v) ||
+            !JS_ValueToBoolean(cx, v, &b)) {
+            return JS_FALSE;
+        }
+    }
+    return b ? 2 : 1; /* 2=true, 1=false, 0=error */
+}
+
+static JSBool
+rz_DefinePropertyFromDesc(JSContext *cx, JSObject *target, jsid id,
+                          JSObject *desc)
+{
+    JSBool hasGet = JS_FALSE, hasSet = JS_FALSE, hasVal = JS_FALSE;
+    JSBool hasEnum = JS_FALSE, hasWrit = JS_FALSE, hasConf = JS_FALSE;
+    JSBool enumerable = JS_FALSE, writable = JS_FALSE, configurable = JS_FALSE;
+    JSBool rc;
+    jsval getVal = JSVAL_VOID, setVal = JSVAL_VOID, val = JSVAL_VOID;
+    JSPropertyOp getter = NULL, setter = NULL;
+    uintN attrs = 0;
+
+    if (!JS_HasProperty(cx, desc, "get", &hasGet) ||
+        !JS_HasProperty(cx, desc, "set", &hasSet) ||
+        !JS_HasProperty(cx, desc, "value", &hasVal)) {
+        return JS_FALSE;
+    }
+
+    rc = rz_GetBoolProp(cx, desc, "enumerable", JS_FALSE, &hasEnum);
+    if (!rc) return JS_FALSE;
+    enumerable = (rc == 2);
+
+    rc = rz_GetBoolProp(cx, desc, "configurable", JS_FALSE, &hasConf);
+    if (!rc) return JS_FALSE;
+    configurable = (rc == 2);
+
+    if (enumerable)
+        attrs |= JSPROP_ENUMERATE;
+    if (!configurable)
+        attrs |= JSPROP_PERMANENT;
+
+    if (hasGet || hasSet) {
+        if (hasGet) {
+            if (!JS_GetProperty(cx, desc, "get", &getVal))
+                return JS_FALSE;
+            if (!JSVAL_IS_VOID(getVal)) {
+                if (JS_TypeOfValue(cx, getVal) != JSTYPE_FUNCTION) {
+                    JS_ReportError(cx, "Getter must be a function");
+                    return JS_FALSE;
+                }
+                getter = (JSPropertyOp) JSVAL_TO_OBJECT(getVal);
+                attrs |= JSPROP_GETTER;
+            }
+        }
+        if (hasSet) {
+            if (!JS_GetProperty(cx, desc, "set", &setVal))
+                return JS_FALSE;
+            if (!JSVAL_IS_VOID(setVal)) {
+                if (JS_TypeOfValue(cx, setVal) != JSTYPE_FUNCTION) {
+                    JS_ReportError(cx, "Setter must be a function");
+                    return JS_FALSE;
+                }
+                setter = (JSPropertyOp) JSVAL_TO_OBJECT(setVal);
+                attrs |= JSPROP_SETTER;
+            }
+        }
+        attrs |= JSPROP_SHARED;
+        return OBJ_DEFINE_PROPERTY(cx, target, id, JSVAL_VOID,
+                                   getter, setter, attrs, NULL);
+    }
+
+    if (hasVal && !JS_GetProperty(cx, desc, "value", &val))
+        return JS_FALSE;
+
+    rc = rz_GetBoolProp(cx, desc, "writable", JS_FALSE, &hasWrit);
+    if (!rc) return JS_FALSE;
+    writable = (rc == 2);
+    if (!writable)
+        attrs |= JSPROP_READONLY;
+
+    return OBJ_DEFINE_PROPERTY(cx, target, id, val, NULL, NULL, attrs, NULL);
+}
+
+static JSBool
+obj_defineProperty(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                   jsval *rval)
+{
+    JSObject *target, *desc;
+    jsid id;
+
+    if (argc < 3 || JSVAL_IS_PRIMITIVE(argv[0]) || JSVAL_IS_PRIMITIVE(argv[2])) {
+        JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL,
+                             JSMSG_IN_NOT_OBJECT, "argument");
+        return JS_FALSE;
+    }
+    target = JSVAL_TO_OBJECT(argv[0]);
+    desc = JSVAL_TO_OBJECT(argv[2]);
+    if (!JS_ValueToId(cx, argv[1], &id))
+        return JS_FALSE;
+    if (!rz_DefinePropertyFromDesc(cx, target, id, desc))
+        return JS_FALSE;
+    *rval = OBJECT_TO_JSVAL(target);
+    return JS_TRUE;
+}
+
+static JSBool
+rz_DefinePropertiesObj(JSContext *cx, JSObject *target, JSObject *props)
+{
+    JSObject *iter;
+    jsid id;
+    jsval propVal;
+    JSTempValueRooter tvr;
+
+    iter = JS_NewPropertyIterator(cx, props);
+    if (!iter)
+        return JS_FALSE;
+    propVal = JSVAL_VOID;
+    JS_PUSH_TEMP_ROOT(cx, 1, &propVal, &tvr);
+    while (JS_NextProperty(cx, iter, &id) && !JSVAL_IS_VOID(id)) {
+        if (!js_GetProperty(cx, props, id, &propVal)) {
+            JS_POP_TEMP_ROOT(cx, &tvr);
+            return JS_FALSE;
+        }
+        if (JSVAL_IS_PRIMITIVE(propVal)) {
+            JS_POP_TEMP_ROOT(cx, &tvr);
+            JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL,
+                                 JSMSG_IN_NOT_OBJECT, "argument");
+            return JS_FALSE;
+        }
+        if (!rz_DefinePropertyFromDesc(cx, target, id,
+                                       JSVAL_TO_OBJECT(propVal))) {
+            JS_POP_TEMP_ROOT(cx, &tvr);
+            return JS_FALSE;
+        }
+    }
+    JS_POP_TEMP_ROOT(cx, &tvr);
+    return JS_TRUE;
+}
+
+static JSBool
+obj_defineProperties(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                     jsval *rval)
+{
+    JSObject *target, *props;
+
+    if (argc < 2 || JSVAL_IS_PRIMITIVE(argv[0]) || JSVAL_IS_PRIMITIVE(argv[1])) {
+        JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL,
+                             JSMSG_IN_NOT_OBJECT, "argument");
+        return JS_FALSE;
+    }
+    target = JSVAL_TO_OBJECT(argv[0]);
+    props = JSVAL_TO_OBJECT(argv[1]);
+    if (!rz_DefinePropertiesObj(cx, target, props))
+        return JS_FALSE;
+    *rval = OBJECT_TO_JSVAL(target);
+    return JS_TRUE;
+}
+
+static JSBool
+obj_create(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    JSObject *proto = NULL, *result;
+    JSTempValueRooter tvr;
+
+    if (argc < 1 || (!JSVAL_IS_NULL(argv[0]) && JSVAL_IS_PRIMITIVE(argv[0]))) {
+        JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL,
+                             JSMSG_IN_NOT_OBJECT, "argument");
+        return JS_FALSE;
+    }
+    if (!JSVAL_IS_NULL(argv[0]))
+        proto = JSVAL_TO_OBJECT(argv[0]);
+
+    result = js_NewObject(cx, &js_ObjectClass, proto, NULL);
+    if (!result)
+        return JS_FALSE;
+
+    if (argc >= 2 && !JSVAL_IS_VOID(argv[1])) {
+        if (JSVAL_IS_PRIMITIVE(argv[1])) {
+            JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL,
+                                 JSMSG_IN_NOT_OBJECT, "argument");
+            return JS_FALSE;
+        }
+        JS_PUSH_TEMP_ROOT_OBJECT(cx, result, &tvr);
+        if (!rz_DefinePropertiesObj(cx, result, JSVAL_TO_OBJECT(argv[1]))) {
+            JS_POP_TEMP_ROOT(cx, &tvr);
+            return JS_FALSE;
+        }
+        JS_POP_TEMP_ROOT(cx, &tvr);
+    }
+    *rval = OBJECT_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
+static JSBool
+obj_getPrototypeOf(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                   jsval *rval)
+{
+    JSObject *target, *proto;
+
+    if (argc < 1 || !js_ValueToObject(cx, argv[0], &target))
+        return JS_FALSE;
+    proto = OBJ_GET_PROTO(cx, target);
+    *rval = proto ? OBJECT_TO_JSVAL(proto) : JSVAL_NULL;
+    return JS_TRUE;
+}
+
+static JSBool
+obj_setPrototypeOf(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                   jsval *rval)
+{
+    JSObject *target, *proto = NULL;
+
+    if (argc < 2 || JSVAL_IS_PRIMITIVE(argv[0]) ||
+        (!JSVAL_IS_NULL(argv[1]) && JSVAL_IS_PRIMITIVE(argv[1]))) {
+        JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL,
+                             JSMSG_IN_NOT_OBJECT, "argument");
+        return JS_FALSE;
+    }
+    target = JSVAL_TO_OBJECT(argv[0]);
+    if (!JSVAL_IS_NULL(argv[1]))
+        proto = JSVAL_TO_OBJECT(argv[1]);
+    OBJ_SET_PROTO(cx, target, proto);
+    *rval = OBJECT_TO_JSVAL(target);
+    return JS_TRUE;
+}
+
+static JSBool
+obj_getOwnPropertyNames(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                        jsval *rval)
+{
+    JSObject *target, *arr;
+    jsval key = JSVAL_VOID;
+    jsint count = 0, i;
+    JSTempValueRooter tvr;
+
+    if (argc < 1 || !js_ValueToObject(cx, argv[0], &target))
+        return JS_FALSE;
+    arr = JS_NewArrayObject(cx, 0, NULL);
+    if (!arr)
+        return JS_FALSE;
+
+    JS_PUSH_TEMP_ROOT(cx, 1, &key, &tvr);
+    if (JS_IsArrayObject(cx, target)) {
+        jsuint len = 0, idx;
+        if (JS_GetArrayLength(cx, target, &len)) {
+            for (idx = 0; idx < len; idx++) {
+                JSBool found = JS_FALSE;
+                if (JS_HasElement(cx, target, (jsint)idx, &found) && found) {
+                    if (!JS_IdToValue(cx, INT_TO_JSID((jsint)idx), &key)) {
+                        JS_POP_TEMP_ROOT(cx, &tvr);
+                        return JS_FALSE;
+                    }
+                    if (!JS_SetElement(cx, arr, count++, &key)) {
+                        JS_POP_TEMP_ROOT(cx, &tvr);
+                        return JS_FALSE;
+                    }
+                }
+            }
+        }
+    }
+
+    if (OBJ_IS_NATIVE(target)) {
+        JSScope *scope = OBJ_SCOPE(target);
+        JSScopeProperty *sprop;
+        jsint startIdx = count;
+        for (sprop = SCOPE_LAST_PROP(scope); sprop; sprop = sprop->parent) {
+            if (JSID_IS_ATOM(sprop->id) || JSID_IS_INT(sprop->id)) {
+                if (!JS_IdToValue(cx, sprop->id, &key)) {
+                    JS_POP_TEMP_ROOT(cx, &tvr);
+                    return JS_FALSE;
+                }
+                if (JSID_IS_ATOM(sprop->id)) {
+                    JSString *s = JS_ValueToString(cx, key);
+                    if (s)
+                        key = STRING_TO_JSVAL(s);
+                }
+                if (!JS_SetElement(cx, arr, count++, &key)) {
+                    JS_POP_TEMP_ROOT(cx, &tvr);
+                    return JS_FALSE;
+                }
+            }
+        }
+        /* Reverse the collected scope properties to insertion order. */
+        for (i = 0; i < (count - startIdx) / 2; i++) {
+            jsval a = JSVAL_VOID, b = JSVAL_VOID;
+            JS_GetElement(cx, arr, startIdx + i, &a);
+            JS_GetElement(cx, arr, count - 1 - i, &b);
+            JS_SetElement(cx, arr, startIdx + i, &b);
+            JS_SetElement(cx, arr, count - 1 - i, &a);
+        }
+    }
+    JS_POP_TEMP_ROOT(cx, &tvr);
+    *rval = OBJECT_TO_JSVAL(arr);
+    return JS_TRUE;
+}
+
+static JSBool
+obj_getOwnPropertyDescriptor(JSContext *cx, JSObject *obj, uintN argc,
+                             jsval *argv, jsval *rval)
+{
+    JSObject *target, *obj2, *desc;
+    JSProperty *prop;
+    jsid id;
+    uintN attrs = 0;
+    jsval val = JSVAL_VOID, bval;
+    JSTempValueRooter tvr;
+
+    if (argc < 1 || !js_ValueToObject(cx, argv[0], &target))
+        return JS_FALSE;
+    if (!JS_ValueToId(cx, argc >= 2 ? argv[1] : JSVAL_VOID, &id))
+        return JS_FALSE;
+
+    if (!OBJ_LOOKUP_PROPERTY(cx, target, id, &obj2, &prop))
+        return JS_FALSE;
+    if (!prop || obj2 != target) {
+        if (prop)
+            OBJ_DROP_PROPERTY(cx, obj2, prop);
+        *rval = JSVAL_VOID;
+        return JS_TRUE;
+    }
+
+    if (!OBJ_GET_ATTRIBUTES(cx, target, id, prop, &attrs)) {
+        OBJ_DROP_PROPERTY(cx, obj2, prop);
+        return JS_FALSE;
+    }
+
+    desc = JS_NewObject(cx, &js_ObjectClass, NULL, NULL);
+    if (!desc) {
+        OBJ_DROP_PROPERTY(cx, obj2, prop);
+        return JS_FALSE;
+    }
+    JS_PUSH_TEMP_ROOT_OBJECT(cx, desc, &tvr);
+
+    if (attrs & (JSPROP_GETTER | JSPROP_SETTER)) {
+        JSScopeProperty *sprop = (JSScopeProperty *) prop;
+        jsval gval = (attrs & JSPROP_GETTER) && sprop->getter
+                     ? OBJECT_TO_JSVAL((JSObject *) sprop->getter)
+                     : JSVAL_VOID;
+        jsval sval = (attrs & JSPROP_SETTER) && sprop->setter
+                     ? OBJECT_TO_JSVAL((JSObject *) sprop->setter)
+                     : JSVAL_VOID;
+        OBJ_DROP_PROPERTY(cx, obj2, prop);
+        if (!JS_SetProperty(cx, desc, "get", &gval) ||
+            !JS_SetProperty(cx, desc, "set", &sval)) {
+            JS_POP_TEMP_ROOT(cx, &tvr);
+            return JS_FALSE;
+        }
+    } else {
+        OBJ_DROP_PROPERTY(cx, obj2, prop);
+        if (!js_GetProperty(cx, target, id, &val) ||
+            !JS_SetProperty(cx, desc, "value", &val)) {
+            JS_POP_TEMP_ROOT(cx, &tvr);
+            return JS_FALSE;
+        }
+        bval = BOOLEAN_TO_JSVAL(!(attrs & JSPROP_READONLY));
+        if (!JS_SetProperty(cx, desc, "writable", &bval)) {
+            JS_POP_TEMP_ROOT(cx, &tvr);
+            return JS_FALSE;
+        }
+    }
+
+    bval = BOOLEAN_TO_JSVAL((attrs & JSPROP_ENUMERATE) != 0);
+    if (!JS_SetProperty(cx, desc, "enumerable", &bval)) {
+        JS_POP_TEMP_ROOT(cx, &tvr);
+        return JS_FALSE;
+    }
+    bval = BOOLEAN_TO_JSVAL(!(attrs & JSPROP_PERMANENT));
+    if (!JS_SetProperty(cx, desc, "configurable", &bval)) {
+        JS_POP_TEMP_ROOT(cx, &tvr);
+        return JS_FALSE;
+    }
+
+    JS_POP_TEMP_ROOT(cx, &tvr);
+    *rval = OBJECT_TO_JSVAL(desc);
+    return JS_TRUE;
+}
+
+static JSBool
+rz_LockProperties(JSContext *cx, JSObject *target, uintN addAttrs)
+{
+    if (OBJ_IS_NATIVE(target)) {
+        JSScope *scope = OBJ_SCOPE(target);
+        JSScopeProperty *sprop;
+        for (sprop = SCOPE_LAST_PROP(scope); sprop; sprop = sprop->parent) {
+            sprop->attrs |= addAttrs;
+        }
+    }
+    return JS_TRUE;
+}
+
+static JSBool
+obj_freeze(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    JSObject *target;
+    if (argc < 1) {
+        *rval = JSVAL_VOID;
+        return JS_TRUE;
+    }
+    if (JSVAL_IS_PRIMITIVE(argv[0])) {
+        *rval = argv[0];
+        return JS_TRUE;
+    }
+    target = JSVAL_TO_OBJECT(argv[0]);
+    rz_LockProperties(cx, target, JSPROP_READONLY | JSPROP_PERMANENT);
+    *rval = argv[0];
+    return JS_TRUE;
+}
+
+static JSBool
+obj_seal(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    JSObject *target;
+    if (argc < 1) {
+        *rval = JSVAL_VOID;
+        return JS_TRUE;
+    }
+    if (JSVAL_IS_PRIMITIVE(argv[0])) {
+        *rval = argv[0];
+        return JS_TRUE;
+    }
+    target = JSVAL_TO_OBJECT(argv[0]);
+    rz_LockProperties(cx, target, JSPROP_PERMANENT);
+    *rval = argv[0];
+    return JS_TRUE;
+}
+
+static JSBool
+obj_preventExtensions(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                      jsval *rval)
+{
+    *rval = argc >= 1 ? argv[0] : JSVAL_VOID;
+    return JS_TRUE;
+}
+
+static JSBool
+rz_CheckPropertiesAttr(JSObject *target, uintN reqAttrs)
+{
+    if (OBJ_IS_NATIVE(target)) {
+        JSScope *scope = OBJ_SCOPE(target);
+        JSScopeProperty *sprop;
+        for (sprop = SCOPE_LAST_PROP(scope); sprop; sprop = sprop->parent) {
+            if ((sprop->attrs & reqAttrs) != reqAttrs)
+                return JS_FALSE;
+        }
+    }
+    return JS_TRUE;
+}
+
+static JSBool
+obj_isFrozen(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    if (argc < 1 || JSVAL_IS_PRIMITIVE(argv[0])) {
+        *rval = JSVAL_TRUE;
+        return JS_TRUE;
+    }
+    *rval = BOOLEAN_TO_JSVAL(rz_CheckPropertiesAttr(JSVAL_TO_OBJECT(argv[0]),
+                                                    JSPROP_READONLY | JSPROP_PERMANENT));
+    return JS_TRUE;
+}
+
+static JSBool
+obj_isSealed(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    if (argc < 1 || JSVAL_IS_PRIMITIVE(argv[0])) {
+        *rval = JSVAL_TRUE;
+        return JS_TRUE;
+    }
+    *rval = BOOLEAN_TO_JSVAL(rz_CheckPropertiesAttr(JSVAL_TO_OBJECT(argv[0]),
+                                                    JSPROP_PERMANENT));
+    return JS_TRUE;
+}
+
+static JSBool
+obj_isExtensible(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                 jsval *rval)
+{
+    if (argc < 1 || JSVAL_IS_PRIMITIVE(argv[0])) {
+        *rval = JSVAL_FALSE;
+        return JS_TRUE;
+    }
+    *rval = JSVAL_TRUE;
     return JS_TRUE;
 }
 
