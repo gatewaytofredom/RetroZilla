@@ -50,6 +50,10 @@
 #include <iprtrmib.h>
 #if defined(__MINGW32__)
 #include <ipifcons.h>
+/* mingw-w64 names these NL_*_ORIGIN (nldef.h); values are identical. */
+typedef NL_PREFIX_ORIGIN IP_PREFIX_ORIGIN;
+typedef NL_SUFFIX_ORIGIN IP_SUFFIX_ORIGIN;
+typedef NL_DAD_STATE IP_DAD_STATE;
 #endif
 #include <time.h>
 #include "prmem.h"
