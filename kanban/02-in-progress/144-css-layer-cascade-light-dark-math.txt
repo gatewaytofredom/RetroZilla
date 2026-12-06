@@ -35,11 +35,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5: no C++11, space nested templates (`> >`), no sibling for-loop redeclarations.
 
 ACCEPTANCE CRITERIA:
-- [ ] Unlayered rules override layered rules even at lower selector specificity
-- [ ] @layer a, b; orders layer b over layer a regardless of rule appearance order
-- [ ] light-dark(color1, color2) parses and resolves cleanly
-- [ ] Nested and mixed-unit min()/max()/clamp() compute expected values
-- [ ] python3 scripts/gate.py --card 144 exits 0
+- [x] Unlayered rules override layered rules even at lower selector specificity
+- [x] @layer a, b; orders layer b over layer a regardless of rule appearance order
+- [x] light-dark(color1, color2) parses and resolves cleanly
+- [x] Nested and mixed-unit min()/max()/clamp() compute expected values
+- [x] python3 scripts/gate.py --card 144 exits 0
 
 NOTES:
 - Wave C (M2) card from master execution plan.
