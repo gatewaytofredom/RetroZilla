@@ -415,6 +415,25 @@ nsStyleContext::ApplyStyleFixups(nsPresContext* aPresContext)
     }
   }
 
+  // CSS Flexbox / CSS Grid: 'float' has no effect on in-flow flex/grid items
+  // (ignoring float prevents nsCSSFrameConstructor from wrapping them in a
+  // 0x0 PlaceholderFrame).
+  if (mParent) {
+    const nsStyleDisplay* parentDisp = mParent->GetStyleDisplay();
+    if ((parentDisp->mDisplay == NS_STYLE_DISPLAY_FLEX ||
+         parentDisp->mDisplay == NS_STYLE_DISPLAY_INLINE_FLEX ||
+         parentDisp->mDisplay == NS_STYLE_DISPLAY_GRID ||
+         parentDisp->mDisplay == NS_STYLE_DISPLAY_INLINE_GRID) &&
+        disp->mDisplay != NS_STYLE_DISPLAY_NONE &&
+        disp->mPosition != NS_STYLE_POSITION_ABSOLUTE &&
+        disp->mPosition != NS_STYLE_POSITION_FIXED &&
+        disp->mFloats != NS_STYLE_FLOAT_NONE) {
+      nsStyleDisplay *mutable_display = NS_STATIC_CAST(nsStyleDisplay*,
+        GetUniqueStyleData(eStyleStruct_Display));
+      mutable_display->mFloats = NS_STYLE_FLOAT_NONE;
+    }
+  }
+
   // Computer User Interface style, to trigger loads of cursors
   GetStyleUserInterface();
 }

@@ -1,0 +1,35 @@
+ID: 133
+TITLE: Fix docs.python.org/3/ two-column flex layout and dark-theme text contrast
+PRIORITY: P1
+AREA: layout/generic + layout/style
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: 100, 101, 130, 132
+BASE: nightly
+BRANCH: feat/131-133-site-layout
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Render https://docs.python.org/3/ with the main documentation column positioned beside div.sphinxsidebar and readable light-on-dark foreground text in dark mode.
+
+INVESTIGATION:
+- docs.python.org/3/ uses _static/classic.css (div.document { display: flex; }), _static/pydoctheme.css (:is(...), var(--sans-serif-font-stack)), _static/pydoctheme_dark.css (prefers-color-scheme: dark, color-scheme: dark, var(--*), rgb(R G B)), and inline .contentstable { display: grid; grid-template-columns: 1fr 1fr; }.
+- Currently div.sphinxsidebar renders on the left, but the main content column is missing/below the fold and header text is black on #222.
+
+CONTEXT / FILES:
+- layout/generic/nsFlexContainerFrame.cpp
+- layout/style/nsCSSParser.cpp
+- layout/style/nsRuleNode.cpp
+
+OWNS:
+- rzTests/rz-python-docs-layout.htm
+
+ACCEPTANCE CRITERIA:
+- [x] Flex container with sidebar + flex:1 main column places main column beside sidebar with non-zero width
+- [x] Dark-theme var() foreground colors resolve cleanly so text is readable on #222
+- [x] https://docs.python.org/3/ renders both sidebar and main content cleanly
+- [x] python3 scripts/gate.py --card 133 exits 0
+
+NOTES:
+- Targeted verification card from live-site screenshot triage (python_docs_wide.png).

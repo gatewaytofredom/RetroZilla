@@ -3246,7 +3246,8 @@ nsRuleNode::ComputeColorData(nsStyleStruct* aStartStruct,
   // should behave as if it is inherited
   if (colorData.mColor.GetUnit() == eCSSUnit_Integer && 
       colorData.mColor.GetIntValue() == NS_COLOR_CURRENTCOLOR) {
-    color->mColor = parentColor->mColor;
+    color->mColor = parentContext ? parentContext->GetStyleColor()->mColor
+                                  : parentColor->mColor;
     inherited = PR_TRUE;
   } else {
     SetColor(colorData.mColor, parentColor->mColor, mPresContext, aContext, color->mColor, 

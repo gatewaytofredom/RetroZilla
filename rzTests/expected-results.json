@@ -46,7 +46,8 @@
     "rz-dom-url-searchparams.htm": 23,
     "rz-net-fetch-headers-cors.htm": 18,
     "rz-lobsters-layout.htm": 8,
-    "rz-wikipedia-vector-layout.htm": 6
+    "rz-wikipedia-vector-layout.htm": 6,
+    "rz-python-docs-layout.htm": 6
   },
   "known_fail": {
     "rz-web-components-test.htm": "104"
