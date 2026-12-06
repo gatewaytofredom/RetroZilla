@@ -28,15 +28,15 @@ RetroZilla must continue compiling with **Visual C++ 6.0 SP5** and **MinGW-w64 (
 1. **Strict C89 in `.c` files (`js/src/`, `nsprpub/`, `security/`, `modules/`):**
    - Declare all local variables at the top of a `{ ... }` block (no mid-block declarations, no `for (int i = 0; ...)`).
    - Use `/* ... */` comments where surrounding code is pure C89.
-   - Use SpiderMonkey/NSPR typedefs (`JSBool`, `jsint`, `jsuint`, `PRInt32`, `PRUint32`) — do not assume `<stdint.h>` or `<stdbool.h>` exist on VC6.
+   - Use SpiderMonkey/NSPR typedefs (`JSBool`, `jsint`, `jsuint`, `PRInt32`, `PRUint32`). Do not assume `<stdint.h>` or `<stdbool.h>` exist on VC6.
    - In `js/src/`: keep bytecode `nuses`/`ndefs` in `jsopcode.tbl` strictly balanced with `jsinterp.c` stack pushes/pops (`cg->stackDepth` / `script->depth`) and root JS values across GC-capable calls (`SAVE_SP_AND_PC`).
 
 2. **Strict VC6-safe C++98 in `.cpp` / `.h` files (`layout/`, `content/`, `parser/`, `dom/`, `netwerk/`, `gfx/`):**
    - **No C++11+ features:** no `auto`, no `nullptr` (use `nsnull`), no range-based `for`, no lambdas, no `override`/`final`, no `enum class`, no unspaced nested template closings (write `nsTArray<nsRefPtr<Foo> >`).
-   - **VC6 `for`-loop scoping quirk:** VC6 leaks `for (PRInt32 i = 0; ...)` into the enclosing scope — never declare two sibling `for (PRInt32 i = ...)` loops in the same block; declare `PRInt32 i;` once or use distinct names.
+   - **VC6 `for`-loop scoping quirk:** VC6 leaks `for (PRInt32 i = 0; ...)` into the enclosing scope. Never declare two sibling `for (PRInt32 i = ...)` loops in the same block; declare `PRInt32 i;` once or use distinct names.
    - **VC6 string literal limit:** Keep each `static const char` string literal **≤ 2,048 bytes** (split longer inline JS shims into multiple literals assembled with `nsCAutoString`).
    - **No C99 `<math.h>` helpers:** Avoid `cbrt()`, `fmax()`, `round()`, etc.; use C89 `<math.h>` (`pow`, `sin`, `cos`, `floor`).
-   - **Win32 `PRUnichar` vs `jschar`:** On Linux both are `unsigned short`, but on Win32 `PRUnichar` is `wchar_t` — always cast explicitly with `NS_REINTERPRET_CAST(const PRUnichar*, JS_GetStringChars(...))`.
+   - **Win32 `PRUnichar` vs `jschar`:** On Linux both are `unsigned short`, while on Win32 `PRUnichar` is `wchar_t`. Always cast explicitly with `NS_REINTERPRET_CAST(const PRUnichar*, JS_GetStringChars(...))`.
    - Prefer Gecko/XPCOM primitives (`nsString`, `nsAutoString`, `nsCOMPtr`, `nsVoidArray`, `PRBool`, `PR_TRUE`, `PR_FALSE`) over STL containers.
 
 3. **Windows 95 API & Pentium II CPU Floor:**
@@ -60,7 +60,7 @@ When changing code in these areas, always update their companion files in the sa
 - **New browser tests in `rzTests/`:**
   - Add a per-test sidecar `rzTests/expectations/<test-stem>.json` (e.g., `{"file": "rz-my-feature.htm", "min_pass": 10}`) rather than editing `rzTests/expected-results.json`.
   - `.js` tests in `rzTests/` run in **both** `xpcshell` and the browser and must print at least one `PASS` line.
-- **`.mozconfig.mk` / `.mozconfig.out`:** `make -f client.mk build` dirties `.mozconfig.mk` — always run `git checkout -- .mozconfig.mk && rm -f .mozconfig.out` afterward.
+- **`.mozconfig.mk` / `.mozconfig.out`:** `make -f client.mk build` dirties `.mozconfig.mk`, so run `git checkout -- .mozconfig.mk && rm -f .mozconfig.out` afterward.
 
 ---
 
@@ -88,11 +88,11 @@ Run the single verification gate:
 python3 scripts/gate.py
 ```
 It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
-- `vc6` — `scripts/check_vc6_compat.py --diff-range nightly..HEAD`
-- `build` — Linux `client.mk build` (`mozconfig-linux.txt`)
-- `tests` — `scripts/run_modern_tests.py` (`rzTests` xpcshell JS, in-browser JS, and asserting HTML pages)
-- `reftests` — `scripts/run_reftests.py --fast`
-- `win95` — `scripts/check_win95_imports.py` (when `obj-win32-release` or `obj-win32-pentium2` is present)
+- `vc6`: `scripts/check_vc6_compat.py --diff-range nightly..HEAD`
+- `build`: Linux `client.mk build` (`mozconfig-linux.txt`)
+- `tests`: `scripts/run_modern_tests.py` (`rzTests` xpcshell JS, in-browser JS, and asserting HTML pages)
+- `reftests`: `scripts/run_reftests.py --fast`
+- `win95`: `scripts/check_win95_imports.py` (when `obj-win32-release` or `obj-win32-pentium2` is present)
 
 `NOT RUN` is never a pass.
 
@@ -115,11 +115,12 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
 ## 5. Git Hygiene & Workflow
 
 - **Branches:**
-  - `master` mirrors upstream `rn10950/RetroZilla` — never commit directly to `master`.
-  - `nightly` is the default integration branch — keep it clean and always green.
+  - `master` mirrors upstream `rn10950/RetroZilla`. Never commit directly to `master`.
+  - `nightly` is the default integration branch. Keep it clean and always green.
   - Develop on short-lived feature branches (`feat/<slug>` or `fix/<slug>`) branched from `nightly`.
-- **Commits:**
+- **Commits, PRs, and Comments:**
   - Keep commits focused and self-contained.
+  - **No em-dashes:** Do not use em-dashes (U+2014) in commit messages, commit descriptions, pull request titles or bodies, or code comments. Rephrase using commas, colons, parentheses, or separate sentences instead.
   - Never bypass `.git/hooks/pre-commit` (`--no-verify`), which runs `scripts/check_vc6_compat.py`.
   - Never commit build outputs (`obj-*/`, `*.o`, `*.so`, `*.a`, `*.dll`, `*.exe`) or temporary files.
 - **Optional Kanban & Multi-Worktree Development:**

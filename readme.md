@@ -1,6 +1,6 @@
 # RetroZilla
 
-An actively maintained fork of **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** aimed at making the modern web usable again on vintage PCs — **Windows 95, 98, ME, NT 3.51, NT 4.0, and 2000** (down to a **Pentium II with no SSE**), as well as **Linux**.
+An actively maintained fork of **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** aimed at making the modern web usable again on vintage PCs: **Windows 95, 98, ME, NT 3.51, NT 4.0, and 2000** (down to a **Pentium II with no SSE**), as well as **Linux**.
 
 Built on Gecko 1.8.1 (the SeaMonkey / Firefox 2 era engine), this continuation keeps the tiny memory footprint and vintage OS compatibility while steadily teaching it to render today's websites instead of crashing or showing blank pages.
 
@@ -20,13 +20,13 @@ Compared to classic RetroZilla and Firefox 2, the `nightly` branch brings major 
 
 ## What's Still Being Worked On
 
-This is an active work in progress — not every corner of the modern web works yet:
+This is an active work in progress, and not every corner of the modern web works yet:
 
 - **Heavy modern web apps** like GitHub, MDN, YouTube, BBC, and Ars Technica are still being brought up (several render partially or remain unhydrated; see [docs/live-site-audit-2026-12-06.md](docs/live-site-audit-2026-12-06.md) for current site-by-site progress).
-- **Some modern media & image formats** aren't supported yet — including WebP images, SVG images inside `<img>` tags, custom web fonts, and modern HTML5 video streaming.
+- **Some modern media & image formats** aren't supported yet, including WebP images, SVG images inside `<img>` tags, custom web fonts, and modern HTML5 video streaming.
 - **Windows 95 real-hardware testing:** The Windows Pentium II cross-build compiles cleanly and passes automated Windows 95 API checks, but static runtime packaging and real-hardware Windows 95 boot testing are still being finalized (see [docs/win95-cross-audit.md](docs/win95-cross-audit.md)).
 
-If you try a site or test a build on real vintage hardware, please open an **Issue** — bug reports and hardware screenshots are hugely helpful!
+If you try a site or test a build on real vintage hardware, please open an **Issue**. Bug reports and hardware screenshots are hugely helpful!
 
 ---
 
