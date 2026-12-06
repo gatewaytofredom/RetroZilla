@@ -2,7 +2,7 @@ ID: 159
 TITLE: Implement ES6 object literal method shorthand ({ foo(a) {}, 123(a) {}, async f() {}, *g() {} })
 PRIORITY: P0
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-js
 DEPENDS_ON: 143
 BASE: nightly
@@ -35,3 +35,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Swarm JS Parser Lane step 1 (unblocked immediately; must complete before Card 160 and Card 177).
+
+DONE-NOTES:
+- gate.py --card 159: all 5 stages PASS, exit 0, 171.7s (vc6 0.0s, build 43.4s, tests 45.4s, reftests 82.3s, win95 0.6s)
+- rz-js-object-method-shorthand.js: 16/16 PASS in xpcshell, zero regressions in full rzTests js suite
