@@ -14,15 +14,3 @@
 #ifdef GetClassName
 #undef GetClassName
 #endif
-#ifdef GetClassInfo
-#undef GetClassInfo
-#endif
-#ifdef RegisterClass
-#undef RegisterClass
-#endif
-#ifdef GetWindowLong
-#undef GetWindowLong
-#endif
-#ifdef SetWindowLong
-#undef SetWindowLong
-#endif
