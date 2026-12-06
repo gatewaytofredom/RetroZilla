@@ -2,8 +2,8 @@ ID: 140
 TITLE: Parallel build & fast-gate infra (ccache, dynamic Xvfb, fast test runner, win95 path)
 PRIORITY: P0
 AREA: scripts+build
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/140-infra-parallel-ccache-fast-gate
