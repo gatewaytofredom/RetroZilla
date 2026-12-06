@@ -335,7 +335,7 @@ jsautocfg.h:
 else
 jsautocfg.h: jscpucfg$(HOST_BIN_SUFFIX)
 	@rm -f $@ jsautocfg.tmp
-	./jscpucfg > jsautocfg.tmp
+	./jscpucfg$(HOST_BIN_SUFFIX) > jsautocfg.tmp
 	mv jsautocfg.tmp $@
 endif
 endif
