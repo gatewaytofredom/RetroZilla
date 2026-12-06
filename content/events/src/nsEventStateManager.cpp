@@ -4734,10 +4734,9 @@ nsEventStateManager::DispatchNewEvent(nsISupports* aTarget,
     NS_ENSURE_TRUE(!NS_IS_EVENT_IN_DISPATCH(innerEvent),
                    NS_ERROR_ILLEGAL_VALUE);
 
-    // And make sure this event wasn't already dispatched w/o being
-    // re-initialized in between.
-    NS_ENSURE_TRUE(!(innerEvent->flags & NS_EVENT_FLAG_STOP_DISPATCH_IMMEDIATELY),
-                   NS_ERROR_ILLEGAL_VALUE);
+    /* RetroZilla: allow re-dispatching an event once its dispatch has
+       completed (the DOM dispatch flag is already cleared by then), as
+       modern browsers do; only an in-progress dispatch is rejected above. */
 
     // Mark this event as dispatched now that we're this far along.
     NS_MARK_EVENT_DISPATCH_STARTED(innerEvent);

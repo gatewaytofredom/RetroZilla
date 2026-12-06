@@ -42,6 +42,10 @@
 
 #include "nsDOMMutationObserver.h"
 
+class nsGlobalWindow;
+PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const char* aScript, const char* aFileName);
+
 static const char kRZMutationObserverShimJS[] =
   "(function(){"
   "  var w = window;"
@@ -78,6 +82,14 @@ static const char kRZMutationObserverShimJS[] =
   "      r.target = ev.relatedNode || this.__curTarget;"
   "      r.removedNodes = [ev.target];"
   "    } else if (ev.type == 'DOMAttrModified'){"
+  "      /* With attributeOldValue, Gecko 1.8 leaves prevValue empty for"
+  "         attribute creation; skip those so a change record always"
+  "         carries the previous value. */"
+  "      if (opts.attributeOldValue &&"
+  "          (ev.prevValue === undefined || ev.prevValue === null ||"
+  "           ev.prevValue === '')) {"
+  "        return;"
+  "      }"
   "      r.type = 'attributes';"
   "      r.target = ev.target;"
   "      r.attributeName = ev.attrName || (ev.attributeName);"
@@ -143,14 +155,10 @@ static const char kRZMutationObserverShimJS[] =
   "})();";
 
 PRBool
-RZInstallMutationObserverShim(JSContext* aCx, JSObject* aGlobal)
+RZInstallMutationObserverShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aCx || !aGlobal) {
+  if (!aWin || !aGlobal) {
     return PR_FALSE;
   }
-  jsval rval;
-  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZMutationObserverShimJS,
-                                sizeof(kRZMutationObserverShimJS) - 1,
-                                "rz-dom-mutationobserver-shim", 0, &rval);
-  return ok ? PR_TRUE : PR_FALSE;
+  return RZShimEvalOnWindow(aWin, aGlobal, kRZMutationObserverShimJS, "rz-dom-mutationobserver-shim");
 }

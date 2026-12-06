@@ -7,6 +7,10 @@
 
 #include "nsDOMObservers.h"
 
+class nsGlobalWindow;
+PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const char* aScript, const char* aFileName);
+
 static const char kRZObserversShimJS[] =
 "(function(w){\n"
 "  if (w.IntersectionObserver && w.ResizeObserver) return;\n"
@@ -139,11 +143,11 @@ static const char kRZObserversShimJS[] =
 "    var entries = [];\n"
 "    for (var i = 0; i < this.__targets.length; i++){\n"
 "      var t = this.__targets[i];\n"
-"      var r = t.getBoundingClientRect();\n"
+"      var w2 = t.offsetWidth || 0, h2 = t.offsetHeight || 0;\n"
 "      var prev = this.__last[i];\n"
-"      if (!prev || prev.width !== r.width || prev.height !== r.height){\n"
-"        entries.push({ target: t, contentRect: { x: r.x, y: r.y, width: r.width, height: r.height } });\n"
-"        this.__last[i] = { width: r.width, height: r.height };\n"
+"      if (!prev || prev.width !== w2 || prev.height !== h2){\n"
+"        entries.push({ target: t, contentRect: { x: 0, y: 0, width: w2, height: h2 } });\n"
+"        this.__last[i] = { width: w2, height: h2 };\n"
 "      }\n"
 "    }\n"
 "    if (entries.length) this.__callback(entries, this);\n"
@@ -152,14 +156,10 @@ static const char kRZObserversShimJS[] =
 "})(this);";
 
 PRBool
-RZInstallObserversShim(JSContext* aCx, JSObject* aGlobal)
+RZInstallObserversShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aCx || !aGlobal) {
+  if (!aWin || !aGlobal) {
     return PR_FALSE;
   }
-  jsval rval;
-  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZObserversShimJS,
-                                sizeof(kRZObserversShimJS) - 1,
-                                "rz-dom-observers-shim", 0, &rval);
-  return ok ? PR_TRUE : PR_FALSE;
+  return RZShimEvalOnWindow(aWin, aGlobal, kRZObserversShimJS, "rz-dom-observers-shim");
 }

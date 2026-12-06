@@ -44,6 +44,9 @@
 
 // Local Includes
 #include "nsGlobalWindow.h"
+
+/* RetroZilla (card 098): defined in nsDOMClassInfo.cpp. */
+void RZInstallWindowShims(nsGlobalWindow* aWin);
 #include "nsScreen.h"
 #include "nsHistory.h"
 #include "nsBarProps.h"
@@ -1424,6 +1427,22 @@ nsGlobalWindow::SetNewDocument(nsIDOMDocument* aDocument,
 
   // Clear our mutation bitfield.
   mMutationBits = 0;
+
+  /* RetroZilla (card 098): install the window shim constructors
+     (Event, CustomEvent, URL, fetch, ...) on the current inner window
+     once its context and global are ready, before any page script runs.
+     Doing this here — on the window's own context with the document
+     principal — avoids evaluating script inside the resolve hook, which
+     ran without a subject principal and crashed the chrome window. */
+  if (!IsOuterWindow() || GetCurrentInnerWindowInternal()) {
+    nsGlobalWindow *rzWin = IsOuterWindow() ? GetCurrentInnerWindowInternal() : this;
+    if (rzWin && rzWin->mJSObject) {
+      nsIScriptContext *rzScx = rzWin->GetContextInternal();
+      if (rzScx && rzScx->GetNativeContext()) {
+        RZInstallWindowShims(rzWin);
+      }
+    }
+  }
 
   return NS_OK;
 }

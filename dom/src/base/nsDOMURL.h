@@ -24,6 +24,8 @@
 #ifndef nsDOMURL_h___
 #define nsDOMURL_h___
 
+class nsGlobalWindow;
+
 #include "jsapi.h"
 #include "prtypes.h"
 
@@ -35,7 +37,7 @@ class nsDOMURL {
 public:
   /* Define window.URL and window.URLSearchParams on aGlobal if absent.
      Returns PR_TRUE on success. */
-  static PRBool InstallBuiltins(JSContext* aCx, JSObject* aGlobal);
+  static PRBool InstallBuiltins(nsGlobalWindow* aWin, JSObject* aGlobal);
 };
 
 #endif /* nsDOMURL_h___ */

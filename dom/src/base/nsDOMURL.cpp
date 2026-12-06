@@ -24,6 +24,10 @@
 #include "nsDOMURL.h"
 #include "jsapi.h"
 
+class nsGlobalWindow;
+PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const char* aScript, const char* aFileName);
+
 /* RetroZilla (card 050): built-in URL / URLSearchParams implementation.
    Self-contained ES5-era JS (JS 1.8 compatible: no let/const/arrow).
    URL parsing/resolution follows RFC 3986 section 5 (simplified merge);
@@ -205,13 +209,10 @@ static const char kURLBuiltinsJS[] =
 "}\n";
 
 /* static */ PRBool
-nsDOMURL::InstallBuiltins(JSContext* aCx, JSObject* aGlobal)
+nsDOMURL::InstallBuiltins(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aCx || !aGlobal)
+  if (!aWin || !aGlobal) {
     return PR_FALSE;
-  jsval rval;
-  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kURLBuiltinsJS,
-                                sizeof(kURLBuiltinsJS) - 1, "rz-dom-url", 0,
-                                &rval);
-  return ok ? PR_TRUE : PR_FALSE;
+  }
+  return RZShimEvalOnWindow(aWin, aGlobal, kURLBuiltinsJS, "rz-dom-url");
 }

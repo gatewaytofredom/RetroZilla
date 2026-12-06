@@ -6,10 +6,12 @@
 #ifndef nsDOMObservers_h___
 #define nsDOMObservers_h___
 
+class nsGlobalWindow;
+
 #include "prtypes.h"
 #include "jstypes.h"
 #include "jsapi.h"
 
-PRBool RZInstallObserversShim(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallObserversShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 
 #endif /* nsDOMObservers_h___ */

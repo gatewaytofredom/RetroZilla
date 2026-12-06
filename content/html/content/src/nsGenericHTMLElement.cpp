@@ -144,6 +144,10 @@
 
 #include "nsIEditor.h"
 
+class nsGlobalWindow;
+PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const char* aScript, const char* aFileName);
+
 // XXX todo: add in missing out-of-memory checks
 
 //----------------------------------------------------------------------
@@ -4412,38 +4416,10 @@ static const char kRZDOMShimsJS[] =
   "  if (w.HTMLElement && w.HTMLElement.prototype &&"
   "      !w.HTMLElement.prototype.__rzDataset){"
   "    w.HTMLElement.prototype.__rzDataset = true;"
-  "    w.HTMLElement.prototype.__defineGetter__('dataset', function(){"
-  "      var el = this;"
-  "      var obj = {};"
-  "      function camel(name){"
-  "        var parts = name.split('-');"
-  "        var s = parts[0];"
-  "        for (var i = 1; i < parts.length; i++){"
-  "          var p = parts[i];"
-  "          if (p.length) s += p.charAt(0).toUpperCase() + p.slice(1);"
-  "        }"
-  "        return s;"
-  "      }"
-  "      var attrs = el.attributes;"
-  "      if (attrs){"
-  "        for (var i = 0; i < attrs.length; i++){"
-  "          var a = attrs.item(i);"
-  "          var n = a.name;"
-  "          if (n.length > 5 && n.indexOf('data-') == 0){"
-  "            (function(prop, attrName){"
-  "              obj.__defineGetter__(prop, function(){"
-  "                return el.getAttribute(attrName);"
-  "              });"
-  "              obj.__defineSetter__(prop, function(v){"
-  "                el.setAttribute(attrName, String(v));"
-  "              });"
-  "            })(camel(n.substring(5)), n);"
-  "          }"
-  "        }"
-  "      }"
-  "      return obj;"
-  "    });"
-  "    w.HTMLElement.prototype.__defineGetter__('content', function(){"
+  "    w.HTMLElement.prototype.__defineGetter__('dataset', function(){\n"
+  "      return w.__rzMakeDataset(this);\n"
+  "    });\n"
+  "    w.HTMLElement.prototype.__defineGetter__('content', function(){\n"
   "      var tn = this.tagName;"
   "      if (tn && tn.toLowerCase() == 'template'){"
   "        if (!this.__rzContentFrag){"
@@ -4459,14 +4435,10 @@ static const char kRZDOMShimsJS[] =
   "})();";
 
 PRBool
-RZInstallDOMShims(JSContext* aCx, JSObject* aGlobal)
+RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aCx || !aGlobal) {
+  if (!aWin || !aGlobal) {
     return PR_FALSE;
   }
-  jsval rval;
-  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZDOMShimsJS,
-                                sizeof(kRZDOMShimsJS) - 1,
-                                "rz-dom-shims", 0, &rval);
-  return ok ? PR_TRUE : PR_FALSE;
+  return RZShimEvalOnWindow(aWin, aGlobal, kRZDOMShimsJS, "rz-dom-shims");
 }

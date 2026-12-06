@@ -42,11 +42,13 @@
 #ifndef nsDOMMutationObserver_h___
 #define nsDOMMutationObserver_h___
 
+class nsGlobalWindow;
+
 #include "jsapi.h"
 #include "prtypes.h"
 
 /* Install the MutationObserver constructor on a window global object.
    Defined in nsDOMMutationObserver.cpp. */
-PRBool RZInstallMutationObserverShim(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallMutationObserverShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 
 #endif /* nsDOMMutationObserver_h___ */

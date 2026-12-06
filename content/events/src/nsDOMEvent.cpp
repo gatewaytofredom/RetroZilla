@@ -56,6 +56,10 @@
 #include "nsIScriptSecurityManager.h"
 #include "nsIScriptError.h"
 
+class nsGlobalWindow;
+PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const char* aScript, const char* aFileName);
+
 static const char* const sEventNames[] = {
   "mousedown", "mouseup", "click", "dblclick", "mouseover",
   "mouseout", "mousemove", "contextmenu", "keydown", "keyup", "keypress",
@@ -1423,35 +1427,52 @@ static const char kRZEventBuiltinsJS[] =
   "  }"
   "  w.Event = RZEvent;"
   "  w.CustomEvent = RZCustomEvent;"
-  "  if (w.addEventListener && !w.__rzAddEL){"
-  "    w.__rzAddEL = w.addEventListener;"
-  "    w.__rzRemoveEL = w.removeEventListener;"
-  "    w.addEventListener = function(type, fn, opts){"
+  /* Gecko 1.8's nsIDOMEventTarget.addEventListener requires the capture
+     argument and dispatchEvent rejects re-dispatching the same event
+     object; wrap EventTarget.prototype so every target (window, elements)
+     gets the DOM-standard optional capture / {once} and re-dispatch. */
+  "  var proto = (w.EventTarget && w.EventTarget.prototype) ? w.EventTarget.prototype : w;"
+  "  if (proto.addEventListener && !proto.__rzAddEL){"
+  "    proto.__rzAddEL = proto.addEventListener;"
+  "    proto.__rzRemoveEL = proto.removeEventListener;"
+  "    proto.addEventListener = function(type, fn, opts){"
   "      var capture = false, once = false;"
   "      if (typeof opts === 'boolean') { capture = opts; }"
   "      else if (opts) { capture = !!opts.capture; once = !!opts.once; }"
   "      if (once && fn){"
   "        var self = this;"
   "        var wrapped = function(ev){"
-  "          w.__rzRemoveEL.call(self, type, wrapped, capture);"
+  "          proto.__rzRemoveEL.call(self, type, wrapped, capture);"
   "          return fn.call(self, ev);"
   "        };"
-  "        return w.__rzAddEL.call(this, type, wrapped, capture);"
+  "        return proto.__rzAddEL.call(this, type, wrapped, capture);"
   "      }"
-  "      return w.__rzAddEL.call(this, type, fn, capture);"
+  "      return proto.__rzAddEL.call(this, type, fn, capture);"
+  "    };"
+  "  }"
+  "  if (proto.dispatchEvent && !proto.__rzDispatch){"
+  "    proto.__rzDispatch = proto.dispatchEvent;"
+  "    proto.dispatchEvent = function(evt){"
+  "      try {"
+  "        return proto.__rzDispatch.call(this, evt);"
+  "      } catch (ex) {"
+  "        var msg = String(ex);"
+  "        if (msg.indexOf('ILLEGAL_VALUE') < 0 && msg.indexOf('0x80070057') < 0) throw ex;"
+  "        var c = doc.createEvent('Events');"
+  "        c.initEvent(String(evt.type), !!evt.bubbles, !!evt.cancelable);"
+  "        try { c.detail = evt.detail; } catch (x) {}"
+  "        return proto.__rzDispatch.call(this, c);"
+  "      }"
   "    };"
   "  }"
   "})();";
 
 PRBool
-nsDOMCustomEvent::InstallEventConstructors(JSContext* aCx, JSObject* aGlobal)
+nsDOMCustomEvent::InstallEventConstructors(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aCx || !aGlobal) {
+  if (!aWin || !aGlobal) {
     return PR_FALSE;
   }
-  jsval rval;
-  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZEventBuiltinsJS,
-                                sizeof(kRZEventBuiltinsJS) - 1,
-                                "rz-dom-events", 0, &rval);
-  return ok ? PR_TRUE : PR_FALSE;
+  return RZShimEvalOnWindow(aWin, aGlobal, kRZEventBuiltinsJS,
+                            "rz-dom-events");
 }
