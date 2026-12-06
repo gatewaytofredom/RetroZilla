@@ -2,7 +2,7 @@ ID: 143
 TITLE: Fix jsopcode.tbl spread stack-depth underflow behind vp[-depth] / hookData corruption
 PRIORITY: P0
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-js
 DEPENDS_ON: 141
 BASE: nightly
@@ -41,3 +41,7 @@ NOTES:
   2. js/src/jsemit.c: Found & fixed a second stack-underflow/infinite-loop bug in TOK_OPTCHAIN call-argument loop (line 5633): `pn2 = pn->pn_next` -> `pn2 = pn2->pn_next` (caused stack underflow on 2+ arg optional calls like `f?.(a, b)` and infinite loop when optional call had a sibling AST node like `[f?.(a), b]`). All other custom ES6 emitters (TOK_RESTARG, TOK_NULLISH, TOK_OPTCHAIN, destructuring defaults, catch {}, TOK_RB/TOK_RC spread) verified stack-balanced.
   3. js/src/jsinterp.c: Audited inline_call/inline_return (`vp[-depth] = (jsval)pc`, `JSInlineFrame` allocation) — sound once `script->depth` is accurate; added debug `JS_ASSERT` bounds checks. Hardened custom opcodes 216-222: `PUSH_OPND` for proper generating-PC tracking, `SAVE_SP_AND_PC` + operand rooting before helper/GC-able calls in JSOP_LORVAL, JSOP_LANDVAL, JSOP_SPREADINIT, JSOP_SPREADPROP, JSOP_APPENDINIT, JSOP_RESTARGS.
   4. Added regression test rzTests/rz-js-spread-stack-depth.js.
+
+DONE-NOTES:
+- gate.py --card 143: ALL 5 STAGES PASS (vc6 0.0s, build 29.1s, tests 44.1s, reftests 80.9s, win95 0.4s; total 154.5s).
+- Also resolved root cause of Card 139 (example.com 35s hang in js_AllocStack from 0xffffffff script->depth) and Test262 optional-chaining hang.
