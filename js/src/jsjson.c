@@ -60,6 +60,12 @@
 #include "jsstr.h"
 #include "jsjson.h"
 
+static void
+json_report_syntax_error(JSContext *cx)
+{
+    JS_ReportErrorNumber(cx, js_GetErrorMessage, NULL, JSMSG_SYNTAX_ERROR);
+}
+
 const char js_JSON_str[] = "JSON";
 
 JSClass js_JSONClass = {
@@ -107,7 +113,7 @@ json_parse_string_raw(JSONParser *p, JSString **out)
 
     cx = p->cx;
     if (p->pos >= p->length || p->str[p->pos] != '"') {
-        JS_ReportError(cx, "JSON.parse: expected string");
+        json_report_syntax_error(cx);
         return JS_FALSE;
     }
     p->pos++;
@@ -136,7 +142,7 @@ json_parse_string_raw(JSONParser *p, JSString **out)
             p->pos++;
             if (p->pos >= p->length) {
                 JS_free(cx, buf);
-                JS_ReportError(cx, "JSON.parse: bad escape");
+                json_report_syntax_error(cx);
                 return JS_FALSE;
             }
             c = p->str[p->pos];
@@ -154,7 +160,7 @@ json_parse_string_raw(JSONParser *p, JSString **out)
                   int k;
                   if (p->pos + 4 >= p->length) {
                       JS_free(cx, buf);
-                      JS_ReportError(cx, "JSON.parse: bad unicode escape");
+                      json_report_syntax_error(cx);
                       return JS_FALSE;
                   }
                   hex = 0;
@@ -166,7 +172,7 @@ json_parse_string_raw(JSONParser *p, JSString **out)
                       else if (h >= 'A' && h <= 'F') hex |= (jsuint)(h - 'A' + 10);
                       else {
                           JS_free(cx, buf);
-                          JS_ReportError(cx, "JSON.parse: bad unicode escape");
+                          json_report_syntax_error(cx);
                           return JS_FALSE;
                       }
                   }
@@ -176,7 +182,7 @@ json_parse_string_raw(JSONParser *p, JSString **out)
               }
               default:
                   JS_free(cx, buf);
-                  JS_ReportError(cx, "JSON.parse: bad escape char");
+                  json_report_syntax_error(cx);
                   return JS_FALSE;
             }
             p->pos++;
@@ -186,7 +192,7 @@ json_parse_string_raw(JSONParser *p, JSString **out)
         }
     }
     JS_free(cx, buf);
-    JS_ReportError(cx, "JSON.parse: unterminated string");
+    json_report_syntax_error(cx);
     return JS_FALSE;
 }
 
@@ -213,7 +219,7 @@ json_parse_number(JSONParser *p, jsval *vp)
     }
     len = p->pos - start;
     if (len == 0) {
-        JS_ReportError(cx, "JSON.parse: expected number");
+        json_report_syntax_error(cx);
         return JS_FALSE;
     }
     buf = (char *) JS_malloc(cx, len + 1);
@@ -268,7 +274,7 @@ json_parse_array(JSONParser *p, jsval *vp)
         json_skip_whitespace(p);
         if (p->pos >= p->length) {
             JS_RemoveRoot(cx, vp);
-            JS_ReportError(cx, "JSON.parse: unterminated array");
+            json_report_syntax_error(cx);
             return JS_FALSE;
         }
         if (p->str[p->pos] == ',') {
@@ -281,7 +287,7 @@ json_parse_array(JSONParser *p, jsval *vp)
             break;
         }
         JS_RemoveRoot(cx, vp);
-        JS_ReportError(cx, "JSON.parse: expected , or ] in array");
+        json_report_syntax_error(cx);
         return JS_FALSE;
     }
     JS_RemoveRoot(cx, vp);
@@ -340,7 +346,7 @@ json_parse_object(JSONParser *p, jsval *vp)
             JS_free(cx, namebuf);
             JS_RemoveRoot(cx, &key);
             JS_RemoveRoot(cx, vp);
-            JS_ReportError(cx, "JSON.parse: expected : in object");
+            json_report_syntax_error(cx);
             return JS_FALSE;
         }
         p->pos++;
@@ -363,7 +369,7 @@ json_parse_object(JSONParser *p, jsval *vp)
         json_skip_whitespace(p);
         if (p->pos >= p->length) {
             JS_RemoveRoot(cx, vp);
-            JS_ReportError(cx, "JSON.parse: unterminated object");
+            json_report_syntax_error(cx);
             return JS_FALSE;
         }
         if (p->str[p->pos] == ',') {
@@ -375,7 +381,7 @@ json_parse_object(JSONParser *p, jsval *vp)
             break;
         }
         JS_RemoveRoot(cx, vp);
-        JS_ReportError(cx, "JSON.parse: expected , or } in object");
+        json_report_syntax_error(cx);
         return JS_FALSE;
     }
     JS_RemoveRoot(cx, vp);
@@ -389,12 +395,12 @@ json_parse_literal(JSONParser *p, const char *lit, jsval val, jsval *vp)
     jsuint i;
     len = (jsuint) strlen(lit);
     if (p->pos + len > p->length) {
-        JS_ReportError(p->cx, "JSON.parse: unexpected end of input");
+        json_report_syntax_error(p->cx);
         return JS_FALSE;
     }
     for (i = 0; i < len; i++) {
         if (p->str[p->pos + i] != (jschar) lit[i]) {
-            JS_ReportError(p->cx, "JSON.parse: invalid literal");
+            json_report_syntax_error(p->cx);
             return JS_FALSE;
         }
     }
@@ -409,7 +415,7 @@ json_parse_value(JSONParser *p, jsval *vp)
     jschar c;
     json_skip_whitespace(p);
     if (p->pos >= p->length) {
-        JS_ReportError(p->cx, "JSON.parse: unexpected end of input");
+        json_report_syntax_error(p->cx);
         return JS_FALSE;
     }
     c = p->str[p->pos];
@@ -443,7 +449,7 @@ json_parse(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
     JSBool ok;
 
     if (argc < 1 || !JSVAL_IS_STRING(argv[0])) {
-        JS_ReportError(cx, "JSON.parse: argument must be a string");
+        json_report_syntax_error(cx);
         return JS_FALSE;
     }
     str = JSVAL_TO_STRING(argv[0]);
@@ -458,7 +464,7 @@ json_parse(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
     if (ok) {
         json_skip_whitespace(&p);
         if (p.pos != p.length) {
-            JS_ReportError(cx, "JSON.parse: trailing characters");
+            json_report_syntax_error(cx);
             ok = JS_FALSE;
         }
     }

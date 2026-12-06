@@ -47,7 +47,6 @@
     "rz-net-fetch-headers-cors.htm": 18
   },
   "known_fail": {
-    "rz-web-components-test.htm": "104",
-    "rz5-json-test.js": "129"
+    "rz-web-components-test.htm": "104"
   }
 }
