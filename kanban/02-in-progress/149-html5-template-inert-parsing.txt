@@ -32,11 +32,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; keep nsHTMLTagList.h and gHTMLElements[] in nsElementTable.cpp synchronized index-for-index.
 
 ACCEPTANCE CRITERIA:
-- [ ] <script> inside <template> does not execute and <img> does not trigger network fetches
-- [ ] <tr>/<td> markup inside <template> is preserved in tmpl.content DocumentFragment
-- [ ] Declarative Shadow DOM (rz-web-components-test.htm) and rz-dom-dataset-template.htm pass
-- [ ] scripts/run_html_tests.py --max 150 has zero regressions
-- [ ] python3 scripts/gate.py --card 149 exits 0
+- [x] <script> inside <template> does not execute and <img> does not trigger network fetches
+- [x] <tr>/<td> markup inside <template> is preserved in tmpl.content DocumentFragment
+- [x] Declarative Shadow DOM (rz-web-components-test.htm) and rz-dom-dataset-template.htm pass
+- [x] scripts/run_html_tests.py --max 150 has zero regressions
+- [x] python3 scripts/gate.py --card 149 exits 0
 
 NOTES:
 - Wave B (M3) card from master execution plan.
