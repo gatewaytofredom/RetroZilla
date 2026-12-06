@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Card 149: HTML5 &lt;template&gt; Inert Parsing Test</title>
+  <style type="text/css">
+    .t-inert { color: rgb(0, 128, 0); }
+    .t-nested-style { color: rgb(0, 0, 255); }
+    .t-activated { color: rgb(0, 128, 0); }
+  </style>
+</head>
+<body>
+  <div id="probe-inert" class="t-inert">should stay green</div>
+  <div id="probe-nested-style" class="t-nested-style">should stay blue</div>
+  <div id="probe-activated" class="t-activated">initially green</div>
+
+  <!-- 1. Inert script -->
+  <template id="t-script">
+    <span id="inside-only">hidden</span>
+    <script type="text/javascript">window.__ran = true;</script>
+  </template>
+
+  <!-- 2. Inert style & link -->
+  <template id="t-style">
+    <style type="text/css">.t-inert { color: rgb(255, 0, 0); }</style>
+    <link rel="stylesheet" href="http://127.0.0.1:1/should-not-fetch.css">
+    <div><style type="text/css">.t-nested-style { color: rgb(255, 0, 0); }</style><p class="under-div">div child</p></div>
+  </template>
+
+  <!-- 3. Inert image (must not fetch or fire onload/onerror while inside template) -->
+  <template id="t-img">
+    <img id="inert-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" onload="window.__inertImgLoaded = true" onerror="window.__inertImgErr = true">
+  </template>
+
+  <!-- 4. Table markup inside template -->
+  <template id="t-row"><tr><td class="cell-a">cell</td><td class="cell-b">cell2</td></tr></template>
+  <template id="t-sections"><thead><tr><th>H1</th></tr></thead><tbody><tr><td>B1</td></tr></tbody></template>
+  <template id="t-cap-col"><caption>Cap</caption><col span="2"></template>
+
+  <!-- 5. Nested template -->
+  <template id="t-outer">
+    <div class="o">outer</div>
+    <template id="t-inner">
+      <span class="i">inner</span>
+      <script type="text/javascript">window.__innerRan = true;</script>
+    </template>
+  </template>
+
+  <!-- 6. Scope boundary & unclosed child inside template -->
+  <div id="scope-guard"><template id="t-scope"></div><p>kept</template><span id="still-inside">yes</span></div>
+
+  <!-- 7. Activation via cloneNode(true) -->
+  <template id="t-activate">
+    <style type="text/css">.t-activated { color: rgb(10, 20, 30); }</style>
+    <div id="activated-box" class="t-activated">activated</div>
+    <script type="text/javascript">window.__clonedScriptRan = true;</script>
+  </template>
+
+  <table id="live-table"><tbody id="live-tbody"></tbody></table>
+  <div id="mount"></div>
+  <pre id="out">running...</pre>
+
+  <script type="text/javascript">
+  (function() {
+    var out = [];
+    function check(name, cond) {
+      out.push((cond ? "PASS: " : "FAIL: ") + name);
+    }
+    function cs(id) {
+      return getComputedStyle(document.getElementById(id), null);
+    }
+
+    try {
+      // 1. Inert script & DocumentFragment basics
+      check("script inside template did not execute", typeof window.__ran === "undefined");
+      var tScript = document.getElementById("t-script");
+      check("template.content is DocumentFragment", !!(tScript.content && tScript.content.nodeType === 11));
+      check("template.content identity is stable", tScript.content === tScript.content);
+      check("template has no live childNodes", tScript.childNodes.length === 0);
+      check("template descendants not in live document", document.getElementById("inside-only") === null);
+      var insideSpan = tScript.content.querySelector("#inside-only");
+      check("template.content.querySelector finds child", !!(insideSpan && insideSpan.textContent === "hidden"));
+
+      // 2. Inert style & link
+      check("style inside template did not style outside element", cs("probe-inert").color === "rgb(0, 128, 0)");
+      check("nested style inside template div did not style outside element", cs("probe-nested-style").color === "rgb(0, 0, 255)");
+      var tStyle = document.getElementById("t-style");
+      check("style stayed inside template.content", tStyle.content.querySelectorAll("style").length === 2);
+      check("link stayed inside template.content", tStyle.content.querySelectorAll("link").length === 1);
+      check("link was not hoisted to document.head", document.head ? document.head.querySelectorAll("link").length === 0 : document.getElementsByTagName("head")[0].getElementsByTagName("link").length === 0);
+
+      // 3. Inert image
+      var tImg = document.getElementById("t-img");
+      var inertImg = tImg.content.querySelector("img");
+      check("img exists inside template.content", !!inertImg);
+      check("img inside template did not load", typeof window.__inertImgLoaded === "undefined" && typeof window.__inertImgErr === "undefined" && inertImg.naturalWidth === 0);
+
+      // 4. Table fragments preserved
+      var tRow = document.getElementById("t-row");
+      var td = tRow.content.querySelector("td");
+      check("tr/td preserved in template.content", !!(td && td.textContent === "cell"));
+      check("td parent is tr inside template.content", !!(td && td.parentNode && td.parentNode.tagName.toLowerCase() === "tr"));
+      check("both tds preserved in tr", tRow.content.querySelectorAll("td").length === 2);
+
+      var tSec = document.getElementById("t-sections");
+      var th = tSec.content.querySelector("thead tr th");
+      var btd = tSec.content.querySelector("tbody tr td");
+      check("thead/tbody/th/td preserved in template.content", !!(th && th.textContent === "H1" && btd && btd.textContent === "B1"));
+
+      var tCapCol = document.getElementById("t-cap-col");
+      var cap = tCapCol.content.querySelector("caption");
+      var col = tCapCol.content.querySelector("col");
+      check("caption and col preserved in template.content", !!(cap && cap.textContent === "Cap" && col && col.getAttribute("span") === "2"));
+
+      // 5. Nested template
+      check("script inside nested template did not execute", typeof window.__innerRan === "undefined");
+      var tOuter = document.getElementById("t-outer");
+      var outerDiv = tOuter.content.querySelector(".o");
+      var tInner = tOuter.content.querySelector("#t-inner");
+      check("nested template outer child preserved", !!(outerDiv && outerDiv.textContent === "outer"));
+      check("nested template has inert content fragment", !!(tInner && tInner.childNodes.length === 0 && tInner.content && tInner.content.nodeType === 11));
+      var innerSpan = tInner ? tInner.content.querySelector(".i") : null;
+      check("nested template inner child preserved", !!(innerSpan && innerSpan.textContent === "inner"));
+      var outerClone = tOuter.content.cloneNode(true);
+      var clonedInner = outerClone.querySelector("#t-inner");
+      check("cloneNode(true) deep-clones nested template content", !!(clonedInner && clonedInner.content && clonedInner.content.querySelector(".i") && clonedInner.content.querySelector(".i").textContent === "inner"));
+
+      // 6. Scope boundary & unclosed child
+      var guard = document.getElementById("scope-guard");
+      check("stray end tag in template did not close outer div", !!(guard && guard.querySelector("#still-inside")));
+      var tScope = document.getElementById("t-scope");
+      var keptP = tScope.content.querySelector("p");
+      check("unclosed child inside template closed cleanly by /template", !!(keptP && keptP.textContent === "kept"));
+
+      // 7. Cloning & appending into live document activates markup, style, script
+      check("activation script inert before clone", typeof window.__clonedScriptRan === "undefined");
+      check("activation style inert before clone", cs("probe-activated").color === "rgb(0, 128, 0)");
+
+      var tbody = document.getElementById("live-tbody");
+      tbody.appendChild(tRow.content.cloneNode(true));
+      check("cloned tr/td renders in live table", tbody.querySelectorAll("td").length === 2 && tbody.querySelector("td").textContent === "cell");
+
+      var mount = document.getElementById("mount");
+      var tAct = document.getElementById("t-activate");
+      mount.appendChild(tAct.content.cloneNode(true));
+      check("cloned template element mounted in live DOM", !!document.getElementById("activated-box"));
+      check("cloned template style activated in live DOM", cs("activated-box").color === "rgb(10, 20, 30)");
+      check("cloned template script executed on activation", window.__clonedScriptRan === true);
+
+      // 8. Programmatic template.innerHTML
+      var dyn = document.createElement("template");
+      dyn.innerHTML = "<tr><td class=\"d\">dynamic</td></tr>";
+      var dynTd = dyn.content.querySelector("td.d");
+      check("dynamic template.innerHTML populates content fragment", !!(dyn.childNodes.length === 0 && dynTd && dynTd.textContent === "dynamic"));
+    } catch (ex) {
+      check("unexpected exception: " + ex, false);
+    }
+
+    document.getElementById("out").textContent = out.join("\n");
+  })();
+  </script>
+</body>
+</html>

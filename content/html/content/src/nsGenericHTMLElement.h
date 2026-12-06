@@ -48,6 +48,7 @@
 #include "nsFrameLoader.h"
 
 class nsIDOMAttr;
+class nsIDOMDocumentFragment;
 class nsIDOMEventListener;
 class nsIDOMNodeList;
 class nsIFrame;
@@ -1201,8 +1202,22 @@ NS_DECLARE_NS_NEW_HTML_ELEMENT(TableCell)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(TableCol)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(Table)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(TableRow)
+/* RetroZilla (card 149): internal interface for HTML5 <template> element so
+   the HTML content sink and DOM shims can access its inert DocumentFragment. */
+#define NS_IRZHTMLTEMPLATEELEMENT_IID \
+  { 0x7b3e4a91, 0x4c2d, 0x48f0, \
+    { 0x91, 0x6a, 0x2e, 0x8b, 0x5c, 0x3f, 0xa1, 0x49 } }
+
+class nsIRZHTMLTemplateElement : public nsISupports
+{
+public:
+  NS_DEFINE_STATIC_IID_ACCESSOR(NS_IRZHTMLTEMPLATEELEMENT_IID)
+  virtual nsIDOMDocumentFragment* GetContentFragment() = 0;
+};
+
 NS_DECLARE_NS_NEW_HTML_ELEMENT(TableSection)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(Tbody)
+NS_DECLARE_NS_NEW_HTML_ELEMENT(Template)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(TextArea)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(Tfoot)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(Thead)

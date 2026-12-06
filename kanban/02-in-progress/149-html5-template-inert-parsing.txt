@@ -40,3 +40,10 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave B (M3) card from master execution plan.
+- Implemented by worker-parser: nsHTMLTemplateElement owning inert DocumentFragment,
+  nsHTMLContentSink mChildTarget/mTemplateDepth redirection preserving Declarative Shadow DOM,
+  CNavDTD/nsElementTable table-fragment and scope-boundary handling, inert BindToTree guards
+  for img/input[type=image], DocumentFragment.prototype.querySelector/querySelectorAll shims,
+  and rzTests/rz-html-template-inert.htm (32 assertions) + sidecar expectation.
+- Verified g++ -fsyntax-only (-std=gnu++98 -fno-rtti -fno-exceptions) on all 7 C++ files
+  and scripts/check_vc6_compat.py --diff-range nightly..HEAD. Ready for orchestrator build/gate.

@@ -190,8 +190,8 @@ HTML_TAG(picture, Div)
 HTML_TAG(source, Span)
 /* RetroZilla (card 056): inline SVG root element */
 HTML_TAG(svg, Span)
-/* RetroZilla (card 052): HTML5 template element (generic element creator) */
-HTML_TAG(template, Span)
+/* RetroZilla (card 052, card 149): HTML5 template element */
+HTML_TAG(template, Template)
 
 
 /* These are not for tags. But they will be included in the nsHTMLTag
