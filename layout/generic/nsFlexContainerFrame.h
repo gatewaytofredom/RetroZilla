@@ -60,6 +60,8 @@ public:
                           nsIFrame* aFrameList);
   NS_IMETHOD RemoveFrame(nsIAtom*  aListName,
                          nsIFrame* aOldFrame);
+  NS_IMETHOD ReflowDirtyChild(nsIPresShell* aPresShell,
+                              nsIFrame*     aChild);
   virtual nsIAtom* GetType() const;
   virtual PRIntn GetSkipSides() const { return 0; }
 #ifdef DEBUG

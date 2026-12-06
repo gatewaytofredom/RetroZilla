@@ -1,0 +1,41 @@
+ID: 134
+TITLE: Fix recursive var() inside rgb()/hsl() and @import media conditions (lobste.rs)
+PRIORITY: P1
+AREA: layout/style + layout/generic
+STATUS: done
+CLAIMED_BY: unassigned
+DEPENDS_ON: 100, 130
+BASE: nightly
+BRANCH: feat/134-lobsters-var-color-flex
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Render https://lobste.rs cleanly with styled header, logo badge, and visible story list instead of a blank viewport.
+
+INVESTIGATION:
+- lobste.rs/application.css defines --color-bg: rgb(var(--base-bg)); and --color-fg: rgb(var(--base-fg) / var(--opacity-fg)); and /system-system.css uses @import url(...) (not (prefers-color-scheme: dark)) and (prefers-contrast: more).
+- body uses display: flex; flex-direction: column; max-width: 60rem; margin: 1.25rem auto 2rem;.
+
+CONTEXT / FILES:
+- layout/style/nsStyleContext.cpp
+- layout/style/nsCSSParser.cpp
+- layout/generic/nsFlexContainerFrame.cpp
+
+OWNS:
+- layout/style/nsStyleStruct.h
+- layout/generic/nsHTMLReflowState.cpp
+- layout/generic/nsLineLayout.cpp
+- layout/generic/nsFlexContainerFrame.h
+- layout/generic/nsFlexContainerFrame.cpp
+- rzTests/rz-lobsters-layout.htm
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [x] rgb(var(--base-fg) / var(--opacity-fg)) resolves nested var() and parses CSS Color 4 alpha
+- [x] body { display: flex; flex-direction: column; max-width: ... } lays out visible children
+- [x] https://lobste.rs renders header and stories cleanly
+- [x] python3 scripts/gate.py --card 134 exits 0
+
+NOTES:
+- Created from sweep investigation of lobsters_v5.png.
