@@ -10,3 +10,19 @@
 #ifdef ERROR
 #undef ERROR
 #endif
+/* winuser.h maps these to A/W variants, colliding with mozilla methods. */
+#ifdef GetClassName
+#undef GetClassName
+#endif
+#ifdef GetClassInfo
+#undef GetClassInfo
+#endif
+#ifdef RegisterClass
+#undef RegisterClass
+#endif
+#ifdef GetWindowLong
+#undef GetWindowLong
+#endif
+#ifdef SetWindowLong
+#undef SetWindowLong
+#endif
