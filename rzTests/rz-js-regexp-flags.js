@@ -47,9 +47,13 @@ st.lastIndex = 0;
 assert(st.test("abc") === true, "sticky matches at lastIndex 0");
 assert(st.lastIndex === 3, "sticky updates lastIndex after match");
 
-st.lastIndex = 1;
-assert(st.test("xabc") === false, "sticky fails when pattern not at lastIndex");
+st.lastIndex = 0;
+assert(st.test("xabc") === false, "sticky fails when match is not at lastIndex");
 assert(st.lastIndex === 0, "sticky resets lastIndex to 0 on failure");
+
+st.lastIndex = 1;
+assert(st.test("xabc") === true, "sticky matches when pattern is at lastIndex");
+assert(st.lastIndex === 4, "sticky lastIndex advances to end of match");
 
 var st2 = /b/y;
 assert(st2.exec("abc") === null, "sticky exec fails off-position");
