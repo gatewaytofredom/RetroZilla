@@ -282,9 +282,11 @@ LDFLAGS += -Wl,-LD_LAYOUT:lgot_buffer=50
 endif
 endif
 
-# XXXdholbert bug 344818
+# XXXdholbert bug 344818 (X11 only; win32 has no libX11)
 ifdef MOZ_ENABLE_CANVAS
+ifeq ($(OS_ARCH),Linux)
 EXTRA_DSO_LDOPTS += $(XLDFLAGS) -lX11 -lXrender
+endif
 endif
 
 export:: $(BUILD_DATE)
