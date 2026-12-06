@@ -4094,7 +4094,7 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
     SetCoord(posData.mWidth, pos->mWidth, parentPos->mWidth,
              SETCOORD_LPAH, aContext, mPresContext, inherited);
   SetCoord(posData.mMinWidth, pos->mMinWidth, parentPos->mMinWidth,
-           SETCOORD_LPH, aContext, mPresContext, inherited);
+           SETCOORD_LPAH, aContext, mPresContext, inherited);
   if (! SetCoord(posData.mMaxWidth, pos->mMaxWidth, parentPos->mMaxWidth,
                  SETCOORD_LPH, aContext, mPresContext, inherited)) {
     if (eCSSUnit_None == posData.mMaxWidth.GetUnit()) {
@@ -4105,7 +4105,7 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
   SetCoord(posData.mHeight, pos->mHeight, parentPos->mHeight,
            SETCOORD_LPAH, aContext, mPresContext, inherited);
   SetCoord(posData.mMinHeight, pos->mMinHeight, parentPos->mMinHeight,
-           SETCOORD_LPH, aContext, mPresContext, inherited);
+           SETCOORD_LPAH, aContext, mPresContext, inherited);
   if (! SetCoord(posData.mMaxHeight, pos->mMaxHeight, parentPos->mMaxHeight,
                  SETCOORD_LPH, aContext, mPresContext, inherited)) {
     if (eCSSUnit_None == posData.mMaxHeight.GetUnit()) {

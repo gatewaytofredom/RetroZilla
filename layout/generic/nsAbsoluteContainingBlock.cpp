@@ -303,7 +303,8 @@ nsAbsoluteContainingBlock::FrameDependsOnContainer(nsIFrame* f,
     // then our frame width does not depend on the parent width.
     // Note that borders never depend on the parent width
     if (pos->mWidth.GetUnit() != eStyleUnit_Coord ||
-        pos->mMinWidth.GetUnit() != eStyleUnit_Coord ||
+        (pos->mMinWidth.GetUnit() != eStyleUnit_Coord &&
+         pos->mMinWidth.GetUnit() != eStyleUnit_Auto) ||
         !IsFixedMaxSize(pos->mMaxWidth.GetUnit()) ||
         !IsFixedPaddingSize(padding->mPadding.GetLeftUnit()) ||
         !IsFixedPaddingSize(padding->mPadding.GetRightUnit())) {
@@ -345,7 +346,8 @@ nsAbsoluteContainingBlock::FrameDependsOnContainer(nsIFrame* f,
           (pos->mHeight.GetUnit() == eStyleUnit_Auto &&
            pos->mOffset.GetBottomUnit() == eStyleUnit_Auto &&
            pos->mOffset.GetTopUnit() != eStyleUnit_Auto)) ||
-        pos->mMinHeight.GetUnit() != eStyleUnit_Coord ||
+        (pos->mMinHeight.GetUnit() != eStyleUnit_Coord &&
+         pos->mMinHeight.GetUnit() != eStyleUnit_Auto) ||
         !IsFixedMaxSize(pos->mMaxHeight.GetUnit()) ||
         !IsFixedPaddingSize(padding->mPadding.GetTopUnit()) ||
         !IsFixedPaddingSize(padding->mPadding.GetBottomUnit())) { 

@@ -3286,6 +3286,9 @@ nsComputedDOMStyle::GetMinHeight(nsIFrame *aFrame,
         }
 
         break;
+      case eStyleUnit_Auto:
+        val->SetIdent(nsLayoutAtoms::autoAtom);
+        break;
       default:
         val->SetTwips(0);
 
@@ -3324,6 +3327,9 @@ nsComputedDOMStyle::GetMinWidth(nsIFrame *aFrame,
           // no containing block
           val->SetPercent(positionData->mMinWidth.GetPercentValue());
         }
+        break;
+      case eStyleUnit_Auto:
+        val->SetIdent(nsLayoutAtoms::autoAtom);
         break;
       default:
         val->SetTwips(0);

@@ -270,12 +270,12 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     nsHTMLReflowState* childRS =
       new nsHTMLReflowState(aPresContext, aReflowState, child,
                             nsSize(autoRowMeasure ? NS_UNCONSTRAINEDSIZE : availW,
-                                   heightDefinite ? availH : NS_UNCONSTRAINEDSIZE));
+                                   NS_UNCONSTRAINEDSIZE));
     if (autoRowMeasure && childRS) {
       childRS->mComputedWidth = NS_UNCONSTRAINEDSIZE;
     }
     nsHTMLReflowMetrics* childMetrics =
-      new nsHTMLReflowMetrics(isRow && mainDefinite);
+      new nsHTMLReflowMetrics(isRow);
     if (autoRowMeasure && childMetrics) {
       childMetrics->mFlags |= NS_REFLOW_CALC_MAX_WIDTH;
     }
@@ -363,17 +363,51 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     it->needsReflow = PR_FALSE;
     it->minMain = RZResolveFlexCoord(minMainProp, mainAvail, mainDefinite, 0);
     if (minMainProp.GetUnit() != eStyleUnit_Null &&
-        cpos->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER &&
         minMainProp.GetUnit() != eStyleUnit_Auto) {
-      it->minMain += it->mainBP;
-    } else if ((minMainProp.GetUnit() == eStyleUnit_Null ||
-                minMainProp.GetUnit() == eStyleUnit_Auto) &&
-               (isRow ? child->GetStyleDisplay()->mOverflowX
-                      : child->GetStyleDisplay()->mOverflowY) == NS_STYLE_OVERFLOW_VISIBLE &&
-               mainDefinite && it->flexShrink > 0.0f) {
+      if (cpos->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER) {
+        it->minMain += it->mainBP;
+      }
+    } else if ((isRow ? child->GetStyleDisplay()->mOverflowX
+                      : child->GetStyleDisplay()->mOverflowY) == NS_STYLE_OVERFLOW_VISIBLE) {
       /* CSS Flexbox 4.5 automatic minimum size */
-      nscoord contentMin = isRow ? childMetrics->mMaxElementWidth
-                                 : childMetrics->height;
+      nscoord contentMin;
+      if (isRow) {
+        if (childRS->mComputedWidth != NS_UNCONSTRAINEDSIZE &&
+            mainSizeProp.GetUnit() == eStyleUnit_Coord &&
+            !(child->GetStateBits() & NS_FRAME_REPLACED_ELEMENT)) {
+          /* Probe unconstrained width so styled width does not mask min-content. */
+          nsSize probeAvail(NS_UNCONSTRAINEDSIZE,
+                            heightDefinite ? availH : NS_UNCONSTRAINEDSIZE);
+          nsHTMLReflowState probeRS(aPresContext, aReflowState, child, probeAvail);
+          probeRS.mComputedWidth = NS_UNCONSTRAINEDSIZE;
+          nsHTMLReflowMetrics probeMetrics(PR_TRUE);
+          nsReflowStatus probeStatus = NS_FRAME_COMPLETE;
+          child->AddStateBits(NS_FRAME_IS_DIRTY);
+          ReflowChild(child, aPresContext, probeMetrics, probeRS, 0, 0, 0, probeStatus);
+          FinishReflowChild(child, aPresContext, &probeRS, probeMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+          contentMin = probeMetrics.mMaxElementWidth;
+          it->needsReflow = PR_TRUE;
+        } else {
+          contentMin = childMetrics->mMaxElementWidth;
+        }
+      } else {
+        if (childRS->mComputedHeight != NS_UNCONSTRAINEDSIZE &&
+            !(child->GetStateBits() & NS_FRAME_REPLACED_ELEMENT)) {
+          /* Probe unconstrained height so styled height does not mask content height. */
+          nsSize probeAvail(availW, NS_UNCONSTRAINEDSIZE);
+          nsHTMLReflowState probeRS(aPresContext, aReflowState, child, probeAvail);
+          probeRS.mComputedHeight = NS_UNCONSTRAINEDSIZE;
+          nsHTMLReflowMetrics probeMetrics(PR_FALSE);
+          nsReflowStatus probeStatus = NS_FRAME_COMPLETE;
+          child->AddStateBits(NS_FRAME_IS_DIRTY);
+          ReflowChild(child, aPresContext, probeMetrics, probeRS, 0, 0, 0, probeStatus);
+          FinishReflowChild(child, aPresContext, &probeRS, probeMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+          contentMin = probeMetrics.height;
+          it->needsReflow = PR_TRUE;
+        } else {
+          contentMin = childMetrics->height;
+        }
+      }
       nscoord specBound = it->maxMain;
       if (mainSizeProp.GetUnit() != eStyleUnit_Null &&
           mainSizeProp.GetUnit() != eStyleUnit_Auto) {
@@ -526,7 +560,7 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     for (i = 0; i < ln->count; ++i) {
       RZFlexItem* it = NS_STATIC_CAST(RZFlexItem*, items.ElementAt(ln->startIdx + i));
       nscoord prevMain = isRow ? it->metrics->width : it->metrics->height;
-      if (it->targetMain != prevMain) {
+      if (it->needsReflow || it->targetMain != prevMain) {
         nsSize avail2(availW, heightDefinite ? availH : NS_UNCONSTRAINEDSIZE);
         nsHTMLReflowState rs2(aPresContext, aReflowState, it->frame, avail2);
         rs2.reason = eReflowReason_Resize;
@@ -545,6 +579,7 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
         nsReflowStatus st = NS_FRAME_COMPLETE;
         ReflowChild(it->frame, aPresContext, *it->metrics, rs2, 0, 0, 0, st);
         FinishReflowChild(it->frame, aPresContext, &rs2, *it->metrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+        it->needsReflow = PR_FALSE;
       }
       it->crossSize = isRow ? it->metrics->height : it->metrics->width;
       nscoord itemCrossOuter = it->crossSize + it->marginCrossStart + it->marginCrossEnd;
