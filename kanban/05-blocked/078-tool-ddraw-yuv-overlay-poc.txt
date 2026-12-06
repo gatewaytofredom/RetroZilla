@@ -2,7 +2,7 @@ ID: 078
 TITLE: Build standalone DirectDraw Hardware YUV Overlay & RCA TV-Out PoC in xp-minimal
 PRIORITY: P1
 AREA: xp-minimal/video-overlay
-STATUS: backlog
+STATUS: blocked
 CLAIMED_BY: unassigned
 DEPENDS_ON: 076
 BASE: nightly
@@ -36,3 +36,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Validates the Rage LT Pro's hardware YUV overlay + RCA TV-Out path before integrating into RetroZilla.
+- Blocked on Linux-only host: requires physical Win95 / Pentium II / ATI Rage LT Pro hardware or Win32 build tree.
