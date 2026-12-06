@@ -356,16 +356,23 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   nscoord availH = aReflowState.mComputedHeight;
   PRBool heightDefinite = (availH != NS_UNCONSTRAINEDSIZE);
 
-  /* RetroZilla (card 032): row-gap / column-gap */
+  /* RetroZilla (card 032): row-gap / column-gap / grid-gap / gap */
   nscoord colGap = RZResolveGap(aPresContext, pos->mColumnGap, availW, widthDefinite);
   nscoord rowGap = RZResolveGap(aPresContext, pos->mRowGap, availH, heightDefinite);
-  if (0 == colGap && 0 == rowGap && eCSSUnit_Array == pos->mGridGap.GetUnit()) {
-    /* grid-gap shorthand stored as a 1-2 item array: row then column */
-    nsCSSValue::Array* g = pos->mGridGap.GetArrayValue();
-    if (g && g->Count() >= 1) {
-      rowGap = RZResolveGap(aPresContext, g->Item(0), availH, heightDefinite);
-      colGap = g->Count() >= 2 ? RZResolveGap(aPresContext, g->Item(1), availW, widthDefinite)
-                              : rowGap;
+  if (0 == colGap && 0 == rowGap) {
+    const nsCSSValue& gapVal = (pos->mGap.GetUnit() != eCSSUnit_Null)
+                                 ? pos->mGap : pos->mGridGap;
+    if (eCSSUnit_Array == gapVal.GetUnit()) {
+      /* shorthand stored as a 1-2 item array: row then column */
+      nsCSSValue::Array* g = gapVal.GetArrayValue();
+      if (g && g->Count() >= 1) {
+        rowGap = RZResolveGap(aPresContext, g->Item(0), availH, heightDefinite);
+        colGap = g->Count() >= 2 ? RZResolveGap(aPresContext, g->Item(1), availW, widthDefinite)
+                                 : rowGap;
+      }
+    } else if (eCSSUnit_Null != gapVal.GetUnit()) {
+      rowGap = RZResolveGap(aPresContext, gapVal, availH, heightDefinite);
+      colGap = RZResolveGap(aPresContext, gapVal, availW, widthDefinite);
     }
   }
 
@@ -557,11 +564,15 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     nsHTMLReflowState rsFinal(aPresContext, aReflowState, it->frame, availFinal);
     rsFinal.reason = eReflowReason_Resize;
     if (!wAuto) {
-      rsFinal.mComputedWidth = w;
+      nscoord cw = w - rsFinal.mComputedBorderPadding.LeftRight();
+      if (cw < 0) cw = 0;
+      rsFinal.mComputedWidth = cw;
       rsFinal.availableWidth = w;
     }
     if (!hAuto) {
-      rsFinal.mComputedHeight = h;
+      nscoord ch = h - rsFinal.mComputedBorderPadding.TopBottom();
+      if (ch < 0) ch = 0;
+      rsFinal.mComputedHeight = ch;
       rsFinal.availableHeight = h;
     }
     it->frame->AddStateBits(NS_FRAME_IS_DIRTY);

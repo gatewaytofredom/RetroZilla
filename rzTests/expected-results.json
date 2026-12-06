@@ -27,7 +27,9 @@
     "rz-dom-queryselector-classlist.htm": 35,
     "rz-css-vars-layer-test.htm": 13,
     "rz-flexbox-layout-test.htm": 10,
-    "rz-grid-parse-test.htm": 15
+    "rz-grid-parse-test.htm": 15,
+    "rz-grid-basic-test.htm": 9,
+    "rz-grid-fr-gap-test.htm": 10
   },
   "known_fail": {
     "rz-dom-customevent.htm": "098",
@@ -37,8 +39,6 @@
     "rz-dom-mutation-observer.htm": "098",
     "rz-dom-url-searchparams.htm": "098",
     "rz-net-fetch-headers-cors.htm": "098",
-    "rz-grid-basic-test.htm": "101",
-    "rz-grid-fr-gap-test.htm": "101",
     "rz-css-modern-selectors.htm": "102",
     "rz-css-transform-2d.htm": "102",
     "rz-css-gradients-bgsize.htm": "102",

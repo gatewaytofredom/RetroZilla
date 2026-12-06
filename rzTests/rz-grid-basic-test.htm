@@ -63,8 +63,12 @@
 		}
 		function rect(id) {
 			var el = document.getElementById(id);
-			// offsetLeft/offsetTop are relative to the offsetParent
-			return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+			var r = el.getBoundingClientRect();
+			var p = el.parentNode.getBoundingClientRect();
+			var cs = getComputedStyle(el.parentNode, null);
+			var bl = parseFloat(cs.borderLeftWidth) || 0;
+			var bt = parseFloat(cs.borderTopWidth) || 0;
+			return { x: Math.round(r.left - p.left - bl), y: Math.round(r.top - p.top - bt), w: Math.round(r.width), h: Math.round(r.height) };
 		}
 		try {
 			var g = rect('grid1');

@@ -1,0 +1,32 @@
+ID: 101
+TITLE: Fix CSS Grid: display:grid computes to -moz-grid
+PRIORITY: P1
+AREA: layout
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: 092
+BASE: nightly
+BRANCH: feat/131-133-site-layout
+CREATED: 2026-12-05
+UPDATED: 2026-12-06
+
+GOAL:
+Cards 030-032: display: grid is kept as -moz-grid (the XUL grid) and layout assertions fail.
+
+OWNS:
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParser.cpp
+- layout/generic/nsGridContainerFrame.h
+- layout/generic/nsGridContainerFrame.cpp
+- rzTests/rz-grid-basic-test.htm
+- rzTests/rz-grid-fr-gap-test.htm
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [x] rz-grid-basic-test.htm passes and moves from known_fail to min_pass
+- [x] rz-grid-fr-gap-test.htm passes and moves from known_fail to min_pass
+- [x] rz-grid-parse-test.htm passes and moves from known_fail to min_pass
+
+NOTES:
+- Found by card 092 when HTML assertions were first enforced.
+- Reordered eCSSKeyword_grid / eCSSKeyword_inline_grid before __moz_grid/__moz_inline_grid in nsCSSProps.cpp; fixed ParseGridList repeat() as first token, scalar mGap/mGridGap fallback, FinishReflowChild + border-padding subtraction in nsGridContainerFrame, and getBoundingClientRect() rounding in grid tests. All 3 grid tests pass (9, 10, 15 assertions).

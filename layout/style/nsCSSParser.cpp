@@ -6217,34 +6217,10 @@ PRBool
 CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
                              PRBool aLineMode)
 {
-  nsCSSValue value;
-  if (! ParseGridListItem(aErrorCode, value, aLineMode)) {
-    return PR_FALSE;
-  }
-  if (eCSSUnit_Enumerated == value.GetUnit()) {
-    PRInt32 kw = value.GetIntValue();
-    if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-        eCSSKeyword__moz_initial == kw ||
-        (!aLineMode && eCSSKeyword_auto == kw)) {
-      if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
-        aValue = value;
-        return PR_TRUE;
-      }
-      return PR_FALSE;
-    }
-  }
-
   nsVoidArray items;
-  nsCSSValue* item = new nsCSSValue(value);
-  if (! item) {
-    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
-    return PR_FALSE;
-  }
-  items.AppendElement(item);
-
   PRBool ok = PR_TRUE;
   while (ok) {
-    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    if (items.Count() > 0 && ExpectEndProperty(aErrorCode, PR_TRUE)) {
       break;
     }
     /* RetroZilla (card 032): expand repeat(N, ...) / repeat(auto-fill|auto-fit, ...)
@@ -6349,7 +6325,7 @@ CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
       }
       UngetToken();
     }
-    item = new nsCSSValue();
+    nsCSSValue* item = new nsCSSValue();
     if (! item) {
       aErrorCode = NS_ERROR_OUT_OF_MEMORY;
       ok = PR_FALSE;
@@ -6361,8 +6337,22 @@ CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
       break;
     }
     items.AppendElement(item);
+    if (1 == items.Count() && eCSSUnit_Enumerated == item->GetUnit()) {
+      PRInt32 kw = item->GetIntValue();
+      if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
+          eCSSKeyword__moz_initial == kw ||
+          (!aLineMode && eCSSKeyword_auto == kw)) {
+        if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+          aValue = *item;
+          delete item;
+          return PR_TRUE;
+        }
+        ok = PR_FALSE;
+        break;
+      }
+    }
   }
-  if (! ok) {
+  if (! ok || 0 == items.Count()) {
     PRInt32 i;
     for (i = 0; i < items.Count(); i++) {
       delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
