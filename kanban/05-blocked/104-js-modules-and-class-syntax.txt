@@ -2,7 +2,7 @@ ID: 104
 TITLE: Fix aliased ES module imports and the web components test syntax error
 PRIORITY: P1
 AREA: js/src+content
-STATUS: backlog
+STATUS: blocked
 CLAIMED_BY: unassigned
 DEPENDS_ON: 092
 BASE: nightly
@@ -23,3 +23,4 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Found by card 092 when HTML assertions were first enforced.
+- 2026-12-06: Fixed ParseES6Import/ParseES6Export PN_APPEND double-eval, ParseClass get/set accessors (js/src/jsparse.c), and dynamic import() principal/Promise/microtask drain (content/base/src/nsScriptLoader.cpp). rz-esm-module-test.htm now passes all 9 assertions. rz-web-components-test.htm still fails with "customElements is not defined" because RZInstallWebComponentsShim in dom/src/base/nsDOMClassInfo.cpp is owned by card 098 (in progress by another agent).

@@ -2330,14 +2330,19 @@ ParseMethodFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 }
 
 static JSParseNode *
+MakeStringNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc, JSAtom *atom);
+
+static JSParseNode *
 ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
            JSBool exprContext)
 {
     JSAtom *extendsAtom, *staticAtom, *ctorAtom, *superAtom, *prototypeAtom;
     JSAtom *protoAtom, *callAtom, *applyAtom, *argumentsAtom, *nameAtom;
+    JSAtom *getAtom, *setAtom, *defGetterAtom, *defSetterAtom;
     JSParseNode *superExpr, *members, *block, *ctorFn, *pn, *k;
     JSTokenType tt;
     JSBool isStatic, isCtor;
+    PRInt32 accKind;
     static jsint classCounter = 0;
 
     extendsAtom = js_Atomize(cx, "extends", 7, 0);
@@ -2349,8 +2354,13 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     callAtom = js_Atomize(cx, "call", 4, 0);
     applyAtom = js_Atomize(cx, "apply", 5, 0);
     argumentsAtom = js_Atomize(cx, "arguments", 9, 0);
+    getAtom = js_Atomize(cx, "get", 3, 0);
+    setAtom = js_Atomize(cx, "set", 3, 0);
+    defGetterAtom = js_Atomize(cx, "__defineGetter__", 16, 0);
+    defSetterAtom = js_Atomize(cx, "__defineSetter__", 16, 0);
     if (!extendsAtom || !staticAtom || !ctorAtom || !superAtom ||
-        !prototypeAtom || !callAtom || !applyAtom || !argumentsAtom)
+        !prototypeAtom || !callAtom || !applyAtom || !argumentsAtom ||
+        !getAtom || !setAtom || !defGetterAtom || !defSetterAtom)
         return NULL;
 
     /* Optional class name; anonymous classes only in expression context. */
@@ -2417,7 +2427,24 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             return NULL;
         }
         methodAtom = CURRENT_TOKEN(ts).t_atom;
-        isCtor = (!isStatic && methodAtom == ctorAtom);
+        accKind = 0;
+        if (tt == TOK_NAME &&
+            (methodAtom == getAtom || methodAtom == setAtom) &&
+            js_PeekToken(cx, ts) != TOK_LP) {
+            accKind = (methodAtom == getAtom) ? 1 : 2;
+            ts->flags |= TSF_KEYWORD_IS_NAME;
+            tt = js_GetToken(cx, ts);
+            ts->flags &= ~TSF_KEYWORD_IS_NAME;
+            if (tt != TOK_NAME && tt != TOK_STRING) {
+                js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                            JSMSG_BAD_FORMAL,
+                                            js_AtomToPrintableString(cx,
+                                                CURRENT_TOKEN(ts).t_atom));
+                return NULL;
+            }
+            methodAtom = CURRENT_TOKEN(ts).t_atom;
+        }
+        isCtor = (!isStatic && !accKind && methodAtom == ctorAtom);
         methodFn = ParseMethodFunction(cx, ts, tc, methodAtom);
         if (!methodFn)
             return NULL;
@@ -2439,18 +2466,37 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             if (!base)
                 return NULL;
         }
-        lhs = ClassDotNode(cx, ts, tc, base, methodAtom);
-        if (!lhs)
-            return NULL;
-        lhs->pn_op = JSOP_SETPROP;
-        assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, methodFn, tc);
-        if (!assign)
-            return NULL;
         semi = NewParseNode(cx, ts, PN_UNARY, tc);
         if (!semi)
             return NULL;
         semi->pn_type = TOK_SEMI;
-        semi->pn_kid = assign;
+        if (accKind != 0) {
+            JSParseNode *callNode, *fnProp, *keyNode;
+            callNode = NewParseNode(cx, ts, PN_LIST, tc);
+            if (!callNode)
+                return NULL;
+            callNode->pn_type = TOK_LP;
+            callNode->pn_op = JSOP_CALL;
+            PN_INIT_LIST(callNode);
+            fnProp = ClassDotNode(cx, ts, tc, base,
+                                  accKind == 1 ? defGetterAtom : defSetterAtom);
+            keyNode = MakeStringNode(cx, ts, tc, methodAtom);
+            if (!fnProp || !keyNode)
+                return NULL;
+            PN_APPEND(callNode, fnProp);
+            PN_APPEND(callNode, keyNode);
+            PN_APPEND(callNode, methodFn);
+            semi->pn_kid = callNode;
+        } else {
+            lhs = ClassDotNode(cx, ts, tc, base, methodAtom);
+            if (!lhs)
+                return NULL;
+            lhs->pn_op = JSOP_SETPROP;
+            assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, methodFn, tc);
+            if (!assign)
+                return NULL;
+            semi->pn_kid = assign;
+        }
         PN_APPEND(members, semi);
     }
 
@@ -4169,9 +4215,6 @@ MakeRZCall2(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 }
 
 static JSParseNode *
-MakeStringNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc, JSAtom *atom);
-
-static JSParseNode *
 MakeSemiNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
              JSParseNode *expr)
 {
@@ -4305,24 +4348,33 @@ parse_named:
         JSParseNode *tmpRef = NewParseNode(cx, ts, PN_NAME, tc);
         JSParseNode *dotDef = NewParseNode(cx, ts, PN_NAME, tc);
         JSAtom *defAtom = js_Atomize(cx, "default", 7, 0);
+        JSParseNode *stmt;
         if (!tmpRef || !dotDef || !defAtom) return NULL;
         tmpRef->pn_type = TOK_NAME; tmpRef->pn_op = JSOP_NAME; tmpRef->pn_atom = tmpAtom; tmpRef->pn_slot = -1; tmpRef->pn_expr = NULL;
         dotDef->pn_type = TOK_DOT; dotDef->pn_op = JSOP_GETPROP; dotDef->pn_atom = defAtom; dotDef->pn_expr = tmpRef; dotDef->pn_slot = -1;
-        PN_APPEND(block, MakeVarAssign(cx, ts, tc, defLocal, dotDef));
+        stmt = MakeVarAssign(cx, ts, tc, defLocal, dotDef);
+        if (!stmt) return NULL;
+        PN_APPEND(block, stmt);
     }
     if (nsLocal) {
         JSParseNode *tmpRef = NewParseNode(cx, ts, PN_NAME, tc);
+        JSParseNode *stmt;
         if (!tmpRef) return NULL;
         tmpRef->pn_type = TOK_NAME; tmpRef->pn_op = JSOP_NAME; tmpRef->pn_atom = tmpAtom; tmpRef->pn_slot = -1; tmpRef->pn_expr = NULL;
-        PN_APPEND(block, MakeVarAssign(cx, ts, tc, nsLocal, tmpRef));
+        stmt = MakeVarAssign(cx, ts, tc, nsLocal, tmpRef);
+        if (!stmt) return NULL;
+        PN_APPEND(block, stmt);
     }
     for (i = 0; i < nNamed; i++) {
         JSParseNode *tmpRef = NewParseNode(cx, ts, PN_NAME, tc);
         JSParseNode *dotProp = NewParseNode(cx, ts, PN_NAME, tc);
+        JSParseNode *stmt;
         if (!tmpRef || !dotProp) return NULL;
         tmpRef->pn_type = TOK_NAME; tmpRef->pn_op = JSOP_NAME; tmpRef->pn_atom = tmpAtom; tmpRef->pn_slot = -1; tmpRef->pn_expr = NULL;
         dotProp->pn_type = TOK_DOT; dotProp->pn_op = JSOP_GETPROP; dotProp->pn_atom = impNames[i]; dotProp->pn_expr = tmpRef; dotProp->pn_slot = -1;
-        PN_APPEND(block, MakeVarAssign(cx, ts, tc, locNames[i], dotProp));
+        stmt = MakeVarAssign(cx, ts, tc, locNames[i], dotProp);
+        if (!stmt) return NULL;
+        PN_APPEND(block, stmt);
     }
     return block;
 }
@@ -4426,26 +4478,35 @@ ParseES6Export(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
             JSAtom *tmpAtom = js_Atomize(cx, "__rzExpTmp", 10, 0);
             JSParseNode *specNode = MakeStringNode(cx, ts, tc, specAtom);
             JSParseNode *impCall;
+            JSParseNode *tmpAssign;
             if (!tmpAtom || !specNode) return NULL;
             impCall = MakeRZCall1(cx, ts, tc, "__rzImport", specNode);
             if (!impCall) return NULL;
-            PN_APPEND(block, MakeVarAssign(cx, ts, tc, tmpAtom, impCall));
+            tmpAssign = MakeVarAssign(cx, ts, tc, tmpAtom, impCall);
+            if (!tmpAssign) return NULL;
+            PN_APPEND(block, tmpAssign);
             for (i = 0; i < nExp; i++) {
                 JSParseNode *tmpRef = NewParseNode(cx, ts, PN_NAME, tc);
                 JSParseNode *dotProp = NewParseNode(cx, ts, PN_NAME, tc);
                 JSParseNode *keyNode = MakeStringNode(cx, ts, tc, expNames[i]);
+                JSParseNode *stmt;
                 if (!tmpRef || !dotProp || !keyNode) return NULL;
                 tmpRef->pn_type = TOK_NAME; tmpRef->pn_op = JSOP_NAME; tmpRef->pn_atom = tmpAtom; tmpRef->pn_slot = -1; tmpRef->pn_expr = NULL;
                 dotProp->pn_type = TOK_DOT; dotProp->pn_op = JSOP_GETPROP; dotProp->pn_atom = locNames[i]; dotProp->pn_expr = tmpRef; dotProp->pn_slot = -1;
-                PN_APPEND(block, MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, dotProp)));
+                stmt = MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, dotProp));
+                if (!stmt) return NULL;
+                PN_APPEND(block, stmt);
             }
         } else {
             for (i = 0; i < nExp; i++) {
                 JSParseNode *valRef = NewParseNode(cx, ts, PN_NAME, tc);
                 JSParseNode *keyNode = MakeStringNode(cx, ts, tc, expNames[i]);
+                JSParseNode *stmt;
                 if (!valRef || !keyNode) return NULL;
                 valRef->pn_type = TOK_NAME; valRef->pn_op = JSOP_NAME; valRef->pn_atom = locNames[i]; valRef->pn_slot = -1; valRef->pn_expr = NULL;
-                PN_APPEND(block, MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef)));
+                stmt = MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef));
+                if (!stmt) return NULL;
+                PN_APPEND(block, stmt);
             }
         }
         return block;
@@ -4461,6 +4522,7 @@ ParseES6Export(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
         (js_PeekToken(cx, ts) == TOK_RESERVED)) {
         JSParseNode *vars;
         JSParseNode *v;
+        JSParseNode *varStmt;
         if (CURRENT_TOKEN(ts).type != TOK_VAR && CURRENT_TOKEN(ts).type != TOK_LET) {
             /* const */
             js_GetToken(cx, ts);
@@ -4468,15 +4530,20 @@ ParseES6Export(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
         vars = Variables(cx, ts, tc);
         if (!vars) return NULL;
         js_MatchToken(cx, ts, TOK_SEMI);
-        PN_APPEND(block, MakeSemiNode(cx, ts, tc, vars));
+        varStmt = MakeSemiNode(cx, ts, tc, vars);
+        if (!varStmt) return NULL;
+        PN_APPEND(block, varStmt);
         if (vars->pn_arity == PN_LIST) {
             for (v = vars->pn_head; v; v = v->pn_next) {
                 if (v->pn_type == TOK_NAME && v->pn_atom) {
                     JSParseNode *valRef = NewParseNode(cx, ts, PN_NAME, tc);
                     JSParseNode *keyNode = MakeStringNode(cx, ts, tc, v->pn_atom);
+                    JSParseNode *stmt;
                     if (!valRef || !keyNode) return NULL;
                     valRef->pn_type = TOK_NAME; valRef->pn_op = JSOP_NAME; valRef->pn_atom = v->pn_atom; valRef->pn_slot = -1; valRef->pn_expr = NULL;
-                    PN_APPEND(block, MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef)));
+                    stmt = MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef));
+                    if (!stmt) return NULL;
+                    PN_APPEND(block, stmt);
                 }
             }
         }
@@ -4492,9 +4559,12 @@ ParseES6Export(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
             if (f && f->atom) {
                 JSParseNode *valRef = NewParseNode(cx, ts, PN_NAME, tc);
                 JSParseNode *keyNode = MakeStringNode(cx, ts, tc, f->atom);
+                JSParseNode *stmt;
                 if (!valRef || !keyNode) return NULL;
                 valRef->pn_type = TOK_NAME; valRef->pn_op = JSOP_NAME; valRef->pn_atom = f->atom; valRef->pn_slot = -1; valRef->pn_expr = NULL;
-                PN_APPEND(block, MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef)));
+                stmt = MakeSemiNode(cx, ts, tc, MakeRZCall2(cx, ts, tc, "__rzExport", keyNode, valRef));
+                if (!stmt) return NULL;
+                PN_APPEND(block, stmt);
             }
         }
         return block;
