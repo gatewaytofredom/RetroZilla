@@ -2272,6 +2272,15 @@ static JSBool obj_values(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, 
 static JSBool obj_entries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 static JSBool obj_fromEntries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 
+static JSFunctionSpec object_static_methods[] = {
+    {"assign",          obj_assign,         1,0,0},
+    {"keys",            obj_keys,           1,0,0},
+    {"values",          obj_values,         1,0,0},
+    {"entries",         obj_entries,        1,0,0},
+    {"fromEntries",     obj_fromEntries,    1,0,0},
+    {0,0,0,0,0}
+};
+
 /* RetroZilla (card 045): install Object.assign/keys/values/entries/fromEntries
    on the Object constructor. Called from js_InitFunctionAndObjectClasses so the
    methods exist even when the Object prototype was cached. */
@@ -2433,7 +2442,8 @@ js_InitObjectClass(JSContext *cx, JSObject *obj)
     JSObject *proto;
 
     proto = JS_InitClass(cx, obj, NULL, &js_ObjectClass, Object, 1,
-                         object_props, object_methods, NULL, NULL);
+                         object_props, object_methods,
+                         NULL, object_static_methods);
     if (!proto)
         return NULL;
 
