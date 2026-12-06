@@ -1,76 +1,127 @@
-# RetroZilla Multi-Agent Operating Rules
+# RetroZilla Developer & Agent Guidelines
 
-Mission: Steward and modernize RetroZilla (Gecko 1.8.1) so modern websites render correctly on the oldest machines (Windows 95/98/ME/NT 3.51/NT 4.0/2000 and legacy Linux), even if slow.
-
-## Role Separation: Orchestrator vs. Mistral Vibe CLI Workers
-
-To run parallel implementation agents cleanly without objdir lock contention, broken VC6 builds, or conflicting edits across Gecko's 28,000-file tree, **all full builds, test runs, approvals, and merges are centralized in the orchestrator**.
-
-### 1. Orchestrator-Only Authority
-Only the **orchestrator** is permitted to:
-- **Run full builds & tests:** Execute `make -f client.mk configure`, `make -f client.mk build`, standalone JS shell tests, and HTML/CSS/JS reftest runs (reusing test corpora from `../pbrowser/tests/reftests/` and `../pjs/tests/`).
-- **Manage kanban state:** Create/assign cards in `kanban/01-backlog/`, move claimed cards to `02-in-progress/`, review `03-review/`, and move verified work to `04-done/` (or `05-blocked/`).
-- **Approve & integrate:** Audit every worker diff for spec correctness, VC6/C++98 portability, and zero regressions before merging into `nightly` / `master`.
-
-### 2. Mistral Vibe CLI Worker Rules
-Workers handed a kanban card prompt **MUST**:
-- **Stay strictly within `OWNS` files:** Only edit files listed in the card's `OWNS` section so parallel workers remain file-disjoint.
-- **Never commit to `master`/`nightly`, merge, or move cards to `04-done/`:** Leave integration and final verification to the orchestrator.
-- **Never run full `client.mk` builds** unless the card explicitly authorizes an incremental directory compile (e.g., `make -C obj-linux-release/<subdir>`).
-- **Implement at the spec level:** Never hardcode site-specific or test-specific hacks in core layout/parser/JS code.
-- **Keep patches self-contained and readable:** Match surrounding Gecko 1.8.1 style and indentation (2-space indent in Gecko C++, 4-space in `js/src/`).
+**Mission:** Modernize RetroZilla (Gecko 1.8.1 / SeaMonkey) so modern websites render reliably on vintage hardware (**Windows 95 / 98 / ME / NT 3.51 / NT 4.0 / 2000**, Pentium II with zero SSE) alongside modern **Linux** (GCC 13+).
 
 ---
 
-## Mandatory VC6 / Win95 Portability Contract (CRITICAL)
+## 1. Repository Map
 
-RetroZilla's primary release target is **Windows 95 / NT 4.0 built with Visual C++ 6.0 SP5** (alongside modern Linux GCC 13+ for fast local development & testing). Every worker patch MUST obey:
+| Area | Path | Style / Language |
+| :--- | :--- | :--- |
+| JS Engine (SpiderMonkey) | `js/src/`, `js/jsd/` | Strict C89, 4-space indent |
+| CSS Parser, Cascade & Style | `layout/style/` | VC6-safe C++98, 2-space indent |
+| Layout Frames (Flex, Grid, Block, SVG) | `layout/generic/`, `layout/base/`, `layout/svg/` | VC6-safe C++98, 2-space indent |
+| DOM Shims & Window Globals | `dom/src/base/shims/` | VC6-safe C++98, 2-space indent |
+| Content / HTML Elements | `content/base/src/`, `content/html/` | VC6-safe C++98, 2-space indent |
+| HTML Parser & Tag Tables | `parser/htmlparser/` | VC6-safe C++98, 2-space indent |
+| Networking (HTTP/TLS) | `netwerk/protocol/http/src/` | VC6-safe C++98, 2-space indent |
+| Image Decoders & Graphics | `modules/libpr0n/`, `gfx/` | C89 / VC6-safe C++98 |
+| Regression Tests & Sidecars | `rzTests/`, `rzTests/expectations/` | HTML / JS + per-test JSON |
+| Build, Gate & Audit Scripts | `scripts/`, `tests/` | Python 3 stdlib only |
+
+---
+
+## 2. Mandatory VC6 SP5 / C89 / C++98 / Win95 Portability Contract
+
+RetroZilla must continue compiling with **Visual C++ 6.0 SP5** and **MinGW-w64 (`-march=pentium2 -mno-sse -mno-sse2`)** for Windows 95 / NT 4.0 as well as **Linux GCC 13+**. Every patch must obey:
 
 1. **Strict C89 in `.c` files (`js/src/`, `nsprpub/`, `security/`, `modules/`):**
-   - Declare ALL local variables at the top of a `{ ... }` block (no mid-block declarations, no `for (int i = 0; ...)`).
-   - No `//` comments in pure C89 files if surrounding code uses `/* ... */`.
-   - Use SpiderMonkey/NSPR typedefs (`JSBool`, `jsint`, `jsuint`, `PRInt32`, `PRUint32`) — do NOT assume `<stdint.h>` or `<stdbool.h>` exist on VC6.
-2. **Strict C++98 / VC6-safe C++ in `.cpp` / `.h` files (`layout/`, `content/`, `parser/`, `dom/`, `netwerk/`):**
-   - **NO C++11+ features:** no `auto` type deduction, no `nullptr` (use `nsnull`), no range-based `for`, no lambdas, no `override`/`final`, no `enum class`, no `>>` closing nested templates without a space (`nsTArray<nsRefPtr<Foo> >`).
+   - Declare all local variables at the top of a `{ ... }` block (no mid-block declarations, no `for (int i = 0; ...)`).
+   - Use `/* ... */` comments where surrounding code is pure C89.
+   - Use SpiderMonkey/NSPR typedefs (`JSBool`, `jsint`, `jsuint`, `PRInt32`, `PRUint32`) — do not assume `<stdint.h>` or `<stdbool.h>` exist on VC6.
+   - In `js/src/`: keep bytecode `nuses`/`ndefs` in `jsopcode.tbl` strictly balanced with `jsinterp.c` stack pushes/pops (`cg->stackDepth` / `script->depth`) and root JS values across GC-capable calls (`SAVE_SP_AND_PC`).
+
+2. **Strict VC6-safe C++98 in `.cpp` / `.h` files (`layout/`, `content/`, `parser/`, `dom/`, `netwerk/`, `gfx/`):**
+   - **No C++11+ features:** no `auto`, no `nullptr` (use `nsnull`), no range-based `for`, no lambdas, no `override`/`final`, no `enum class`, no unspaced nested template closings (write `nsTArray<nsRefPtr<Foo> >`).
    - **VC6 `for`-loop scoping quirk:** VC6 leaks `for (PRInt32 i = 0; ...)` into the enclosing scope — never declare two sibling `for (PRInt32 i = ...)` loops in the same block; declare `PRInt32 i;` once or use distinct names.
-   - Use Gecko/XPCOM primitives (`nsString`, `nsAutoString`, `nsCOMPtr`, `nsVoidArray`, `PRBool`, `PR_TRUE`, `PR_FALSE`) rather than STL containers.
-3. **Win95 API floor:**
-   - Guard any Linux/POSIX-only code with `#ifdef XP_UNIX` / `#ifndef XP_WIN`.
-   - Never call WinXP/Vista+ Win32 APIs unconditionally in `widget/` or `xpcom/`.
+   - **VC6 string literal limit:** Keep each `static const char` string literal **≤ 2,048 bytes** (split longer inline JS shims into multiple literals assembled with `nsCAutoString`).
+   - **No C99 `<math.h>` helpers:** Avoid `cbrt()`, `fmax()`, `round()`, etc.; use C89 `<math.h>` (`pow`, `sin`, `cos`, `floor`).
+   - **Win32 `PRUnichar` vs `jschar`:** On Linux both are `unsigned short`, but on Win32 `PRUnichar` is `wchar_t` — always cast explicitly with `NS_REINTERPRET_CAST(const PRUnichar*, JS_GetStringChars(...))`.
+   - Prefer Gecko/XPCOM primitives (`nsString`, `nsAutoString`, `nsCOMPtr`, `nsVoidArray`, `PRBool`, `PR_TRUE`, `PR_FALSE`) over STL containers.
+
+3. **Windows 95 API & Pentium II CPU Floor:**
+   - Guard POSIX/Linux-only code with `#ifdef XP_UNIX` / `#ifndef XP_WIN`.
+   - Never call Win2000+/XP/Vista+ Win32 APIs unconditionally; use `GetProcAddress` with a Win95-safe fallback.
+   - Never emit SSE/SSE2 (`%xmm`) instructions in Win32 Pentium II builds; any MMX/SIMD kernel must have a matching scalar fallback and a runtime CPU gate.
+
+4. **License Compatibility:**
+   - This repository is tri-licensed **MPL 1.1 / GPL 2.0 / LGPL 2.1**. Do **not** copy MPL 2.0-only code from modern Firefox.
 
 ---
 
-## Branch Management & Git Hygiene Standards
+## 3. Coupled Files You Must Keep in Sync
 
-Keep git history clean, linear, and easy to bisect or upstream:
+When changing code in these areas, always update their companion files in the same commit:
 
-1. **Branch hierarchy:**
-   - `master`: Clean mirror of upstream `rn10950/RetroZilla`. Never commit directly to `master`.
-   - `nightly`: Primary integration branch (matches `contributing.md`). Always green, always builds on Ubuntu 24.04 (GCC 13), and always passes `scripts/check_vc6_compat.py`.
-   - `feat/<id>-<slug>` or `fix/<id>-<slug>`: One short-lived branch per kanban card, branched from `nightly` (e.g., `git checkout -b feat/003-json nightly`).
-2. **Before branching:**
-   - Ensure `git status --short` is clean on `nightly` (never leave `.mozconfig.mk` dirty — run `git checkout -- .mozconfig.mk` if `client.mk` touched it).
-3. **Commit discipline:**
-   - Keep commits self-contained, descriptive, and scoped to one kanban card.
-   - The `.git/hooks/pre-commit` hook runs `scripts/check_vc6_compat.py` automatically — never bypass it with `--no-verify`.
-   - Never commit build outputs (`obj-*/`, `*.o`, `*.so`, `*.a`, `*.dll`), temp files, or unrelated formatting churn.
-4. **Verification gate required BEFORE merging into `nightly`:** run the single gate
-   `python3 scripts/gate.py --card <NNN>` (kanban card 116). It prints `PASS`, `FAIL` or
-   `NOT RUN` for every stage — `vc6` (`check_vc6_compat.py --diff-range nightly..HEAD`),
-   `build` (`MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build`), `tests`
-   (`run_modern_tests.py`, which covers xpcshell JS, in-browser JS and asserting HTML
-   pages under `xvfb-run`), `reftests` (fast subset, once card 111 lands) and `win95`
-   (import audit, needs a Win32 tree). `NOT RUN` is never a pass, and with `--card` the
-   gate also fails while the card has unchecked acceptance boxes or `known_fail`
-   entries. A card may move to `04-done/` only when the gate exits 0.
-5. **Merging & cleanup:**
-   - Merge into `nightly` using `--no-ff` (or fast-forward if single clean commit), move the card from `kanban/02-in-progress/` (or `03-review/`) to `kanban/04-done/` with `STATUS: done`, and delete the merged feature branch (`git branch -d feat/<id>-<slug>`).
-   - If a card is blocked by a missing dependency or unresolved build error, do NOT merge — move it to `kanban/05-blocked/`, record the exact blocker in `NOTES:`, and move on to the next unblocked card.
+- **New `.c` / `.cpp` source files:** Add to the directory's `Makefile.in` (`CSRCS`, `CPPSRCS`, or `SHIM_CPPSRCS`, including `WINNT` rules where present).
+- **New HTML tags:** Keep `parser/htmlparser/public/nsHTMLTagList.h` and `gHTMLElements[]` in `parser/htmlparser/src/nsElementTable.cpp` aligned index-for-index (verified automatically by `scripts/check_vc6_compat.py`).
+- **New CSS properties/keywords:** Keep `layout/style/nsCSSPropList.h`, `layout/style/nsCSSProps.cpp`, and `layout/style/nsCSSKeywordList.h` synchronized.
+- **New Window / DOM JS shims:** Add a standalone file under `dom/src/base/shims/` and register it in `dom/src/base/shims/nsRZShimRegistry.h`, `nsRZShimRegistry.cpp`, and `dom/src/base/Makefile.in` instead of adding inline shims to `nsDOMClassInfo.cpp`.
+- **New browser tests in `rzTests/`:**
+  - Add a per-test sidecar `rzTests/expectations/<test-stem>.json` (e.g., `{"file": "rz-my-feature.htm", "min_pass": 10}`) rather than editing `rzTests/expected-results.json`.
+  - `.js` tests in `rzTests/` run in **both** `xpcshell` and the browser and must print at least one `PASS` line.
+- **`.mozconfig.mk` / `.mozconfig.out`:** `make -f client.mk build` dirties `.mozconfig.mk` — always run `git checkout -- .mozconfig.mk && rm -f .mozconfig.out` afterward.
 
 ---
 
-## Orchestrator / Autonomous Loop
-1. **Pick next unblocked card** from `kanban/01-backlog/` (highest priority `P0` → `P1` → `P2` whose `DEPENDS_ON` cards are in `04-done/`), move it to `02-in-progress/`, and set `STATUS: in-progress`, `CLAIMED_BY`, and `BRANCH`.
-2. **Create feature branch** from `nightly` and implement strictly within the card's `OWNS` files following the VC6 / C89 / C++98 contract.
-3. **Run the verification gate** (VC6 check, incremental/full build, `xpcshell` / `rzTests` / `../pbrowser/tests/reftests/` tests).
-4. **Land & advance:** Merge into `nightly`, move the card to `04-done/`, delete the merged feature branch, and pick the next card.
+## 4. Building, Testing & Verification Standards
+
+### Builds
+- **Linux (dev/test):**
+  ```bash
+  MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build
+  git checkout -- .mozconfig.mk && rm -f .mozconfig.out
+  ```
+- **Incremental subdir compile (fast edit/test loop):**
+  ```bash
+  make -C obj-linux-release/<subdir> && make -C obj-linux-release/layout/build
+  ```
+- **Win32 Pentium II cross-build (MinGW-w64):**
+  ```bash
+  MOZCONFIG="$PWD/mozconfig-win32-pentium2.txt" make -f client.mk build
+  git checkout -- .mozconfig.mk && rm -f .mozconfig.out
+  ```
+
+### Verification Gate (Required Before Merging to `nightly`)
+Run the single verification gate:
+```bash
+python3 scripts/gate.py
+```
+It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
+- `vc6` — `scripts/check_vc6_compat.py --diff-range nightly..HEAD`
+- `build` — Linux `client.mk build` (`mozconfig-linux.txt`)
+- `tests` — `scripts/run_modern_tests.py` (`rzTests` xpcshell JS, in-browser JS, and asserting HTML pages)
+- `reftests` — `scripts/run_reftests.py --fast`
+- `win95` — `scripts/check_win95_imports.py` (when `obj-win32-release` or `obj-win32-pentium2` is present)
+
+`NOT RUN` is never a pass.
+
+### Targeted Test & Audit Runners
+- Single `rzTests` filter: `python3 scripts/run_modern_tests.py --only <substr>`
+- CSS Flexbox WPT reftests: `python3 scripts/run_reftests.py --suite css-flexbox-subset`
+- Test262 JS conformance subset: `python3 scripts/run_test262.py`
+- HTML5 parser tree-construction suite: `python3 scripts/run_html_tests.py --max 150`
+- Win32 Pentium II zero-SSE audit: `python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin`
+- Opt-in live-site visual scoreboard (never gates merges): `python3 scripts/site_scoreboard.py`
+
+### Engineering & Honesty Rules
+- **Spec-level fixes only:** Never hardcode site-specific or test-specific hacks in core layout, parser, DOM, or JS code.
+- **Reproduce first, verify in browser:** Reproduce a bug with a failing test before fixing it; web features are done only when verified in an actual browser page (not just `xpcshell`).
+- **Never weaken tests:** Never lower `min_pass`, delete assertions, or add to `known_fail` to make a run pass; file new bugs separately.
+- **Isolate test state:** Always run headless browser tests with a temporary `HOME` and keep downloads/scratch outputs outside the repo (e.g., `/tmp`).
+
+---
+
+## 5. Git Hygiene & Workflow
+
+- **Branches:**
+  - `master` mirrors upstream `rn10950/RetroZilla` — never commit directly to `master`.
+  - `nightly` is the default integration branch — keep it clean and always green.
+  - Develop on short-lived feature branches (`feat/<slug>` or `fix/<slug>`) branched from `nightly`.
+- **Commits:**
+  - Keep commits focused and self-contained.
+  - Never bypass `.git/hooks/pre-commit` (`--no-verify`), which runs `scripts/check_vc6_compat.py`.
+  - Never commit build outputs (`obj-*/`, `*.o`, `*.so`, `*.a`, `*.dll`, `*.exe`) or temporary files.
+- **Optional Kanban & Multi-Worktree Development:**
+  - Tracked work items live in `kanban/` (`01-backlog/`, `02-in-progress/`, `04-done/`, `05-blocked/`), with `DEPENDS_ON` and `OWNS` fields to keep parallel work file-disjoint across separate `git worktree` checkouts.
+  - When working on a tracked card, run `python3 scripts/gate.py --card <NNN>` (which also checks acceptance boxes and `known_fail` entries) before moving the card to `04-done/`.
