@@ -2323,29 +2323,55 @@ obj_assign(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
     jsid id;
     jsval val;
     uintN i;
-    JSTempValueRooter tvr;
+    JSBool ok;
+    JSTempValueRooter tvrTarget, tvrVal, tvrSrc, tvrIter;
 
-    if (argc < 1 || !js_ValueToObject(cx, argv[0], &target))
+    /* RetroZilla (card 163): null/undefined target must throw TypeError;
+       js_ValueToObject alone returns JS_TRUE with a NULL object. */
+    target = js_ValueToNonNullObject(cx, argc < 1 ? JSVAL_VOID : argv[0]);
+    if (!target)
         return JS_FALSE;
-    *rval = argv[0];
-    JS_PUSH_TEMP_ROOT(cx, 1, &val, &tvr);
+    *rval = OBJECT_TO_JSVAL(target);
+
+    val = JSVAL_VOID;
+    JS_PUSH_TEMP_ROOT_OBJECT(cx, target, &tvrTarget);
+    JS_PUSH_TEMP_ROOT(cx, 1, &val, &tvrVal);
+    ok = JS_TRUE;
     for (i = 1; i < argc; i++) {
         if (JSVAL_IS_NULL(argv[i]) || JSVAL_IS_VOID(argv[i]))
             continue;
-        if (!js_ValueToObject(cx, argv[i], &source))
-            return JS_FALSE;
-        iter = JS_NewPropertyIterator(cx, source);
-        if (!iter)
-            return JS_FALSE;
-        while (JS_NextProperty(cx, iter, &id) && !JSVAL_IS_VOID(id)) {
-            if (!js_GetProperty(cx, source, id, &val))
-                return JS_FALSE;
-            if (!js_SetProperty(cx, target, id, &val))
-                return JS_FALSE;
+        source = js_ValueToNonNullObject(cx, argv[i]);
+        if (!source) {
+            ok = JS_FALSE;
+            break;
         }
+        iter = JS_NewPropertyIterator(cx, source);
+        if (!iter) {
+            ok = JS_FALSE;
+            break;
+        }
+        /* Protect source and iter against GC in js_GetProperty /
+           js_SetProperty, which can run user getters and setters. */
+        JS_PUSH_TEMP_ROOT_OBJECT(cx, source, &tvrSrc);
+        JS_PUSH_TEMP_ROOT_OBJECT(cx, iter, &tvrIter);
+        for (;;) {
+            ok = JS_NextProperty(cx, iter, &id);
+            if (!ok || JSVAL_IS_VOID(id))
+                break;
+            if (!js_GetProperty(cx, source, id, &val) ||
+                !js_SetProperty(cx, target, id, &val)) {
+                ok = JS_FALSE;
+                break;
+            }
+        }
+        JS_POP_TEMP_ROOT(cx, &tvrIter);
+        JS_POP_TEMP_ROOT(cx, &tvrSrc);
+        if (!ok)
+            break;
     }
-    JS_POP_TEMP_ROOT(cx, &tvr);
-    return JS_TRUE;
+    JS_POP_TEMP_ROOT(cx, &tvrVal);
+    JS_POP_TEMP_ROOT(cx, &tvrTarget);
+    return ok;
 }
 
 static JSBool
@@ -2357,9 +2383,14 @@ rz_obj_keys_values_entries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv
     jsid id;
     jsval val, key;
     jsint n;
-    JSTempValueRooter tvr;
+    JSBool ok;
+    JSTempValueRooter tvrSrc, tvrArr, tvrIter, tvrKey, tvrVal;
 
-    if (argc < 1 || !js_ValueToObject(cx, argv[0], &src))
+    /* RetroZilla (card 163): null/undefined source must throw TypeError;
+       js_ValueToObject alone returns JS_TRUE with a NULL object, which
+       crashed JS_NewPropertyIterator. */
+    src = js_ValueToNonNullObject(cx, argc < 1 ? JSVAL_VOID : argv[0]);
+    if (!src)
         return JS_FALSE;
     arr = JS_NewArrayObject(cx, 0, NULL);
     if (!arr)
@@ -2367,33 +2398,68 @@ rz_obj_keys_values_entries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv
     iter = JS_NewPropertyIterator(cx, src);
     if (!iter)
         return JS_FALSE;
+
+    key = JSVAL_VOID;
+    val = JSVAL_VOID;
+    JS_PUSH_TEMP_ROOT_OBJECT(cx, src, &tvrSrc);
+    JS_PUSH_TEMP_ROOT_OBJECT(cx, arr, &tvrArr);
+    JS_PUSH_TEMP_ROOT_OBJECT(cx, iter, &tvrIter);
+    JS_PUSH_TEMP_ROOT(cx, 1, &key, &tvrKey);
+    JS_PUSH_TEMP_ROOT(cx, 1, &val, &tvrVal);
+
     n = 0;
-    JS_PUSH_TEMP_ROOT(cx, 2, &key, &tvr);
-    while (JS_NextProperty(cx, iter, &id) && !JSVAL_IS_VOID(id)) {
-        if (!JS_IdToValue(cx, id, &key))
-            return JS_FALSE;
-        if (!js_GetProperty(cx, src, id, &val))
-            return JS_FALSE;
+    ok = JS_TRUE;
+    for (;;) {
+        ok = JS_NextProperty(cx, iter, &id);
+        if (!ok || JSVAL_IS_VOID(id))
+            break;
+        if (!JS_IdToValue(cx, id, &key) ||
+            !js_GetProperty(cx, src, id, &val)) {
+            ok = JS_FALSE;
+            break;
+        }
         if (mode == 0) {
-            if (!JS_SetElement(cx, arr, n, &key))
-                return JS_FALSE;
+            if (!JS_SetElement(cx, arr, n, &key)) {
+                ok = JS_FALSE;
+                break;
+            }
         } else if (mode == 1) {
-            if (!JS_SetElement(cx, arr, n, &val))
-                return JS_FALSE;
+            if (!JS_SetElement(cx, arr, n, &val)) {
+                ok = JS_FALSE;
+                break;
+            }
         } else {
+            JSTempValueRooter tvrPair;
             pair = JS_NewArrayObject(cx, 2, NULL);
-            if (!pair)
-                return JS_FALSE;
+            if (!pair) {
+                ok = JS_FALSE;
+                break;
+            }
+            JS_PUSH_TEMP_ROOT_OBJECT(cx, pair, &tvrPair);
             if (!JS_SetElement(cx, pair, 0, &key) ||
-                !JS_SetElement(cx, pair, 1, &val))
-                return JS_FALSE;
+                !JS_SetElement(cx, pair, 1, &val)) {
+                JS_POP_TEMP_ROOT(cx, &tvrPair);
+                ok = JS_FALSE;
+                break;
+            }
             val = OBJECT_TO_JSVAL(pair);
-            if (!JS_SetElement(cx, arr, n, &val))
-                return JS_FALSE;
+            JS_POP_TEMP_ROOT(cx, &tvrPair);
+            if (!JS_SetElement(cx, arr, n, &val)) {
+                ok = JS_FALSE;
+                break;
+            }
         }
         n++;
     }
-    JS_POP_TEMP_ROOT(cx, &tvr);
+    /* Pop every root on all exit paths so the temp root stack stays
+       balanced when a getter or coercion throws. */
+    JS_POP_TEMP_ROOT(cx, &tvrVal);
+    JS_POP_TEMP_ROOT(cx, &tvrKey);
+    JS_POP_TEMP_ROOT(cx, &tvrIter);
+    JS_POP_TEMP_ROOT(cx, &tvrArr);
+    JS_POP_TEMP_ROOT(cx, &tvrSrc);
+    if (!ok)
+        return JS_FALSE;
     *rval = OBJECT_TO_JSVAL(arr);
     return JS_TRUE;
 }
