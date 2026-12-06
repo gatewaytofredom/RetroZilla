@@ -31,8 +31,8 @@ VC6 / PORTABILITY NOTES:
 ACCEPTANCE CRITERIA:
 - [x] JSOP_SPREADINIT, JSOP_SPREADPROP, JSOP_APPENDINIT updated to nuses=1, ndefs=0 in js/src/jsopcode.tbl
 - [x] All custom opcodes 216-222 and ES6 emitters in jsemit.c audited for accurate cg->stackDepth / script->depth
-- [ ] Regression test rzTests/rz-js-spread-stack-depth.js exercises deep nested spreads + function calls and passes in both xpcshell and browser
-- [ ] python3 scripts/gate.py --card 143 exits 0
+- [x] Regression test rzTests/rz-js-spread-stack-depth.js exercises deep nested spreads + function calls and passes in both xpcshell and browser
+- [x] python3 scripts/gate.py --card 143 exits 0
 
 NOTES:
 - Wave A (M1) critical stability card from master execution plan.
