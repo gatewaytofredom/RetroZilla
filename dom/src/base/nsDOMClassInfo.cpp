@@ -5430,37 +5430,79 @@ NS_DOMClassInfo_PreserveNodeWrapper(nsIXPConnectWrappedNative *aWrapper)
 }
 
 /* RetroZilla (card 052): defined in nsGenericHTMLElement.cpp */
-PRBool RZInstallDOMShims(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal);
 /* RetroZilla (card 053): defined in nsDOMBlob.cpp / nsDOMFormData.cpp */
-PRBool RZInstallBlobShims(JSContext* aCx, JSObject* aGlobal);
-PRBool RZInstallFormDataShim(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallBlobShims(nsGlobalWindow* aWin, JSObject* aGlobal);
+PRBool RZInstallFormDataShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 /* RetroZilla (card 054): defined in nsDOMMutationObserver.cpp */
-PRBool RZInstallMutationObserverShim(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallMutationObserverShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 /* RetroZilla (card 055): defined in layout/base/nsDOMObservers.cpp */
-PRBool RZInstallObserversShim(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallObserversShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 /* RetroZilla (card 061): defined in nsDOMFetchTypes.cpp */
-PRBool RZInstallFetchShims(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallFetchShims(nsGlobalWindow* aWin, JSObject* aGlobal);
 /* RetroZilla (card 062): defined below in this file */
-PRBool RZInstallWebSocketShim(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallWebSocketShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 /* RetroZilla (card 091): defined below in this file */
-PRBool RZInstallWebComponentsShim(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal);
+
+/* RetroZilla (card 098): defined in content/base/src/nsRZDataset.cpp. */
+nsresult RZDefineDatasetFactory(JSContext* aCx, JSObject* aGlobal);
 
 /* RetroZilla (card 050): compare a JSString with an ASCII literal. */
-static PRBool RZStringEqualsAscii(JSString* aStr, const char* aAscii)
+/* RetroZilla (card 098): evaluate a shim script on a window global using
+   the window's own script context and principal.  Plain JS_EvaluateScript
+   from inside the resolve hook runs without principals and is rejected
+   (or crashes), which is why the shims never took effect. */
+PRBool
+RZShimEvalOnWindow(nsGlobalWindow *aWin, JSObject *aGlobal,
+                   const char *aScript, const char *aFileName)
 {
-  PRUint32 len = ::JS_GetStringLength(aStr);
-  PRUint32 alen = 0;
-  while (aAscii[alen])
-    alen++;
-  if (len != alen)
+  if (!aWin || !aGlobal || !aScript) {
     return PR_FALSE;
-  const PRUnichar* c = ::JS_GetStringChars(aStr);
-  PRUint32 i;
-  for (i = 0; i < len; i++) {
-    if (c[i] != (PRUnichar)(unsigned char)aAscii[i])
-      return PR_FALSE;
   }
-  return PR_TRUE;
+  nsIScriptContext *scx = aWin->GetContextInternal();
+  if (!scx || !scx->GetNativeContext()) {
+    return PR_FALSE;
+  }
+  /* Pass a null principal so EvaluateString derives it from the global
+     object (nsIScriptObjectPrincipal) — the same path page scripts use. */
+  NS_ConvertUTF8toUTF16 src(aScript);
+  PRBool is_undefined = PR_TRUE;
+  nsresult rv = scx->EvaluateString(src, aGlobal, nsnull, aFileName, 0,
+                                    nsnull, nsnull, &is_undefined);
+  return NS_SUCCEEDED(rv) ? PR_TRUE : PR_FALSE;
+}
+
+/* RetroZilla (card 098): install every window shim on a freshly loaded
+   inner window.  Called from nsGlobalWindow::SetNewDocument, i.e. on the
+   window's own context with the document principal, before any page
+   script runs.  Evaluating the shims inside the resolve hook instead ran
+   without a subject principal (security vetoes) and could crash the
+   chrome window during startup. */
+void
+RZInstallWindowShims(nsGlobalWindow *aWin)
+{
+  if (!aWin || !aWin->GetGlobalJSObject()) {
+    return;
+  }
+  JSObject *g = aWin->GetGlobalJSObject();
+  {
+    nsIScriptContext *fscx = aWin->GetContextInternal();
+    JSContext *fcx = fscx ? (JSContext*) fscx->GetNativeContext() : nsnull;
+    if (fcx) {
+      RZDefineDatasetFactory(fcx, g);
+    }
+  }
+  nsDOMURL::InstallBuiltins(aWin, g);
+  nsDOMCustomEvent::InstallEventConstructors(aWin, g);
+  RZInstallFormDataShim(aWin, g);
+  RZInstallBlobShims(aWin, g);
+  RZInstallFetchShims(aWin, g);
+  RZInstallMutationObserverShim(aWin, g);
+  RZInstallWebSocketShim(aWin, g);
+  RZInstallObserversShim(aWin, g);
+  RZInstallWebComponentsShim(aWin, g);
+  RZInstallDOMShims(aWin, g);
 }
 
 // static
@@ -5476,99 +5518,6 @@ nsWindowSH::GlobalResolve(nsGlobalWindow *aWin, JSContext *cx,
   NS_ENSURE_TRUE(gNameSpaceManager, NS_ERROR_NOT_INITIALIZED);
 
   nsDependentJSString name(str);
-
-  /* RetroZilla (card 050): built-in URL / URLSearchParams constructors. */
-  if (RZStringEqualsAscii(str, "URL") ||
-      RZStringEqualsAscii(str, "URLSearchParams")) {
-    if (nsDOMURL::InstallBuiltins(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-
-  /* RetroZilla (card 051): Event / CustomEvent constructors and the
-     addEventListener options wrapper. */
-  if (RZStringEqualsAscii(str, "Event") ||
-      RZStringEqualsAscii(str, "CustomEvent") ||
-      RZStringEqualsAscii(str, "addEventListener")) {
-    if (nsDOMCustomEvent::InstallEventConstructors(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-
-  /* RetroZilla (card 053): FormData / Blob / FileReader / AbortController /
-     AbortSignal constructors. */
-  if (RZStringEqualsAscii(str, "FormData")) {
-    if (RZInstallFormDataShim(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-  if (RZStringEqualsAscii(str, "Blob") ||
-      RZStringEqualsAscii(str, "FileReader") ||
-      RZStringEqualsAscii(str, "AbortController") ||
-      RZStringEqualsAscii(str, "AbortSignal")) {
-    if (RZInstallBlobShims(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-
-  /* RetroZilla (card 061): fetch / Headers / Request / Response / Promise. */
-  if (RZStringEqualsAscii(str, "fetch") ||
-      RZStringEqualsAscii(str, "Headers") ||
-      RZStringEqualsAscii(str, "Request") ||
-      RZStringEqualsAscii(str, "Response")) {
-    if (RZInstallFetchShims(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-
-  /* RetroZilla (card 054): MutationObserver constructor. */
-  if (RZStringEqualsAscii(str, "MutationObserver")) {
-    if (RZInstallMutationObserverShim(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-
-  /* RetroZilla (card 062): WebSocket constructor. */
-  if (RZStringEqualsAscii(str, "WebSocket")) {
-    if (RZInstallWebSocketShim(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-
-  /* RetroZilla (card 055): IntersectionObserver / ResizeObserver shims. */
-  if (RZStringEqualsAscii(str, "IntersectionObserver") ||
-      RZStringEqualsAscii(str, "ResizeObserver")) {
-    if (RZInstallObserversShim(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-
-  /* RetroZilla (card 091): Custom Elements + Shadow DOM shims. */
-  if (RZStringEqualsAscii(str, "customElements")) {
-    if (RZInstallWebComponentsShim(cx, obj)) {
-      *did_resolve = PR_TRUE;
-    }
-    return NS_OK;
-  }
-
-  /* RetroZilla (card 052): HTMLElement.dataset / <template>.content shims,
-     installed on first access to |document|; resolution continues normally. */
-  if (RZStringEqualsAscii(str, "document")) {
-    RZInstallDOMShims(cx, obj);
-    RZInstallWebComponentsShim(cx, obj);
-  }
-  if (RZStringEqualsAscii(str, "HTMLElement") ||
-      RZStringEqualsAscii(str, "Element")) {
-    RZInstallWebComponentsShim(cx, obj);
-  }
 
   const nsGlobalNameStruct *name_struct = nsnull;
   const PRUnichar *class_name = nsnull;
@@ -6909,7 +6858,8 @@ JSBool JS_DLL_CALLBACK
 nsEventReceiverSH::AddEventListenerHelper(JSContext *cx, JSObject *obj,
                                           uintN argc, jsval *argv, jsval *rval)
 {
-  if (argc < 3 || argc > 4) {
+  /* RetroZilla: the capture argument is optional in the DOM spec. */
+  if (argc < 2 || argc > 4) {
     ThrowJSException(cx, NS_ERROR_XPC_NOT_ENOUGH_ARGS);
 
     return JS_FALSE;
@@ -6996,8 +6946,8 @@ nsEventReceiverSH::AddEventListenerHelper(JSContext *cx, JSObject *obj,
     }
   }
 
-  JSBool useCapture;
-  if (!JS_ValueToBoolean(cx, argv[2], &useCapture)) {
+  JSBool useCapture = JS_FALSE;
+  if (argc >= 3 && !JS_ValueToBoolean(cx, argv[2], &useCapture)) {
     return JS_FALSE;
   }
 
@@ -10808,8 +10758,14 @@ static JSBool RZWsCtor(JSContext* cx, JSObject* obj, PRUint32 argc, jsval* argv,
   return JS_TRUE;
 }
 
-PRBool RZInstallWebSocketShim(JSContext* aCx, JSObject* aGlobal)
+PRBool RZInstallWebSocketShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
+  nsIScriptContext *ws_scx = aWin ? aWin->GetContextInternal() : nsnull;
+  JSContext *aCx = (ws_scx && ws_scx->GetNativeContext())
+                 ? (JSContext*) ws_scx->GetNativeContext() : nsnull;
+  if (!aCx) {
+    return PR_FALSE;
+  }
   gRZWsCx = aCx;
   JSFunction* ctor = JS_DefineFunction(aCx, aGlobal, "WebSocket", RZWsCtor, 1, 0);
   if (!ctor)
@@ -10828,7 +10784,7 @@ PRBool RZInstallWebSocketShim(JSContext* aCx, JSObject* aGlobal)
 }
 
 /* RetroZilla (card 091): Custom Elements + Shadow DOM shims */
-PRBool RZInstallWebComponentsShim(JSContext* aCx, JSObject* aGlobal)
+PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
   static const char kWebComponentsShim[] =
     "(function(win) {\n"
@@ -10850,17 +10806,13 @@ PRBool RZInstallWebComponentsShim(JSContext* aCx, JSObject* aGlobal)
     "  }\n"
     "  function copyProto(el, ctor) {\n"
     "    var p = ctor.prototype;\n"
-    "    while (p && p !== Object.prototype && p !== win.HTMLElement.prototype) {\n"
-    "      var keys = Object.getOwnPropertyNames(p);\n"
-    "      for (var i = 0; i < keys.length; i++) {\n"
-    "        var k = keys[i];\n"
-    "        if (k === 'constructor' || Object.prototype.hasOwnProperty.call(el, k)) continue;\n"
-    "        var desc = Object.getOwnPropertyDescriptor(p, k);\n"
-    "        if (desc) {\n"
-    "          try { Object.defineProperty(el, k, desc); } catch (e) {}\n"
-    "        }\n"
-    "      }\n"
-    "      p = Object.getPrototypeOf(p);\n"
+    "    if (!p) return;\n"
+    "    for (var k in p) {\n"
+    "      if (k === 'constructor') continue;\n"
+    "      try {\n"
+    "        if (Object.prototype.hasOwnProperty.call(el, k)) continue;\n"
+    "        el[k] = p[k];\n"
+    "      } catch (e) {}\n"
     "    }\n"
     "  }\n"
     "  function upgradeEl(el) {\n"
@@ -11057,16 +11009,13 @@ PRBool RZInstallWebComponentsShim(JSContext* aCx, JSObject* aGlobal)
     "        return host.querySelector ? host.querySelector('#' + id) : null;\n"
     "      }\n"
     "    };\n"
-    "    Object.defineProperty(sr, 'innerHTML', {\n"
-    "      configurable: true,\n"
-    "      get: function() { return host.innerHTML; },\n"
-    "      set: function(html) {\n"
-    "        var tmp = doc.createElement('div');\n"
-    "        tmp.innerHTML = html;\n"
-    "        while (frag.firstChild) frag.removeChild(frag.firstChild);\n"
-    "        while (tmp.firstChild) frag.appendChild(tmp.firstChild);\n"
-    "        renderShadow(host, sr);\n"
-    "      }\n"
+    "    sr.__defineGetter__('innerHTML', function() { return host.innerHTML; });\n"
+    "    sr.__defineSetter__('innerHTML', function(html) {\n"
+    "      var tmp = doc.createElement('div');\n"
+    "      tmp.innerHTML = html;\n"
+    "      while (frag.firstChild) frag.removeChild(frag.firstChild);\n"
+    "      while (tmp.firstChild) frag.appendChild(tmp.firstChild);\n"
+    "      renderShadow(host, sr);\n"
     "    });\n"
     "    return sr;\n"
     "  }\n"
@@ -11082,27 +11031,19 @@ PRBool RZInstallWebComponentsShim(JSContext* aCx, JSObject* aGlobal)
     "      this.__rzShadowRoot = sr;\n"
     "      return sr;\n"
     "    };\n"
-    "    Object.defineProperty(win.Element.prototype, 'shadowRoot', {\n"
-    "      configurable: true,\n"
-    "      get: function() {\n"
-    "        if (this.__rzShadowRoot) {\n"
-    "          return this.__rzShadowRoot.mode === 'open' ? this.__rzShadowRoot : null;\n"
-    "        }\n"
-    "        if (this.getAttribute && this.getAttribute('data-rz-dsd-mode') === 'open') {\n"
-    "          this.__rzShadowRoot = makeShadowRoot(this, 'open', true);\n"
-    "          return this.__rzShadowRoot;\n"
-    "        }\n"
-    "        return null;\n"
+    "    win.Element.prototype.__defineGetter__('shadowRoot', function() {\n"
+    "      if (this.__rzShadowRoot) {\n"
+    "        return this.__rzShadowRoot.mode === 'open' ? this.__rzShadowRoot : null;\n"
     "      }\n"
+    "      if (this.getAttribute && this.getAttribute('data-rz-dsd-mode') === 'open') {\n"
+    "        this.__rzShadowRoot = makeShadowRoot(this, 'open', true);\n"
+    "        return this.__rzShadowRoot;\n"
+    "      }\n"
+    "      return null;\n"
     "    });\n"
     "  }\n"
     "})(this);\n";
 
-  jsval rval = JSVAL_VOID;
-  if (!JS_EvaluateScript(aCx, aGlobal, kWebComponentsShim,
-                         sizeof(kWebComponentsShim) - 1,
-                         "web-components-shim", 1, &rval)) {
-    return PR_FALSE;
-  }
-  return PR_TRUE;
+  return RZShimEvalOnWindow(aWin, aGlobal, kWebComponentsShim,
+                            "web-components-shim");
 }

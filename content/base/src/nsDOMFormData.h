@@ -41,11 +41,13 @@
 #ifndef nsDOMFormData_h___
 #define nsDOMFormData_h___
 
+class nsGlobalWindow;
+
 #include "jsapi.h"
 #include "prtypes.h"
 
 /* Install the FormData constructor on a window global object.
    Defined in nsDOMFormData.cpp. */
-PRBool RZInstallFormDataShim(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallFormDataShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 
 #endif /* nsDOMFormData_h___ */

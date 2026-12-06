@@ -43,11 +43,13 @@
 #ifndef nsDOMBlob_h___
 #define nsDOMBlob_h___
 
+class nsGlobalWindow;
+
 #include "jsapi.h"
 #include "prtypes.h"
 
 /* Install Blob / FileReader / AbortController / AbortSignal constructors on
    a window global object.  Defined in nsDOMBlob.cpp. */
-PRBool RZInstallBlobShims(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallBlobShims(nsGlobalWindow* aWin, JSObject* aGlobal);
 
 #endif /* nsDOMBlob_h___ */

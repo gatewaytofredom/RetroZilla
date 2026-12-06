@@ -113,6 +113,7 @@ CPPSRCS		= \
 		nsRZNodeList.cpp \
 		nsRZSelectorUtils.cpp \
 		nsRZTokenList.cpp \
+		nsRZDataset.cpp \
 		nsGenericElement.cpp \
 		nsHTMLContentSerializer.cpp \
 		nsImageLoadingContent.cpp \

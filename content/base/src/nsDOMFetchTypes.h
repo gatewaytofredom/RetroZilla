@@ -41,11 +41,13 @@
 #ifndef nsDOMFetchTypes_h___
 #define nsDOMFetchTypes_h___
 
+class nsGlobalWindow;
+
 #include "jsapi.h"
 #include "prtypes.h"
 
 /* Install fetch / Headers / Request / Response / Promise on a window global.
    Defined in nsDOMFetchTypes.cpp. */
-PRBool RZInstallFetchShims(JSContext* aCx, JSObject* aGlobal);
+PRBool RZInstallFetchShims(nsGlobalWindow* aWin, JSObject* aGlobal);
 
 #endif /* nsDOMFetchTypes_h___ */

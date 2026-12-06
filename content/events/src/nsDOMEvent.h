@@ -38,6 +38,8 @@
 #ifndef nsDOMEvent_h__
 #define nsDOMEvent_h__
 
+class nsGlobalWindow;
+
 #include "nsIDOMEvent.h"
 #include "nsIDOMNSEvent.h"
 #include "jsapi.h"
@@ -208,7 +210,7 @@ public:
 
   /* RetroZilla (card 051): install the Event / CustomEvent constructors
      and the addEventListener options wrapper on a window global object. */
-  static PRBool InstallEventConstructors(JSContext* aCx, JSObject* aGlobal);
+  static PRBool InstallEventConstructors(nsGlobalWindow* aWin, JSObject* aGlobal);
 
 protected:
   nsCOMPtr<nsISupports> mDetail;

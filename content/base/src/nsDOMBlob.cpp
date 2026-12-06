@@ -43,6 +43,10 @@
 
 #include "nsDOMBlob.h"
 
+class nsGlobalWindow;
+PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const char* aScript, const char* aFileName);
+
 static const char kRZBlobShimsJS[] =
   "(function(){"
   "  var w = window;"
@@ -163,14 +167,10 @@ static const char kRZBlobShimsJS[] =
   "})();";
 
 PRBool
-RZInstallBlobShims(JSContext* aCx, JSObject* aGlobal)
+RZInstallBlobShims(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aCx || !aGlobal) {
+  if (!aWin || !aGlobal) {
     return PR_FALSE;
   }
-  jsval rval;
-  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZBlobShimsJS,
-                                sizeof(kRZBlobShimsJS) - 1,
-                                "rz-dom-blob-shims", 0, &rval);
-  return ok ? PR_TRUE : PR_FALSE;
+  return RZShimEvalOnWindow(aWin, aGlobal, kRZBlobShimsJS, "rz-dom-blob-shims");
 }

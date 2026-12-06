@@ -41,6 +41,10 @@
 
 #include "nsDOMFetchTypes.h"
 
+class nsGlobalWindow;
+PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const char* aScript, const char* aFileName);
+
 static const char kRZFetchShimsJS[] =
   "(function(){"
   "  var w = window;"
@@ -54,6 +58,10 @@ static const char kRZFetchShimsJS[] =
   "    var self = this;"
   "    function resolve(v){"
   "      if (self.__state) return;"
+  "      if (v && typeof v.then === 'function'){"
+  "        v.then(function(v2){ resolve(v2); }, function(e){ reject(e); });"
+  "        return;"
+  "      }"
   "      self.__state = 1; self.__value = v;"
   "      w.setTimeout(function(){ self.__flush(); }, 0);"
   "    }"
@@ -213,14 +221,10 @@ static const char kRZFetchShimsJS[] =
   "})();";
 
 PRBool
-RZInstallFetchShims(JSContext* aCx, JSObject* aGlobal)
+RZInstallFetchShims(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aCx || !aGlobal) {
+  if (!aWin || !aGlobal) {
     return PR_FALSE;
   }
-  jsval rval;
-  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZFetchShimsJS,
-                                sizeof(kRZFetchShimsJS) - 1,
-                                "rz-net-fetch-shims", 0, &rval);
-  return ok ? PR_TRUE : PR_FALSE;
+  return RZShimEvalOnWindow(aWin, aGlobal, kRZFetchShimsJS, "rz-net-fetch-shims");
 }

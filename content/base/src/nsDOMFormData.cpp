@@ -42,6 +42,10 @@
 
 #include "nsDOMFormData.h"
 
+class nsGlobalWindow;
+PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const char* aScript, const char* aFileName);
+
 static const char kRZFormDataShimJS[] =
   "(function(){"
   "  var w = window;"
@@ -83,14 +87,10 @@ static const char kRZFormDataShimJS[] =
   "})();";
 
 PRBool
-RZInstallFormDataShim(JSContext* aCx, JSObject* aGlobal)
+RZInstallFormDataShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aCx || !aGlobal) {
+  if (!aWin || !aGlobal) {
     return PR_FALSE;
   }
-  jsval rval;
-  JSBool ok = JS_EvaluateScript(aCx, aGlobal, kRZFormDataShimJS,
-                                sizeof(kRZFormDataShimJS) - 1,
-                                "rz-dom-formdata-shim", 0, &rval);
-  return ok ? PR_TRUE : PR_FALSE;
+  return RZShimEvalOnWindow(aWin, aGlobal, kRZFormDataShimJS, "rz-dom-formdata-shim");
 }
