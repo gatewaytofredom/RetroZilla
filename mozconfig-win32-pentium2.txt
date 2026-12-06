@@ -14,6 +14,7 @@ mk_add_options AUTOCONF=autoconf2.13
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-win32-pentium2
 
 export CROSS_COMPILE=1
+export CONFIG_SHELL=/bin/bash
 export MOZ_TOOLS=/home/gateway/.local
 # autoconf 2.13 vs mingw: shims rename conftest.exe so configure detects cross
 export ac_exeext=.exe
