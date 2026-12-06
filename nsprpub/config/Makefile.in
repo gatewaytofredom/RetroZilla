@@ -113,6 +113,7 @@ PROGS	= $(OBJDIR)/now$(PROG_SUFFIX)
 # RetroZilla cross (mingw on Linux): now/nsinstall are host tools and run
 # on the build machine, so they need the host OS define, not the target's.
 ifneq (,$(CROSS_COMPILE))
+CFLAGS += -DXP_UNIX
 XCFLAGS += -DXP_UNIX
 endif
 
