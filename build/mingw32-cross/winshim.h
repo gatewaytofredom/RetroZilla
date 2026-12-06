@@ -26,3 +26,7 @@
 #ifdef CompareString
 #undef CompareString
 #endif
+/* fileapi.h maps CreateDirectory to A/W, colliding with nsAbMDBDirFactory. */
+#ifdef CreateDirectory
+#undef CreateDirectory
+#endif
