@@ -60,11 +60,13 @@
 #include "nsIDocShell.h"
 #include "jsapi.h"
 #include "jspubtd.h"
+#include "jspromise.h"
 #include "nsContentUtils.h"
 #include "nsUnicharUtils.h"
 #include "nsAutoPtr.h"
 #include "nsIEventQueue.h"
 #include "nsEventQueueUtils.h"
+#include "nsIJSContextStack.h"
 
 struct RZModuleEntry {
   nsCString mSpec;
@@ -1422,25 +1424,23 @@ RZDynamicImportNative(JSContext* cx, JSObject* obj, uintN argc, jsval* argv, jsv
   const char* bytes = ::JS_GetStringBytes(specStr);
   nsCAutoString spec(bytes ? bytes : "");
 
-  // Create a native Promise and capture its resolve/reject callbacks
-  jsval promiseVal = JSVAL_VOID;
-  static const char kPromiseHelper[] =
-    "(function(){ var res, rej; var p = new Promise(function(a,b){res=a;rej=b;}); "
-    "__rzDynRes=res; __rzDynRej=rej; return p; })()";
-  if (!::JS_EvaluateScript(cx, global, kPromiseHelper,
-                           sizeof(kPromiseHelper) - 1,
-                           "import()", 1, &promiseVal)) {
+  // Create a native Promise and capture its resolve/reject callbacks via
+  // the principal-authorized __rzMakeDynPromise helper.
+  jsval boxVal = JSVAL_VOID;
+  if (!::JS_CallFunctionName(cx, global, "__rzMakeDynPromise",
+                             0, nsnull, &boxVal) ||
+      !JSVAL_IS_OBJECT(boxVal) || JSVAL_IS_NULL(boxVal)) {
     return JS_FALSE;
   }
 
-  jsval resVal = JSVAL_VOID, rejVal = JSVAL_VOID;
-  ::JS_GetProperty(cx, global, "__rzDynRes", &resVal);
-  ::JS_GetProperty(cx, global, "__rzDynRej", &rejVal);
-  ::JS_DeleteProperty(cx, global, "__rzDynRes");
-  ::JS_DeleteProperty(cx, global, "__rzDynRej");
+  JSObject* boxObj = JSVAL_TO_OBJECT(boxVal);
+  jsval promiseVal = JSVAL_VOID, resVal = JSVAL_VOID, rejVal = JSVAL_VOID;
+  ::JS_GetProperty(cx, boxObj, "p", &promiseVal);
+  ::JS_GetProperty(cx, boxObj, "res", &resVal);
+  ::JS_GetProperty(cx, boxObj, "rej", &rejVal);
 
-  JSObject* resolveFn = JSVAL_IS_OBJECT(resVal) ? JSVAL_TO_OBJECT(resVal) : nsnull;
-  JSObject* rejectFn = JSVAL_IS_OBJECT(rejVal) ? JSVAL_TO_OBJECT(rejVal) : nsnull;
+  JSObject* resolveFn = (JSVAL_IS_OBJECT(resVal) && !JSVAL_IS_NULL(resVal)) ? JSVAL_TO_OBJECT(resVal) : nsnull;
+  JSObject* rejectFn = (JSVAL_IS_OBJECT(rejVal) && !JSVAL_IS_NULL(rejVal)) ? JSVAL_TO_OBJECT(rejVal) : nsnull;
 
   loader->StartDynamicImport(cx, spec, resolveFn, rejectFn);
   *rval = promiseVal;
@@ -1873,6 +1873,16 @@ nsScriptLoader::EvaluateModuleCode(JSContext* cx,
 
   EnsureModuleHelpers(cx, global, this);
 
+  nsIPrincipal* principal = mDocument->GetPrincipal();
+  jsval mkVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, global, "__rzMakeDynPromise", &mkVal) ||
+      JSVAL_IS_VOID(mkVal)) {
+    PRBool mkUndef = PR_FALSE;
+    context->EvaluateString(
+      NS_LITERAL_STRING("function __rzMakeDynPromise(){var r,j;var p=new Promise(function(a,b){r=a;j=b;});return {p:p,res:r,rej:j};}"),
+      global, principal, "module-helper", 1, aRequest->mJSVersion, nsnull, &mkUndef);
+  }
+
   nsIURI* uri = aRequest->mFinalURI ? aRequest->mFinalURI.get()
                                     : aRequest->mURI.get();
   nsCAutoString spec(aRequest->mModuleSpec);
@@ -1902,7 +1912,6 @@ nsScriptLoader::EvaluateModuleCode(JSContext* cx,
   mCurrentModuleURI = uri;
   mCurrentModuleNamespace = nsObj;
 
-  nsIPrincipal* principal = mDocument->GetPrincipal();
   PRBool isUndefined;
   nsresult rv = context->EvaluateString(aScript, global, principal,
                                         spec.get(), aRequest->mLineNo,
@@ -1944,7 +1953,8 @@ nsScriptLoader::StartDynamicImport(JSContext* cx,
     if (aRejectFn) {
       jsval errVal = STRING_TO_JSVAL(::JS_NewStringCopyZ(cx, "Module resolution failed"));
       jsval rval;
-      ::JS_CallFunctionValue(cx, nsnull, OBJECT_TO_JSVAL(aRejectFn), 1, &errVal, &rval);
+      ::JS_CallFunctionValue(cx, ::JS_GetGlobalObject(cx),
+                             OBJECT_TO_JSVAL(aRejectFn), 1, &errVal, &rval);
     }
     return rv;
   }
@@ -1955,7 +1965,8 @@ nsScriptLoader::StartDynamicImport(JSContext* cx,
     if (aResolveFn) {
       jsval nsVal = OBJECT_TO_JSVAL(cachedNs);
       jsval rval;
-      ::JS_CallFunctionValue(cx, nsnull, OBJECT_TO_JSVAL(aResolveFn), 1, &nsVal, &rval);
+      ::JS_CallFunctionValue(cx, ::JS_GetGlobalObject(cx),
+                             OBJECT_TO_JSVAL(aResolveFn), 1, &nsVal, &rval);
     }
     return NS_OK;
   }
@@ -2009,14 +2020,25 @@ nsScriptLoader::FinishDynamicImport(nsScriptLoadRequest* aRequest,
     return;
   }
   JSContext* cx = aRequest->mPromiseCx;
+  JSObject* global = ::JS_GetGlobalObject(cx);
+  nsCOMPtr<nsIJSContextStack> stack =
+    do_GetService("@mozilla.org/js/xpc/ContextStack;1");
+  PRBool pushed = PR_FALSE;
+  if (stack && NS_SUCCEEDED(stack->Push(cx))) {
+    pushed = PR_TRUE;
+  }
   jsval rval = JSVAL_VOID;
   if (NS_SUCCEEDED(aStatus) && aNamespace && aRequest->mResolveFn) {
     jsval nsVal = OBJECT_TO_JSVAL(aNamespace);
-    ::JS_CallFunctionValue(cx, nsnull, OBJECT_TO_JSVAL(aRequest->mResolveFn),
+    ::JS_CallFunctionValue(cx, global, OBJECT_TO_JSVAL(aRequest->mResolveFn),
                            1, &nsVal, &rval);
   } else if (aRequest->mRejectFn) {
     jsval errVal = STRING_TO_JSVAL(::JS_NewStringCopyZ(cx, "Failed to load module"));
-    ::JS_CallFunctionValue(cx, nsnull, OBJECT_TO_JSVAL(aRequest->mRejectFn),
+    ::JS_CallFunctionValue(cx, global, OBJECT_TO_JSVAL(aRequest->mRejectFn),
                            1, &errVal, &rval);
+  }
+  ::JS_DrainMicrotasks(cx);
+  if (pushed) {
+    stack->Pop(nsnull);
   }
 }

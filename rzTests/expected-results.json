@@ -15,6 +15,7 @@
     "rz-perf-ws-trim.htm"
   ],
   "min_pass": {
+    "rz-esm-module-test.htm": 9,
     "rz-css-math-aspect-ratio.htm": 6,
     "rz-css-rem-vw-test.htm": 17,
     "rz-flexbox-parse-test.htm": 25,
@@ -44,7 +45,6 @@
     "rz-dom-mutation-observer.htm": "098",
     "rz-dom-url-searchparams.htm": "098",
     "rz-net-fetch-headers-cors.htm": "098",
-    "rz-esm-module-test.htm": "104",
     "rz-web-components-test.htm": "104",
     "rz-canvas-2d-modern.htm": "105",
     "rz-crypto-getrandomvalues.htm": "105",
