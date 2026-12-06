@@ -2414,6 +2414,151 @@ nsComputedDOMStyle::GetFlexWrap(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   return CallQueryInterface(val, aValue);
 }
 
+static void
+RZAppendCSSValueString(const nsCSSValue& aVal, nsCSSProperty aProp,
+                       nsAString& aOut)
+{
+  nsCSSUnit u = aVal.GetUnit();
+  if (eCSSUnit_Enumerated == u) {
+    aOut.AppendASCII(
+      nsCSSKeywords::GetStringValue((nsCSSKeyword)aVal.GetIntValue()).get());
+  } else if (eCSSUnit_Array == u) {
+    nsCSSValue::Array* arr = aVal.GetArrayValue();
+    if (arr) {
+      PRUint32 i;
+      for (i = 0; i < arr->Count(); i++) {
+        if (i > 0) aOut.Append(PRUnichar(' '));
+        RZAppendCSSValueString(arr->Item((PRUint16)i), aProp, aOut);
+      }
+    }
+  } else if (eCSSUnit_String == u) {
+    nsAutoString s;
+    aVal.GetStringValue(s);
+    aOut.Append(s);
+  } else if (eCSSUnit_Null != u) {
+    char buf[64];
+    if (eCSSUnit_Pixel == u) {
+      PR_snprintf(buf, sizeof(buf), "%gpx", (double)aVal.GetFloatValue());
+      aOut.AppendASCII(buf);
+    } else if (eCSSUnit_Percent == u) {
+      PR_snprintf(buf, sizeof(buf), "%g%%", (double)(aVal.GetPercentValue() * 100.0f));
+      aOut.AppendASCII(buf);
+    } else if (eCSSUnit_Number == u) {
+      PR_snprintf(buf, sizeof(buf), "%g", (double)aVal.GetFloatValue());
+      aOut.AppendASCII(buf);
+    } else if (eCSSUnit_Degree == u) {
+      PR_snprintf(buf, sizeof(buf), "%gdeg", (double)aVal.GetFloatValue());
+      aOut.AppendASCII(buf);
+    } else if (eCSSUnit_Radian == u) {
+      PR_snprintf(buf, sizeof(buf), "%grad", (double)aVal.GetFloatValue());
+      aOut.AppendASCII(buf);
+    } else if (eCSSUnit_Auto == u) {
+      aOut.AppendLiteral("auto");
+    } else if (eCSSUnit_None == u) {
+      aOut.AppendLiteral("none");
+    } else if (aVal.IsLengthUnit()) {
+      PR_snprintf(buf, sizeof(buf), "%g", (double)aVal.GetFloatValue());
+      aOut.AppendASCII(buf);
+    }
+  }
+}
+
+nsresult
+nsComputedDOMStyle::GetBackgroundSize(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStyleBackground* bgData = nsnull;
+  GetStyleData(eStyleStruct_Background, (const nsStyleStruct*&)bgData, aFrame);
+  nsAutoString out;
+  if (bgData && eCSSUnit_Null != bgData->mBackSize.GetUnit()) {
+    RZAppendCSSValueString(bgData->mBackSize, eCSSProperty_background_size, out);
+  }
+  if (out.IsEmpty()) {
+    out.AssignLiteral("auto");
+  }
+  val->SetString(out);
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetObjectFit(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStyleDisplay* displayData = nsnull;
+  GetStyleData(eStyleStruct_Display, (const nsStyleStruct*&)displayData, aFrame);
+  nsAutoString out;
+  if (displayData && eCSSUnit_Null != displayData->mObjectFit.GetUnit()) {
+    RZAppendCSSValueString(displayData->mObjectFit, eCSSProperty_object_fit, out);
+  }
+  if (out.IsEmpty()) {
+    out.AssignLiteral("fill");
+  }
+  val->SetString(out);
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetTransform(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStyleDisplay* displayData = nsnull;
+  GetStyleData(eStyleStruct_Display, (const nsStyleStruct*&)displayData, aFrame);
+  nsAutoString out;
+  if (displayData && eCSSUnit_Array == displayData->mTransform.GetUnit()) {
+    nsCSSValue::Array* list = displayData->mTransform.GetArrayValue();
+    if (list) {
+      PRUint32 i;
+      for (i = 0; i < list->Count(); i++) {
+        if (i > 0) out.Append(PRUnichar(' '));
+        const nsCSSValue& fnVal = list->Item((PRUint16)i);
+        if (eCSSUnit_Array == fnVal.GetUnit()) {
+          nsCSSValue::Array* fn = fnVal.GetArrayValue();
+          if (fn && fn->Count() >= 1) {
+            nsAutoString name;
+            fn->Item(0).GetStringValue(name);
+            out.Append(name);
+            out.Append(PRUnichar('('));
+            PRUint32 j;
+            for (j = 1; j < fn->Count(); j++) {
+              if (j > 1) out.AppendLiteral(", ");
+              RZAppendCSSValueString(fn->Item((PRUint16)j), eCSSProperty_transform, out);
+            }
+            out.Append(PRUnichar(')'));
+          }
+        }
+      }
+    }
+  } else if (displayData && eCSSUnit_Null != displayData->mTransform.GetUnit()) {
+    RZAppendCSSValueString(displayData->mTransform, eCSSProperty_transform, out);
+  }
+  if (out.IsEmpty()) {
+    out.AssignLiteral("none");
+  }
+  val->SetString(out);
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetTransformOrigin(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStyleDisplay* displayData = nsnull;
+  GetStyleData(eStyleStruct_Display, (const nsStyleStruct*&)displayData, aFrame);
+  nsAutoString out;
+  if (displayData && eCSSUnit_Null != displayData->mTransformOrigin.GetUnit()) {
+    RZAppendCSSValueString(displayData->mTransformOrigin, eCSSProperty_transform_origin, out);
+  }
+  if (out.IsEmpty()) {
+    out.AssignLiteral("50% 50%");
+  }
+  val->SetString(out);
+  return CallQueryInterface(val, aValue);
+}
+
 nsresult
 nsComputedDOMStyle::GetJustifyContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
 {
@@ -3820,6 +3965,7 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     COMPUTED_STYLE_MAP_ENTRY(background_image,              BackgroundImage),
     //// COMPUTED_STYLE_MAP_ENTRY(background_position,      BackgroundPosition),
     COMPUTED_STYLE_MAP_ENTRY(background_repeat,             BackgroundRepeat),
+    COMPUTED_STYLE_MAP_ENTRY(background_size,               BackgroundSize),
     //// COMPUTED_STYLE_MAP_ENTRY(border,                   Border),
     //// COMPUTED_STYLE_MAP_ENTRY(border_bottom,            BorderBottom),
     COMPUTED_STYLE_MAP_ENTRY(border_bottom_color,           BorderBottomColor),
@@ -3886,6 +4032,7 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     COMPUTED_STYLE_MAP_ENTRY(max_width,                     MaxWidth),
     COMPUTED_STYLE_MAP_ENTRY(min_height,                    MinHeight),
     COMPUTED_STYLE_MAP_ENTRY(min_width,                     MinWidth),
+    COMPUTED_STYLE_MAP_ENTRY(object_fit,                    ObjectFit),
     // COMPUTED_STYLE_MAP_ENTRY(orphans,                    Orphans),
     //// COMPUTED_STYLE_MAP_ENTRY(outline,                  Outline),
     COMPUTED_STYLE_MAP_ENTRY(outline_color,                 OutlineColor),
@@ -3927,6 +4074,8 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     // COMPUTED_STYLE_MAP_ENTRY(text_shadow,                TextShadow),
     COMPUTED_STYLE_MAP_ENTRY(text_transform,                TextTransform),
     COMPUTED_STYLE_MAP_ENTRY(top,                           Top),
+    COMPUTED_STYLE_MAP_ENTRY(transform,                     Transform),
+    COMPUTED_STYLE_MAP_ENTRY(transform_origin,              TransformOrigin),
     COMPUTED_STYLE_MAP_ENTRY(unicode_bidi,                  UnicodeBidi),
     COMPUTED_STYLE_MAP_ENTRY(vertical_align,                VerticalAlign),
     COMPUTED_STYLE_MAP_ENTRY(visibility,                    Visibility),
