@@ -64,17 +64,26 @@ function dumpDoc(doc) {
   if (doc.documentElement) dumpNode(doc.documentElement, 0, out);
   return out.join("\\n");
 }
+var watchdog = null;
 function next() {
   if (idx >= cases.length) { report("DONE", ""); return; }
   var id = cases[idx];
   var f = document.getElementById("f");
-  f.onload = function() {
-    var d = "";
-    try { d = dumpDoc(f.contentDocument); } catch (e) { d = "ERROR: " + e; }
+  var done = false;
+  var finish = function(d) {
+    if (done) return;
+    done = true;
+    if (watchdog) { clearTimeout(watchdog); watchdog = null; }
     report(id, d);
     idx++;
     setTimeout(next, 0);
   };
+  f.onload = function() {
+    var d = "";
+    try { d = dumpDoc(f.contentDocument); } catch (e) { d = "ERROR: " + e; }
+    finish(d);
+  };
+  watchdog = setTimeout(function() { finish("TIMEOUT"); }, 5000);
   f.src = "case/" + encodeURIComponent(id);
 }
 function report(id, dump) {
@@ -160,7 +169,7 @@ def main():
     import subprocess
     env = dict(os.environ, HOME=home)
     url = "http://127.0.0.1:%d/driver" % port
-    cmd = ["timeout", "-k", "5", str(SMOKE_SECONDS * len(cases) + 120),
+    cmd = ["timeout", "-k", "5", str(6 * len(cases) + 90),
            "xvfb-run", "-a", RETROZILLA, url]
     subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     server.shutdown()
@@ -177,13 +186,15 @@ def main():
                 exp[parts[0]] = parts[1]
     baseline_exists = os.path.isfile(EXPECT)
 
-    counts = {"PASS": 0, "FAIL": 0, "MISSING": 0}
+    counts = {"PASS": 0, "FAIL": 0, "MISSING": 0, "TIMEOUT": 0}
     new_exp = {}
     for c in cases:
         cid = c["id"]
         got = State.results.get(cid)
         if got is None:
             status = "MISSING"
+        elif got == "TIMEOUT" or got.startswith("ERROR:"):
+            status = "TIMEOUT"
         else:
             expected = "\n".join(c["expected"])
             status = "PASS" if got == expected else "FAIL"
