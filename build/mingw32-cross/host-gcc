@@ -1,5 +1,6 @@
 #!/bin/sh
-# Host-compiler shim: drop -mno-cygwin (obsolete, rejected by modern gcc).
+# Host-compiler shim: drop -mno-cygwin (obsolete); neutralize __declspec
+# because host tools compile with target WIN32 defines in NSPR headers.
 n=0
 for a in "$@"; do
   [ "$a" = "-mno-cygwin" ] && continue
@@ -12,4 +13,4 @@ while [ $j -le $n ]; do
   eval "set -- \"\$@\" \"\$arg$j\""
   j=$((j + 1))
 done
-exec /usr/bin/gcc "$@"
+exec /usr/bin/gcc "$@" '-D__declspec(x)='
