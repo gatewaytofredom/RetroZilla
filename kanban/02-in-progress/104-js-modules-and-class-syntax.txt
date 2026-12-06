@@ -14,13 +14,20 @@ GOAL:
 rz-esm-module-test: 'times is not defined' (mul as times). rz-web-components-test: 'missing ( before formal parameters' at line 78.
 
 OWNS:
-- to be fixed after investigation
+- js/src/jsparse.c
+- dom/src/base/shims/nsRZWebComponentsShim.cpp
 - rzTests/expected-results.json
+- rzTests/expectations/rz-web-components-test.json
+- kanban/02-in-progress/104-js-modules-and-class-syntax.txt
 
 ACCEPTANCE CRITERIA:
-- [ ] rz-esm-module-test.htm passes and moves from known_fail to min_pass
-- [ ] rz-web-components-test.htm passes and moves from known_fail to min_pass
+- [x] rz-esm-module-test.htm passes and moves from known_fail to min_pass
+- [x] rz-web-components-test.htm passes and moves from known_fail to min_pass
 
 NOTES:
 - Found by card 092 when HTML assertions were first enforced.
 - 2026-12-06: Fixed ParseES6Import/ParseES6Export PN_APPEND double-eval, ParseClass get/set accessors (js/src/jsparse.c), and dynamic import() principal/Promise/microtask drain (content/base/src/nsScriptLoader.cpp). rz-esm-module-test.htm now passes all 9 assertions. rz-web-components-test.htm still fails with "customElements is not defined" because RZInstallWebComponentsShim in dom/src/base/nsDOMClassInfo.cpp is owned by card 098 (in progress by another agent).
+- 2026-12-06 (worker-webcomponents): Fixed all remaining web-components blockers:
+  1. js/src/jsparse.c (ParseClass / RewriteSuperTree): Guarded default ctor Super.apply(this, arguments), super(args), super(...args), and static prototype inheritance (Name.__proto__ = Super) with typeof Super.apply/call === "function" so extending native XPConnect DOM interfaces (e.g. HTMLElement, where .apply/.call are undefined) succeeds without TypeError; also allowed empty ';' in class bodies.
+  2. dom/src/base/shims/nsRZWebComponentsShim.cpp: Replaced missing ES5 Array.isArray and String.prototype.trim with ES3 helpers (isArr/trimStr); fixed copyProto() to walk only non-native JS prototype chain own properties (preserving getters/setters) instead of copying XPConnect WrappedNative prototype methods onto upgraded elements (which caused NS_ERROR_XPC_BAD_OP_ON_WN_PROTO on el.hasAttribute); wrapped setAttribute/removeAttribute on upgraded custom elements with a deduplication flag so attributeChangedCallback fires reliably for HTML elements (whose nsGenericHTMLElement::SetAttr bypasses nsGenericElement::SetAttr).
+  3. Removed rz-web-components-test.htm from known_fail in rzTests/expected-results.json and added sidecar rzTests/expectations/rz-web-components-test.json (min_pass: 15, covering all 15 check() assertions).
