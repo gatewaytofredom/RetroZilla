@@ -66,7 +66,7 @@ int NativeReplaceFile(const char* replacementFile, const char* doomedFile )
         return DONE;
 
     // don't have to do anything if the files are the same
-    if (CompareString(LOCALE_SYSTEM_DEFAULT,
+    if (CompareStringW(LOCALE_SYSTEM_DEFAULT,
                       NORM_IGNORECASE | SORT_STRINGSORT,
                       replacementFile, -1,
                       doomedFile, -1) == CSTR_EQUAL)
