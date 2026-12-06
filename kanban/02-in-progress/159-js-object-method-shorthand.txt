@@ -27,11 +27,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C89 in js/src/jsparse.c: all local variable declarations at top of block, /* ... */ comments only, SpiderMonkey typedefs (JSBool, jsint, jsuint).
 
 ACCEPTANCE CRITERIA:
-- [ ] { foo(a, b) { return a + b; } }, { 123(x) { return x; } }, { "str"(x) { return x; } } parse and execute
-- [ ] { async f() { return await 1; } } and { *g() { yield 1; } } parse and execute
-- [ ] Reserved words as method names ({ default() {}, delete() {}, catch() {} }) work
-- [ ] rzTests/rz-js-object-method-shorthand.js passes in both xpcshell and browser
-- [ ] python3 scripts/gate.py --card 159 exits 0
+- [x] { foo(a, b) { return a + b; } }, { 123(x) { return x; } }, { "str"(x) { return x; } } parse and execute
+- [x] { async f() { return await 1; } } and { *g() { yield 1; } } parse and execute
+- [x] Reserved words as method names ({ default() {}, delete() {}, catch() {} }) work
+- [x] rzTests/rz-js-object-method-shorthand.js passes in both xpcshell and browser
+- [x] python3 scripts/gate.py --card 159 exits 0
 
 NOTES:
 - Swarm JS Parser Lane step 1 (unblocked immediately; must complete before Card 160 and Card 177).
