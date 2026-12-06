@@ -2,7 +2,7 @@ ID: 146
 TITLE: Distinguish min-width: auto and min-height: auto from 0 in nsRuleNode
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-style
 DEPENDS_ON: 138, 141
 BASE: nightly
@@ -41,3 +41,7 @@ NOTES:
   - layout/generic/nsAbsoluteContainingBlock.cpp (FrameDependsOnContainer): treated eStyleUnit_Auto on mMinWidth/mMinHeight as fixed alongside eStyleUnit_Coord to preserve incremental reflow fast path.
 - layout/generic/nsFlexContainerFrame.cpp: enabled CSS Flexbox §4.5 automatic minimum size when mMinWidth/mMinHeight is auto (probing unconstrained min-content when styled width/height is definite so styled sizes don't mask contentMin, and measuring initial height with NS_UNCONSTRAINEDSIZE so tall column flex items aren't truncated at container height) while honoring explicit min-width: 0 / min-height: 0.
 - Verification: incremental build OK; rz-css-min-size-auto (24/24), rz-flexbox (2/2), rz-css (10/10), grid (3/3), layout (4/4) all PASS; css-flexbox-subset 11/40 PASS (0 lost passes vs baseline; anonymous-block.html is pre-existing failure tracked by Card 147); check_vc6_compat.py exits 0.
+
+DONE-NOTES:
+- gate.py --card 146: ALL 5 STAGES PASS (vc6 0.1s, build 62.2s, tests 44.9s, reftests 82.0s, win95 0.4s; total 189.7s).
+- rz-css-min-size-auto.htm: 24/24 PASS; css-flexbox-subset: 11/40 preserved with 0 lost passes.
