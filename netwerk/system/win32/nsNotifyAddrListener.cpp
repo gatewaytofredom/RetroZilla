@@ -40,7 +40,6 @@
 /* mingw-w64 gates the GAA types (IP_PREFIX_ORIGIN etc.) on _WIN32_WINNT;
    0x0501 is only used for declarations - the APIs are loaded dynamically. */
 #define _WIN32_WINNT 0x0501
-#include <ipifcons.h>
 #endif
 #include <stdarg.h>
 #include <windef.h>
@@ -49,6 +48,9 @@
 #include <winuser.h>
 #include <winsock2.h>
 #include <iprtrmib.h>
+#if defined(__MINGW32__)
+#include <ipifcons.h>
+#endif
 #include <time.h>
 #include "prmem.h"
 #include "prthread.h"
