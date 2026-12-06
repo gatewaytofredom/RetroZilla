@@ -94,7 +94,6 @@ typedef enum {
 } IP_DAD_STATE;
 #endif /* !__MINGW32__ */
 
-#if !defined(__MINGW32__) /* mingw-w64 headers provide GAA types */
 typedef struct _IP_ADAPTER_UNICAST_ADDRESS {
     union {
         ULONGLONG Alignment;
@@ -218,7 +217,6 @@ typedef struct _IP_ADAPTER_INFO {
     time_t LeaseExpires;
 } IP_ADAPTER_INFO, *PIP_ADAPTER_INFO;
 
-#endif /* !__MINGW32__ */
 typedef DWORD (WINAPI *GetAdaptersAddressesFunc)(ULONG, DWORD, PVOID,
                                                  PIP_ADAPTER_ADDRESSES,
                                                  PULONG);
