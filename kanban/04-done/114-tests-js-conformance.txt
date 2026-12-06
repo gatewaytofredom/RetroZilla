@@ -2,7 +2,7 @@ ID: 114
 TITLE: Add a Test262 subset for the new JavaScript syntax and built-ins
 PRIORITY: P2
 AREA: scripts+tests
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-test262
 DEPENDS_ON: 109
 BASE: nightly
@@ -59,3 +59,6 @@ NOTES:
   - 18x: SyntaxError: invalid property id / missing : after property id (computed/shorthand/accessor property syntax)
   -  9x: Expected a ReferenceError to be thrown (missing TDZ checks for let/const)
 - Verification: 3 consecutive ratchet runs without --update-expectations exited 0; synthetic lost-PASS test exited 1; missing cases/binary exited 2 with NOT RUN.
+
+DONE-NOTES:
+- gate.py --card 114: ALL 5 STAGES PASS (vc6 0.0s, build 29.5s, tests 44.1s, reftests 81.2s, win95 0.5s; total 155.4s).
