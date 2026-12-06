@@ -1,0 +1,36 @@
+ID: 136
+TITLE: old.reddit.com SIGSEGV in jsd (JavaScript Debugger service) hook
+PRIORITY: P2
+AREA: js/jsd
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/136-old-reddit-jsd-crash
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+RetroZilla crashes (SIGSEGV, exit 139) loading https://old.reddit.com/.
+
+CONTEXT / FILES:
+- Found by scripts/site_scoreboard.py (card 115), run 2026-12-06-080038,
+  artifacts in /tmp/rz-scoreboard/20261206-080038/.
+- gdb backtrace (top frames):
+    #0 jsd_Lock            components/libjsd.so
+    #1 _callHook           components/libjsd.so
+    #2 jsd_FunctionCallHook components/libjsd.so
+    #3 js_Interpret        libmozjs.so
+    #4 js_Invoke           libmozjs.so
+- The JSD call hook fires while interpreting old.reddit's JS; likely a null
+  script/PC or missing jsd context on this build.
+
+OWNS:
+- js/jsd/src/ (investigate; fix at spec level)
+
+ACCEPTANCE CRITERIA:
+- [ ] old.reddit.com loads without crashing in the Linux browser
+- [ ] No regression in run_modern_tests.py
+
+NOTES:
+- Spawned from card 115.

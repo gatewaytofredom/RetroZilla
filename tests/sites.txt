@@ -1,0 +1,21 @@
+# Real-site scoreboard inputs for scripts/site_scoreboard.py (card 115).
+# One URL per line; blank lines and #-comments ignored.
+# Opt-in only: this list is never used by the merge gate.
+# Baseline run 2026-12-05: good = HN, DDG Lite; partial = Google, Wikipedia;
+# blank = example.com, MDN, Reddit, YouTube, SO; refused = text.npr.org;
+# crashed = old Reddit, BBC, Python docs, FrogFind, GitHub (1 of 2).
+https://news.ycombinator.com/
+https://lite.duckduckgo.com/lite/
+https://www.google.com/
+https://en.wikipedia.org/wiki/Main_Page
+https://example.com/
+https://developer.mozilla.org/
+https://www.reddit.com/
+https://www.youtube.com/
+https://stackoverflow.com/
+https://text.npr.org/
+https://old.reddit.com/
+https://www.bbc.com/
+https://docs.python.org/3/
+https://frogfind.com/
+https://github.com/
