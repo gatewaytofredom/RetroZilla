@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 144: True @layer cascade, light-dark(), and min()/max()/clamp()/calc()</title>
+<style>
+  /* Cross-stylesheet layer declaration order tested with the second <style> below */
+  @layer cross-first, cross-second;
+</style>
+<style>
+  /* 1. Unlayered rule BEFORE layered high-specificity rule must STILL win */
+  .low { color: rgb(0, 128, 0); }
+
+  @layer a, b;
+
+  @layer base {
+    #high.high.low { color: rgb(255, 0, 0); }
+  }
+
+  /* 2. @layer b declared AFTER a in @layer a, b; must beat @layer a even when
+     @layer b appears earlier in source order and has much lower specificity */
+  @layer b {
+    .x { color: rgb(0, 100, 200); }
+    .deep { color: rgb(0, 128, 0); }
+    #imp-id.imp { color: rgb(255, 0, 0) !important; }
+  }
+
+  @layer a {
+    #id-ab.x { color: rgb(255, 0, 0); }
+    .imp { color: rgb(11, 22, 33) !important; }
+    .imp-same { color: rgb(255, 0, 0) !important; }
+    #imp-same-id.imp-same { color: rgb(33, 44, 55) !important; }
+  }
+
+  /* Unlayered !important loses to layered !important (CSS Cascade 5) */
+  .imp { color: rgb(0, 0, 255) !important; }
+
+  /* Cross-stylesheet @layer order: cross-second beats cross-first despite source & specificity */
+  @layer cross-second {
+    .cross { color: rgb(5, 150, 50); }
+  }
+  @layer cross-first {
+    #cross-id.cross { color: rgb(255, 0, 0); }
+  }
+
+  /* Sub-layer loses to its own parent layer (post-order cascade) */
+  @layer parent {
+    .subtest { color: rgb(0, 128, 0); }
+    @layer child {
+      #sub-id.subtest { color: rgb(255, 0, 0); }
+    }
+  }
+
+  /* Sub-layer of earlier layer a loses to later top-level layer b */
+  @layer a.deep {
+    #deep-id.deep { color: rgb(255, 0, 0); }
+  }
+
+  /* Anonymous layers: later anonymous layer beats earlier anonymous layer */
+  @layer {
+    #anon2-id.anon2 { color: rgb(255, 0, 0); }
+  }
+  @layer {
+    .anon2 { color: rgb(60, 70, 80); }
+  }
+
+  /* 3. light-dark() color function (CSS Color 5) */
+  :root {
+    font-size: 16px;
+    --ld-light: rgb(44, 55, 66);
+    --ld-bg-light: rgb(77, 88, 99);
+    --ld-bg-dark: rgb(10, 10, 10);
+  }
+
+  #ld1 { color: light-dark(rgb(10, 20, 30), rgb(200, 210, 220)); }
+  #ld2 { background-color: light-dark(#123456, #abcdef); }
+  #ld3 { color: light-dark(green, red); }
+  #ld4 { color: light-dark(var(--ld-light), rgb(200, 210, 220)); }
+  #ld5 { background-color: light-dark(var(--ld-bg-light), var(--ld-bg-dark)); }
+  #ld6 {
+    color: rgb(12, 34, 56);
+    color: light-dark(rgb(255, 0, 0)); /* invalid: missing 2nd color, must be dropped */
+  }
+
+  /* 4. min(), max(), clamp(), calc() completeness (CSS Values 4) */
+  #m-min4 { width: min(100px, 50px, 80px, 65px); }
+  #m-max4 { width: max(30px, 95px, 60px, 45px); }
+  #m-nest1 { width: min(max(10px, 20px), 30px); }
+  #m-nest2 { width: max(min(120px, 80px), clamp(20px, 90px, 70px)); }
+  #m-clamp-inv { width: clamp(100px, 50px, 80px); }
+
+  .p300 { width: 300px; }
+  .p500 { width: 500px; }
+  .p600 { width: 600px; }
+  .h200 { height: 200px; }
+
+  .clamp-pct { width: clamp(10px, 50%, 200px); }
+  .min-pct { width: min(100%, 400px); }
+  .min-arith { width: min(100% - 20px, 500px); }
+
+  #em-parent { font-size: 20px; }
+  #m-units { width: calc(2em + 1rem + 4px); }
+  #m-prec { width: min(10px + 20px * 2, (10px + 20px) * 2); }
+  #m-vw { width: min(10vw + 20px, 2000px); }
+  #m-hclamp { height: clamp(20px, 50%, 150px); }
+  #m-harith { height: min(100% - 40px, 120px); }
+</style>
+</head>
+<body>
+  <div id="high" class="high low">unlayered beats layered</div>
+  <div id="id-ab" class="x">layer b beats layer a</div>
+  <div id="cross-id" class="cross">cross-sheet layer order</div>
+  <div id="sub-id" class="subtest">parent beats sublayer</div>
+  <div id="deep-id" class="deep">b beats a.deep</div>
+  <div id="imp-id" class="imp">important layer a beats b and unlayered</div>
+  <div id="imp-same-id" class="imp-same">important specificity within layer</div>
+  <div id="anon2-id" class="anon2">later anon layer beats earlier</div>
+
+  <div id="ld1">ld1</div>
+  <div id="ld2">ld2</div>
+  <div id="ld3">ld3</div>
+  <div id="ld4">ld4</div>
+  <div id="ld5">ld5</div>
+  <div id="ld6">ld6</div>
+
+  <div id="m-min4">min4</div>
+  <div id="m-max4">max4</div>
+  <div id="m-nest1">nest1</div>
+  <div id="m-nest2">nest2</div>
+  <div id="m-clamp-inv">clamp inv</div>
+
+  <div class="p300">
+    <div id="m-cp300" class="clamp-pct">cp300</div>
+    <div id="m-mp300" class="min-pct">mp300</div>
+    <div id="m-ma300" class="min-arith">ma300</div>
+  </div>
+  <div class="p500">
+    <div id="m-mp500" class="min-pct">mp500</div>
+  </div>
+  <div class="p600">
+    <div id="m-cp600" class="clamp-pct">cp600</div>
+    <div id="m-ma600" class="min-arith">ma600</div>
+  </div>
+  <div id="em-parent">
+    <div id="m-units">units</div>
+  </div>
+  <div id="m-prec">prec</div>
+  <div id="m-vw">vw</div>
+  <div class="h200">
+    <div id="m-hclamp">hclamp</div>
+    <div id="m-harith">harith</div>
+  </div>
+
+  <pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+  function cs(id) {
+    return getComputedStyle(document.getElementById(id), null);
+  }
+
+  // @layer cascade tests (8)
+  assert(cs("high").color === "rgb(0, 128, 0)",
+         "unlayered .low beats layered #high.high.low (got " + cs("high").color + ")");
+  assert(cs("id-ab").color === "rgb(0, 100, 200)",
+         "@layer b { .x } beats @layer a { #id-ab.x } despite source order (got " + cs("id-ab").color + ")");
+  assert(cs("cross-id").color === "rgb(5, 150, 50)",
+         "cross-stylesheet @layer cross-first, cross-second respected (got " + cs("cross-id").color + ")");
+  assert(cs("sub-id").color === "rgb(0, 128, 0)",
+         "parent @layer beats nested child @layer (got " + cs("sub-id").color + ")");
+  assert(cs("deep-id").color === "rgb(0, 128, 0)",
+         "@layer b beats @layer a.deep (got " + cs("deep-id").color + ")");
+  assert(cs("imp-id").color === "rgb(11, 22, 33)",
+         "!important in earlier @layer a beats @layer b and unlayered !important (got " + cs("imp-id").color + ")");
+  assert(cs("imp-same-id").color === "rgb(33, 44, 55)",
+         "!important within same layer still respects specificity (got " + cs("imp-same-id").color + ")");
+  assert(cs("anon2-id").color === "rgb(60, 70, 80)",
+         "later anonymous @layer beats earlier anonymous @layer regardless of specificity (got " + cs("anon2-id").color + ")");
+
+  // light-dark() tests (6)
+  assert(cs("ld1").color === "rgb(10, 20, 30)",
+         "light-dark(rgb(...), rgb(...)) resolves to light color (got " + cs("ld1").color + ")");
+  assert(cs("ld2").backgroundColor === "rgb(18, 52, 86)",
+         "light-dark(#hex, #hex) resolves to light color (got " + cs("ld2").backgroundColor + ")");
+  assert(cs("ld3").color === "rgb(0, 128, 0)",
+         "light-dark(named, named) resolves to light color (got " + cs("ld3").color + ")");
+  assert(cs("ld4").color === "rgb(44, 55, 66)",
+         "light-dark(var(--ld-light), rgb(...)) resolves via var() (got " + cs("ld4").color + ")");
+  assert(cs("ld5").backgroundColor === "rgb(77, 88, 99)",
+         "light-dark(var(--ld-bg-light), var(--ld-bg-dark)) resolves via var() (got " + cs("ld5").backgroundColor + ")");
+  assert(cs("ld6").color === "rgb(12, 34, 56)",
+         "invalid single-arg light-dark() is dropped without clobbering fallback (got " + cs("ld6").color + ")");
+
+  // min()/max()/clamp()/calc() math tests (14)
+  assert(cs("m-min4").width === "50px",
+         "multi-arg min(100px, 50px, 80px, 65px) === 50px (got " + cs("m-min4").width + ")");
+  assert(cs("m-max4").width === "95px",
+         "multi-arg max(30px, 95px, 60px, 45px) === 95px (got " + cs("m-max4").width + ")");
+  assert(cs("m-nest1").width === "20px",
+         "nested min(max(10px, 20px), 30px) === 20px (got " + cs("m-nest1").width + ")");
+  assert(cs("m-nest2").width === "80px",
+         "deeply nested max(min(120px, 80px), clamp(20px, 90px, 70px)) === 80px (got " + cs("m-nest2").width + ")");
+  assert(cs("m-clamp-inv").width === "100px",
+         "clamp(100px, 50px, 80px) gives MIN=100px when MIN>MAX (got " + cs("m-clamp-inv").width + ")");
+  assert(cs("m-cp300").width === "150px",
+         "clamp(10px, 50%, 200px) in 300px parent === 150px (got " + cs("m-cp300").width + ")");
+  assert(cs("m-cp600").width === "200px",
+         "clamp(10px, 50%, 200px) in 600px parent === 200px (got " + cs("m-cp600").width + ")");
+  assert(cs("m-mp300").width === "300px",
+         "min(100%, 400px) in 300px parent === 300px (got " + cs("m-mp300").width + ")");
+  assert(cs("m-mp500").width === "400px",
+         "min(100%, 400px) in 500px parent === 400px (got " + cs("m-mp500").width + ")");
+  assert(cs("m-ma300").width === "280px",
+         "min(100% - 20px, 500px) in 300px parent === 280px (got " + cs("m-ma300").width + ")");
+  assert(cs("m-ma600").width === "500px",
+         "min(100% - 20px, 500px) in 600px parent === 500px (got " + cs("m-ma600").width + ")");
+  assert(cs("m-units").width === "60px",
+         "calc(2em + 1rem + 4px) at 20px em / 16px rem === 60px (got " + cs("m-units").width + ")");
+  assert(cs("m-prec").width === "50px",
+         "operator precedence min(10px + 20px * 2, (10px + 20px) * 2) === 50px (got " + cs("m-prec").width + ")");
+  var vw = window.innerWidth;
+  var gotVw = parseFloat(cs("m-vw").width);
+  var expVw = vw * 0.1 + 20;
+  assert(!isNaN(gotVw) && gotVw > 20 && Math.abs(gotVw - expVw) <= 3,
+         "min(10vw + 20px, 2000px) matches ~" + expVw + "px (got " + cs("m-vw").width + ")");
+  assert(cs("m-hclamp").height === "100px",
+         "height: clamp(20px, 50%, 150px) in 200px parent === 100px (got " + cs("m-hclamp").height + ")");
+  assert(cs("m-harith").height === "120px",
+         "height: min(100% - 40px, 120px) in 200px parent === 120px (got " + cs("m-harith").height + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

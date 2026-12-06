@@ -674,20 +674,325 @@ static PLDHashTableOps AttributeSelectorOps = {
 
 
 //--------------------------------
+// RetroZilla (card 144): CSS Cascade Layers (@layer) document-wide cascade
+// ordering and !important layer rank tracking.
+//--------------------------------
+
+#define RZ_UNLAYERED_RANK 0x3FF
+
+struct RZSheetLayerEntry {
+  const nsICSSStyleSheet* mSheet;
+  nsVoidArray             mLayers; // owns nsString*
+  RZSheetLayerEntry*      mNext;
+
+  RZSheetLayerEntry(const nsICSSStyleSheet* aSheet)
+    : mSheet(aSheet), mNext(nsnull) {}
+  ~RZSheetLayerEntry() {
+    PRInt32 i;
+    for (i = 0; i < mLayers.Count(); ++i) {
+      delete NS_STATIC_CAST(nsString*, mLayers.ElementAt(i));
+    }
+    mLayers.Clear();
+  }
+};
+
+static RZSheetLayerEntry* sRZSheetLayers = nsnull;
+static PRInt32 sRZAnonLayerSeq = 0;
+
+static RZSheetLayerEntry*
+RZFindSheetLayerEntry(const nsICSSStyleSheet* aSheet)
+{
+  if (!aSheet)
+    return nsnull;
+  RZSheetLayerEntry* cur = sRZSheetLayers;
+  while (cur) {
+    if (cur->mSheet == aSheet)
+      return cur;
+    cur = cur->mNext;
+  }
+  return nsnull;
+}
+
+static RZSheetLayerEntry*
+RZGetOrCreateSheetLayerEntry(const nsICSSStyleSheet* aSheet)
+{
+  RZSheetLayerEntry* entry = RZFindSheetLayerEntry(aSheet);
+  if (entry)
+    return entry;
+  entry = new RZSheetLayerEntry(aSheet);
+  if (!entry)
+    return nsnull;
+  entry->mNext = sRZSheetLayers;
+  sRZSheetLayers = entry;
+  return entry;
+}
+
+static void
+RZCloneSheetLayers(const nsICSSStyleSheet* aSrc, const nsICSSStyleSheet* aDst)
+{
+  RZSheetLayerEntry* src = RZFindSheetLayerEntry(aSrc);
+  if (!src || !aDst)
+    return;
+  RZSheetLayerEntry* dst = RZGetOrCreateSheetLayerEntry(aDst);
+  if (!dst)
+    return;
+  PRInt32 i;
+  for (i = 0; i < src->mLayers.Count(); ++i) {
+    nsString* nm = NS_STATIC_CAST(nsString*, src->mLayers.ElementAt(i));
+    nsString* copy = new nsString(nm ? *nm : EmptyString());
+    if (copy) {
+      dst->mLayers.AppendElement(copy);
+    }
+  }
+}
+
+static void
+RZDestroySheetLayers(const nsICSSStyleSheet* aSheet)
+{
+  if (!aSheet)
+    return;
+  RZSheetLayerEntry** pp = &sRZSheetLayers;
+  while (*pp) {
+    if ((*pp)->mSheet == aSheet) {
+      RZSheetLayerEntry* doomed = *pp;
+      *pp = doomed->mNext;
+      delete doomed;
+      return;
+    }
+    pp = &((*pp)->mNext);
+  }
+}
+
+PRInt32
+RZSheetRegisterLayer(nsICSSStyleSheet* aSheet, const nsAString& aName)
+{
+  if (!aSheet)
+    return -1;
+  RZSheetLayerEntry* entry = RZGetOrCreateSheetLayerEntry(aSheet);
+  if (!entry)
+    return -1;
+  nsAutoString canonical(aName);
+  if (canonical.IsEmpty() ||
+      canonical[canonical.Length() - 1] == PRUnichar('.')) {
+    canonical.Append(PRUnichar(1));
+    canonical.AppendLiteral("anon_");
+    canonical.AppendInt(++sRZAnonLayerSeq);
+  } else {
+    PRInt32 count = entry->mLayers.Count();
+    PRInt32 i;
+    for (i = 0; i < count; ++i) {
+      nsString* existing = NS_STATIC_CAST(nsString*, entry->mLayers.ElementAt(i));
+      if (existing && existing->Equals(canonical)) {
+        return i;
+      }
+    }
+  }
+  nsString* copy = new nsString(canonical);
+  if (!copy)
+    return -1;
+  entry->mLayers.AppendElement(copy);
+  return entry->mLayers.Count() - 1;
+}
+
+PRBool
+RZSheetGetLayerName(nsICSSStyleSheet* aSheet, PRInt32 aIndex, nsAString& aOutName)
+{
+  aOutName.Truncate();
+  if (!aSheet || aIndex < 0)
+    return PR_FALSE;
+  RZSheetLayerEntry* entry = RZFindSheetLayerEntry(aSheet);
+  if (!entry || aIndex >= entry->mLayers.Count())
+    return PR_FALSE;
+  nsString* nm = NS_STATIC_CAST(nsString*, entry->mLayers.ElementAt(aIndex));
+  if (!nm)
+    return PR_FALSE;
+  aOutName.Assign(*nm);
+  return PR_TRUE;
+}
+
+struct RZLayerNode {
+  nsString    mSegment;
+  nsVoidArray mChildren; // owns RZLayerNode*
+  PRInt32     mGlobalRank;
+
+  RZLayerNode(const nsAString& aSeg)
+    : mSegment(aSeg), mGlobalRank(RZ_UNLAYERED_RANK) {}
+  ~RZLayerNode() {
+    PRInt32 i;
+    for (i = 0; i < mChildren.Count(); ++i) {
+      delete NS_STATIC_CAST(RZLayerNode*, mChildren.ElementAt(i));
+    }
+    mChildren.Clear();
+  }
+
+  RZLayerNode* FindChild(const nsAString& aSeg) const {
+    PRInt32 i;
+    for (i = 0; i < mChildren.Count(); ++i) {
+      RZLayerNode* child = NS_STATIC_CAST(RZLayerNode*, mChildren.ElementAt(i));
+      if (child && child->mSegment.Equals(aSeg))
+        return child;
+    }
+    return nsnull;
+  }
+
+  RZLayerNode* GetOrCreateChild(const nsAString& aSeg) {
+    RZLayerNode* existing = FindChild(aSeg);
+    if (existing)
+      return existing;
+    RZLayerNode* node = new RZLayerNode(aSeg);
+    if (!node)
+      return nsnull;
+    mChildren.AppendElement(node);
+    return node;
+  }
+
+  // Post-order traversal: sub-layers precede their parent layer,
+  // and earlier siblings precede later siblings (CSS Cascade 5).
+  void AssignRanks(PRInt32& aNextRank, PRBool aIsRoot) {
+    PRInt32 i;
+    for (i = 0; i < mChildren.Count(); ++i) {
+      RZLayerNode* child = NS_STATIC_CAST(RZLayerNode*, mChildren.ElementAt(i));
+      if (child) {
+        child->AssignRanks(aNextRank, PR_FALSE);
+      }
+    }
+    if (!aIsRoot) {
+      if (aNextRank < RZ_UNLAYERED_RANK) {
+        mGlobalRank = aNextRank++;
+      } else {
+        mGlobalRank = RZ_UNLAYERED_RANK - 1;
+      }
+    }
+  }
+};
+
+struct RZLayerTree {
+  RZLayerNode mRoot;
+
+  RZLayerTree() : mRoot(EmptyString()) {}
+
+  void InsertPath(const nsAString& aFullName) {
+    if (aFullName.IsEmpty())
+      return;
+    RZLayerNode* cur = &mRoot;
+    PRInt32 start = 0;
+    PRInt32 len = (PRInt32)aFullName.Length();
+    while (start <= len && cur) {
+      PRInt32 dot = aFullName.FindChar(PRUnichar('.'), start);
+      if (dot < 0)
+        dot = len;
+      nsAutoString seg(Substring(aFullName, start, dot - start));
+      if (!seg.IsEmpty()) {
+        cur = cur->GetOrCreateChild(seg);
+      }
+      if (dot >= len)
+        break;
+      start = dot + 1;
+    }
+  }
+
+  void FinalizeRanks() {
+    PRInt32 nextRank = 0;
+    mRoot.AssignRanks(nextRank, PR_TRUE);
+  }
+
+  PRInt32 LookupRank(const nsAString& aFullName) const {
+    if (aFullName.IsEmpty())
+      return RZ_UNLAYERED_RANK;
+    const RZLayerNode* cur = &mRoot;
+    PRInt32 start = 0;
+    PRInt32 len = (PRInt32)aFullName.Length();
+    while (start <= len && cur) {
+      PRInt32 dot = aFullName.FindChar(PRUnichar('.'), start);
+      if (dot < 0)
+        dot = len;
+      nsAutoString seg(Substring(aFullName, start, dot - start));
+      if (!seg.IsEmpty()) {
+        cur = cur->FindChild(seg);
+      }
+      if (dot >= len)
+        break;
+      start = dot + 1;
+    }
+    return cur ? cur->mGlobalRank : RZ_UNLAYERED_RANK;
+  }
+};
+
+struct RuleLayerRankEntry : public PLDHashEntryHdr {
+  nsICSSStyleRule* mRule;
+  PRInt32          mRank;
+};
+
+static PLDHashTableOps RuleLayerRankOps = {
+  PL_DHashAllocTable,
+  PL_DHashFreeTable,
+  PL_DHashGetKeyStub,
+  PL_DHashVoidPtrKeyStub,
+  PL_DHashMatchEntryStub,
+  PL_DHashMoveEntryStub,
+  PL_DHashClearEntryStub,
+  PL_DHashFinalizeStub,
+  NULL
+};
+
+struct RuleCascadeData;
+
+struct RZLayeredCascadeEntry {
+  nsIStyleRuleProcessor* mProcessor;
+  RuleCascadeData*       mCascade;
+  RZLayeredCascadeEntry* mNext;
+};
+
+static RZLayeredCascadeEntry* sRZLayeredCascades = nsnull;
+
+static void
+RZRegisterLayeredCascade(nsIStyleRuleProcessor* aProcessor,
+                         RuleCascadeData* aCascade)
+{
+  RZLayeredCascadeEntry* entry = new RZLayeredCascadeEntry();
+  if (!entry)
+    return;
+  entry->mProcessor = aProcessor;
+  entry->mCascade = aCascade;
+  entry->mNext = sRZLayeredCascades;
+  sRZLayeredCascades = entry;
+}
+
+static void
+RZUnregisterLayeredCascade(RuleCascadeData* aCascade)
+{
+  RZLayeredCascadeEntry** pp = &sRZLayeredCascades;
+  while (*pp) {
+    if ((*pp)->mCascade == aCascade) {
+      RZLayeredCascadeEntry* doomed = *pp;
+      *pp = doomed->mNext;
+      delete doomed;
+      return;
+    }
+    pp = &((*pp)->mNext);
+  }
+}
 
 struct RuleCascadeData {
   RuleCascadeData(nsIAtom *aMedium, PRBool aQuirksMode)
     : mRuleHash(aQuirksMode),
       mStateSelectors(),
       mMedium(aMedium),
+      mHasLayers(PR_FALSE),
       mNext(nsnull)
   {
     PL_DHashTableInit(&mAttributeSelectors, &AttributeSelectorOps, nsnull,
                       sizeof(AttributeSelectorEntry), 16);
+    PL_DHashTableInit(&mRuleLayerRanks, &RuleLayerRankOps, nsnull,
+                      sizeof(RuleLayerRankEntry), 16);
   }
 
   ~RuleCascadeData()
   {
+    if (mHasLayers) {
+      RZUnregisterLayeredCascade(this);
+    }
+    PL_DHashTableFinish(&mRuleLayerRanks);
     PL_DHashTableFinish(&mAttributeSelectors);
   }
   RuleHash          mRuleHash;
@@ -695,14 +1000,59 @@ struct RuleCascadeData {
   nsVoidArray       mClassSelectors;
   nsVoidArray       mIDSelectors;
   PLDHashTable      mAttributeSelectors; // nsIAtom* -> nsVoidArray*
+  PLDHashTable      mRuleLayerRanks;     // nsICSSStyleRule* -> PRInt32 rank
 
   // Looks up or creates the appropriate list in |mAttributeSelectors|.
   // Returns null only on allocation failure.
   nsVoidArray* AttributeListFor(nsIAtom* aAttribute);
 
   nsCOMPtr<nsIAtom> mMedium;
+  PRBool            mHasLayers;
   RuleCascadeData*  mNext; // for a different medium
 };
+
+PRBool
+RZRuleProcessorHasLayers(nsIStyleRuleProcessor* aProcessor,
+                         nsPresContext* aPresContext)
+{
+  if (!sRZLayeredCascades || !aProcessor || !aPresContext)
+    return PR_FALSE;
+  nsIAtom* medium = aPresContext->Medium();
+  RZLayeredCascadeEntry* cur = sRZLayeredCascades;
+  while (cur) {
+    if (cur->mProcessor == aProcessor && cur->mCascade &&
+        cur->mCascade->mMedium == medium) {
+      return PR_TRUE;
+    }
+    cur = cur->mNext;
+  }
+  return PR_FALSE;
+}
+
+PRInt32
+RZRuleProcessorGetRuleLayerRank(nsIStyleRuleProcessor* aProcessor,
+                                nsPresContext* aPresContext,
+                                nsICSSStyleRule* aRule)
+{
+  if (!sRZLayeredCascades || !aProcessor || !aPresContext || !aRule)
+    return RZ_UNLAYERED_RANK;
+  nsIAtom* medium = aPresContext->Medium();
+  RZLayeredCascadeEntry* cur = sRZLayeredCascades;
+  while (cur) {
+    if (cur->mProcessor == aProcessor && cur->mCascade &&
+        cur->mCascade->mMedium == medium) {
+      RuleLayerRankEntry* entry = NS_STATIC_CAST(RuleLayerRankEntry*,
+          PL_DHashTableOperate(&cur->mCascade->mRuleLayerRanks, aRule,
+                               PL_DHASH_LOOKUP));
+      if (PL_DHASH_ENTRY_IS_BUSY(entry)) {
+        return entry->mRank;
+      }
+      return RZ_UNLAYERED_RANK;
+    }
+    cur = cur->mNext;
+  }
+  return RZ_UNLAYERED_RANK;
+}
 
 nsVoidArray*
 RuleCascadeData::AttributeListFor(nsIAtom* aAttribute)
@@ -1380,6 +1730,8 @@ nsCSSStyleSheet::nsCSSStyleSheet(const nsCSSStyleSheet& aCopy,
 {
 
   mInner->AddSheet(this);
+  RZCloneSheetLayers(NS_STATIC_CAST(const nsICSSStyleSheet*, &aCopy),
+                     NS_STATIC_CAST(const nsICSSStyleSheet*, this));
 
   if (aCopy.mRuleCollection && 
       aCopy.mRuleCollection->mRulesAccessed) {  // CSSOM's been there, force full copy now
@@ -1415,6 +1767,7 @@ nsCSSStyleSheet::nsCSSStyleSheet(const nsCSSStyleSheet& aCopy,
 
 nsCSSStyleSheet::~nsCSSStyleSheet()
 {
+  RZDestroySheetLayers(NS_STATIC_CAST(const nsICSSStyleSheet*, this));
   if (mFirstChild) {
     nsCSSStyleSheet* child = mFirstChild;
     do {
@@ -1565,7 +1918,11 @@ nsCSSStyleSheet::HasRules() const
 {
   PRInt32 count;
   StyleRuleCount(count);
-  return count != 0;
+  if (count != 0)
+    return PR_TRUE;
+  RZSheetLayerEntry* layers =
+    RZFindSheetLayerEntry(NS_STATIC_CAST(const nsICSSStyleSheet*, this));
+  return layers && layers->mLayers.Count() != 0;
 }
 
 NS_IMETHODIMP
@@ -3953,16 +4310,27 @@ RuleArraysDestroy(nsHashKey *aKey, void *aData, void *aClosure)
 }
 
 struct CascadeEnumData {
-  CascadeEnumData(nsPresContext* aPresContext, PLArenaPool& aArena)
+  CascadeEnumData(nsPresContext* aPresContext, PLArenaPool& aArena,
+                  RuleCascadeData* aCascade)
     : mPresContext(aPresContext),
       mRuleArrays(nsnull, nsnull, RuleArraysDestroy, nsnull, 64),
-      mArena(aArena)
+      mArena(aArena),
+      mCascade(aCascade),
+      mLayerTree(nsnull),
+      mCurrentSheetLayers(nsnull),
+      mCollectLayersOnly(PR_FALSE),
+      mHasAnyLayers(PR_FALSE)
   {
   }
 
-  nsPresContext* mPresContext;
+  nsPresContext*    mPresContext;
   nsObjectHashtable mRuleArrays; // of nsAutoVoidArray
-  PLArenaPool& mArena;
+  PLArenaPool&      mArena;
+  RuleCascadeData*  mCascade;
+  RZLayerTree*      mLayerTree;
+  nsVoidArray*      mCurrentSheetLayers;
+  PRBool            mCollectLayersOnly;
+  PRBool            mHasAnyLayers;
 };
 
 static PRBool
@@ -3975,10 +4343,39 @@ InsertRuleByWeight(nsISupports* aRule, void* aData)
 
   if (nsICSSRule::STYLE_RULE == type) {
     nsICSSStyleRule* styleRule = (nsICSSStyleRule*)rule;
+    PRBool recordedLayerRank = PR_FALSE;
 
     for (nsCSSSelectorList *sel = styleRule->Selector();
          sel; sel = sel->mNext) {
-      PRInt32 weight = sel->mWeight;
+      PRInt32 rawWeight = sel->mWeight;
+      PRInt32 spec = rawWeight & 0xFFFFF;
+      PRInt32 globalRank = RZ_UNLAYERED_RANK;
+
+      if (data->mLayerTree && data->mCurrentSheetLayers) {
+        PRInt32 localIdx = (rawWeight >> 20) & 0x3FF;
+        if (localIdx < RZ_UNLAYERED_RANK &&
+            localIdx < data->mCurrentSheetLayers->Count()) {
+          nsString* layerName = NS_STATIC_CAST(nsString*,
+              data->mCurrentSheetLayers->ElementAt(localIdx));
+          if (layerName) {
+            globalRank = data->mLayerTree->LookupRank(*layerName);
+          }
+        }
+      }
+
+      if (!recordedLayerRank && globalRank < RZ_UNLAYERED_RANK &&
+          data->mCascade) {
+        RuleLayerRankEntry* entry = NS_STATIC_CAST(RuleLayerRankEntry*,
+            PL_DHashTableOperate(&data->mCascade->mRuleLayerRanks, styleRule,
+                                 PL_DHASH_ADD));
+        if (entry) {
+          entry->mRule = styleRule;
+          entry->mRank = globalRank;
+        }
+        recordedLayerRank = PR_TRUE;
+      }
+
+      PRInt32 weight = (globalRank << 20) | spec;
       nsPRUint32Key key(weight);
       nsAutoVoidArray *rules =
         NS_STATIC_CAST(nsAutoVoidArray*, data->mRuleArrays.Get(&key));
@@ -4017,8 +4414,26 @@ CascadeSheetRulesInto(nsICSSStyleSheet* aSheet, void* aData)
       child = child->mNext;
     }
 
+    RZSheetLayerEntry* sheetLayers = RZFindSheetLayerEntry(aSheet);
+    if (data->mCollectLayersOnly) {
+      if (sheetLayers && sheetLayers->mLayers.Count() > 0 && data->mLayerTree) {
+        data->mHasAnyLayers = PR_TRUE;
+        PRInt32 i;
+        for (i = 0; i < sheetLayers->mLayers.Count(); ++i) {
+          nsString* nm = NS_STATIC_CAST(nsString*, sheetLayers->mLayers.ElementAt(i));
+          if (nm) {
+            data->mLayerTree->InsertPath(*nm);
+          }
+        }
+      }
+      return PR_TRUE;
+    }
+
     if (sheet->mInner && sheet->mInner->mOrderedRules) {
+      nsVoidArray* prevLayers = data->mCurrentSheetLayers;
+      data->mCurrentSheetLayers = sheetLayers ? &sheetLayers->mLayers : nsnull;
       sheet->mInner->mOrderedRules->EnumerateForwards(InsertRuleByWeight, data);
+      data->mCurrentSheetLayers = prevLayers;
     }
   }
   return PR_TRUE;
@@ -4034,7 +4449,9 @@ PR_STATIC_CALLBACK(int) CompareArrayData(const void* aArg1, const void* aArg2,
 {
   const RuleArrayData* arg1 = NS_STATIC_CAST(const RuleArrayData*, aArg1);
   const RuleArrayData* arg2 = NS_STATIC_CAST(const RuleArrayData*, aArg2);
-  return arg1->mWeight - arg2->mWeight; // put lower weight first
+  if (arg1->mWeight < arg2->mWeight) return -1;
+  if (arg1->mWeight > arg2->mWeight) return 1;
+  return 0;
 }
 
 
@@ -4104,7 +4521,22 @@ nsCSSRuleProcessor::GetRuleCascade(nsPresContext* aPresContext)
     cascade = new RuleCascadeData(medium,
                                   eCompatibility_NavQuirks == aPresContext->CompatibilityMode());
     if (cascade) {
-      CascadeEnumData data(aPresContext, cascade->mRuleHash.Arena());
+      CascadeEnumData data(aPresContext, cascade->mRuleHash.Arena(), cascade);
+      RZLayerTree layerTree;
+      if (sRZSheetLayers) {
+        data.mLayerTree = &layerTree;
+        data.mCollectLayersOnly = PR_TRUE;
+        mSheets.EnumerateForwards(CascadeSheetRulesInto, &data);
+        data.mCollectLayersOnly = PR_FALSE;
+        if (data.mHasAnyLayers) {
+          layerTree.FinalizeRanks();
+          cascade->mHasLayers = PR_TRUE;
+          RZRegisterLayeredCascade(NS_STATIC_CAST(nsIStyleRuleProcessor*, this),
+                                   cascade);
+        } else {
+          data.mLayerTree = nsnull;
+        }
+      }
       mSheets.EnumerateForwards(CascadeSheetRulesInto, &data);
       nsVoidArray weightedRules;
       PutRulesInList(&data.mRuleArrays, &weightedRules);

@@ -365,8 +365,12 @@ protected:
   PRBool ParseGradientValue(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseBackgroundSize(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseObjectFit(nsresult& aErrorCode, nsCSSProperty aPropID);
-  /* RetroZilla (card 034): min()/max()/clamp() and aspect-ratio */
-  PRBool ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue);
+  /* RetroZilla (card 034 / 144): min()/max()/clamp()/calc() and aspect-ratio */
+  PRBool ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue,
+                           PRInt32 aDepth = 0);
+  PRBool ParseMathSum(nsresult& aErrorCode, nsCSSValue& aValue, PRInt32 aDepth);
+  PRBool ParseMathProduct(nsresult& aErrorCode, nsCSSValue& aValue, PRInt32 aDepth);
+  PRBool ParseMathValue(nsresult& aErrorCode, nsCSSValue& aValue, PRInt32 aDepth);
   PRBool ParseAspectRatio(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseBoxProperties(nsresult& aErrorCode, nsCSSRect& aResult,
                             const nsCSSProperty aPropIDs[]);
@@ -376,6 +380,8 @@ protected:
   PRInt32 ParseChoice(nsresult& aErrorCode, nsCSSValue aValues[],
                       const nsCSSProperty aPropIDs[], PRInt32 aNumIDs);
   PRBool ParseColor(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseLightDarkColor(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseLightDarkArg(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseColorComponent(nsresult& aErrorCode, PRUint8& aComponent,
                              PRInt32& aType, char aStop);
   // ParseHSLColor parses everything starting with the opening '(' up through
@@ -471,8 +477,10 @@ protected:
   nsVoidArray   mLayers;
   PRInt32       mCurrentLayerIndex;
   PRInt32       mNestingDepth;
+  PRInt32       mLightDarkDepth;
 
   PRInt32 RegisterLayer(const nsAString& aName);
+  PRBool  GetLayerName(PRInt32 aIndex, nsAString& aOutName);
   void ClearLayers();
   PRBool ReadRawDeclarationValue(nsresult& aErrorCode, PRBool aCheckForBraces,
                                  nsAString& aOutValue, PRBool& aOutImportant);
@@ -643,7 +651,8 @@ CSSParserImpl::CSSParserImpl()
     mRecordingDeclTokens(PR_FALSE),
     mSawVarFunction(PR_FALSE),
     mCurrentLayerIndex(-1),
-    mNestingDepth(0)
+    mNestingDepth(0),
+    mLightDarkDepth(0)
 #ifdef DEBUG
     , mScannerInited(PR_FALSE)
 #endif
@@ -671,9 +680,18 @@ CSSParserImpl::ClearLayers()
   mCurrentLayerIndex = -1;
 }
 
+extern PRInt32 RZSheetRegisterLayer(nsICSSStyleSheet* aSheet,
+                                    const nsAString& aName);
+extern PRBool RZSheetGetLayerName(nsICSSStyleSheet* aSheet,
+                                  PRInt32 aIndex,
+                                  nsAString& aOutName);
+
 PRInt32
 CSSParserImpl::RegisterLayer(const nsAString& aName)
 {
+  if (mSheet) {
+    return RZSheetRegisterLayer(mSheet, aName);
+  }
   if (!aName.IsEmpty()) {
     PRInt32 count = mLayers.Count();
     PRInt32 i;
@@ -688,6 +706,23 @@ CSSParserImpl::RegisterLayer(const nsAString& aName)
   if (!entry) return -1;
   mLayers.AppendElement(entry);
   return mLayers.Count() - 1;
+}
+
+PRBool
+CSSParserImpl::GetLayerName(PRInt32 aIndex, nsAString& aOutName)
+{
+  if (mSheet) {
+    return RZSheetGetLayerName(mSheet, aIndex, aOutName);
+  }
+  aOutName.Truncate();
+  if (aIndex >= 0 && aIndex < mLayers.Count()) {
+    nsString* nm = NS_STATIC_CAST(nsString*, mLayers.ElementAt(aIndex));
+    if (nm && !nm->IsEmpty()) {
+      aOutName.Assign(*nm);
+      return PR_TRUE;
+    }
+  }
+  return PR_FALSE;
 }
 
 NS_IMETHODIMP
@@ -2068,10 +2103,10 @@ PRBool CSSParserImpl::ParseLayerRule(nsresult& aErrorCode,
                                      void* aData)
 {
   nsAutoString parentLayerPrefix;
-  if (mCurrentLayerIndex >= 0 && mCurrentLayerIndex < mLayers.Count()) {
-    nsString* curName = NS_STATIC_CAST(nsString*, mLayers.ElementAt(mCurrentLayerIndex));
-    if (curName && !curName->IsEmpty()) {
-      parentLayerPrefix.Assign(*curName);
+  if (mCurrentLayerIndex >= 0) {
+    nsAutoString curName;
+    if (GetLayerName(mCurrentLayerIndex, curName) && !curName.IsEmpty()) {
+      parentLayerPrefix.Assign(curName);
       parentLayerPrefix.Append(PRUnichar('.'));
     }
   }
@@ -2174,8 +2209,14 @@ PRBool CSSParserImpl::ParseLayerRule(nsresult& aErrorCode,
   mSection = eCSSSection_General;
 
   nsAutoString fullLayerName(layerName);
-  if (!fullLayerName.IsEmpty() && !parentLayerPrefix.IsEmpty()) {
-    fullLayerName.Insert(parentLayerPrefix, 0);
+  if (!parentLayerPrefix.IsEmpty()) {
+    if (!fullLayerName.IsEmpty()) {
+      fullLayerName.Insert(parentLayerPrefix, 0);
+    } else {
+      // Anonymous sub-layer nested inside a parent layer (trailing '.'
+      // signals RZSheetRegisterLayer to append a unique anon segment).
+      fullLayerName.Assign(parentLayerPrefix);
+    }
   }
   PRInt32 layerIdx = RegisterLayer(fullLayerName);
   PRInt32 savedLayerIdx = mCurrentLayerIndex;
@@ -2602,10 +2643,15 @@ PRBool CSSParserImpl::ParseSelectorGroup(nsresult& aErrorCode,
   }
   aList = list;
   if (nsnull != list) {
-    if (mCurrentLayerIndex >= 0 && mCurrentLayerIndex < 1000) {
-      list->mWeight = (mCurrentLayerIndex << 20) | (weight & 0xFFFFF);
+    PRInt32 clampedWeight = weight;
+    if ((clampedWeight & 0xFF0000) > 0x0F0000) {
+      clampedWeight = 0x0F0000 | (clampedWeight & 0xFFFF);
+    }
+    clampedWeight &= 0xFFFFF;
+    if (mCurrentLayerIndex >= 0 && mCurrentLayerIndex < 0x3FF) {
+      list->mWeight = (mCurrentLayerIndex << 20) | clampedWeight;
     } else {
-      list->mWeight = 0x3F000000 | (weight & 0xFFFFF);
+      list->mWeight = (0x3FF << 20) | clampedWeight;
     }
   }
   return PRBool(nsnull != aList);
@@ -4119,6 +4165,9 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
         }
         return PR_FALSE;
       }
+      else if (mToken.mIdent.LowerCaseEqualsLiteral("light-dark")) {
+        return ParseLightDarkColor(aErrorCode, aValue);
+      }
       break;
     default:
       break;
@@ -4177,6 +4226,44 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
   REPORT_UNEXPECTED_TOKEN(PEColorNotColor);
   UngetToken();
   return PR_FALSE;
+}
+
+// RetroZilla (card 144): CSS Color 5 light-dark(<color>, <color>)
+PRBool CSSParserImpl::ParseLightDarkArg(nsresult& aErrorCode, nsCSSValue& aValue)
+{
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType &&
+      mToken.mIdent.LowerCaseEqualsLiteral("transparent")) {
+    aValue.SetColorValue(NS_RGBA(0, 0, 0, 0));
+    return PR_TRUE;
+  }
+  UngetToken();
+  return ParseColor(aErrorCode, aValue);
+}
+
+PRBool CSSParserImpl::ParseLightDarkColor(nsresult& aErrorCode, nsCSSValue& aValue)
+{
+  if (mLightDarkDepth >= 16) {
+    return PR_FALSE;
+  }
+  if (!ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+    return PR_FALSE;
+  }
+  ++mLightDarkDepth;
+  nsCSSValue lightVal, darkVal;
+  PRBool ok = ParseLightDarkArg(aErrorCode, lightVal) &&
+              ExpectSymbol(aErrorCode, ',', PR_TRUE) &&
+              ParseLightDarkArg(aErrorCode, darkVal) &&
+              ExpectSymbol(aErrorCode, ')', PR_TRUE);
+  --mLightDarkDepth;
+  if (!ok) {
+    return PR_FALSE;
+  }
+  // Default color-scheme in RetroZilla is light: resolve to <color1>.
+  aValue = lightVal;
+  return PR_TRUE;
 }
 
 // aType will be set if we have already parsed other color components
@@ -5197,6 +5284,7 @@ PRBool CSSParserImpl::ParseVariant(nsresult& aErrorCode, nsCSSValue& aValue,
           tk->mIdent.LowerCaseEqualsLiteral("hsl") ||
           tk->mIdent.LowerCaseEqualsLiteral("-moz-rgba") ||
           tk->mIdent.LowerCaseEqualsLiteral("-moz-hsla") ||
+          tk->mIdent.LowerCaseEqualsLiteral("light-dark") ||
           (mHandleAlphaColors && (tk->mIdent.LowerCaseEqualsLiteral("rgba") ||
                                   tk->mIdent.LowerCaseEqualsLiteral("hsla"))))))
     {
@@ -5233,13 +5321,14 @@ PRBool CSSParserImpl::ParseVariant(nsresult& aErrorCode, nsCSSValue& aValue,
       tk->mIdent.LowerCaseEqualsLiteral("attr")) {
     return ParseAttr(aErrorCode, aValue);
   }
-  /* RetroZilla (card 034): min()/max()/clamp() math functions */
-  if (((aVariantMask & VARIANT_LENGTH) != 0) &&
+  /* RetroZilla (card 034 / 144): min()/max()/clamp()/calc() math functions */
+  if (((aVariantMask & (VARIANT_LENGTH | VARIANT_PERCENT)) != 0) &&
       (eCSSToken_Function == tk->mType) &&
       (tk->mIdent.LowerCaseEqualsLiteral("min") ||
        tk->mIdent.LowerCaseEqualsLiteral("max") ||
-       tk->mIdent.LowerCaseEqualsLiteral("clamp"))) {
-    return ParseMathFunction(aErrorCode, aValue);
+       tk->mIdent.LowerCaseEqualsLiteral("clamp") ||
+       tk->mIdent.LowerCaseEqualsLiteral("calc"))) {
+    return ParseMathFunction(aErrorCode, aValue, 0);
   }
 
   UngetToken();
@@ -7582,18 +7671,158 @@ CSSParserImpl::ParseObjectFit(nsresult& aErrorCode, nsCSSProperty aPropID)
   return PR_TRUE;
 }
 
-/* RetroZilla (card 034): parse min()/max()/clamp() into an eCSSUnit_Array
-   with Item(0) = NS_CSS_MATH_* sentinel and Items 1..n = comma-separated args. */
-PRBool
-CSSParserImpl::ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue)
+/* RetroZilla (card 034 / 144): recursive-descent CSS Values 4 math parser
+   for min()/max()/clamp()/calc() and nested arithmetic expressions.
+   Stored as eCSSUnit_Array with Item(0) = NS_CSS_MATH_* sentinel. */
+static PRBool
+RZMakeBinaryMathNode(PRInt32 aOp, const nsCSSValue& aLeft,
+                     const nsCSSValue& aRight, nsCSSValue& aOut)
 {
+  nsCSSValue::Array* arr = nsCSSValue::Array::Create(3);
+  if (!arr) {
+    return PR_FALSE;
+  }
+  arr->Item(0).SetIntValue(aOp, eCSSUnit_Enumerated);
+  arr->Item(1) = aLeft;
+  arr->Item(2) = aRight;
+  aOut.SetArrayValue(arr, eCSSUnit_Array);
+  return PR_TRUE;
+}
+
+PRBool
+CSSParserImpl::ParseMathValue(nsresult& aErrorCode, nsCSSValue& aValue,
+                              PRInt32 aDepth)
+{
+  if (aDepth > 32) {
+    return PR_FALSE;
+  }
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Symbol == mToken.mType) {
+    if ('(' == mToken.mSymbol) {
+      if (!ParseMathSum(aErrorCode, aValue, aDepth + 1)) {
+        return PR_FALSE;
+      }
+      return ExpectSymbol(aErrorCode, ')', PR_TRUE);
+    }
+    if ('+' == mToken.mSymbol || '-' == mToken.mSymbol) {
+      PRBool isNeg = ('-' == mToken.mSymbol);
+      nsCSSValue inner;
+      if (!ParseMathValue(aErrorCode, inner, aDepth + 1)) {
+        return PR_FALSE;
+      }
+      if (!isNeg) {
+        aValue = inner;
+        return PR_TRUE;
+      }
+      nsCSSValue negOne(-1.0f, eCSSUnit_Number);
+      if (!RZMakeBinaryMathNode(NS_CSS_MATH_MUL, negOne, inner, aValue)) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      return PR_TRUE;
+    }
+  }
+  if (eCSSToken_Function == mToken.mType &&
+      (mToken.mIdent.LowerCaseEqualsLiteral("min") ||
+       mToken.mIdent.LowerCaseEqualsLiteral("max") ||
+       mToken.mIdent.LowerCaseEqualsLiteral("clamp") ||
+       mToken.mIdent.LowerCaseEqualsLiteral("calc"))) {
+    return ParseMathFunction(aErrorCode, aValue, aDepth + 1);
+  }
+  UngetToken();
+  return ParseVariant(aErrorCode, aValue, VARIANT_LP | VARIANT_NUMBER, nsnull);
+}
+
+PRBool
+CSSParserImpl::ParseMathProduct(nsresult& aErrorCode, nsCSSValue& aValue,
+                                PRInt32 aDepth)
+{
+  if (aDepth > 32) {
+    return PR_FALSE;
+  }
+  if (!ParseMathValue(aErrorCode, aValue, aDepth)) {
+    return PR_FALSE;
+  }
+  for (;;) {
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      break;
+    }
+    if (eCSSToken_Symbol == mToken.mType &&
+        ('*' == mToken.mSymbol || '/' == mToken.mSymbol)) {
+      PRInt32 op = ('*' == mToken.mSymbol) ? NS_CSS_MATH_MUL : NS_CSS_MATH_DIV;
+      nsCSSValue rhs;
+      if (!ParseMathValue(aErrorCode, rhs, aDepth)) {
+        return PR_FALSE;
+      }
+      nsCSSValue combined;
+      if (!RZMakeBinaryMathNode(op, aValue, rhs, combined)) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      aValue = combined;
+      continue;
+    }
+    UngetToken();
+    break;
+  }
+  return PR_TRUE;
+}
+
+PRBool
+CSSParserImpl::ParseMathSum(nsresult& aErrorCode, nsCSSValue& aValue,
+                            PRInt32 aDepth)
+{
+  if (aDepth > 32) {
+    return PR_FALSE;
+  }
+  if (!ParseMathProduct(aErrorCode, aValue, aDepth)) {
+    return PR_FALSE;
+  }
+  for (;;) {
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      break;
+    }
+    if (eCSSToken_Symbol == mToken.mType &&
+        ('+' == mToken.mSymbol || '-' == mToken.mSymbol)) {
+      PRInt32 op = ('+' == mToken.mSymbol) ? NS_CSS_MATH_ADD : NS_CSS_MATH_SUB;
+      nsCSSValue rhs;
+      if (!ParseMathProduct(aErrorCode, rhs, aDepth)) {
+        return PR_FALSE;
+      }
+      nsCSSValue combined;
+      if (!RZMakeBinaryMathNode(op, aValue, rhs, combined)) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      aValue = combined;
+      continue;
+    }
+    UngetToken();
+    break;
+  }
+  return PR_TRUE;
+}
+
+PRBool
+CSSParserImpl::ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue,
+                                 PRInt32 aDepth)
+{
+  if (aDepth > 32) {
+    return PR_FALSE;
+  }
   PRInt32 fn;
   if (mToken.mIdent.LowerCaseEqualsLiteral("min"))
     fn = NS_CSS_MATH_MIN;
   else if (mToken.mIdent.LowerCaseEqualsLiteral("max"))
     fn = NS_CSS_MATH_MAX;
-  else
+  else if (mToken.mIdent.LowerCaseEqualsLiteral("clamp"))
     fn = NS_CSS_MATH_CLAMP;
+  else if (mToken.mIdent.LowerCaseEqualsLiteral("calc"))
+    fn = NS_CSS_MATH_CALC;
+  else
+    return PR_FALSE;
 
   if (! ExpectSymbol(aErrorCode, '(', PR_FALSE))
     return PR_FALSE;
@@ -7607,7 +7836,7 @@ CSSParserImpl::ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue)
       ok = PR_FALSE;
       break;
     }
-    if (! ParseVariant(aErrorCode, *v, VARIANT_LP | VARIANT_NUMBER, nsnull)) {
+    if (! ParseMathSum(aErrorCode, *v, aDepth + 1)) {
       delete v;
       ok = PR_FALSE;
       break;
@@ -7617,14 +7846,29 @@ CSSParserImpl::ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue)
       ok = PR_FALSE;
       break;
     }
-    if (eCSSToken_Symbol == mToken.mType && ',' == mToken.mSymbol)
+    if (eCSSToken_Symbol == mToken.mType && ',' == mToken.mSymbol) {
+      if (fn == NS_CSS_MATH_CALC) {
+        ok = PR_FALSE;
+        break;
+      }
       continue;
+    }
     if (eCSSToken_Symbol == mToken.mType && ')' == mToken.mSymbol)
       break;
     ok = PR_FALSE;
     break;
   }
-  if (! ok || items.Count() < (fn == NS_CSS_MATH_CLAMP ? 3 : 2)) {
+
+  PRBool validCount = PR_FALSE;
+  if (ok) {
+    if (fn == NS_CSS_MATH_CLAMP)
+      validCount = (items.Count() == 3);
+    else if (fn == NS_CSS_MATH_CALC)
+      validCount = (items.Count() == 1);
+    else
+      validCount = (items.Count() >= 1);
+  }
+  if (! validCount) {
     PRInt32 i;
     for (i = 0; i < items.Count(); i++)
       delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
