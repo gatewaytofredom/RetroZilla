@@ -120,7 +120,7 @@ JS_DrainMicrotasks(JSContext *cx)
             argc = 2;
         }
         rval = JSVAL_VOID;
-        if (!JS_CallFunctionValue(cx, NULL, task->callback, argc, argv, &rval)) {
+        if (!JS_CallFunctionValue(cx, JS_GetGlobalObject(cx), task->callback, argc, argv, &rval)) {
             if (JS_IsExceptionPending(cx))
                 JS_ClearPendingException(cx);
         }
@@ -335,8 +335,8 @@ CreateResolveRejectPair(JSContext *cx, JSObject *promiseObj,
     JS_SetReservedSlot(cx, guardObj, 0, OBJECT_TO_JSVAL(promiseObj));
     JS_SetReservedSlot(cx, guardObj, 1, JSVAL_FALSE);
 
-    resFun = JS_NewFunction(cx, ResolveFnWrapper, 1, 0, guardObj, NULL);
-    rejFun = JS_NewFunction(cx, RejectFnWrapper, 1, 0, guardObj, NULL);
+    resFun = JS_NewFunction(cx, ResolveFnWrapper, 1, JSFUN_BOUND_METHOD, guardObj, NULL);
+    rejFun = JS_NewFunction(cx, RejectFnWrapper, 1, JSFUN_BOUND_METHOD, guardObj, NULL);
     if (!resFun || !rejFun)
         return JS_FALSE;
 
@@ -379,7 +379,7 @@ ReactionRunner(JSContext *cx, JSObject *obj, uintN argc,
     }
 
     cbRes = JSVAL_VOID;
-    if (!JS_CallFunctionValue(cx, NULL, handler, 1, &resultVal, &cbRes)) {
+    if (!JS_CallFunctionValue(cx, JS_GetGlobalObject(cx), handler, 1, &resultVal, &cbRes)) {
         if (JS_IsExceptionPending(cx) && JS_GetPendingException(cx, &exn)) {
             JS_ClearPendingException(cx);
             return PromiseReject(cx, JSVAL_TO_OBJECT(childVal), exn);
@@ -404,7 +404,7 @@ ScheduleReaction(JSContext *cx, int state, jsval result,
     JS_SetReservedSlot(cx, box, 2, onRejected);
     JS_SetReservedSlot(cx, box, 3, INT_TO_JSVAL(state));
 
-    runner = JS_NewFunction(cx, ReactionRunner, 1, 0, box, NULL);
+    runner = JS_NewFunction(cx, ReactionRunner, 1, JSFUN_BOUND_METHOD, box, NULL);
     if (!runner)
         return JS_FALSE;
     return JS_EnqueueMicrotask(cx, OBJECT_TO_JSVAL(JS_GetFunctionObject(runner)),
@@ -457,7 +457,7 @@ ThenableJobRunner(JSContext *cx, JSObject *obj, uintN argc,
                               2, callArgs, &callRet)) {
         if (JS_IsExceptionPending(cx) && JS_GetPendingException(cx, &exn)) {
             JS_ClearPendingException(cx);
-            JS_CallFunctionValue(cx, NULL, rejFn, 1, &exn, &callRet);
+            JS_CallFunctionValue(cx, JS_GetGlobalObject(cx), rejFn, 1, &exn, &callRet);
         }
     }
     return JS_TRUE;
@@ -500,7 +500,7 @@ PromiseResolve(JSContext *cx, JSObject *promiseObj, jsval value)
             JS_SetReservedSlot(cx, box, 0, OBJECT_TO_JSVAL(promiseObj));
             JS_SetReservedSlot(cx, box, 1, value);
             JS_SetReservedSlot(cx, box, 2, thenVal);
-            job = JS_NewFunction(cx, ThenableJobRunner, 0, 0, box, NULL);
+            job = JS_NewFunction(cx, ThenableJobRunner, 0, JSFUN_BOUND_METHOD, box, NULL);
             if (!job)
                 return JS_FALSE;
             return JS_EnqueueMicrotask(cx,
@@ -568,10 +568,10 @@ Promise_ctor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
     callArgs[0] = resFn;
     callArgs[1] = rejFn;
     callRet = JSVAL_VOID;
-    if (!JS_CallFunctionValue(cx, NULL, argv[0], 2, callArgs, &callRet)) {
+    if (!JS_CallFunctionValue(cx, JS_GetGlobalObject(cx), argv[0], 2, callArgs, &callRet)) {
         if (JS_IsExceptionPending(cx) && JS_GetPendingException(cx, &exn)) {
             JS_ClearPendingException(cx);
-            JS_CallFunctionValue(cx, NULL, rejFn, 1, &exn, &callRet);
+            JS_CallFunctionValue(cx, JS_GetGlobalObject(cx), rejFn, 1, &exn, &callRet);
         }
     }
 
@@ -669,7 +669,7 @@ FinallyWrapper(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rva
     val = (argc > 0) ? argv[0] : JSVAL_VOID;
 
     finRes = JSVAL_VOID;
-    if (!JS_CallFunctionValue(cx, NULL, onFinally, 0, NULL, &finRes))
+    if (!JS_CallFunctionValue(cx, JS_GetGlobalObject(cx), onFinally, 0, NULL, &finRes))
         return JS_FALSE;
 
     p = CreatePromiseObject(cx, NULL);
@@ -1080,8 +1080,8 @@ AsyncStep(JSContext *cx, JSObject *box, JSBool isThrow, jsval arg)
     if (!promise_resolve_static(cx, NULL, 1, &val, &valProm))
         return JS_FALSE;
 
-    fNext = JS_NewFunction(cx, AsyncNextWrapper, 1, 0, box, NULL);
-    fThrow = JS_NewFunction(cx, AsyncThrowWrapper, 1, 0, box, NULL);
+    fNext = JS_NewFunction(cx, AsyncNextWrapper, 1, JSFUN_BOUND_METHOD, box, NULL);
+    fThrow = JS_NewFunction(cx, AsyncThrowWrapper, 1, JSFUN_BOUND_METHOD, box, NULL);
     if (!fNext || !fThrow)
         return JS_FALSE;
 
@@ -1145,8 +1145,8 @@ js_InitPromiseClass(JSContext *cx, JSObject *obj)
     (void)ctor;
 
     JS_DefineFunction(cx, obj, "queueMicrotask", global_queueMicrotask, 1, 0);
-    JS_EvaluateScript(cx, obj, kAsyncHelper, sizeof(kAsyncHelper) - 1,
-                      "__rzAsync", 1, &rval);
-    (void)rz_AsyncRunner;
+    JS_DefineFunction(cx, obj, "__rzAsync", rz_AsyncRunner, 1, 0);
+    (void)kAsyncHelper;
+    (void)rval;
     return proto;
 }

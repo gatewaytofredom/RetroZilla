@@ -1,0 +1,31 @@
+ID: 126
+TITLE: async/await and Promise microtasks never run in content pages (rz-js-async-await.js and rz-js-promise.js report 0 assertions in the browser)
+PRIORITY: P1
+AREA: js/src / dom
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: 109
+BASE: nightly
+BRANCH: feat/131-133-site-layout
+CREATED: 2026-12-05
+UPDATED: 2026-12-06
+
+GOAL:
+async/await and Promise microtasks never run in content pages (rz-js-async-await.js and rz-js-promise.js report 0 assertions in the browser).
+Found by card 109 running rzTests/*.js in the browser.
+
+OWNS:
+- js/src/jspromise.c
+- js/src/jsiter.c
+- dom/src/base/nsJSEnvironment.cpp
+- rzTests/rz-js-promise.js
+- rzTests/rz-js-async-await.js
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [x] The named rzTests js file passes in the browser (rzTests-js-browser suite)
+- [x] python3 scripts/run_modern_tests.py reports no new failures
+
+NOTES:
+- Wave 7 follow-up from card 109.
+- Fixed browser microtask draining and async/await: (1) push mContext on nsIJSContextStack around JS_DrainMicrotasks in nsJSContext::ScriptEvaluated; (2) pass JS_GetGlobalObject(cx) (not NULL) and JSFUN_BOUND_METHOD on internal promise/async callbacks in jspromise.c to avoid Window JSACC_PARENT check failures; (3) use native rz_AsyncRunner instead of principals-less JS_EvaluateScript; (4) guard pending_is_stop_iteration against NULL/non-object and pass genObj to js_FindClassObject in js_ThrowStopIteration in jsiter.c; (5) add PASS: lines to rz-js-promise.js and rz-js-async-await.js for browser runner detection. Both pass in xpcshell and browser.

@@ -86,6 +86,7 @@ pErr.then(() => {
       assert(log.indexOf("any_ok") !== -1, "Promise.any ran");
       assert(log.indexOf("any_reject_ok") !== -1, "Promise.any all-reject ran");
       print("ALL_PASS_089");
+      print("PASS: ALL_PASS_089");
     } catch (e) {
       print("ERR: " + e.message + " | LOG=" + log.join(","));
       throw e;

@@ -2175,7 +2175,16 @@ void
 nsJSContext::ScriptEvaluated(PRBool aTerminated)
 {
   if (mContext) {
+    nsCOMPtr<nsIJSContextStack> stack =
+      do_GetService("@mozilla.org/js/xpc/ContextStack;1");
+    PRBool pushed = PR_FALSE;
+    if (stack && NS_SUCCEEDED(stack->Push(mContext))) {
+      pushed = PR_TRUE;
+    }
     ::JS_DrainMicrotasks(mContext);
+    if (pushed) {
+      stack->Pop(nsnull);
+    }
   }
   if (aTerminated && mTerminations) {
     // Make sure to null out mTerminations before doing anything that
