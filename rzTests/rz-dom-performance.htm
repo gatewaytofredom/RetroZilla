@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla window.performance Shim Test</title>
+  <style type="text/css">
+    .result-pass { color: green; font-weight: bold; }
+    .result-fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>RetroZilla window.performance Shim Test</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(name, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'result-pass' : 'result-fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    try {
+      /* 1. Existence and global identity */
+      check('typeof performance === object and non-null',
+            typeof performance === 'object' && performance !== null);
+      check('window.performance === performance', window.performance === performance);
+
+      /* 2. timeOrigin and now() */
+      check('typeof performance.timeOrigin === number and > 0',
+            typeof performance.timeOrigin === 'number' &&
+            !isNaN(performance.timeOrigin) &&
+            performance.timeOrigin > 0);
+      check('typeof performance.now === function',
+            typeof performance.now === 'function');
+
+      var t0 = performance.now();
+      var t1 = performance.now();
+      var nowFn = performance.now;
+      var t2 = nowFn();
+      check('performance.now() returns finite non-negative number',
+            typeof t0 === 'number' && !isNaN(t0) && isFinite(t0) && t0 >= 0);
+      check('performance.now() is monotonically non-decreasing',
+            t1 >= t0 && t2 >= t1);
+
+      /* 3. Monotonicity clamp when wall clock steps backward */
+      var origGetTime = Date.prototype.getTime;
+      var backNow = -1;
+      try {
+        Date.prototype.getTime = function() {
+          return performance.timeOrigin - 5000;
+        };
+        backNow = performance.now();
+      } finally {
+        Date.prototype.getTime = origGetTime;
+      }
+      check('performance.now() clamps monotonically on backward clock step',
+            typeof backNow === 'number' && backNow >= t2 && backNow >= 0);
+
+      /* 4. performance.timing fields */
+      check('typeof performance.timing === object and non-null',
+            typeof performance.timing === 'object' && performance.timing !== null);
+
+      var originTimingKeys = [
+        'navigationStart', 'fetchStart',
+        'domainLookupStart', 'domainLookupEnd',
+        'connectStart', 'connectEnd',
+        'requestStart', 'responseStart', 'responseEnd',
+        'domLoading', 'domInteractive',
+        'domContentLoadedEventStart', 'domContentLoadedEventEnd',
+        'domComplete', 'loadEventStart', 'loadEventEnd'
+      ];
+      var allTimingOriginOk = true;
+      var i;
+      for (i = 0; i < originTimingKeys.length; i++) {
+        var k = originTimingKeys[i];
+        if (performance.timing[k] !== performance.timeOrigin) {
+          allTimingOriginOk = false;
+        }
+      }
+      check('performance.timing standard fields initialized to timeOrigin',
+            allTimingOriginOk);
+
+      var allTimingNumeric = true;
+      for (var tk in performance.timing) {
+        if (Object.prototype.hasOwnProperty.call(performance.timing, tk)) {
+          if (typeof performance.timing[tk] !== 'number') {
+            allTimingNumeric = false;
+          }
+        }
+      }
+      check('all own enumerable properties of performance.timing are numbers',
+            allTimingNumeric);
+
+      check('performance.navigation has type 0 and redirectCount 0',
+            typeof performance.navigation === 'object' &&
+            performance.navigation !== null &&
+            performance.navigation.type === 0 &&
+            performance.navigation.redirectCount === 0);
+
+      /* 5. User Timing methods exist */
+      var methods = [
+        'mark', 'measure', 'clearMarks', 'clearMeasures',
+        'getEntries', 'getEntriesByName', 'getEntriesByType', 'toJSON'
+      ];
+      var allMethodsOk = true;
+      for (i = 0; i < methods.length; i++) {
+        if (typeof performance[methods[i]] !== 'function') {
+          allMethodsOk = false;
+        }
+      }
+      check('User Timing and Timeline methods are functions', allMethodsOk);
+
+      /* Start clean */
+      performance.clearMarks();
+      performance.clearMeasures();
+      check('initial getEntries() is empty after clear',
+            performance.getEntries().length === 0);
+
+      /* 6. mark() and query APIs */
+      var m1 = performance.mark('start-load');
+      check('mark() returns PerformanceMark entry with duration 0',
+            m1 && m1.name === 'start-load' && m1.entryType === 'mark' &&
+            typeof m1.startTime === 'number' && m1.startTime >= 0 && m1.duration === 0);
+
+      var m2 = performance.mark('end-load', { startTime: m1.startTime + 25, detail: { step: 2 } });
+      check('mark() supports options startTime and detail',
+            m2 && m2.startTime === m1.startTime + 25 &&
+            m2.detail && m2.detail.step === 2);
+
+      var m1b = performance.mark('start-load', { startTime: m1.startTime + 5 });
+      check('duplicate mark name allowed and recorded',
+            m1b && m1b.startTime === m1.startTime + 5 &&
+            performance.getEntriesByName('start-load').length === 2);
+
+      var marks = performance.getEntriesByType('mark');
+      check('getEntriesByType("mark") returns marks sorted by startTime',
+            marks.length === 3 &&
+            marks[0].startTime <= marks[1].startTime &&
+            marks[1].startTime <= marks[2].startTime &&
+            marks[2].name === 'end-load');
+
+      var snapshot = performance.getEntries();
+      snapshot.push({ fake: true });
+      check('getEntries() returns a defensive copy',
+            performance.getEntries().length === 3);
+
+      /* 7. measure() with marks, timing keys, and L3 options */
+      var meas1 = performance.measure('load-span', 'start-load', 'end-load');
+      check('measure() uses most recent mark and computes duration',
+            meas1 && meas1.name === 'load-span' && meas1.entryType === 'measure' &&
+            meas1.startTime === m1.startTime + 5 && meas1.duration === 20);
+
+      var measOrigin = performance.measure('from-origin');
+      check('measure(name) starts at 0 with non-negative duration',
+            measOrigin && measOrigin.startTime === 0 &&
+            typeof measOrigin.duration === 'number' && measOrigin.duration >= 0);
+
+      var measNav = performance.measure('from-nav', 'navigationStart', 'end-load');
+      check('measure() resolves navigationStart timing key to 0',
+            measNav && measNav.startTime === 0 && measNav.duration === m2.startTime);
+
+      var measOpts = performance.measure('opts-span', { start: 10, end: 35, detail: 'meta' });
+      check('measure() supports options object with start/end/detail',
+            measOpts && measOpts.startTime === 10 && measOpts.duration === 25 &&
+            measOpts.detail === 'meta');
+
+      var measDur = performance.measure('opts-dur', { start: 12, duration: 8 });
+      check('measure() supports options object with start/duration',
+            measDur && measDur.startTime === 12 && measDur.duration === 8);
+
+      var missingThrew = false;
+      try {
+        performance.measure('bad-measure', 'does-not-exist');
+      } catch (eMissing) {
+        missingThrew = true;
+      }
+      check('measure() throws when referenced mark does not exist', missingThrew);
+
+      /* 8. getEntriesByName with optional type filter */
+      performance.mark('shared-key', { startTime: 2 });
+      performance.measure('shared-key', { start: 2, duration: 4 });
+      check('getEntriesByName without type returns both mark and measure',
+            performance.getEntriesByName('shared-key').length === 2);
+      check('getEntriesByName with type filters by entryType',
+            performance.getEntriesByName('shared-key', 'mark').length === 1 &&
+            performance.getEntriesByName('shared-key', 'measure').length === 1 &&
+            performance.getEntriesByName('shared-key', 'resource').length === 0);
+
+      /* 9. clearMarks() and clearMeasures() */
+      var measureCountBefore = performance.getEntriesByType('measure').length;
+      performance.clearMarks('start-load');
+      check('clearMarks(name) removes only matching marks',
+            performance.getEntriesByName('start-load', 'mark').length === 0 &&
+            performance.getEntriesByName('end-load', 'mark').length === 1 &&
+            performance.getEntriesByType('measure').length === measureCountBefore);
+
+      performance.clearMarks();
+      check('clearMarks() removes all marks without affecting measures',
+            performance.getEntriesByType('mark').length === 0 &&
+            performance.getEntriesByType('measure').length === measureCountBefore);
+
+      performance.clearMeasures('load-span');
+      check('clearMeasures(name) removes only matching measures',
+            performance.getEntriesByName('load-span', 'measure').length === 0 &&
+            performance.getEntriesByType('measure').length === measureCountBefore - 1);
+
+      performance.clearMeasures();
+      check('clearMeasures() removes all measures',
+            performance.getEntriesByType('measure').length === 0 &&
+            performance.getEntries().length === 0);
+
+      /* 10. Prototype-key names and toJSON() */
+      var protoOk = true;
+      try {
+        performance.mark('toString', { startTime: 1 });
+        performance.mark('constructor', { startTime: 3 });
+        var pm = performance.measure('__proto__', 'toString', 'constructor');
+        if (pm.duration !== 2) protoOk = false;
+        performance.clearMarks();
+        performance.clearMeasures();
+      } catch (eProto) {
+        protoOk = false;
+      }
+      check('prototype-key mark/measure names work safely', protoOk);
+
+      var pj = performance.toJSON();
+      var ej = m1.toJSON();
+      check('performance.toJSON() and entry.toJSON() return plain snapshots',
+            pj && pj.timeOrigin === performance.timeOrigin &&
+            pj.timing === performance.timing &&
+            ej && ej.name === 'start-load' && ej.entryType === 'mark' &&
+            ej.duration === 0);
+    } catch (ex) {
+      check('unexpected exception: ' + ex, false);
+    }
+
+    var summary = document.createElement('div');
+    summary.appendChild(document.createTextNode(
+      failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+    ));
+    document.getElementById('results').appendChild(summary);
+  </script>
+</body>
+</html>

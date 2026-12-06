@@ -88,6 +88,7 @@ RZInstallWindowShims(nsGlobalWindow *aWin)
     }
   }
   RZInstallConsoleShim(aWin, g);
+  RZInstallPerformanceShim(aWin, g);
   nsDOMURL::InstallBuiltins(aWin, g);
   nsDOMCustomEvent::InstallEventConstructors(aWin, g);
   RZInstallFormDataShim(aWin, g);
