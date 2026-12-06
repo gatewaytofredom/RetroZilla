@@ -67,6 +67,7 @@
 
 #define IF_TYPE_SOFTWARE_LOOPBACK       24
 
+#if !defined(__MINGW32__) /* mingw-w64 headers provide these */
 typedef enum {
     IpPrefixOriginOther = 0,
     IpPrefixOriginManual,
@@ -91,7 +92,9 @@ typedef enum {
     IpDadStateDeprecated,
     IpDadStatePreferred
 } IP_DAD_STATE;
+#endif /* !__MINGW32__ */
 
+#if !defined(__MINGW32__) /* mingw-w64 headers provide GAA types */
 typedef struct _IP_ADAPTER_UNICAST_ADDRESS {
     union {
         ULONGLONG Alignment;
@@ -219,6 +222,7 @@ typedef DWORD (WINAPI *GetAdaptersAddressesFunc)(ULONG, DWORD, PVOID,
                                                  PIP_ADAPTER_ADDRESSES,
                                                  PULONG);
 typedef DWORD (WINAPI *GetAdaptersInfoFunc)(PIP_ADAPTER_INFO, PULONG);
+#endif /* !__MINGW32__ */
 typedef DWORD (WINAPI *GetIfEntryFunc)(PMIB_IFROW);
 typedef DWORD (WINAPI *GetIpAddrTableFunc)(PMIB_IPADDRTABLE, PULONG, BOOL);
 typedef DWORD (WINAPI *NotifyAddrChangeFunc)(PHANDLE, LPOVERLAPPED);
