@@ -3737,7 +3737,8 @@ PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
     REPORT_UNEXPECTED_EOF(PEColorHueEOF);
     return PR_FALSE;
   }
-  if (mToken.mType != eCSSToken_Number) {
+  if (mToken.mType != eCSSToken_Number &&
+      mToken.mType != eCSSToken_Percentage) {
     REPORT_UNEXPECTED_TOKEN(PEExpectedNumber);
     UngetToken();
     return PR_FALSE;
@@ -3824,7 +3825,8 @@ PRBool CSSParserImpl::ParseColorOpacity(nsresult& aErrorCode, PRUint8& aOpacity)
     return PR_FALSE;
   }
 
-  if (mToken.mType != eCSSToken_Number) {
+  if (mToken.mType != eCSSToken_Number &&
+      mToken.mType != eCSSToken_Percentage) {
     REPORT_UNEXPECTED_TOKEN(PEExpectedNumber);
     UngetToken();
     return PR_FALSE;

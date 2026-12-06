@@ -1,0 +1,41 @@
+ID: 132
+TITLE: Fix CSS Color 4 space-separated rgb()/hsl(), :where()/:is() recovery, and Wikipedia Vector 2022 CSS
+PRIORITY: P1
+AREA: layout/style
+STATUS: done
+CLAIMED_BY: antigravity
+DEPENDS_ON: 100, 102
+BASE: nightly
+BRANCH: feat/131-133-site-layout
+CREATED: 2026-12-05
+UPDATED: 2026-12-06
+
+GOAL:
+Make https://en.wikipedia.org/wiki/Mozilla (Vector 2022) apply its stylesheets instead of rendering unstyled HTML, and parse CSS Color 4 space-separated rgb(R G B) / hsl(H S L) used by docs.python.org dark theme.
+
+INVESTIGATION:
+- https://en.wikipedia.org/wiki/Mozilla loads /w/load.php?...&only=styles&skin=vector-2022 (206 KB CSS) containing:
+  * ::before pseudo-elements, 18 :where(...) selectors, 60 @media blocks, 512 var(--*) references, display: flex (25), display: grid (4).
+  * Currently the page renders completely unstyled (plain blue link list).
+- https://docs.python.org/3/_static/pydoctheme_dark.css uses space-separated CSS Color 4 syntax:
+  * e.g. --good-color: rgb(79 196 100); and var(--*) color properties.
+  * Currently header/body text renders black on dark #222 background.
+
+CONTEXT / FILES:
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSScanner.cpp
+- netwerk/protocol/http/
+
+OWNS:
+- layout/style/nsCSSParser.cpp
+- rzTests/rz-css-color4-where-test.htm
+
+ACCEPTANCE CRITERIA:
+- [x] rgb(R G B) and rgb(R G B / A) (and hsl equivalents) parse cleanly in nsCSSParser.cpp
+- [x] :where(...) and :is(...) selector lists do not abort surrounding rules or stylesheets
+- [x] https://en.wikipedia.org/wiki/Mozilla renders with Vector 2022 layout and styling (not unstyled fallback)
+- [x] python3 scripts/gate.py --card 132 exits 0
+
+NOTES:
+- Targeted card from live-site screenshot triage (wikipedia.png, python_docs_wide.png).
+- Fixed ParseSupportsRule (consume '{' before SkipUntil) and added CSS Color 4 space-separated rgb()/hsl() with slash alpha (including percentage alpha in ParseColorOpacity). Added rzTests/rz-css-color4-where-test.htm (6/6 assertions PASS).
