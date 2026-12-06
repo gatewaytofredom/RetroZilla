@@ -1,0 +1,35 @@
+ID: 118
+TITLE: Implement window.localStorage
+PRIORITY: P1
+AREA: dom
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: 108
+BASE: nightly
+BRANCH: feat/118-dom-localstorage
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+localStorage is absent; only the older Gecko storage objects exist.
+
+CONTEXT / FILES:
+- Donor: later Gecko DOM storage; storage/ and dom/src/storage/
+
+OWNS:
+- dom/src/storage/
+- dom/src/base/
+- dom/public/idl/storage/
+- rzTests/rz-dom-localstorage.htm (new)
+- rzTests/expected-results.json
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [x] Persists across a restart, per origin, with a quota
+- [x] Works with a fresh profile
+- [x] python3 scripts/run_modern_tests.py reports no new failures
+
+NOTES:
+- Wave 7.
