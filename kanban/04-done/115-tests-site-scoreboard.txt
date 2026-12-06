@@ -1,0 +1,52 @@
+ID: 115
+TITLE: Add an opt-in real-site scoreboard with crash backtraces
+PRIORITY: P1
+AREA: scripts
+STATUS: done
+CLAIMED_BY: orchestrator
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/115-tests-site-scoreboard
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Make the 2026-12-05 manual run of 15 sites repeatable. Live sites change, so it informs priorities and does not gate merges.
+
+CONTEXT / FILES:
+- Baseline: good = Hacker News, DuckDuckGo Lite; partial = Google, Wikipedia; blank = example.com, MDN, Reddit, YouTube, Stack Overflow; refused = text.npr.org; crashed = old Reddit, BBC, Python docs, FrogFind (both tries), GitHub (1 of 2)
+
+OWNS:
+- scripts/site_scoreboard.py (new)
+- tests/sites.txt (new)
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [x] Only runs when explicitly invoked
+- [x] Fresh profile per site; screenshot, crash status and top stack frames saved outside the tree
+- [x] Output compares with the previous run
+
+NOTES:
+- Wave 7.
+- scripts/site_scoreboard.py + tests/sites.txt (15 live sites). Opt-in only; never
+  invoked by the merge gate. Artifacts (PNG screenshots, browser logs, gdb logs,
+  results.json) go to /tmp/rz-scoreboard/<UTC-stamp>/ with a latest symlink; each
+  run prints a NOW/PREV/CHANGE table against the previous run.
+- Fresh HOME + profile per site; browser under Xvfb; screenshot via ImageMagick
+  `import -window root`; BLANK heuristic via image mean > 0.98. Crashed sites are
+  re-run under `gdb -batch` on retrozilla-bin to capture top 12 stack frames.
+- Full run 2026-12-06 (stamp 20261206-075532): 14/15 OK with rendered content
+  (image means 0.13-0.32), old.reddit.com CRASH (exit 139 = SIGSEGV).
+  gdb backtrace (stamp 20261206-080038): jsd_Lock <- _callHook <-
+  jsd_FunctionCallHook <- js_Interpret <- js_Invoke (libjsd.so / libmozjs.so)
+  => JavaScript-Debugger service hook crashes while interpreting old.reddit JS.
+  New card 136 filed for that crash.
+- Compared to the 2026-12-05 manual baseline: BBC, docs.python.org, FrogFind and
+  GitHub no longer crash (flaky or fixed since); old Reddit still crashes.
+
+DONE-NOTES:
+- Verified: full 15-site run (stamp 20261206-075532) + old.reddit gdb rerun (20261206-080038); per-run NOW/PREV comparison confirmed working.
+- Gates: vc6 exit 0; build exit 0; run_modern_tests.py NO NEW FAILURES; gate.py --card 115 GATE: PASS (win95 stage NOT RUN).
+- Not verified: Windows behavior of live sites (Linux build only); BLANK heuristic is image mean, not a render check.
