@@ -2,8 +2,8 @@ ID: 144
 TITLE: True @layer cascade precedence, light-dark(), and min()/max()/clamp() completeness
 PRIORITY: P1
 AREA: layout/style
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-css-modern
 DEPENDS_ON: 138, 146
 BASE: nightly
 BRANCH: feat/144-css-layer-cascade-light-dark-math
