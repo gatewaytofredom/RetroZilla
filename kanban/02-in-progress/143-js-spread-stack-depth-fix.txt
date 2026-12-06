@@ -29,10 +29,15 @@ VC6 / PORTABILITY NOTES:
 - Strict C89 in js/src/*.c: all declarations at top of block, /* ... */ comments only, SpiderMonkey typedefs (jsint, jsuint, JSBool).
 
 ACCEPTANCE CRITERIA:
-- [ ] JSOP_SPREADINIT, JSOP_SPREADPROP, JSOP_APPENDINIT updated to nuses=1, ndefs=0 in js/src/jsopcode.tbl
-- [ ] All custom opcodes 216-222 and ES6 emitters in jsemit.c audited for accurate cg->stackDepth / script->depth
-- [ ] Regression test rzTests/rz-js-spread-stack-depth.js exercises deep nested spreads + function calls and passes in both xpcshell and browser
-- [ ] python3 scripts/gate.py --card 143 exits 0
+- [x] JSOP_SPREADINIT, JSOP_SPREADPROP, JSOP_APPENDINIT updated to nuses=1, ndefs=0 in js/src/jsopcode.tbl
+- [x] All custom opcodes 216-222 and ES6 emitters in jsemit.c audited for accurate cg->stackDepth / script->depth
+- [x] Regression test rzTests/rz-js-spread-stack-depth.js exercises deep nested spreads + function calls and passes in both xpcshell and browser
+- [x] python3 scripts/gate.py --card 143 exits 0
 
 NOTES:
 - Wave A (M1) critical stability card from master execution plan.
+- Audit findings (worker-js):
+  1. js/src/jsopcode.tbl: Fixed JSOP_SPREADINIT (219), JSOP_SPREADPROP (220), JSOP_APPENDINIT (221) from nuses=2,ndefs=0 to nuses=1,ndefs=0 (matching JSOP_INITPROP and runtime net -1 delta).
+  2. js/src/jsemit.c: Found & fixed a second stack-underflow/infinite-loop bug in TOK_OPTCHAIN call-argument loop (line 5633): `pn2 = pn->pn_next` -> `pn2 = pn2->pn_next` (caused stack underflow on 2+ arg optional calls like `f?.(a, b)` and infinite loop when optional call had a sibling AST node like `[f?.(a), b]`). All other custom ES6 emitters (TOK_RESTARG, TOK_NULLISH, TOK_OPTCHAIN, destructuring defaults, catch {}, TOK_RB/TOK_RC spread) verified stack-balanced.
+  3. js/src/jsinterp.c: Audited inline_call/inline_return (`vp[-depth] = (jsval)pc`, `JSInlineFrame` allocation) — sound once `script->depth` is accurate; added debug `JS_ASSERT` bounds checks. Hardened custom opcodes 216-222: `PUSH_OPND` for proper generating-PC tracking, `SAVE_SP_AND_PC` + operand rooting before helper/GC-able calls in JSOP_LORVAL, JSOP_LANDVAL, JSOP_SPREADINIT, JSOP_SPREADPROP, JSOP_APPENDINIT, JSOP_RESTARGS.
+  4. Added regression test rzTests/rz-js-spread-stack-depth.js.

@@ -482,9 +482,10 @@ OPDEF(JSOP_NULLISH,   216,"nullish",    "??",         1,  2,  1,  10, JOF_BYTE)
 /* RetroZilla (card 048): value forms of || and && for logical assignment. */
 OPDEF(JSOP_LORVAL,    217,"orval",      "||",         1,  2,  1,  4,  JOF_BYTE)
 OPDEF(JSOP_LANDVAL,   218,"andval",     "&&",         1,  2,  1,  4,  JOF_BYTE)
-/* RetroZilla (card 040): spread element/property into the NEWINIT target
-   that sits below the spread source on the stack (both pop the source). */
-OPDEF(JSOP_SPREADINIT,219,"spreadinit", NULL,         1,  2,  0,  0,  JOF_BYTE)
-OPDEF(JSOP_SPREADPROP,220,"spreadprop", NULL,         1,  2,  0,  0,  JOF_BYTE)
-OPDEF(JSOP_APPENDINIT,221,"appendinit", NULL,         1,  2,  0,  0,  JOF_BYTE)
+/* RetroZilla (card 040 / card 143): spread element/property or append value
+   into the NEWINIT target sitting below it on the stack; pops 1 value and
+   leaves the target on the stack (net -1, matching JSOP_INITPROP). */
+OPDEF(JSOP_SPREADINIT,219,"spreadinit", NULL,         1,  1,  0,  0,  JOF_BYTE)
+OPDEF(JSOP_SPREADPROP,220,"spreadprop", NULL,         1,  1,  0,  0,  JOF_BYTE)
+OPDEF(JSOP_APPENDINIT,221,"appendinit", NULL,         1,  1,  0,  0,  JOF_BYTE)
 OPDEF(JSOP_RESTARGS,  222,"restargs",   NULL,         3,  0,  1,  0,  JOF_UINT16)

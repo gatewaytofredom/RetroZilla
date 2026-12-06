@@ -2506,6 +2506,7 @@ interrupt:
 #endif
 
                 /* Store the generating pc for the return value. */
+                JS_ASSERT(fp->spbase <= vp && vp < fp->spbase + depth);
                 vp[-depth] = (jsval)pc;
 
                 /* Resume execution in the calling frame. */
@@ -3791,6 +3792,7 @@ interrupt:
           BEGIN_CASE(JSOP_EVAL)
             argc = GET_ARGC(pc);
             vp = sp - (argc + 2);
+            JS_ASSERT(fp->spbase <= vp && sp <= fp->spbase + depth);
             lval = *vp;
             SAVE_SP_AND_PC(fp);
             if (VALUE_IS_FUNCTION(cx, lval) &&
@@ -6063,85 +6065,103 @@ interrupt:
             rval = POP();
             lval = POP();
             if (JSVAL_IS_NULL(lval) || JSVAL_IS_VOID(lval))
-                PUSH(rval);
+                PUSH_OPND(rval);
             else
-                PUSH(lval);
+                PUSH_OPND(lval);
           END_CASE(JSOP_NULLISH)
 
           /* RetroZilla (card 048): value forms of || / && (for ||= / &&=). */
           BEGIN_CASE(JSOP_LORVAL)
-            rval = POP();
-            lval = POP();
-            if (!js_ValueToBoolean(cx, lval, &cond)) { ok = JS_FALSE; goto out; }
-            PUSH(cond ? lval : rval);
+            rval = FETCH_OPND(-1);
+            lval = FETCH_OPND(-2);
+            SAVE_SP_AND_PC(fp);
+            ok = js_ValueToBoolean(cx, lval, &cond);
+            if (!ok)
+                goto out;
+            sp -= 2;
+            PUSH_OPND(cond ? lval : rval);
           END_CASE(JSOP_LORVAL)
 
           BEGIN_CASE(JSOP_LANDVAL)
-            rval = POP();
-            lval = POP();
-            if (!js_ValueToBoolean(cx, lval, &cond)) { ok = JS_FALSE; goto out; }
-            PUSH(cond ? rval : lval);
+            rval = FETCH_OPND(-1);
+            lval = FETCH_OPND(-2);
+            SAVE_SP_AND_PC(fp);
+            ok = js_ValueToBoolean(cx, lval, &cond);
+            if (!ok)
+                goto out;
+            sp -= 2;
+            PUSH_OPND(cond ? rval : lval);
           END_CASE(JSOP_LANDVAL)
 
-          /* RetroZilla (card 040): spread into array/object literal target. */
+          /* RetroZilla (card 040 / card 143): spread into array/object literal target. */
           BEGIN_CASE(JSOP_SPREADINIT)
-            rval = POP();
-            lval = FETCH_OPND(-1);
-            if (!js_SpreadIntoArray(cx, JSVAL_TO_OBJECT(lval), rval)) {
-                ok = JS_FALSE;
+            JS_ASSERT(sp - fp->spbase >= 2);
+            rval = FETCH_OPND(-1);
+            lval = FETCH_OPND(-2);
+            JS_ASSERT(JSVAL_IS_OBJECT(lval));
+            SAVE_SP_AND_PC(fp);
+            ok = js_SpreadIntoArray(cx, JSVAL_TO_OBJECT(lval), rval);
+            if (!ok)
                 goto out;
-            }
+            --sp;
           END_CASE(JSOP_SPREADINIT)
 
           BEGIN_CASE(JSOP_SPREADPROP)
-            rval = POP();
-            lval = FETCH_OPND(-1);
-            if (!js_SpreadIntoObject(cx, JSVAL_TO_OBJECT(lval), rval)) {
-                ok = JS_FALSE;
+            JS_ASSERT(sp - fp->spbase >= 2);
+            rval = FETCH_OPND(-1);
+            lval = FETCH_OPND(-2);
+            JS_ASSERT(JSVAL_IS_OBJECT(lval));
+            SAVE_SP_AND_PC(fp);
+            ok = js_SpreadIntoObject(cx, JSVAL_TO_OBJECT(lval), rval);
+            if (!ok)
                 goto out;
-            }
+            --sp;
           END_CASE(JSOP_SPREADPROP)
 
-          /* RetroZilla (card 040): append one value to NEWINIT array. */
+          /* RetroZilla (card 040 / card 143): append one value to NEWINIT array. */
           BEGIN_CASE(JSOP_APPENDINIT)
-            rval = POP();
-            lval = FETCH_OPND(-1);
+            JS_ASSERT(sp - fp->spbase >= 2);
+            rval = FETCH_OPND(-1);
+            lval = FETCH_OPND(-2);
+            JS_ASSERT(JSVAL_IS_OBJECT(lval));
+            obj = JSVAL_TO_OBJECT(lval);
+            SAVE_SP_AND_PC(fp);
             {
                 jsuint alen;
-                if (!js_GetLengthProperty(cx, JSVAL_TO_OBJECT(lval), &alen)) {
-                    ok = JS_FALSE;
+                ok = js_GetLengthProperty(cx, obj, &alen);
+                if (!ok)
                     goto out;
-                }
-                if (!OBJ_SET_PROPERTY(cx, JSVAL_TO_OBJECT(lval),
-                                      INT_TO_JSID((jsint)alen), &rval)) {
-                    ok = JS_FALSE;
+                ok = OBJ_SET_PROPERTY(cx, obj, INT_TO_JSID((jsint)alen), &rval);
+                if (!ok)
                     goto out;
-                }
             }
+            --sp;
           END_CASE(JSOP_APPENDINIT)
 
-          /* RetroZilla (card 040): build array of args from slot to argc. */
+          /* RetroZilla (card 040 / card 143): build array of args from slot to argc. */
           BEGIN_CASE(JSOP_RESTARGS)
             {
-                jsuint rslot, i, n;
+                jsuint rslot, ri, n;
                 JSObject *arrobj;
                 jsval rv;
                 rslot = GET_UINT16(pc);
                 n = (fp->argc > rslot) ? fp->argc - rslot : 0;
+                SAVE_SP_AND_PC(fp);
                 arrobj = JS_NewArrayObject(cx, (jsint)n, NULL);
                 if (!arrobj) {
                     ok = JS_FALSE;
                     goto out;
                 }
                 rv = OBJECT_TO_JSVAL(arrobj);
-                for (i = 0; i < n; i++) {
-                    if (!OBJ_SET_PROPERTY(cx, arrobj, INT_TO_JSID((jsint)i),
-                                          &fp->argv[rslot + i])) {
+                PUSH_OPND(rv);
+                SAVE_SP(fp);
+                for (ri = 0; ri < n; ri++) {
+                    if (!OBJ_SET_PROPERTY(cx, arrobj, INT_TO_JSID((jsint)ri),
+                                          &fp->argv[rslot + ri])) {
                         ok = JS_FALSE;
                         goto out;
                     }
                 }
-                PUSH(rv);
             }
           END_CASE(JSOP_RESTARGS)
 
