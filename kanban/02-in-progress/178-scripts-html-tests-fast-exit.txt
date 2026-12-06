@@ -25,10 +25,10 @@ VC6 / PORTABILITY NOTES:
 - Linux Python 3 stdlib only; no C/C++ changes.
 
 ACCEPTANCE CRITERIA:
-- [ ] scripts/run_html_tests.py sets a threading.Event on POST id=="DONE" and terminates the browser process group within <1s
-- [ ] Uses scripts/xvfb_util.py (start_xvfb / stop_xvfb) instead of xvfb-run
-- [ ] python3 scripts/run_html_tests.py --max 150 finishes in <20s with identical counts (2 PASS, 148 FAIL, 0 MISSING, 0 TIMEOUT)
-- [ ] python3 scripts/gate.py --card 178 exits 0
+- [x] scripts/run_html_tests.py sets a threading.Event on POST id=="DONE" and terminates the browser process group within <1s
+- [x] Uses scripts/xvfb_util.py (start_xvfb / stop_xvfb) instead of xvfb-run
+- [x] python3 scripts/run_html_tests.py --max 150 finishes in <20s with identical counts (2 PASS, 148 FAIL, 0 MISSING, 0 TIMEOUT)
+- [x] python3 scripts/gate.py --card 178 exits 0
 
 NOTES:
 - Swarm Scripts/Infra Lane (unblocked immediately; must complete before Card 150 and Card 151 so parser swarm workers get 60x faster test loops!).
