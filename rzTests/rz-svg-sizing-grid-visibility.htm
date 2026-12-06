@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>Card 171: unsized inline SVG sizing &amp; visibility:hidden grid overlay</title>
+	<style type="text/css">
+		body { margin: 0; }
+		h1 { font-size: 20px; margin: 8px 0; }
+		p { margin: 8px 0; }
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+		/* BBC-style fixed full-viewport hidden grid backdrop (.gcnTDO):
+		   must never paint its opaque background nor occlude content. */
+		#overlay {
+			position: fixed;
+			top: 0; bottom: 0; left: 0;
+			width: 100%;
+			display: grid;
+			visibility: hidden;
+			z-index: 5000;
+			background: #000;
+		}
+		#visgrid {
+			display: grid;
+			grid-template-columns: 100px 100px;
+			grid-template-rows: 40px;
+			width: 220px;
+		}
+	</style>
+</head>
+<body>
+	<h1 id="headline">Headline above the fold</h1>
+
+	<!-- unsized inline svg: viewBox only, no width/height attrs, no CSS size -->
+	<svg id="unsized" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="24" fill="red"></rect></svg>
+
+	<!-- width attr only + square viewBox: height must come from the ratio -->
+	<svg id="widthonly" viewBox="0 0 40 40" width="40" xmlns="http://www.w3.org/2000/svg"><rect width="40" height="40" fill="blue"></rect></svg>
+
+	<!-- CSS width only + 2:1 viewBox: height = width * (vbH / vbW) -->
+	<svg id="csswidth" viewBox="0 0 100 50" style="width: 80px" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="50" fill="green"></rect></svg>
+
+	<p id="after">content after the svgs</p>
+
+	<div id="overlay">
+		<div id="overlaychild">hidden grid child</div>
+	</div>
+
+	<div id="visgrid"><div id="cell1">cell1</div><div id="cell2">cell2</div></div>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		function r(id) {
+			return document.getElementById(id).getBoundingClientRect();
+		}
+		try {
+			var vw = window.innerWidth, vh = window.innerHeight;
+
+			/* --- unsized inline <svg> gets the CSS default object size,
+			       not the viewport (the old 100%x100% fallback) --- */
+			var u = r('unsized');
+			check('unsized svg has positive size', u.width > 0 && u.height > 0);
+			check('unsized svg width ~300px (CSS default), got ' + Math.round(u.width), Math.abs(u.width - 300) <= 2);
+			check('unsized svg height ~150px (CSS default), got ' + Math.round(u.height), Math.abs(u.height - 150) <= 2);
+			check('unsized svg is not viewport-sized', u.width < vw && u.height < vh);
+
+			/* --- width-only attr + square viewBox keeps aspect ratio --- */
+			var w = r('widthonly');
+			check('width-only svg width ~40px, got ' + Math.round(w.width), Math.abs(w.width - 40) <= 1);
+			check('width-only svg height ~40px from viewBox ratio (not viewport), got ' + Math.round(w.height), Math.abs(w.height - 40) <= 1 && w.height < vh);
+
+			/* --- CSS width only + 2:1 viewBox derives height from ratio --- */
+			var c = r('csswidth');
+			check('css-width-only svg width ~80px, got ' + Math.round(c.width), Math.abs(c.width - 80) <= 1);
+			check('css-width-only svg height ~40px from viewBox ratio (not viewport), got ' + Math.round(c.height), Math.abs(c.height - 40) <= 1 && c.height < vh);
+
+			/* --- content after the svgs stays inside the initial viewport --- */
+			var a = r('after');
+			check('content after svgs stays above the fold (top ' + Math.round(a.top) + ' < vh ' + vh + ')', a.top > 0 && a.top < vh);
+
+			/* --- visibility:hidden fixed full-viewport grid overlay --- */
+			var ov = document.getElementById('overlay');
+			var ocs = getComputedStyle(ov, null);
+			check('overlay computed visibility is hidden, got ' + ocs.visibility, ocs.visibility == 'hidden');
+			var o = r('overlay');
+			var vpw = document.documentElement.clientWidth;
+			check('overlay is fixed at viewport origin', o.left == 0 && o.top == 0);
+			check('overlay spans viewport width, got ' + Math.round(o.width) + ' vs clientWidth ' + vpw, Math.abs(o.width - vpw) <= 2);
+			var h = r('headline');
+			check('headline still laid out at top of viewport under hidden overlay (top ' + Math.round(h.top) + ')', h.top >= 0 && h.top < 100);
+
+			/* visibility:hidden keeps boxes (unlike display:none) */
+			var oc = r('overlaychild');
+			check('hidden grid child still occupies a box', oc.width > 0 && oc.height > 0);
+
+			/* --- visible grid still lays out its cells (regression guard) --- */
+			var g = r('visgrid'), c1 = r('cell1'), c2 = r('cell2');
+			check('visible grid cell1 at col1,row1', Math.abs(c1.left - g.left) <= 1 && Math.abs(c1.top - g.top) <= 1);
+			check('visible grid cell2 at col2 (x~100), got ' + Math.round(c2.left - g.left), Math.abs(c2.left - g.left - 100) <= 2);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>

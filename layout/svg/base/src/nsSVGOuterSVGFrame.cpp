@@ -74,6 +74,9 @@
 #include "nsSVGRect.h"
 #include "nsLayoutAtoms.h"
 #include "nsIDocument.h"
+#include "nsSVGAtoms.h"
+#include "nsINameSpaceManager.h"
+#include "nsIContent.h"
 #ifdef XP_OS2
 #define INCL_WINWINDOWMGR
 #define INCL_GPIBITMAPS
@@ -416,6 +419,54 @@ nsSVGOuterSVGFrame::Init(nsPresContext*  aPresContext,
 //----------------------------------------------------------------------
 // reflowing
 
+/* RetroZilla (card 171): resolve one axis of an <svg> to pixels.
+   Returns -1.0f when the axis is unspecified.  Preference order:
+   layout-driven computed size (grid/flex item, abs-pos box), then the
+   CSS width/height coord (nsStylePosition -- for an inline <svg> this is
+   where CSS width/height actually lands, since the frame is not replaced
+   and so mComputedWidth/mComputedHeight stay NS_INTRINSICSIZE), then the
+   width/height attribute animval (which for a standalone document root is
+   the SVG 1.1 100% viewport default). */
+static float
+RZResolveSVGAxis(PRBool aIsDocumentRoot, PRBool aSpecified,
+                 nscoord aComputed, nscoord aCBSizeTwips,
+                 const nsStyleCoord& aCoord, PRBool aHasAttr,
+                 nsISVGSVGElement* aSVGElement, PRBool aWidth,
+                 float aPxPerTwips)
+{
+  if (!aSpecified) {
+    return -1.0f;
+  }
+  if (!aIsDocumentRoot && aComputed != NS_INTRINSICSIZE) {
+    return (float)aComputed * aPxPerTwips;
+  }
+  if (!aIsDocumentRoot && eStyleUnit_Coord == aCoord.GetUnit()) {
+    return (float)aCoord.GetCoordValue() * aPxPerTwips;
+  }
+  if (!aIsDocumentRoot && eStyleUnit_Percent == aCoord.GetUnit()) {
+    return (float)aCBSizeTwips * aPxPerTwips * aCoord.GetPercentValue();
+  }
+  if (aHasAttr || aIsDocumentRoot) {
+    nsCOMPtr<nsIDOMSVGAnimatedLength> animLength;
+    if (aWidth) {
+      aSVGElement->GetWidth(getter_AddRefs(animLength));
+    } else {
+      aSVGElement->GetHeight(getter_AddRefs(animLength));
+    }
+    if (animLength) {
+      nsCOMPtr<nsIDOMSVGLength> length;
+      animLength->GetAnimVal(getter_AddRefs(length));
+      if (length) {
+        float v;
+        if (NS_SUCCEEDED(length->GetValue(&v))) {
+          return v;
+        }
+      }
+    }
+  }
+  return -1.0f;
+}
+
 NS_IMETHODIMP
 nsSVGOuterSVGFrame::Reflow(nsPresContext*          aPresContext,
                            nsHTMLReflowMetrics&     aDesiredSize,
@@ -547,34 +598,110 @@ nsSVGOuterSVGFrame::Reflow(nsPresContext*          aPresContext,
   // width/height attributes will be valid.
   // Let's work out our desired dimensions.
 
-  float width;
+  /* RetroZilla (card 171): an inline <svg> that omits the width/height
+     attributes must not fall back to the SVG 100%x100% default, which
+     resolves against the whole viewport and blows tiny inline icons up
+     to viewport size (pushing above-the-fold content out of the initial
+     viewport on BBC/Ars Technica).  Instead use the CSS Sizing default
+     object size (300x150), and when a viewBox supplies an intrinsic
+     aspect ratio, derive a missing axis from the specified one rather
+     than from the viewport. */
+  const float kDefaultSVGWidth  = 300.0f;
+  const float kDefaultSVGHeight = 150.0f;
+
+  /* The outermost <svg> of a standalone SVG document keeps the SVG 1.1
+     100%x100% viewport default; only an inline <svg> embedded in HTML
+     falls back to the CSS Sizing default object size. */
+  PRBool isDocumentRoot = PR_FALSE;
   {
-    nsCOMPtr<nsIDOMSVGAnimatedLength> animLength;
-    SVGElement->GetWidth(getter_AddRefs(animLength));
-    NS_ENSURE_TRUE(animLength, NS_ERROR_FAILURE);
-    nsCOMPtr<nsIDOMSVGLength> length;
-    animLength->GetAnimVal(getter_AddRefs(length));
-    NS_ENSURE_TRUE(length, NS_ERROR_FAILURE);
-    
-    length->GetValue(&width);
-    
-    aDesiredSize.width = (int)(width*twipsPerPx);
+    nsIDocument* doc = mContent->GetCurrentDoc();
+    if (doc && doc->GetRootContent() == mContent) {
+      isDocumentRoot = PR_TRUE;
+    }
   }
 
-  float height;
+  /* A width/height counts as specified when it comes from a layout-driven
+     computed size (grid/flex item stretch, absolutely positioned box),
+     from an author CSS length/percentage (nsStylePosition coord -- note
+     that for an inline <svg> the CSS width/height never reaches
+     nsHTMLReflowState::mComputedWidth/mComputedHeight because the frame
+     is not a replaced frame), or from the width/height attributes.
+     NOTE: the style system maps the SVG width/height presentation
+     attributes into the cascade, so an <svg> without the attributes still
+     has mWidth/mHeight == 100% (the SVG 1.1 implied default); that 100%
+     must NOT count as "specified", or every unsized inline <svg> would
+     blow up to the viewport again. */
+  const nsStylePosition* pos = GetStylePosition();
+  PRBool widthSpecified = isDocumentRoot ||
+    (aReflowState.mComputedWidth != NS_INTRINSICSIZE) ||
+    (pos->mWidth.GetUnit() == eStyleUnit_Coord) ||
+    (pos->mWidth.GetUnit() == eStyleUnit_Percent &&
+     pos->mWidth.GetPercentValue() != 1.0f) ||
+    mContent->HasAttr(kNameSpaceID_None, nsSVGAtoms::width);
+  PRBool heightSpecified = isDocumentRoot ||
+    (aReflowState.mComputedHeight != NS_INTRINSICSIZE) ||
+    (pos->mHeight.GetUnit() == eStyleUnit_Coord) ||
+    (pos->mHeight.GetUnit() == eStyleUnit_Percent &&
+     pos->mHeight.GetPercentValue() != 1.0f) ||
+    mContent->HasAttr(kNameSpaceID_None, nsSVGAtoms::height);
+
+  float vbWidth = 0.0f, vbHeight = 0.0f;
   {
-    nsCOMPtr<nsIDOMSVGAnimatedLength> animLength;
-    SVGElement->GetHeight(getter_AddRefs(animLength));
-    NS_ENSURE_TRUE(animLength, NS_ERROR_FAILURE);
-    nsCOMPtr<nsIDOMSVGLength> length;
-    animLength->GetAnimVal(getter_AddRefs(length));
-    NS_ENSURE_TRUE(length, NS_ERROR_FAILURE);
-    
-    length->GetValue(&height);
-    
-    aDesiredSize.height = (int)(height*twipsPerPx);
+    nsCOMPtr<nsIDOMSVGFitToViewBox> fitToVB = do_QueryInterface(SVGElement);
+    if (fitToVB) {
+      nsCOMPtr<nsIDOMSVGAnimatedRect> animRect;
+      fitToVB->GetViewBox(getter_AddRefs(animRect));
+      if (animRect) {
+        nsCOMPtr<nsIDOMSVGRect> rect;
+        animRect->GetAnimVal(getter_AddRefs(rect));
+        if (rect) {
+          rect->GetWidth(&vbWidth);
+          rect->GetHeight(&vbHeight);
+        }
+      }
+    }
   }
-  
+  PRBool hasIntrinsicRatio = (vbWidth > 0.0f && vbHeight > 0.0f);
+
+  float width = RZResolveSVGAxis(isDocumentRoot, widthSpecified,
+                                 aReflowState.mComputedWidth, preferredRect.width,
+                                 pos->mWidth,
+                                 mContent->HasAttr(kNameSpaceID_None, nsSVGAtoms::width),
+                                 SVGElement.get(), PR_TRUE,
+                                 pxPerTwips);
+  float height = RZResolveSVGAxis(isDocumentRoot, heightSpecified,
+                                  aReflowState.mComputedHeight, preferredRect.height,
+                                  pos->mHeight,
+                                  mContent->HasAttr(kNameSpaceID_None, nsSVGAtoms::height),
+                                  SVGElement.get(), PR_FALSE,
+                                  pxPerTwips);
+
+  PRBool usedDefaultSize = PR_FALSE;
+  if (width < 0.0f && height < 0.0f) {
+    width  = kDefaultSVGWidth;
+    height = kDefaultSVGHeight;
+    usedDefaultSize = PR_TRUE;
+  } else if (width < 0.0f) {
+    width = hasIntrinsicRatio ? height * (vbWidth / vbHeight)
+                              : kDefaultSVGWidth;
+    usedDefaultSize = PR_TRUE;
+  } else if (height < 0.0f) {
+    height = hasIntrinsicRatio ? width * (vbHeight / vbWidth)
+                               : kDefaultSVGHeight;
+    usedDefaultSize = PR_TRUE;
+  }
+
+  aDesiredSize.width = (int)(width*twipsPerPx);
+  aDesiredSize.height = (int)(height*twipsPerPx);
+
+  if (usedDefaultSize) {
+    /* Make the SVG viewport (coord context) match the resolved default
+       box instead of the whole visible area, so percentage-sized child
+       elements and the viewBox->viewport transform use the real size. */
+    nsCOMPtr<nsIDOMSVGRect> finalR;
+    NS_NewSVGRect(getter_AddRefs(finalR), 0, 0, width, height);
+    SetCoordCtxRect(finalR);
+  }
 
   aDesiredSize.ascent = aDesiredSize.height;
   aDesiredSize.descent = 0;
@@ -791,6 +918,11 @@ nsSVGOuterSVGFrame::Paint(nsPresContext* aPresContext,
 
   if (aWhichLayer != NS_FRAME_PAINT_LAYER_FOREGROUND) return NS_OK;
   if (aDirtyRect.width<=0 || aDirtyRect.height<=0) return NS_OK;
+
+  /* RetroZilla (card 171): never paint an <svg> whose computed
+     visibility is hidden (e.g. an icon inside a visibility:hidden fixed
+     overlay), so hidden content cannot occlude what is underneath. */
+  if (!GetStyleVisibility()->IsVisible()) return NS_OK;
 
 #if defined(DEBUG) && defined(SVG_DEBUG_PRINTING)
   {
