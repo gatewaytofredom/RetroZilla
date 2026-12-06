@@ -1,6 +1,6 @@
 # RetroZilla
 
-An actively maintained fork of **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** aimed at making the modern web usable again on vintage PCs: **Windows 95, 98, ME, NT 3.51, NT 4.0, and 2000** (down to a **Pentium II with no SSE**), as well as **Linux**.
+An actively maintained fork[citation required] of **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** aimed at making the modern web usable again on vintage PCs: **Windows 95, 98, ME, NT 3.51, NT 4.0, and 2000** (down to a **Pentium II with no SSE**), as well as **Linux**.
 
 Built on Gecko 1.8.1 (the SeaMonkey / Firefox 2 era engine), this continuation keeps the tiny memory footprint and vintage OS compatibility while steadily teaching it to render today's websites instead of crashing or showing blank pages.
 
