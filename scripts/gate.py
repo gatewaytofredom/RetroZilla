@@ -33,8 +33,12 @@ import sys
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXPECTED_JSON = os.path.join(REPO, "rzTests", "expected-results.json")
+RZTESTS = os.path.join(REPO, "rzTests")
+EXPECTED_JSON = os.path.join(RZTESTS, "expected-results.json")
 KANBAN = os.path.join(REPO, "kanban")
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from run_modern_tests import load_expected_results
 
 
 def run(cmd, cwd=REPO, env=None, timeout=3600):
@@ -121,8 +125,11 @@ def check_card(card_id):
             if re.match(r"\s*- \[ \]", line):
                 problems.append("unchecked acceptance box: %s" % line.strip())
     if os.path.isfile(EXPECTED_JSON):
-        with open(EXPECTED_JSON) as fh:
-            known = json.load(fh).get("known_fail", {})
+        try:
+            known = load_expected_results(RZTESTS).get("known_fail", {})
+        except ValueError as e:
+            problems.append("expectations error: %s" % e)
+            known = {}
         listed = [name for name, card in known.items() if str(card) == str(card_id)]
         if listed:
             problems.append("known_fail still lists: %s" % ", ".join(sorted(listed)))
