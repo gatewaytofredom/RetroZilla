@@ -5,12 +5,33 @@
 <title>Card 138: CSS @layer and CSS nesting (&amp;)</title>
 <style>
   @layer base, theme;
+
   @layer theme {
     .layered { color: rgb(0, 128, 0); }
+    .layer-nested-target.hi { color: rgb(0, 128, 0); }
   }
+
   @layer base {
     .layered { color: rgb(255, 0, 0); }
+    .layer-nested-target {
+      &.hi { color: rgb(255, 0, 0); }
+    }
+    @media all {
+      .media-in-layer { color: rgb(11, 22, 33); }
+    }
   }
+
+  @layer {
+    .anon-only { color: rgb(12, 34, 56); }
+    .anon-vs-unlayered { color: rgb(255, 0, 0); }
+  }
+
+  .anon-vs-unlayered { color: rgb(0, 0, 255); }
+
+  /* Malformed @layer rules must be skipped without eating following rules */
+  @layer a, b { .should-not-apply { color: rgb(255, 0, 0); } }
+  @layer 123 { .should-not-apply { color: rgb(255, 0, 0); } }
+  .after-bad-layer { color: rgb(1, 2, 3); }
 
   .card {
     padding: 8px;
@@ -26,15 +47,56 @@
     .subtitle {
       color: rgb(70, 80, 90);
     }
+    em {
+      color: rgb(80, 90, 100);
+    }
+    &:not(.disabled) {
+      border-top-width: 3px;
+      border-top-style: solid;
+    }
+    @media all {
+      background-color: rgb(200, 210, 220);
+    }
+    margin-top: 5px;
+  }
+
+  .grp-a, .grp-b {
+    &.on { color: rgb(90, 100, 110); }
+  }
+
+  .order-box {
+    color: rgb(255, 0, 0);
+    & {
+      color: rgb(5, 15, 25);
+    }
+  }
+
+  .recover-box {
+    &.oops;
+    & ??? { color: rgb(255, 0, 0); }
+    &.ok { color: rgb(30, 60, 90); }
+    padding-left: 6px;
   }
 </style>
 </head>
 <body>
   <div id="l1" class="layered">layered</div>
+  <div id="l2" class="anon-only">anon layer</div>
+  <div id="l3" class="anon-vs-unlayered">unlayered wins</div>
+  <div id="l4" class="layer-nested-target hi">nested inside layer</div>
+  <div id="l5" class="media-in-layer">media in layer</div>
+  <div id="l6" class="after-bad-layer">after bad layer</div>
+
   <div id="c1" class="card active">
     <div id="t1" class="title"><span id="s1">nested span</span></div>
     <div id="sub1" class="subtitle">implicit descendant</div>
+    <em id="em1">nested element</em>
   </div>
+
+  <div id="ga" class="grp-a on">group a</div>
+  <div id="gb" class="grp-b on">group b</div>
+  <div id="ord1" class="order-box">order box</div>
+  <div id="rec1" class="recover-box ok">recover box</div>
   <pre id="out"></pre>
 <script>
 (function() {
@@ -42,21 +104,44 @@
   function assert(cond, msg) {
     out.push((cond ? "PASS: " : "FAIL: ") + msg);
   }
+  function cs(id) {
+    return getComputedStyle(document.getElementById(id), null);
+  }
 
-  assert(getComputedStyle(document.getElementById("l1"), null).color === "rgb(0, 128, 0)",
+  assert(cs("l1").color === "rgb(0, 128, 0)",
          "@layer order applies theme over base");
-  assert(getComputedStyle(document.getElementById("c1"), null).paddingTop === "8px",
+  assert(cs("l2").color === "rgb(12, 34, 56)",
+         "anonymous @layer { ... } applies");
+  assert(cs("l3").color === "rgb(0, 0, 255)",
+         "unlayered rule beats anonymous @layer");
+  assert(cs("l4").color === "rgb(0, 128, 0)",
+         "nested rule inside @layer base keeps layer priority below theme");
+  assert(cs("l5").color === "rgb(11, 22, 33)",
+         "@media inside @layer applies");
+  assert(cs("l6").color === "rgb(1, 2, 3)",
+         "malformed @layer rules do not drop following rule");
+  assert(cs("c1").paddingTop === "8px",
          "outer .card declaration preserved");
-  assert(getComputedStyle(document.getElementById("c1"), null).color === "rgb(10, 20, 30)",
+  assert(cs("c1").color === "rgb(10, 20, 30)",
          "nested &.active applies");
-  assert(getComputedStyle(document.getElementById("t1"), null).fontWeight === "bold" ||
-         getComputedStyle(document.getElementById("t1"), null).fontWeight === "700",
+  assert(cs("t1").fontWeight === "bold" || cs("t1").fontWeight === "700",
          "nested & .title applies");
-  var s1c = getComputedStyle(document.getElementById("s1"), null).color;
-  assert(s1c === "rgb(40, 50, 60)",
-         "multi-level nested & > span applies (got " + s1c + ")");
-  assert(getComputedStyle(document.getElementById("sub1"), null).color === "rgb(70, 80, 90)",
-         "nested .subtitle without & applies");
+  assert(cs("s1").color === "rgb(40, 50, 60)",
+         "multi-level nested & > span applies");
+  assert(cs("sub1").color === "rgb(70, 80, 90)",
+         "implicit descendant nested .subtitle without & applies");
+  assert(cs("em1").color === "rgb(80, 90, 100)",
+         "nested element selector em applies");
+  assert(cs("c1").borderTopWidth === "3px",
+         "nested &:not(.disabled) functional pseudo-class applies");
+  assert(cs("ga").color === "rgb(90, 100, 110)" && cs("gb").color === "rgb(90, 100, 110)",
+         "selector list parent .grp-a, .grp-b with &.on applies to both");
+  assert(cs("ord1").color === "rgb(5, 15, 25)",
+         "nested & overrides outer declaration by source order");
+  assert(cs("c1").backgroundColor === "rgb(200, 210, 220)" && cs("c1").marginTop === "5px",
+         "nested @media inside style rule applies and preserves following declaration");
+  assert(cs("rec1").color === "rgb(30, 60, 90)" && cs("rec1").paddingLeft === "6px",
+         "malformed nested rules recover cleanly for sibling nested rule and declaration");
 
   document.getElementById("out").textContent = out.join("\n");
 })();
