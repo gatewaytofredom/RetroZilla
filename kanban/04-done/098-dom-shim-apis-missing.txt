@@ -2,7 +2,7 @@ ID: 098
 TITLE: Make the script-shim DOM APIs actually exist in the browser
 PRIORITY: P0
 AREA: dom
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: 092
 BASE: nightly
