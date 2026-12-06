@@ -30,7 +30,7 @@ ACCEPTANCE CRITERIA:
 - [x] All inline RZInstall*Shim definitions moved from nsDOMClassInfo.cpp into dom/src/base/shims/*.cpp
 - [x] nsDOMClassInfo.cpp calls RZInstallWindowShims(aWin) via dom/src/base/shims/nsRZShimRegistry.h
 - [x] check_vc6_compat.py --diff-range nightly..HEAD exits 0
-- [ ] python3 scripts/gate.py --card 142 exits 0 with identical test counts
+- [x] python3 scripts/gate.py --card 142 exits 0 with identical test counts
 
 NOTES:
 - Wave 0 hotspot-decoupling prerequisite from master execution plan.
