@@ -24,7 +24,7 @@ OWNS:
 
 ACCEPTANCE CRITERIA:
 - [x] Minimal HTTPS response completes onload within normal timeout
-- [ ] python3 scripts/gate.py --card 139 exits 0
+- [x] python3 scripts/gate.py --card 139 exits 0
 
 NOTES:
 - Created from Card 121 triage (docs/site-triage.md).
