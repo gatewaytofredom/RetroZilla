@@ -94,6 +94,7 @@ endif
 
 SHIM_CPPSRCS = \
 	nsRZShimRegistry.cpp \
+	nsRZConsoleShim.cpp \
 	nsRZWebSocketShim.cpp \
 	nsRZWebComponentsShim.cpp \
 	$(NULL)

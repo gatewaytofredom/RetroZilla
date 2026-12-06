@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla window.console Shim Test</title>
+  <style type="text/css">
+    .result-pass { color: green; font-weight: bold; }
+    .result-fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>RetroZilla window.console Shim Test</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(name, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'result-pass' : 'result-fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    var allMethods = [
+      'log', 'info', 'warn', 'error', 'debug', 'trace',
+      'dir', 'dirxml', 'table', 'clear', 'assert',
+      'count', 'countReset',
+      'group', 'groupCollapsed', 'groupEnd',
+      'time', 'timeLog', 'timeEnd',
+      'profile', 'profileEnd'
+    ];
+
+    try {
+      check('typeof console === object and non-null',
+            typeof console === 'object' && console !== null);
+      check('window.console === console', window.console === console);
+
+      var i;
+      for (i = 0; i < allMethods.length; i++) {
+        var m = allMethods[i];
+        check('typeof console.' + m + ' === function',
+              typeof console[m] === 'function');
+      }
+
+      /* Calling every method with 0 arguments */
+      var okZero = true;
+      try {
+        for (i = 0; i < allMethods.length; i++) {
+          console[allMethods[i]]();
+        }
+      } catch (e0) {
+        okZero = false;
+      }
+      check('all methods callable with 0 args without throwing', okZero);
+
+      /* Calling every method with mixed primitive args */
+      var okMixed = true;
+      try {
+        for (i = 0; i < allMethods.length; i++) {
+          console[allMethods[i]](null, undefined, 0, NaN, true, false, 'hello', [1, 2]);
+        }
+      } catch (e1) {
+        okMixed = false;
+      }
+      check('all methods callable with mixed/null/undefined args', okMixed);
+
+      /* Calling every method with a cyclic object */
+      var cyc = { name: 'cycle' };
+      cyc.self = cyc;
+      var okCyclic = true;
+      try {
+        for (i = 0; i < allMethods.length; i++) {
+          console[allMethods[i]](cyc, { nested: cyc });
+        }
+      } catch (e2) {
+        okCyclic = false;
+      }
+      check('all methods callable with cyclic objects', okCyclic);
+
+      /* Calling every method with a DOM node and throwing toString object */
+      var badObj = {
+        toString: function() { throw new Error('toString boom'); },
+        valueOf: function() { throw new Error('valueOf boom'); }
+      };
+      var okBad = true;
+      try {
+        for (i = 0; i < allMethods.length; i++) {
+          console[allMethods[i]](badObj, document.body);
+        }
+      } catch (e3) {
+        okBad = false;
+      }
+      check('all methods handle DOM nodes and throwing toString objects', okBad);
+
+      /* assert with truthy and falsy conditions */
+      var okAssert = true;
+      try {
+        console.assert(true, 'should not throw');
+        console.assert(false, 'falsy assert must not throw', cyc);
+        console.assert(0);
+        console.assert(null);
+      } catch (e4) {
+        okAssert = false;
+      }
+      check('console.assert never throws on falsy conditions', okAssert);
+
+      /* count / countReset edge cases */
+      var okCount = true;
+      try {
+        console.count();
+        console.count();
+        console.countReset();
+        console.count('alpha');
+        console.count('alpha');
+        console.countReset('alpha');
+        console.countReset('missing-label');
+        console.count('toString');
+        console.count('__proto__');
+        console.count('constructor');
+        console.count(null);
+        console.count(undefined);
+        console.count(badObj);
+        console.countReset('toString');
+        console.countReset('__proto__');
+        console.countReset(badObj);
+      } catch (e5) {
+        okCount = false;
+      }
+      check('console.count/countReset handle standard and prototype-key labels', okCount);
+
+      /* time / timeLog / timeEnd edge cases */
+      var okTime = true;
+      try {
+        console.time();
+        console.timeLog();
+        console.timeEnd();
+        console.timeEnd();
+        console.time('t1');
+        console.time('t1');
+        console.timeLog('t1', 'step', 1);
+        console.timeEnd('t1');
+        console.timeLog('missing-timer');
+        console.timeEnd('missing-timer');
+        console.time('toString');
+        console.time('__proto__');
+        console.timeLog('__proto__');
+        console.timeEnd('__proto__');
+        console.timeEnd('toString');
+        console.time(badObj);
+        console.timeLog(badObj);
+        console.timeEnd(badObj);
+      } catch (e6) {
+        okTime = false;
+      }
+      check('console.time/timeLog/timeEnd handle standard and edge labels', okTime);
+
+      /* group / groupCollapsed / groupEnd / clear */
+      var okGroup = true;
+      try {
+        console.group('outer');
+        console.groupCollapsed('inner');
+        console.groupEnd();
+        console.groupEnd();
+        console.groupEnd();
+        console.group('to-clear');
+        console.clear();
+      } catch (e7) {
+        okGroup = false;
+      }
+      check('console.group/groupCollapsed/groupEnd/clear work without throwing', okGroup);
+
+      /* Detached method calls (this === undefined/window) */
+      var okDetached = true;
+      try {
+        var logFn = console.log;
+        var countFn = console.count;
+        var timeFn = console.time;
+        var timeEndFn = console.timeEnd;
+        logFn('detached', null, cyc);
+        countFn('detached-counter');
+        timeFn('detached-timer');
+        timeEndFn('detached-timer');
+      } catch (e8) {
+        okDetached = false;
+      }
+      check('detached console methods work without throwing', okDetached);
+
+      /* Symbol argument if supported by JS engine */
+      var okSymbol = true;
+      try {
+        if (typeof Symbol === 'function') {
+          var sym = Symbol('console-test');
+          console.log(sym);
+          console.count(sym);
+          console.countReset(sym);
+          console.time(sym);
+          console.timeLog(sym);
+          console.timeEnd(sym);
+        }
+      } catch (e9) {
+        okSymbol = false;
+      }
+      check('console methods handle Symbol arguments safely', okSymbol);
+    } catch (ex) {
+      check('unexpected exception: ' + ex, false);
+    }
+
+    var summary = document.createElement('div');
+    summary.appendChild(document.createTextNode(
+      failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+    ));
+    document.getElementById('results').appendChild(summary);
+  </script>
+</body>
+</html>
