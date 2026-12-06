@@ -33,7 +33,8 @@
     "rz-svg-abs-in-flex.htm": 4,
     "rz-css-modern-selectors.htm": 14,
     "rz-css-transform-2d.htm": 5,
-    "rz-css-gradients-bgsize.htm": 4
+    "rz-css-gradients-bgsize.htm": 4,
+    "rz-css-color4-where-test.htm": 6
   },
   "known_fail": {
     "rz-dom-customevent.htm": "098",

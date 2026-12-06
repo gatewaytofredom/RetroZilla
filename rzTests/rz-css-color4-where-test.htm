@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 132: CSS Color 4, @supports, :where/:is</title>
+<style>
+  #c1 { color: rgb(79 196 100); }
+  #c2 { background-color: rgb(255 0 128 / 0.5); }
+  #c3 { color: hsl(120 100% 50%); }
+  #c4 { background-color: hsl(240 100% 50% / 50%); }
+  @supports (unknown-prop: 123) {
+    #c5 { color: red; }
+  }
+  #c5 { color: green; }
+  :where(.a, .b) { font-weight: bold; }
+  :is(h4, h5) { color: purple; }
+</style>
+</head>
+<body>
+<div id="c1">rgb space</div>
+<div id="c2">rgb slash alpha</div>
+<div id="c3">hsl space</div>
+<div id="c4">hsl slash alpha</div>
+<div id="c5">after @supports</div>
+<div class="a" id="w1">where</div>
+<h4 id="i1">is</h4>
+<div id="results"></div>
+<script>
+function cs(id) { return getComputedStyle(document.getElementById(id), null); }
+function check(name, cond) {
+  var el = document.createElement('div');
+  el.textContent = (cond ? 'PASS' : 'FAIL') + ': ' + name;
+  document.getElementById('results').appendChild(el);
+}
+check('rgb(79 196 100)', cs('c1').color.indexOf('79, 196, 100') != -1);
+check('rgb(255 0 128 / 0.5)', cs('c2').backgroundColor.indexOf('255, 0, 128') != -1);
+check('hsl(120 100% 50%)', cs('c3').color.indexOf('0, 255, 0') != -1);
+check('hsl(240 100% 50% / 50%)', cs('c4').backgroundColor.indexOf('0, 0, 255') != -1);
+check('rule after unsupported @supports', cs('c5').color.indexOf('0, 128, 0') != -1 || cs('c5').color == 'green');
+check(':where + :is do not abort sheet', cs('i1').color.indexOf('128, 0, 128') != -1);
+</script>
+</body>
+</html>
