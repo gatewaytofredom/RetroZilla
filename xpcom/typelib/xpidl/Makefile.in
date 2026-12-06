@@ -74,6 +74,14 @@ ifdef STATIC_LIBIDL
 USE_STATIC_LIBS = 1
 endif
 
+# RetroZilla: mingw cross from Linux builds xpidl as a host tool only
+# (target xpidl.exe cannot run during the build and libIDL is host-only).
+ifeq ($(OS_ARCH),WINNT)
+ifdef CROSS_COMPILE
+PROGRAM=
+endif
+endif
+
 ifeq ($(OS_ARCH),Darwin)
 # The only reason to not always strip the SDK out is that the libraries
 # in / on ppc currently aren't fat, preventing the target xpidl from linking
