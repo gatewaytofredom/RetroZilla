@@ -29,3 +29,22 @@ NOTES:
   /tmp/rz_final_win32build.log). Pre-existing since the 095-era winshim.
 - Suggested fix: call CreateEventA explicitly at the two call sites, or
   re-#define CreateEvent after the winshim include in that file.
+- Fix implemented (worker-win32, 2026-12-06): replaced CreateEvent(...) with
+  CreateEventA(...) at netwerk/system/win32/nsNotifyAddrListener.cpp:322 and
+  :385 (both pass NULL/nsnull for lpName; CreateEventA is Win95 kernel32.dll
+  and VC6-safe). Left build/mingw32-cross/winshim.h untouched to avoid
+  invalidating all TUs in an incremental Win32 rebuild. Verified single-TU
+  MinGW cross-compile with i686-w64-mingw32-g++ (exit 0, imports
+  __imp__CreateEventA@16).
+- Log & codebase audit: /tmp/rz_final_win32build.log had only these two errors
+  across its 43 rebuilt TUs. No other files in netwerk/system/win32/ or other
+  recently modified Win32 sources hit winshim.h #undefs.
+- Latent clean-rebuild risks discovered OUTSIDE OWNS (for follow-up card if
+  doing a from-scratch Win32 rebuild):
+  * xpcom/ds/nsWindowsRegKey.cpp:658 (CreateEvent)
+  * gfx/src/windows/nsDeviceContextWin.cpp:411,483 (::GetObject)
+  * gfx/src/windows/nsDrawingSurfaceWin.cpp:225 (::GetObject)
+  * gfx/cairo/cairo/src/cairo-win32-surface.c:472,870,927,931,947,970,995 (ERROR)
+  * xpinstall/src/nsWinShortcut.cpp:65 (CreateDirectory)
+  * nsprpub/pr/src/md/windows/w95io.c:1067,1091 (CreateDirectory, if NSPR
+    inherits CFLAGS -include winshim.h)

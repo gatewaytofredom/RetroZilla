@@ -319,7 +319,7 @@ nsNotifyAddrListener::GetLinkStatusKnown(PRBool *aIsUp)
 NS_IMETHODIMP
 nsNotifyAddrListener::Run()
 {
-    HANDLE ev = CreateEvent(nsnull, FALSE, FALSE, nsnull);
+    HANDLE ev = CreateEventA(nsnull, FALSE, FALSE, nsnull);
     NS_ENSURE_TRUE(ev, NS_ERROR_OUT_OF_MEMORY);
 
     HANDLE handles[2] = { ev, mShutdownEvent };
@@ -382,7 +382,7 @@ nsNotifyAddrListener::Init(void)
                                       PR_FALSE);
     NS_ENSURE_SUCCESS(rv, rv);
 
-    mShutdownEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
+    mShutdownEvent = CreateEventA(NULL, FALSE, FALSE, NULL);
     NS_ENSURE_TRUE(mShutdownEvent, NS_ERROR_OUT_OF_MEMORY);
 
     rv = NS_NewThread(getter_AddRefs(mThread), this, 0,
