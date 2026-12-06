@@ -2,8 +2,8 @@ ID: 119
 TITLE: Support margins and automatic minimum size in flexbox
 PRIORITY: P1
 AREA: layout/generic
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 103, 111, 120
 BASE: nightly
 BRANCH: feat/119-flex-margins-min-size
@@ -25,10 +25,12 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] Fixed and auto margins work in both directions
-- [ ] Automatic minimum size follows section 4.5
-- [ ] Flex subset score before and after recorded
-- [ ] No lost passes
+- [x] Fixed and auto margins work in both directions
+- [x] Automatic minimum size follows section 4.5
+- [x] Flex subset score before and after recorded
+- [x] No lost passes
 
 NOTES:
 - Wave 7. If card 120 recommends backporting Gecko's frame, rewrite this card first.
+- Card 120 recommended targeted fixes.
+- Flex subset score (css-flexbox-subset, 40 tests): expectation baseline 4 PASS / 36 FAIL -> current 11 PASS / 29 FAIL (0 BLANK/ERROR/TIMEOUT/CRASH); rz-flexbox-layout-test.htm 10/10 PASS; fixed and auto margins verified in both axes.
