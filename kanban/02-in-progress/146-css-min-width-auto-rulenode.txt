@@ -32,7 +32,7 @@ ACCEPTANCE CRITERIA:
 - [x] mMinWidth and mMinHeight accept eStyleUnit_Auto via SETCOORD_LPAH
 - [x] Explicit min-width: 0 is distinguishable from unspecified/auto in computed style structs
 - [x] Zero CSS2.1/block layout regressions
-- [ ] python3 scripts/gate.py --card 146 exits 0
+- [x] python3 scripts/gate.py --card 146 exits 0
 
 NOTES:
 - Wave B (M2) card from master execution plan.
