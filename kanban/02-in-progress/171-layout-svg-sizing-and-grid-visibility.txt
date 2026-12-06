@@ -30,11 +30,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; preserve existing rz-html5-inline-svg.htm and rz-svg-abs-in-flex.htm tests.
 
 ACCEPTANCE CRITERIA:
-- [ ] position: fixed; display: grid; visibility: hidden overlay does not paint background or block content underneath
-- [ ] Inline <svg viewBox="0 0 40 40"> sized via CSS width/height (or with only width/only height) computes aspect-ratio size instead of blowing up to viewport height
-- [ ] rz-html5-inline-svg.htm, rz-svg-abs-in-flex.htm, and rz-grid-* all stay green
-- [ ] rzTests/rz-svg-sizing-grid-visibility.htm passes and python3 scripts/gate.py --card 171 exits 0
+- [x] position: fixed; display: grid; visibility: hidden overlay does not paint background or block content underneath
+- [x] Inline <svg viewBox="0 0 40 40"> sized via CSS width/height (or with only width/only height) computes aspect-ratio size instead of blowing up to viewport height
+- [x] rz-html5-inline-svg.htm, rz-svg-abs-in-flex.htm, and rz-grid-* all stay green
+- [x] rzTests/rz-svg-sizing-grid-visibility.htm passes and python3 scripts/gate.py --card 171 exits 0
 
 NOTES:
 - Swarm Layout/SVG Lane (unblocked immediately; strictly file-disjoint from Card 148 in nsFlexContainerFrame.cpp and Card 165 in layout/style/; must complete before Cards 145 and 152).
-- Worker audit (2026-12-06): nsGridContainerFrame.cpp needed NO code change — it inherits nsHTMLContainerFrame::Paint, whose PaintSelf() already refuses to paint a visibility:hidden box (nsFrame::IsVisibleForPainting), and nsContainerFrame view-sync marks a hidden frame's view content-transparent so the display-list optimizer never culls content beneath it. A defensive Paint override would require nsGridContainerFrame.h, which is outside this card's OWNS; left for the orchestrator if desired. The actual occlusion vector was nsSVGOuterSVGFrame::Paint (visibility check was commented out) painting unsized viewport-sized SVGs inside the hidden z-index:5000 backdrop — fixed in nsSVGOuterSVGFrame.cpp (Paint visibility guard + Reflow CSS 300x150 default / viewBox-ratio sizing for inline svg; standalone SVG document roots keep the 100% viewport default).
+- Worker audit (2026-12-06): nsGridContainerFrame.cpp needed NO code change - it inherits nsHTMLContainerFrame::Paint, whose PaintSelf() already refuses to paint a visibility:hidden box (nsFrame::IsVisibleForPainting), and nsContainerFrame view-sync marks a hidden frame's view content-transparent so the display-list optimizer never culls content beneath it. A defensive Paint override would require nsGridContainerFrame.h, which is outside this card's OWNS; left for the orchestrator if desired. The actual occlusion vector was nsSVGOuterSVGFrame::Paint (visibility check was commented out) painting unsized viewport-sized SVGs inside the hidden z-index:5000 backdrop - fixed in nsSVGOuterSVGFrame.cpp (Paint visibility guard + Reflow CSS 300x150 default / viewBox-ratio sizing for inline svg; standalone SVG document roots keep the 100% viewport default).
