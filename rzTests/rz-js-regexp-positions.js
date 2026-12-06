@@ -33,4 +33,4 @@ var i;
 for (i = 0; i < cases.length; i++) {
   ok(cases[i]);
 }
-print("ALL_PASS_096");
+print("PASS: ALL_PASS_096");
