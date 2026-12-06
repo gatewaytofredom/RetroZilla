@@ -45,7 +45,7 @@
 #include "nscore.h"
 #include "nspr.h"
 
-#if (WINVER < 0x401)
+#if (WINVER < 0x401) && !defined(__MINGW32__) /* mingw ras.h provides these */
 /* AutoDial address properties.
 */
 typedef struct tagRASAUTODIALENTRYA {
