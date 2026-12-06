@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<link rel="icon" href="data:,">
+	<title>RetroZilla HTTP Keep-Alive &amp; Load Completion Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla HTTP Keep-Alive &amp; Load Completion Test</h1>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var tStart = (new Date()).getTime();
+		var failures = 0;
+		var onloadFired = false;
+
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+
+		function finish() {
+			var elapsed = (new Date()).getTime() - tStart;
+			check('all sequential requests completed promptly (< 5000 ms, took ' + elapsed + ' ms)', elapsed < 5000);
+			var summary = document.createElement('div');
+			summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+			document.getElementById('results').appendChild(summary);
+		}
+
+		function xhrRequest(method, url, cb) {
+			var x = new XMLHttpRequest();
+			x.onreadystatechange = function() {
+				if (x.readyState == 4) {
+					cb(x);
+				}
+			};
+			x.open(method, url, true);
+			x.send(null);
+		}
+
+		window.onload = function() {
+			try {
+				onloadFired = true;
+				var onloadMs = (new Date()).getTime() - tStart;
+				check('window.onload fired', onloadFired === true);
+				check('window.onload completed promptly (< 5000 ms, took ' + onloadMs + ' ms)', onloadMs < 5000);
+
+				xhrRequest('GET', 'rz-net-keepalive-load.htm', function(x1) {
+					check('XHR GET #1 status 200', x1.status == 200);
+					check('XHR GET #1 body non-empty', x1.responseText && x1.responseText.length > 0);
+
+					xhrRequest('GET', 'rz-net-fetch-headers-cors.htm', function(x2) {
+						check('XHR GET #2 (sequential) status 200', x2.status == 200);
+						check('XHR GET #2 body contains RetroZilla', x2.responseText && x2.responseText.indexOf('RetroZilla') != -1);
+
+						xhrRequest('HEAD', 'rz-net-keepalive-load.htm', function(x3) {
+							check('XHR HEAD (no-body) status 200', x3.status == 200);
+							check('XHR HEAD responseText empty', x3.responseText === '');
+
+							if (typeof fetch == 'function') {
+								fetch('rz-net-keepalive-load.htm').then(function(resp) {
+									check('fetch() resolves ok (status 200)', resp && resp.ok === true && resp.status == 200);
+									return resp.text();
+								}).then(function(txt) {
+									check('fetch() text body readable', txt && txt.indexOf('Keep-Alive') != -1);
+									finish();
+								})['catch'](function(ex) {
+									check('fetch() exception: ' + ex, false);
+									finish();
+								});
+							} else {
+								check('fetch() exists', false);
+								finish();
+							}
+						});
+					});
+				});
+			} catch (ex) {
+				check('onload exception: ' + ex, false);
+				finish();
+			}
+		};
+	</script>
+</body>
+</html>
