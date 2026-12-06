@@ -1859,7 +1859,7 @@ case "$target" in
     *-mingw*)
 	CYGPATH_W=echo
 	CYGPATH_S=cat
-	MOZ_BUILD_ROOT=`cd $MOZ_BUILD_ROOT && pwd -W`
+	MOZ_BUILD_ROOT=`cd $MOZ_BUILD_ROOT && pwd`
 	;;
     *-cygwin*|*-msvc*|*-mks*)
 	CYGPATH_W="cygpath -a -w"
