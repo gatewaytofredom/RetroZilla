@@ -303,11 +303,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if os.path.isfile(cand):
                     full = cand
                     break
+            if full is None and "/reference/" in path:
+                ref_name = os.path.basename(path)
+                for ref_dir in (
+                    os.path.join(PBROWSER, "tests", "external", "wpt-css-modern", "css", "reference"),
+                    os.path.join(PBROWSER, "tests", "external", "ladybird", "expected", "wpt-import", "css", "reference"),
+                    os.path.join(PBROWSER, "tests", "external", ".src", "wpt", "css", "reference"),
+                    os.path.join(PBROWSER, "tests", "external", "wpt-css2", "css", "CSS2", "reference"),
+                ):
+                    cand = os.path.join(ref_dir, ref_name)
+                    if os.path.isfile(cand):
+                        full = cand
+                        break
             if full is None:
                 return super().do_GET()
             with open(full, "rb") as fh:
                 body = fh.read()
-            if full.endswith((".html", ".htm", ".xhtml", ".xht")):
+            if full.endswith((".xhtml", ".xht")):
+                ctype = "application/xhtml+xml"
+            elif full.endswith((".html", ".htm")):
                 ctype = "text/html"
             elif full.endswith(".css"):
                 ctype = "text/css"

@@ -569,6 +569,7 @@ IsInlineFrame(nsIFrame* aFrame)
     case NS_STYLE_DISPLAY_INLINE_TABLE:
     case NS_STYLE_DISPLAY_INLINE_BOX:
     case NS_STYLE_DISPLAY_INLINE_GRID:
+    case NS_STYLE_DISPLAY_INLINE_FLEX:
     case NS_STYLE_DISPLAY_INLINE_STACK:
     case NS_STYLE_DISPLAY_DECK:
     case NS_STYLE_DISPLAY_POPUP:
@@ -578,6 +579,55 @@ IsInlineFrame(nsIFrame* aFrame)
       break;
   }
   return PR_FALSE;
+}
+
+// RetroZilla (card 147): CSS Flexbox anonymous flex-item helpers.
+static PRBool
+RZIsFlexContainerFrame(nsIFrame* aFrame)
+{
+  if (!aFrame) {
+    return PR_FALSE;
+  }
+  PRUint8 d = aFrame->GetStyleDisplay()->mDisplay;
+  return (d == NS_STYLE_DISPLAY_FLEX || d == NS_STYLE_DISPLAY_INLINE_FLEX);
+}
+
+static PRBool
+RZIsFlexAnonBlock(nsIFrame* aFrame)
+{
+  if (!aFrame) {
+    return PR_FALSE;
+  }
+  nsStyleContext* sc = aFrame->GetStyleContext();
+  return (sc && sc->GetPseudoType() == nsCSSAnonBoxes::mozAnonymousBlock &&
+          RZIsFlexContainerFrame(aFrame->GetParent()));
+}
+
+static PRBool
+RZFlexHasAnonBlock(nsIFrame* aFlexFrame)
+{
+  if (!aFlexFrame) {
+    return PR_FALSE;
+  }
+  nsIFrame* kid;
+  for (kid = aFlexFrame->GetFirstChild(nsnull); kid; kid = kid->GetNextSibling()) {
+    if (RZIsFlexAnonBlock(kid)) {
+      return PR_TRUE;
+    }
+  }
+  return PR_FALSE;
+}
+
+static PRBool
+RZFlexNeedsAnonBlockWrap(nsIFrame* aFrame)
+{
+  if (!aFrame) {
+    return PR_FALSE;
+  }
+  nsIAtom* frameType = aFrame->GetType();
+  return (frameType == nsLayoutAtoms::textFrame ||
+          frameType == nsLayoutAtoms::inlineFrame ||
+          frameType == nsLayoutAtoms::brFrame);
 }
 
 // NeedSpecialFrameReframe uses this until we decide what to do about IsInlineFrame() above
@@ -6766,8 +6816,10 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
       ProcessPseudoFrames(aState, aFrameItems); 
     }
     // Is it block-level or inline-level?
+    // RetroZilla (card 147): CSS Flexbox §4.2 blockifies inline flex items.
     if ((NS_STYLE_DISPLAY_BLOCK == aDisplay->mDisplay) ||
-        (NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay)) {
+        (NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay) ||
+        RZIsFlexContainerFrame(aParentFrame)) {
       // Create a wrapper frame. No space manager, though
       NS_NewRelativeItemWrapperFrame(mPresShell, &newFrame);
       // XXXbz should we be passing in a non-null aContentParentFrame?
@@ -6842,19 +6894,32 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
     if (!aHasPseudoParent && !aState.mPseudoFrames.IsEmpty()) {
       ProcessPseudoFrames(aState, aFrameItems); 
     }
-    // Create the inline frame
-    rv = NS_NewInlineFrame(mPresShell, &newFrame);
-    if (NS_SUCCEEDED(rv)) { // That worked so construct the inline and its children
-      // Note that we want to insert the inline after processing kids, since
-      // processing of kids may split the inline.
-      rv = ConstructInline(aState, aDisplay, aContent,
-                           aParentFrame, aStyleContext, PR_FALSE, newFrame);
-    }
+    // RetroZilla (card 147): CSS Flexbox §4.2 blockifies inline flex items.
+    if (NS_STYLE_DISPLAY_INLINE == aDisplay->mDisplay &&
+        RZIsFlexContainerFrame(aParentFrame)) {
+      rv = NS_NewBlockFrame(mPresShell, &newFrame,
+                            NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT);
+      if (NS_SUCCEEDED(rv)) {
+        rv = ConstructBlock(aState, aDisplay, aContent,
+                            aParentFrame, nsnull, aStyleContext, &newFrame,
+                            aFrameItems, PR_FALSE);
+        addedToFrameList = PR_TRUE;
+      }
+    } else {
+      // Create the inline frame
+      rv = NS_NewInlineFrame(mPresShell, &newFrame);
+      if (NS_SUCCEEDED(rv)) { // That worked so construct the inline and its children
+        // Note that we want to insert the inline after processing kids, since
+        // processing of kids may split the inline.
+        rv = ConstructInline(aState, aDisplay, aContent,
+                             aParentFrame, aStyleContext, PR_FALSE, newFrame);
+      }
 
-    // To keep the hash table small don't add inline frames (they're
-    // typically things like FONT and B), because we can quickly
-    // find them if we need to
-    addToHashTable = PR_FALSE;
+      // To keep the hash table small don't add inline frames (they're
+      // typically things like FONT and B), because we can quickly
+      // find them if we need to
+      addToHashTable = PR_FALSE;
+    }
   }
   // otherwise let the display property influence the frame type to create
   else {
@@ -8841,6 +8906,35 @@ nsCSSFrameConstructor::ContentAppended(nsIContent*     aContainer,
     // Just reframe the parent, since framesets are weird like that.
     return RecreateFramesForContent(parentFrame->GetContent());
   }
+
+  // RetroZilla (card 147): reframe flex container when appending text/anon runs
+  if (RZIsFlexContainerFrame(parentFrame) && aContainer) {
+    PRBool needFlexReframe = PR_FALSE;
+    nsIFrame* lastKid = nsnull;
+    nsIFrame* walkKid;
+    for (walkKid = parentFrame->GetFirstChild(nsnull); walkKid;
+         walkKid = walkKid->GetNextSibling()) {
+      lastKid = walkKid;
+    }
+    if (RZIsFlexAnonBlock(lastKid)) {
+      needFlexReframe = PR_TRUE;
+    } else {
+      PRUint32 childCount = aContainer->GetChildCount();
+      PRUint32 childIdx;
+      PRBool wsSig = parentFrame->GetStyleText()->WhiteSpaceIsSignificant();
+      for (childIdx = (PRUint32)aNewIndexInContainer; childIdx < childCount; ++childIdx) {
+        nsIContent* ch = aContainer->GetChildAt(childIdx);
+        if (ch && ch->IsContentOfType(nsIContent::eTEXT) &&
+            (wsSig || !IsOnlyWhitespace(ch))) {
+          needFlexReframe = PR_TRUE;
+          break;
+        }
+      }
+    }
+    if (needFlexReframe) {
+      return RecreateFramesForContent(parentFrame->GetContent());
+    }
+  }
   
   if (parentFrame->IsLeaf()) {
     // Nothing to do here; we shouldn't be constructing kids of leaves
@@ -9484,6 +9578,17 @@ nsCSSFrameConstructor::ContentInserted(nsIContent*            aContainer,
     // Just reframe the parent, since framesets are weird like that.
     return RecreateFramesForContent(parentFrame->GetContent());
   }
+
+  // RetroZilla (card 147): reframe flex container when inserting text or when
+  // anonymous flex items may need to be created, split, or merged.
+  if (RZIsFlexContainerFrame(parentFrame)) {
+    PRBool wsSig = parentFrame->GetStyleText()->WhiteSpaceIsSignificant();
+    if (RZFlexHasAnonBlock(parentFrame) ||
+        (aChild && aChild->IsContentOfType(nsIContent::eTEXT) &&
+         (wsSig || !IsOnlyWhitespace(aChild)))) {
+      return RecreateFramesForContent(parentFrame->GetContent());
+    }
+  }
   
   // Don't construct kids of leaves
   if (parentFrame->IsLeaf()) {
@@ -9992,6 +10097,18 @@ nsCSSFrameConstructor::ContentRemoved(nsIContent*     aContainer,
     frameManager->ClearUndisplayedContentIn(aChild, aContainer);
   }
 
+  // RetroZilla (card 147): removing a direct text child of a flex container
+  // whose text frame lives inside an anonymous flex-item block.
+  if (!childFrame && aContainer && aChild &&
+      aChild->IsContentOfType(nsIContent::eTEXT)) {
+    nsIFrame* flexContainerFrame = nsnull;
+    mPresShell->GetPrimaryFrameFor(aContainer, &flexContainerFrame);
+    if (RZIsFlexContainerFrame(flexContainerFrame) &&
+        RZFlexHasAnonBlock(flexContainerFrame)) {
+      return RecreateFramesForContent(aContainer);
+    }
+  }
+
   // When the last item is removed from a select, 
   // we need to add a pseudo frame so select gets sized as the best it can
   // so here we see if it is a select and then we get the number of options
@@ -10049,6 +10166,15 @@ nsCSSFrameConstructor::ContentRemoved(nsIContent*     aContainer,
 
     if (parentFrame->GetType() == nsLayoutAtoms::frameSetFrame) {
       // Just reframe the parent, since framesets are weird like that.
+      return RecreateFramesForContent(parentFrame->GetContent());
+    }
+
+    // RetroZilla (card 147): removing a child inside a flex anonymous block
+    // or a sibling adjacent to flex anonymous blocks (which may merge).
+    if (RZIsFlexAnonBlock(parentFrame)) {
+      return RecreateFramesForContent(parentFrame->GetParent()->GetContent());
+    }
+    if (RZIsFlexContainerFrame(parentFrame) && RZFlexHasAnonBlock(parentFrame)) {
       return RecreateFramesForContent(parentFrame->GetContent());
     }
 
@@ -12142,6 +12268,23 @@ nsCSSFrameConstructor::RecreateFramesForContent(nsIContent* aContent)
     if (MaybeRecreateContainerForIBSplitterFrame(frame, &rv) ||
         MaybeRecreateContainerForIBSplitterFrame(frame->GetParent(), &rv))
       return rv;
+
+    // RetroZilla (card 147): if reframing a child of a flex container that has
+    // anonymous flex-item blocks (or inside one), recreate the flex container
+    // directly so adjacent text runs split/merge cleanly without dangling parent.
+    {
+      nsIFrame* checkFrame = frame;
+      if (checkFrame->GetStateBits() & NS_FRAME_OUT_OF_FLOW) {
+        mPresShell->GetPlaceholderFrameFor(checkFrame, &checkFrame);
+      }
+      nsIFrame* p = checkFrame ? checkFrame->GetParent() : nsnull;
+      if (RZIsFlexAnonBlock(p)) {
+        return RecreateFramesForContent(p->GetParent()->GetContent());
+      }
+      if (RZIsFlexContainerFrame(p) && RZFlexHasAnonBlock(p)) {
+        return RecreateFramesForContent(p->GetContent());
+      }
+    }
   }
 
   nsCOMPtr<nsIContent> container = aContent->GetParent();
@@ -13396,6 +13539,91 @@ nsCSSFrameConstructor::ConstructBlock(nsFrameConstructorState& aState,
 
   CreateAnonymousFrames(aContent->Tag(), aState, aContent, blockFrame,
                         PR_FALSE, childItems);
+
+  // RetroZilla (card 147): CSS Flexbox §4 — wrap contiguous inline/text child
+  // runs of a flex container in anonymous block flex items; omit runs that
+  // contain only collapsible whitespace.
+  if (NS_STYLE_DISPLAY_FLEX == aDisplay->mDisplay ||
+      NS_STYLE_DISPLAY_INLINE_FLEX == aDisplay->mDisplay) {
+    PRBool hasWrappable = PR_FALSE;
+    nsIFrame* scan;
+    for (scan = childItems.childList; scan; scan = scan->GetNextSibling()) {
+      if (RZFlexNeedsAnonBlockWrap(scan)) {
+        hasWrappable = PR_TRUE;
+        break;
+      }
+    }
+    if (hasWrappable) {
+      PRBool wsSig = blockStyle->GetStyleText()->WhiteSpaceIsSignificant();
+      nsFrameItems wrappedItems;
+      nsIFrame* cur = childItems.childList;
+      while (cur) {
+        if (!RZFlexNeedsAnonBlockWrap(cur)) {
+          nsIFrame* next = cur->GetNextSibling();
+          cur->SetNextSibling(nsnull);
+          wrappedItems.AddChild(cur);
+          cur = next;
+        } else {
+          nsIFrame* runHead = cur;
+          nsIFrame* runTail = cur;
+          PRBool allWhitespace = PR_TRUE;
+          while (cur && RZFlexNeedsAnonBlockWrap(cur)) {
+            if (allWhitespace) {
+              if (cur->GetType() != nsLayoutAtoms::textFrame ||
+                  wsSig || !IsOnlyWhitespace(cur->GetContent())) {
+                allWhitespace = PR_FALSE;
+              }
+            }
+            runTail = cur;
+            cur = cur->GetNextSibling();
+          }
+          runTail->SetNextSibling(nsnull);
+
+          if (allWhitespace) {
+            nsIFrame* dead = runHead;
+            while (dead) {
+              nsIFrame* nextDead = dead->GetNextSibling();
+              dead->SetNextSibling(nsnull);
+              dead->Destroy(aState.mPresContext);
+              dead = nextDead;
+            }
+          } else {
+            nsIFrame* anonBlock = nsnull;
+            nsresult anonRv = NS_NewBlockFrame(mPresShell, &anonBlock,
+                                               NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT);
+            if (NS_SUCCEEDED(anonRv) && anonBlock) {
+              nsRefPtr<nsStyleContext> anonSC =
+                mPresShell->StyleSet()->ResolvePseudoStyleFor(aContent,
+                                                              nsCSSAnonBoxes::mozAnonymousBlock,
+                                                              blockStyle);
+              InitAndRestoreFrame(aState, aContent, blockFrame, anonSC, nsnull,
+                                  anonBlock, PR_FALSE);
+              nsHTMLContainerFrame::CreateViewForFrame(anonBlock, nsnull, PR_FALSE);
+              if (anonBlock->HasView() || blockFrame->HasView()) {
+                nsHTMLContainerFrame::ReparentFrameViewList(aState.mPresContext,
+                                                            runHead, blockFrame,
+                                                            anonBlock);
+              }
+              MoveChildrenTo(aState.mFrameManager, anonSC, anonBlock, runHead,
+                             nsnull, nsnull);
+              anonBlock->SetInitialChildList(aState.mPresContext, nsnull, runHead);
+              wrappedItems.AddChild(anonBlock);
+            } else {
+              // OOM fallback: keep frames unwrapped
+              nsIFrame* f = runHead;
+              while (f) {
+                nsIFrame* nf = f->GetNextSibling();
+                f->SetNextSibling(nsnull);
+                wrappedItems.AddChild(f);
+                f = nf;
+              }
+            }
+          }
+        }
+      }
+      childItems = wrappedItems;
+    }
+  }
 
   // Set the frame's initial child list
   blockFrame->SetInitialChildList(aState.mPresContext, nsnull,
