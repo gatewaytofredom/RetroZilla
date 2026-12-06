@@ -493,6 +493,8 @@ nsHTMLReflowState::InitFrameType()
     case NS_STYLE_DISPLAY_LIST_ITEM:
     case NS_STYLE_DISPLAY_TABLE:
     case NS_STYLE_DISPLAY_TABLE_CAPTION:
+    case NS_STYLE_DISPLAY_FLEX:
+    case NS_STYLE_DISPLAY_GRID:
       frameType = NS_CSS_FRAME_TYPE_BLOCK;
       break;
 
@@ -502,6 +504,7 @@ nsHTMLReflowState::InitFrameType()
     case NS_STYLE_DISPLAY_INLINE_BOX:
     case NS_STYLE_DISPLAY_INLINE_GRID:
     case NS_STYLE_DISPLAY_INLINE_STACK:
+    case NS_STYLE_DISPLAY_INLINE_FLEX:
       frameType = NS_CSS_FRAME_TYPE_INLINE;
       break;
 

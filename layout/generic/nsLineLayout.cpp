@@ -3142,6 +3142,8 @@ nsLineLayout::TreatFrameAsBlock(nsIFrame* aFrame)
   case NS_STYLE_DISPLAY_RUN_IN:
   case NS_STYLE_DISPLAY_COMPACT:
   case NS_STYLE_DISPLAY_TABLE:
+  case NS_STYLE_DISPLAY_FLEX:
+  case NS_STYLE_DISPLAY_GRID:
     return PR_TRUE;
   }
   return PR_FALSE;

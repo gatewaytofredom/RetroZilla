@@ -44,7 +44,8 @@
     "rz-dom-intersection-resize-observer.htm": 7,
     "rz-dom-mutation-observer.htm": 6,
     "rz-dom-url-searchparams.htm": 23,
-    "rz-net-fetch-headers-cors.htm": 18
+    "rz-net-fetch-headers-cors.htm": 18,
+    "rz-lobsters-layout.htm": 8
   },
   "known_fail": {
     "rz-web-components-test.htm": "104"
