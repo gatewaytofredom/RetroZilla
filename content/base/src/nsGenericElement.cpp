@@ -2671,6 +2671,7 @@ nsGenericElement::GetBoundingClientRect(nsIDOMClientRect** aResult)
   double x = 0, y = 0, w = 0, h = 0;
   nsIDocument* doc = GetCurrentDoc();
   if (doc) {
+    doc->FlushPendingNotifications(Flush_Layout);
     nsIPresShell* presShell = doc->GetShellAt(0);
     if (presShell) {
       nsIFrame* frame = nsnull;
@@ -2692,6 +2693,14 @@ nsGenericElement::GetBoundingClientRect(nsIDOMClientRect** aResult)
             y -= scrollPos.y;
             NS_RELEASE(scroll);
           }
+        }
+        nsPresContext* pc = presShell->GetPresContext();
+        if (pc) {
+          double tw2px = (double)pc->TwipsToPixels();
+          x *= tw2px;
+          y *= tw2px;
+          w *= tw2px;
+          h *= tw2px;
         }
       }
     }

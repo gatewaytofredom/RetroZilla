@@ -41,6 +41,8 @@
 #include "nsPresContext.h"
 #include "nsHTMLReflowState.h"
 #include "nsHTMLReflowMetrics.h"
+#include "nsITextContent.h"
+#include "nsLayoutAtoms.h"
 #include "nsIContent.h"
 #include "nsStyleContext.h"
 #include "nsStyleConsts.h"
@@ -406,6 +408,12 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   PRInt32 cursorCol = 0, cursorRow = 0;
   nsIFrame* child;
   for (child = GetFirstChild(nsnull); child; child = child->GetNextSibling()) {
+    if (child->GetType() == nsLayoutAtoms::textFrame) {
+      nsCOMPtr<nsITextContent> textContent(do_QueryInterface(child->GetContent()));
+      if (textContent && textContent->IsOnlyWhitespace()) {
+        continue;
+      }
+    }
     const nsStylePosition* cpos = child->GetStyleContext()->GetStylePosition();
     RZGridItem* it = new RZGridItem;
     if (!it) {
@@ -462,6 +470,7 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     it->metrics = childMetrics;
     nsReflowStatus childStatus = NS_FRAME_COMPLETE;
     ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
+    FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
 
     /* grow auto tracks to fit the measured child */
     for (k = 0; k < it->colSpan; k++) {
@@ -534,16 +543,32 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       if (r >= rowCount) break;
       if (rowAuto[r]) hAuto = PR_TRUE; else h += rowH[r];
     }
+    if (it->colSpan > 1 && !wAuto) {
+      w += (it->colSpan - 1) * colGap;
+    }
+    if (it->rowSpan > 1 && !hAuto) {
+      h += (it->rowSpan - 1) * rowGap;
+    }
     nscoord x = bpLeft + it->colStart * colGap, y = bpTop + it->rowStart * rowGap;
     for (k = 0; k < it->colStart; k++) x += colW[k];
     for (k = 0; k < it->rowStart; k++) y += rowH[k];
 
-    if (!wAuto) it->reflowState->mComputedWidth = w;
-    if (!hAuto) it->reflowState->mComputedHeight = h;
+    nsSize availFinal(wAuto ? availW : w, hAuto ? NS_UNCONSTRAINEDSIZE : h);
+    nsHTMLReflowState rsFinal(aPresContext, aReflowState, it->frame, availFinal);
+    rsFinal.reason = eReflowReason_Resize;
+    if (!wAuto) {
+      rsFinal.mComputedWidth = w;
+      rsFinal.availableWidth = w;
+    }
+    if (!hAuto) {
+      rsFinal.mComputedHeight = h;
+      rsFinal.availableHeight = h;
+    }
+    it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
     nsReflowStatus childStatus = NS_FRAME_COMPLETE;
-    ReflowChild(it->frame, aPresContext, *it->metrics, *it->reflowState, x, y,
+    ReflowChild(it->frame, aPresContext, *it->metrics, rsFinal, x, y,
                 0, childStatus);
-    FinishReflowChild(it->frame, aPresContext, it->reflowState, *it->metrics,
+    FinishReflowChild(it->frame, aPresContext, &rsFinal, *it->metrics,
                       x, y, 0);
   }
 
@@ -572,5 +597,45 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   delete[] rowAuto;
   delete[] colFr;
   delete[] rowFr;
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsGridContainerFrame::AppendFrames(nsIAtom*  aListName,
+                                   nsIFrame* aFrameList)
+{
+  if (aListName) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  if (aFrameList) {
+    mFrames.AppendFrames(this, aFrameList);
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsGridContainerFrame::InsertFrames(nsIAtom*  aListName,
+                                   nsIFrame* aPrevFrame,
+                                   nsIFrame* aFrameList)
+{
+  if (aListName) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  if (aFrameList) {
+    mFrames.InsertFrames(this, aPrevFrame, aFrameList);
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsGridContainerFrame::RemoveFrame(nsIAtom*  aListName,
+                                  nsIFrame* aOldFrame)
+{
+  if (aListName) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  if (aOldFrame) {
+    mFrames.DestroyFrame(GetPresContext(), aOldFrame);
+  }
   return NS_OK;
 }

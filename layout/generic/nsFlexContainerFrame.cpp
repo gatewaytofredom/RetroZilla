@@ -41,6 +41,7 @@
 #include "nsPresContext.h"
 #include "nsHTMLReflowState.h"
 #include "nsHTMLReflowMetrics.h"
+#include "nsITextContent.h"
 #include "nsIContent.h"
 #include "nsStyleContext.h"
 #include "nsStyleConsts.h"
@@ -193,6 +194,12 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
   nsVoidArray items;
   nsIFrame* child;
   for (child = mFrames.FirstChild(); child; child = child->GetNextSibling()) {
+    if (child->GetType() == nsLayoutAtoms::textFrame) {
+      nsCOMPtr<nsITextContent> textContent(do_QueryInterface(child->GetContent()));
+      if (textContent && textContent->IsOnlyWhitespace()) {
+        continue;
+      }
+    }
     RZFlexItem* it = new RZFlexItem();
     if (!it) continue;
     it->frame = child;
@@ -603,6 +610,46 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
   }
   for (lIdx = 0; lIdx < nLines; ++lIdx) {
     delete NS_STATIC_CAST(RZFlexLine*, lines.ElementAt(lIdx));
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsFlexContainerFrame::AppendFrames(nsIAtom*  aListName,
+                                   nsIFrame* aFrameList)
+{
+  if (aListName) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  if (aFrameList) {
+    mFrames.AppendFrames(this, aFrameList);
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsFlexContainerFrame::InsertFrames(nsIAtom*  aListName,
+                                   nsIFrame* aPrevFrame,
+                                   nsIFrame* aFrameList)
+{
+  if (aListName) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  if (aFrameList) {
+    mFrames.InsertFrames(this, aPrevFrame, aFrameList);
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsFlexContainerFrame::RemoveFrame(nsIAtom*  aListName,
+                                  nsIFrame* aOldFrame)
+{
+  if (aListName) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  if (aOldFrame) {
+    mFrames.DestroyFrame(GetPresContext(), aOldFrame);
   }
   return NS_OK;
 }

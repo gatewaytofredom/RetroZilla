@@ -2010,7 +2010,8 @@ PRBool CSSParserImpl::ParseSupportsRule(nsresult& aErrorCode,
   PRBool supported = RZEvalSupportsCond(condUTF8.get(), condUTF8.Length());
 
   if (!supported) {
-    /* skip the whole block */
+    /* consume '{' first, then skip until matching '}' */
+    ExpectSymbol(aErrorCode, '{', PR_TRUE);
     SkipUntil(aErrorCode, '}');
     return PR_TRUE;
   }
@@ -3883,8 +3884,10 @@ CSSParserImpl::ReadRawDeclarationValue(nsresult& aErrorCode,
 
   PRInt32 depth = 0;
   PRBool needSpace = PR_FALSE;
+  PRBool skipFirstAppend = mHavePushBack;
   nsCSSToken* tk = &mToken;
   for (;;) {
+    PRBool wasPushBack = mHavePushBack;
     if (!GetToken(aErrorCode, PR_FALSE)) {
       if (aCheckForBraces) {
         return PR_FALSE;
@@ -3903,6 +3906,18 @@ CSSParserImpl::ReadRawDeclarationValue(nsresult& aErrorCode,
         break;
       }
     }
+    if (eCSSToken_Symbol == tk->mType) {
+      if ('(' == tk->mSymbol || '[' == tk->mSymbol || '{' == tk->mSymbol) {
+        ++depth;
+      } else if (')' == tk->mSymbol || ']' == tk->mSymbol || '}' == tk->mSymbol) {
+        if (depth > 0) --depth;
+      }
+    }
+    if (skipFirstAppend && wasPushBack) {
+      skipFirstAppend = PR_FALSE;
+      continue;
+    }
+    skipFirstAppend = PR_FALSE;
     if (eCSSToken_WhiteSpace == tk->mType) {
       if (!aOutValue.IsEmpty()) {
         needSpace = PR_TRUE;
@@ -3912,13 +3927,6 @@ CSSParserImpl::ReadRawDeclarationValue(nsresult& aErrorCode,
     if (needSpace) {
       aOutValue.Append(PRUnichar(' '));
       needSpace = PR_FALSE;
-    }
-    if (eCSSToken_Symbol == tk->mType) {
-      if ('(' == tk->mSymbol || '[' == tk->mSymbol || '{' == tk->mSymbol) {
-        ++depth;
-      } else if (')' == tk->mSymbol || ']' == tk->mSymbol || '}' == tk->mSymbol) {
-        if (depth > 0) --depth;
-      }
     }
     nsAutoString tokStr;
     tk->AppendToString(tokStr);
@@ -3994,6 +4002,26 @@ CSSParserImpl::ParseDeclaration(nsresult& aErrorCode,
         return PR_FALSE;
       }
       break;
+    }
+    if (tk->IsSymbol('-')) {
+      if (GetToken(aErrorCode, PR_FALSE) &&
+          eCSSToken_Ident == tk->mType &&
+          tk->mIdent.Length() > 1 &&
+          tk->mIdent[0] == PRUnichar('-')) {
+        propertyName.Assign(PRUnichar('-'));
+        propertyName.Append(tk->mIdent);
+        if (!ExpectSymbol(aErrorCode, ':', PR_TRUE)) {
+          REPORT_UNEXPECTED_TOKEN(PEParseDeclarationNoColon);
+          REPORT_UNEXPECTED(PEDeclDropped);
+          OUTPUT_ERROR();
+          return PR_FALSE;
+        }
+        break;
+      }
+      REPORT_UNEXPECTED_TOKEN(PEParseDeclarationDeclExpected);
+      REPORT_UNEXPECTED(PEDeclSkipped);
+      OUTPUT_ERROR();
+      return PR_FALSE;
     }
     if (tk->IsSymbol(';')) {
       // dangling semicolons are skipped
