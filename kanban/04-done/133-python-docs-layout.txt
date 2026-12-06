@@ -2,7 +2,7 @@ ID: 133
 TITLE: Fix docs.python.org/3/ two-column flex layout and dark-theme text contrast
 PRIORITY: P1
 AREA: layout/generic + layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: 100, 101, 130, 132
 BASE: nightly
