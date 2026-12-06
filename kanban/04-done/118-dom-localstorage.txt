@@ -2,7 +2,7 @@ ID: 118
 TITLE: Implement window.localStorage
 PRIORITY: P1
 AREA: dom
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: 108
 BASE: nightly
