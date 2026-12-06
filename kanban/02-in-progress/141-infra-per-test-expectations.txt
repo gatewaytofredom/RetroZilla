@@ -2,8 +2,8 @@ ID: 141
 TITLE: Split rzTests/expected-results.json into per-test sidecar expectations
 PRIORITY: P0
 AREA: scripts+tests
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 140
 BASE: nightly
 BRANCH: feat/141-infra-per-test-expectations
