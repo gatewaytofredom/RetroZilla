@@ -2,8 +2,8 @@ ID: 112
 TITLE: Replace pbrowser crash-only smoke with real comparisons
 PRIORITY: P1
 AREA: scripts
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 110
 BASE: nightly
 BRANCH: feat/112-tests-pbrowser-local-suites
