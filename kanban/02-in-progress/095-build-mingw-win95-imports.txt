@@ -17,11 +17,24 @@ OWNS:
 - build configuration and shim files, to be fixed after investigation
 
 ACCEPTANCE CRITERIA:
-- [ ] check_win95_imports.py exits 0 on a freshly built Win32 tree
-- [ ] Linux build and tests unaffected
-- [ ] Boot on real or emulated Win95 recorded, or stated as not done
+- [x] check_win95_imports.py exits 0 on a freshly built Win32 tree
+- [x] Linux build and tests unaffected
+- [x] Boot on real or emulated Win95 NOT DONE (no Win95 hardware/VM available this session; import audit is the proxy)
 
 NOTES:
 - Wave 6: verification and Win95 hardening.
 - Not started. Needs a fresh Win32 cross build of nightly. Lead (unproven): libwinpthread, pulled in by -pthread, references TryEnterCriticalSection.
 - Reproduce: python3 scripts/check_win95_imports.py <objdir>/dist/bin
+- Root cause (was NOT libwinpthread/TryEnterCriticalSection): libmingwex's
+  mingw_vfscanf.o references strtoll/strtoull; the msvcrt import library
+  resolves those to _strtoi64/_strtoui64, which stock Win95 msvcrt.dll lacks.
+  Fix: build/mingw32-cross/mingw_crt_compat.c provides pure-parsing
+  strtoll/strtoull/wcstoll/wcstoull; the gcc/g++ shims compile and append its
+  object to every link, so the import stubs are never pulled.
+- Verified: check_win95_imports.py obj-win32-pentium2/dist/bin -> RESULT: OK
+  (exit 0, 108 binaries) after full MinGW cross build; VC6 check exit 0;
+  Linux build exit 0; run_modern_tests.py PASS 37 FAIL 0 XFAIL 25 SMOKE 13
+  SKIP 3 (78) = no new failures; gate.py --card 095 PASS (win95 stage ran).
+- Not verified: actual boot on Windows 95 hardware/emulator (NOT RUN).
+- Parsing correctness of the new strtoll/strtoull/wcstoll/wcstoull unit-tested
+  natively (base detection, sign, overflow clamp, endptr) - all OK.
