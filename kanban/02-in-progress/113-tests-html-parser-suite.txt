@@ -1,0 +1,48 @@
+ID: 113
+TITLE: Add HTML parser tree-construction tests
+PRIORITY: P1
+AREA: scripts+tests
+STATUS: in-progress
+CLAIMED_BY: orchestrator
+DEPENDS_ON: 110
+BASE: nightly
+BRANCH: feat/113-tests-html-parser-suite
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Measure HTML parsing against the html5lib-tests tree-construction cases. Gecko 1.8.1 predates the HTML5 algorithm, so expect many failures; the value is catching regressions and ranking gaps.
+
+CONTEXT / FILES:
+- Upstream: github.com/html5lib/html5lib-tests (needs a one-time network fetch and a license check)
+- Load each input in the browser and serialize the resulting DOM in the expected dump format
+
+OWNS:
+- tools/import_html5lib.py (new)
+- scripts/run_html_tests.py (new)
+- tests/expectations/html-parser.txt (new)
+
+VC6 / PORTABILITY NOTES:
+- Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
+
+ACCEPTANCE CRITERIA:
+- [x] Pinned upstream commit, fetched outside the source tree
+- [x] Baseline and top failure groups recorded in NOTES
+- [x] Crashes become their own cards (none in first 150 cases: 0 TIMEOUT / 0 MISSING / 0 crashes)
+- [x] Expectations ratchet like the CSS suites
+
+NOTES:
+- Wave 7.
+- Pinned html5lib-tests @ 9329e64694e7835d0dcff9811e22856ef6ad16f9 (last tree-construction
+  commit before the WPT move; MIT license), cloned to /tmp/rz-html5lib (outside source tree).
+  tools/import_html5lib.py -> 1792 cases -> /tmp/rz-html5lib-cases.json.
+- Harness: scripts/run_html_tests.py serves case inputs raw; a driver page parses each input
+  in an iframe and serializes the DOM in the html5lib dump format, POSTs to a local server,
+  which compares and ratchets tests/expectations/html-parser.txt (first run writes baseline;
+  later runs FAIL on any case that newly mismatches). Per-case watchdog 5s; outer timeout.
+- Baseline run (--max 150, first 150 cases): 2 PASS / 148 FAIL / 0 TIMEOUT / 0 MISSING.
+  Top failure groups: blocks.dat 47/48 FAIL, doctype01.dat 37/37, domjs-unsafe.dat 28/28,
+  adoption01.dat 18/18, comments01.dat 16/16, adoption02.dat 2/3.
+  Spot-checked diffs (RZDBG GOT vs EXP) are genuine pre-HTML5 parser gaps (e.g. adoption
+  agency in adoption01.dat), not harness artifacts.
+- No crashes/timeouts in the first 150 cases, so no new crash cards.

@@ -49,6 +49,7 @@
 #include "nsIAtom.h"
 #include "nsVoidArray.h"
 #include "nsLayoutAtoms.h"
+#include "nsSpaceManager.h"
 
 struct RZFlexItem {
   nsIFrame*            frame;
@@ -151,6 +152,12 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
 {
   DISPLAY_REFLOW(aPresContext, this, aReflowState, aDesiredSize, aStatus);
   aStatus = NS_FRAME_COMPLETE;
+  mState &= ~NS_FRAME_HAS_DIRTY_CHILDREN;
+
+  nsAutoSpaceManager autoSpaceManager(NS_CONST_CAST(nsHTMLReflowState&, aReflowState));
+  if (NS_FAILED(autoSpaceManager.CreateSpaceManagerFor(aPresContext, this))) {
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
 
   const nsStylePosition* pos = GetStylePosition();
   PRUint8 dir = pos->mFlexDirection;
@@ -222,10 +229,23 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
       }
     }
 
+    const nsStyleCoord& basis = cpos->mFlexBasis;
+    const nsStyleCoord& mainSizeProp = isRow ? cpos->mWidth : cpos->mHeight;
+    PRBool autoRowMeasure = isRow &&
+      (basis.GetUnit() == eStyleUnit_Auto || basis.GetUnit() == eStyleUnit_Null) &&
+      (mainSizeProp.GetUnit() == eStyleUnit_Auto || mainSizeProp.GetUnit() == eStyleUnit_Null);
+
     nsHTMLReflowState* childRS =
       new nsHTMLReflowState(aPresContext, aReflowState, child,
-                            nsSize(availW, heightDefinite ? availH : NS_UNCONSTRAINEDSIZE));
+                            nsSize(autoRowMeasure ? NS_UNCONSTRAINEDSIZE : availW,
+                                   heightDefinite ? availH : NS_UNCONSTRAINEDSIZE));
+    if (autoRowMeasure && childRS) {
+      childRS->mComputedWidth = NS_UNCONSTRAINEDSIZE;
+    }
     nsHTMLReflowMetrics* childMetrics = new nsHTMLReflowMetrics(PR_FALSE);
+    if (autoRowMeasure && childMetrics) {
+      childMetrics->mFlags |= NS_REFLOW_CALC_MAX_WIDTH;
+    }
     if (!childRS || !childMetrics) {
       delete childRS;
       delete childMetrics;
@@ -246,9 +266,11 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     it->metrics = childMetrics;
 
     // Determine flex base size (border-box along main axis)
-    const nsStyleCoord& basis = cpos->mFlexBasis;
-    const nsStyleCoord& mainSizeProp = isRow ? cpos->mWidth : cpos->mHeight;
     nscoord measuredMain = isRow ? childMetrics->width : childMetrics->height;
+    if (autoRowMeasure && childMetrics->mMaximumWidth > 0 &&
+        childMetrics->mMaximumWidth < measuredMain) {
+      measuredMain = childMetrics->mMaximumWidth;
+    }
     if (basis.GetUnit() == eStyleUnit_Coord) {
       it->baseMain = basis.GetCoordValue() +
         ((cpos->mBoxSizing == NS_STYLE_BOX_SIZING_BORDER) ? 0 : it->mainBP);
@@ -417,24 +439,27 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     nscoord lineCross = 0;
     for (i = 0; i < ln->count; ++i) {
       RZFlexItem* it = NS_STATIC_CAST(RZFlexItem*, items.ElementAt(ln->startIdx + i));
-      nsSize avail2(availW, heightDefinite ? availH : NS_UNCONSTRAINEDSIZE);
-      nsHTMLReflowState rs2(aPresContext, aReflowState, it->frame, avail2);
-      rs2.reason = eReflowReason_Resize;
-      if (isRow) {
-        nscoord contentW = it->targetMain - it->mainBP;
-        if (contentW < 0) contentW = 0;
-        rs2.mComputedWidth = contentW;
-        rs2.availableWidth = it->targetMain;
-      } else {
-        nscoord contentH = it->targetMain - it->mainBP;
-        if (contentH < 0) contentH = 0;
-        rs2.mComputedHeight = contentH;
-        rs2.availableHeight = it->targetMain;
+      nscoord prevMain = isRow ? it->metrics->width : it->metrics->height;
+      if (it->targetMain != prevMain) {
+        nsSize avail2(availW, heightDefinite ? availH : NS_UNCONSTRAINEDSIZE);
+        nsHTMLReflowState rs2(aPresContext, aReflowState, it->frame, avail2);
+        rs2.reason = eReflowReason_Resize;
+        if (isRow) {
+          nscoord contentW = it->targetMain - it->mainBP;
+          if (contentW < 0) contentW = 0;
+          rs2.mComputedWidth = contentW;
+          rs2.availableWidth = it->targetMain;
+        } else {
+          nscoord contentH = it->targetMain - it->mainBP;
+          if (contentH < 0) contentH = 0;
+          rs2.mComputedHeight = contentH;
+          rs2.availableHeight = it->targetMain;
+        }
+        it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
+        nsReflowStatus st = NS_FRAME_COMPLETE;
+        ReflowChild(it->frame, aPresContext, *it->metrics, rs2, 0, 0, 0, st);
+        FinishReflowChild(it->frame, aPresContext, &rs2, *it->metrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
       }
-      it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
-      nsReflowStatus st = NS_FRAME_COMPLETE;
-      ReflowChild(it->frame, aPresContext, *it->metrics, rs2, 0, 0, 0, st);
-      FinishReflowChild(it->frame, aPresContext, &rs2, *it->metrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
       it->crossSize = isRow ? it->metrics->height : it->metrics->width;
       if (it->crossSize > lineCross) {
         lineCross = it->crossSize;
@@ -561,7 +586,25 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
         rs3.availableHeight = it->targetMain;
       }
       if (it->alignSelf == NS_STYLE_ALIGN_SELF_STRETCH && it->crossAuto) {
+        const nsStylePosition* cpos = it->frame->GetStylePosition();
+        const nsStyleCoord& minCrossProp = isRow ? cpos->mMinHeight : cpos->mMinWidth;
+        const nsStyleCoord& maxCrossProp = isRow ? cpos->mMaxHeight : cpos->mMaxWidth;
+        nscoord minCross = RZResolveFlexCoord(minCrossProp, crossAvail, crossDefinite, 0);
+        nscoord maxCross = RZResolveFlexCoord(maxCrossProp, crossAvail, crossDefinite, NS_MAXSIZE);
+        if (minCrossProp.GetUnit() != eStyleUnit_Null &&
+            cpos->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER &&
+            minCrossProp.GetUnit() != eStyleUnit_Auto) {
+          minCross += it->crossBP;
+        }
+        if (maxCrossProp.GetUnit() != eStyleUnit_Null &&
+            maxCross < NS_MAXSIZE &&
+            cpos->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER) {
+          maxCross += it->crossBP;
+        }
+        if (maxCross < minCross) maxCross = minCross;
         itemCross = ln->crossSize;
+        if (itemCross < minCross) itemCross = minCross;
+        if (itemCross > maxCross) itemCross = maxCross;
         if (isRow) {
           nscoord ch = itemCross - it->crossBP;
           if (ch < 0) ch = 0;
@@ -581,12 +624,21 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
       nscoord x = bpLeft + (isRow ? mainCursor : (ln->crossPos + crossOffset));
       nscoord y = bpTop  + (isRow ? (ln->crossPos + crossOffset) : mainCursor);
 
-      it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
-      nsReflowStatus st = NS_FRAME_COMPLETE;
-      ReflowChild(it->frame, aPresContext, *it->metrics, rs3,
-                  x, y, 0, st);
-      FinishReflowChild(it->frame, aPresContext, &rs3, *it->metrics,
-                        x, y, 0);
+      nscoord curMain = isRow ? it->metrics->width : it->metrics->height;
+      nscoord curCross = isRow ? it->metrics->height : it->metrics->width;
+      PRBool needResize = (it->targetMain != curMain) ||
+        (it->alignSelf == NS_STYLE_ALIGN_SELF_STRETCH && it->crossAuto && itemCross != curCross);
+      if (needResize) {
+        it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
+        nsReflowStatus st = NS_FRAME_COMPLETE;
+        ReflowChild(it->frame, aPresContext, *it->metrics, rs3,
+                    x, y, 0, st);
+        FinishReflowChild(it->frame, aPresContext, &rs3, *it->metrics,
+                          x, y, 0);
+      } else {
+        it->frame->SetPosition(nsPoint(x, y));
+        nsContainerFrame::PositionFrameView(it->frame);
+      }
 
       mainCursor += it->targetMain + mainGap + mainExtraGap;
     }
@@ -601,6 +653,11 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
   aDesiredSize.ascent = aDesiredSize.height;
   aDesiredSize.descent = 0;
   aDesiredSize.mOverflowArea.SetRect(0, 0, aDesiredSize.width, aDesiredSize.height);
+  for (i = 0; i < nItems; ++i) {
+    RZFlexItem* it = NS_STATIC_CAST(RZFlexItem*, items.ElementAt(i));
+    nsRect childOverflow = it->metrics->mOverflowArea + it->frame->GetPosition();
+    aDesiredSize.mOverflowArea.UnionRect(aDesiredSize.mOverflowArea, childOverflow);
+  }
 
   for (i = 0; i < nItems; ++i) {
     RZFlexItem* it = NS_STATIC_CAST(RZFlexItem*, items.ElementAt(i));
@@ -623,6 +680,10 @@ nsFlexContainerFrame::AppendFrames(nsIAtom*  aListName,
   }
   if (aFrameList) {
     mFrames.AppendFrames(this, aFrameList);
+    nsPresContext* pc = GetPresContext();
+    if (pc && pc->PresShell()) {
+      ReflowDirtyChild(pc->PresShell(), nsnull);
+    }
   }
   return NS_OK;
 }
@@ -637,6 +698,10 @@ nsFlexContainerFrame::InsertFrames(nsIAtom*  aListName,
   }
   if (aFrameList) {
     mFrames.InsertFrames(this, aPrevFrame, aFrameList);
+    nsPresContext* pc = GetPresContext();
+    if (pc && pc->PresShell()) {
+      ReflowDirtyChild(pc->PresShell(), nsnull);
+    }
   }
   return NS_OK;
 }
@@ -650,6 +715,21 @@ nsFlexContainerFrame::RemoveFrame(nsIAtom*  aListName,
   }
   if (aOldFrame) {
     mFrames.DestroyFrame(GetPresContext(), aOldFrame);
+    nsPresContext* pc = GetPresContext();
+    if (pc && pc->PresShell()) {
+      ReflowDirtyChild(pc->PresShell(), nsnull);
+    }
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsFlexContainerFrame::ReflowDirtyChild(nsIPresShell* aPresShell,
+                                       nsIFrame*     aChild)
+{
+  if (aPresShell && !(mState & NS_FRAME_HAS_DIRTY_CHILDREN)) {
+    mState |= NS_FRAME_HAS_DIRTY_CHILDREN;
+    aPresShell->AppendReflowCommand(this, eReflowType_ReflowDirty, nsnull);
   }
   return NS_OK;
 }
