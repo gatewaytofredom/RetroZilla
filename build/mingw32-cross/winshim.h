@@ -6,3 +6,7 @@
 #ifdef GetCurrentTime
 #undef GetCurrentTime
 #endif
+/* wingdi.h defines ERROR 0, colliding with nsIDOMNSEvent's ERROR enum. */
+#ifdef ERROR
+#undef ERROR
+#endif
