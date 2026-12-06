@@ -1,0 +1,42 @@
+ID: 147
+TITLE: Flexbox Cluster 1: fix anonymous-block regression, anonymous flex items, align-items/self/baseline
+PRIORITY: P1
+AREA: layout/generic+layout/base
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 146
+BASE: nightly
+BRANCH: feat/147-flex-anon-blocks-align-baseline
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Execute Cluster 1 of targeted Flexbox fixes recommended by Card 120 (docs/flexbox-donor.md): restore anonymous-block.html to PASS, wrap contiguous inline children of flex containers in anonymous flex-item blocks, wire min-width: auto vs 0 from Card 146, and fix cross-axis align-items / align-self / baseline alignment.
+
+CONTEXT / FILES:
+- docs/flexbox-donor.md (11/40 current score; failing clusters: align-self 12, align-items 8, anonymous-block/item 3)
+- layout/generic/nsFlexContainerFrame.cpp
+- layout/generic/nsFlexContainerFrame.h
+- layout/base/nsCSSFrameConstructor.cpp
+- tests/expectations/css-flexbox-subset.txt
+
+OWNS:
+- layout/generic/nsFlexContainerFrame.cpp
+- layout/generic/nsFlexContainerFrame.h
+- layout/base/nsCSSFrameConstructor.cpp
+- tests/expectations/css-flexbox-subset.txt
+- rzTests/rz-flex-align-anon.htm (new)
+- rzTests/expectations/rz-flex-align-anon.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; no Gecko 1.9 frame properties; no C++11.
+
+ACCEPTANCE CRITERIA:
+- [ ] anonymous-block.html passes (regression fixed)
+- [ ] Contiguous inline children in flex containers wrap in anonymous flex-item blocks
+- [ ] align-items and align-self (flex-start, flex-end, center, stretch, baseline) work accurately
+- [ ] css-flexbox-subset rises from 11/40 to >=22/40 PASS with 0 LOST PASS
+- [ ] python3 scripts/gate.py --card 147 exits 0
+
+NOTES:
+- Wave C (M2) card from master execution plan.

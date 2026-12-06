@@ -1,0 +1,38 @@
+ID: 143
+TITLE: Fix jsopcode.tbl spread stack-depth underflow behind vp[-depth] / hookData corruption
+PRIORITY: P0
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 141
+BASE: nightly
+BRANCH: feat/143-js-spread-stack-depth-fix
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Fix the root cause of JSInlineFrame.hookData clobbering observed on old.reddit.com (Card 136): JSOP_SPREADINIT (219), JSOP_SPREADPROP (220), and JSOP_APPENDINIT (221) in js/src/jsopcode.tbl declare nuses=2, ndefs=0 (net -2), whereas js/src/jsinterp.c only executes one POP() and reads FETCH_OPND(-1) (net -1, like JSOP_INITPROP). Audit all custom ES6 opcodes (216-222) and jsemit.c emitters for stack-depth balance.
+
+CONTEXT / FILES:
+- js/src/jsopcode.tbl (lines 485-492)
+- js/src/jsinterp.c (lines 2509, 3824, 6087-6121)
+- js/src/jsemit.c (lines 5565-5600, 6220-6315)
+
+OWNS:
+- js/src/jsopcode.tbl
+- js/src/jsemit.c
+- js/src/jsinterp.c
+- rzTests/rz-js-spread-stack-depth.js (new)
+- rzTests/expectations/rz-js-spread-stack-depth.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in js/src/*.c: all declarations at top of block, /* ... */ comments only, SpiderMonkey typedefs (jsint, jsuint, JSBool).
+
+ACCEPTANCE CRITERIA:
+- [ ] JSOP_SPREADINIT, JSOP_SPREADPROP, JSOP_APPENDINIT updated to nuses=1, ndefs=0 in js/src/jsopcode.tbl
+- [ ] All custom opcodes 216-222 and ES6 emitters in jsemit.c audited for accurate cg->stackDepth / script->depth
+- [ ] Regression test rzTests/rz-js-spread-stack-depth.js exercises deep nested spreads + function calls and passes in both xpcshell and browser
+- [ ] python3 scripts/gate.py --card 143 exits 0
+
+NOTES:
+- Wave A (M1) critical stability card from master execution plan.

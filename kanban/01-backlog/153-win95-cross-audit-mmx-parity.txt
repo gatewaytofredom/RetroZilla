@@ -1,0 +1,39 @@
+ID: 153
+TITLE: Linux-runnable Win95/MinGW import audit and MMX-vs-scalar parity harness
+PRIORITY: P2
+AREA: gfx+scripts
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 140
+BASE: nightly
+BRANCH: feat/153-win95-cross-audit-mmx-parity
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Verify everything possible for Win95 / Pentium II readiness on the Linux host before physical hardware testing (Cards 122/123): audit obj-win32-pentium2/dist/bin imports via check_win95_imports.py, add a 0-%xmm instruction checker (scripts/check_no_sse.py), and build a C++98 scalar-vs-MMX parity test harness in gfx/tests/.
+
+CONTEXT / FILES:
+- scripts/check_win95_imports.py
+- obj-win32-pentium2/dist/bin/
+- gfx/src/nsCPUDetect.cpp
+- gfx/src/nsHardwareCaps.cpp
+
+OWNS:
+- gfx/tests/ (new)
+- scripts/check_win95_imports.py
+- scripts/check_no_sse.py (new)
+- docs/win95-cross-audit.md (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 in gfx/tests/; Python 3 stdlib in scripts/.
+
+ACCEPTANCE CRITERIA:
+- [ ] check_win95_imports.py runs cleanly against obj-win32-pentium2/dist/bin (any missing Win95 exports filed as follow-up cards)
+- [ ] scripts/check_no_sse.py verifies 0 %xmm instructions in Pentium II Win32 binaries via objdump
+- [ ] gfx/tests/ scalar-vs-MMX parity test passes across edge widths and alignments
+- [ ] Findings documented in docs/win95-cross-audit.md
+- [ ] python3 scripts/gate.py --card 153 exits 0
+
+NOTES:
+- Wave B (M4 Linux-side prep) card from master execution plan.

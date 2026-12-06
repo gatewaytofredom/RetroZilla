@@ -1,0 +1,39 @@
+ID: 148
+TITLE: Flexbox Cluster 2: multi-line align-content wrapping and CSS order layout/paint
+PRIORITY: P1
+AREA: layout/generic
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 147
+BASE: nightly
+BRANCH: feat/148-flex-multiline-align-content-order
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Execute Cluster 2 of targeted Flexbox fixes recommended by Card 120 (docs/flexbox-donor.md): implement true flex-line partitioning for flex-wrap: wrap/wrap-reverse with full align-content distribution, and stably sort flex items by CSS order for both reflow and painting.
+
+CONTEXT / FILES:
+- docs/flexbox-donor.md
+- layout/generic/nsFlexContainerFrame.cpp
+- layout/generic/nsFlexContainerFrame.h
+- tests/expectations/css-flexbox-subset.txt
+
+OWNS:
+- layout/generic/nsFlexContainerFrame.cpp
+- layout/generic/nsFlexContainerFrame.h
+- tests/expectations/css-flexbox-subset.txt
+- rzTests/rz-flex-wrap-order.htm (new)
+- rzTests/expectations/rz-flex-wrap-order.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; use stack/heap arrays or nsVoidArray, no Gecko 1.9 frame properties.
+
+ACCEPTANCE CRITERIA:
+- [ ] Multi-line flex-wrap: wrap and wrap-reverse partition into flex lines and honor align-content
+- [ ] CSS order stably controls both layout order and paint order
+- [ ] css-flexbox-subset reaches >=28/40 PASS with 0 LOST PASS (if <25/40, record donor re-evaluation note)
+- [ ] python3 scripts/gate.py --card 148 exits 0
+
+NOTES:
+- Wave D (M2) card from master execution plan.

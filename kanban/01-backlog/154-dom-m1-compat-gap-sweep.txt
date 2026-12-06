@@ -1,0 +1,33 @@
+ID: 154
+TITLE: Spec-level DOM/Web API gap sweep from post-M1 site scoreboard
+PRIORITY: P2
+AREA: dom/src/base/shims
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 104, 143
+BASE: nightly
+BRANCH: feat/154-dom-m1-compat-gap-sweep
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Implement the highest-impact spec-level DOM/Web API gaps surfaced in JS console logs on GitHub, MDN, and YouTube after Card 104 (Web Components) and Card 143 (JS spread stack-depth) land (e.g., queueMicrotask, structuredClone, Element.prototype.closest/matches/toggleAttribute, AbortSignal.timeout).
+
+CONTEXT / FILES:
+- dom/src/base/shims/nsRZDOMMiscShim.cpp
+
+OWNS:
+- dom/src/base/shims/nsRZDOMMiscShim.cpp
+- rzTests/rz-dom-m1-compat-gaps.htm (new)
+- rzTests/expectations/rz-dom-m1-compat-gaps.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; spec-level implementations only (zero site-specific hacks).
+
+ACCEPTANCE CRITERIA:
+- [ ] Top post-M1 missing Web APIs implemented cleanly in nsRZDOMMiscShim.cpp
+- [ ] rzTests/rz-dom-m1-compat-gaps.htm covers every added API and passes
+- [ ] python3 scripts/gate.py --card 154 exits 0
+
+NOTES:
+- Wave C (M1 follow-up) card from master execution plan.

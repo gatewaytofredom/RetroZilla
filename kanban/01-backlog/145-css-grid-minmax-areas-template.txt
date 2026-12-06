@@ -1,0 +1,51 @@
+ID: 145
+TITLE: Support CSS Grid minmax(), grid-template-areas, grid-area, and grid-template shorthand
+PRIORITY: P1
+AREA: layout/style+layout/generic
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 144, 146
+BASE: nightly
+BRANCH: feat/145-css-grid-minmax-areas-template
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Add CSS Grid minmax(min, max) track sizing, grid-template-areas named area matrices, grid-area placement, and grid-template shorthand to unblock full desktop Wikipedia Vector 2022 multi-column layout and GitHub/MDN page grids.
+
+CONTEXT / FILES:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParser.cpp
+- layout/style/nsStyleStruct.h
+- layout/style/nsStyleStruct.cpp
+- layout/style/nsRuleNode.cpp
+- layout/generic/nsGridContainerFrame.cpp
+- layout/generic/nsGridContainerFrame.h
+
+OWNS:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParserGrid.cpp (new)
+- layout/style/nsCSSParser.cpp
+- layout/style/Makefile.in
+- layout/style/nsStyleStruct.h
+- layout/style/nsStyleStruct.cpp
+- layout/style/nsRuleNode.cpp
+- layout/generic/nsGridContainerFrame.cpp
+- layout/generic/nsGridContainerFrame.h
+- rzTests/rz-grid-areas-minmax.htm (new)
+- rzTests/expectations/rz-grid-areas-minmax.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; keep nsCSSPropList.h and nsCSSProps.cpp synchronized; update Makefile.in CPPSRCS.
+
+ACCEPTANCE CRITERIA:
+- [ ] minmax(min, max) track sizing works with px, %, fr, auto, min-content/max-content
+- [ ] grid-template-areas and grid-area place items into named grid rectangles
+- [ ] grid-template shorthand parses rows / columns and areas cleanly
+- [ ] Desktop Wikipedia Vector 2022 multi-column grid test passes
+- [ ] python3 scripts/gate.py --card 145 exits 0
+
+NOTES:
+- Wave D (M2) card from master execution plan.

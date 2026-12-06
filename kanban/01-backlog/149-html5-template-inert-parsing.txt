@@ -1,0 +1,42 @@
+ID: 149
+TITLE: HTML5 <template> inert content parsing and HTMLTemplateElement.content fragment
+PRIORITY: P1
+AREA: parser+content
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 141
+BASE: nightly
+BRANCH: feat/149-html5-template-inert-parsing
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Parse <template> element contents into an inert DocumentFragment exposed via HTMLTemplateElement.content so scripts do not execute, images do not fetch, table fragments (<tr>/<td>) stay intact, and Declarative Shadow DOM (<template shadowrootmode=...>) continues working cleanly.
+
+CONTEXT / FILES:
+- parser/htmlparser/public/nsHTMLTagList.h
+- parser/htmlparser/src/nsElementTable.cpp
+- parser/htmlparser/src/CNavDTD.cpp
+- content/html/content/src/
+
+OWNS:
+- parser/htmlparser/public/nsHTMLTagList.h
+- parser/htmlparser/src/nsElementTable.cpp
+- parser/htmlparser/src/CNavDTD.cpp
+- content/html/content/src/nsHTMLTemplateElement.cpp (new or existing)
+- content/html/content/src/Makefile.in
+- rzTests/rz-html-template-inert.htm (new)
+- rzTests/expectations/rz-html-template-inert.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; keep nsHTMLTagList.h and gHTMLElements[] in nsElementTable.cpp synchronized index-for-index.
+
+ACCEPTANCE CRITERIA:
+- [ ] <script> inside <template> does not execute and <img> does not trigger network fetches
+- [ ] <tr>/<td> markup inside <template> is preserved in tmpl.content DocumentFragment
+- [ ] Declarative Shadow DOM (rz-web-components-test.htm) and rz-dom-dataset-template.htm pass
+- [ ] scripts/run_html_tests.py --max 150 has zero regressions
+- [ ] python3 scripts/gate.py --card 149 exits 0
+
+NOTES:
+- Wave B (M3) card from master execution plan.

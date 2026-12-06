@@ -1,0 +1,38 @@
+ID: 146
+TITLE: Distinguish min-width: auto and min-height: auto from 0 in nsRuleNode
+PRIORITY: P1
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 138, 141
+BASE: nightly
+BRANCH: feat/146-css-min-width-auto-rulenode
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Switch mMinWidth and mMinHeight in layout/style/nsRuleNode.cpp from SETCOORD_LPH to SETCOORD_LPAH and distinguish default auto from explicit 0 so flex and grid items can accurately apply CSS Flexbox section 4.5 automatic minimum size while honoring explicit min-width: 0.
+
+CONTEXT / FILES:
+- layout/style/nsRuleNode.cpp (lines 4096-4109)
+- layout/style/nsStyleStruct.cpp
+- layout/style/nsStyleStruct.h
+
+OWNS:
+- layout/style/nsRuleNode.cpp
+- layout/style/nsStyleStruct.cpp
+- layout/style/nsStyleStruct.h
+- rzTests/rz-css-min-size-auto.htm (new)
+- rzTests/expectations/rz-css-min-size-auto.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; audit all layout callers of mMinWidth/mMinHeight to ensure eStyleUnit_Auto behaves as 0 for non-flex/grid frames.
+
+ACCEPTANCE CRITERIA:
+- [ ] mMinWidth and mMinHeight accept eStyleUnit_Auto via SETCOORD_LPAH
+- [ ] Explicit min-width: 0 is distinguishable from unspecified/auto in computed style structs
+- [ ] Zero CSS2.1/block layout regressions
+- [ ] python3 scripts/gate.py --card 146 exits 0
+
+NOTES:
+- Wave B (M2) card from master execution plan.

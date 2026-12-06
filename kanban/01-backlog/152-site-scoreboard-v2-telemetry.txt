@@ -1,0 +1,36 @@
+ID: 152
+TITLE: Site Scoreboard v2 with render-completeness, load-time, and JS error telemetry
+PRIORITY: P1
+AREA: scripts+docs
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 104, 139
+BASE: nightly
+BRANCH: feat/152-site-scoreboard-v2-telemetry
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Upgrade scripts/site_scoreboard.py and tests/sites.txt to track lobste.rs and en.wikipedia.org/wiki/Mozilla, measure non-uniform pixel coverage (distinguishing dark-mode renders from blank frames), record onload completion time and JS error counts, tag external anti-bot interstitials (reddit.com), and archive the M4 site baseline in docs/site-scoreboard-m4.md.
+
+CONTEXT / FILES:
+- scripts/site_scoreboard.py
+- tests/sites.txt
+- docs/site-triage.md
+
+OWNS:
+- scripts/site_scoreboard.py
+- tests/sites.txt
+- docs/site-scoreboard-m4.md (new)
+
+VC6 / PORTABILITY NOTES:
+- Linux Python 3 stdlib only; opt-in script never invoked by gate.py.
+
+ACCEPTANCE CRITERIA:
+- [ ] tests/sites.txt includes lobste.rs and en.wikipedia.org/wiki/Mozilla
+- [ ] Scoreboard reports pixel coverage/entropy, load duration, JS error count, and INTERSTITIAL tagging
+- [ ] Full M4 scoreboard run recorded in docs/site-scoreboard-m4.md
+- [ ] python3 scripts/gate.py --card 152 exits 0
+
+NOTES:
+- Wave D (M4) card from master execution plan.

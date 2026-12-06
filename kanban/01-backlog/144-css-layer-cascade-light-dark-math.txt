@@ -1,0 +1,45 @@
+ID: 144
+TITLE: True @layer cascade precedence, light-dark(), and min()/max()/clamp() completeness
+PRIORITY: P1
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 138, 146
+BASE: nightly
+BRANCH: feat/144-css-layer-cascade-light-dark-math
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Implement true CSS Cascade Layers (@layer) rule ordering in style resolution (unlayered rules beat layered rules; later layers beat earlier layers regardless of specificity), support CSS light-dark(c1, c2) color function, and complete nested/mixed-unit min()/max()/clamp() math evaluation needed by GitHub Primer and MDN stylesheets.
+
+CONTEXT / FILES:
+- layout/style/nsCSSParserModern.cpp
+- layout/style/nsCSSStyleSheet.cpp
+- layout/style/nsCSSStyleRule.cpp
+- layout/style/nsCSSStyleRule.h
+- layout/style/nsStyleSet.cpp
+- layout/style/nsRuleNode.cpp
+
+OWNS:
+- layout/style/nsCSSParserModern.cpp
+- layout/style/nsCSSStyleSheet.cpp
+- layout/style/nsCSSStyleRule.cpp
+- layout/style/nsCSSStyleRule.h
+- layout/style/nsStyleSet.cpp
+- layout/style/nsRuleNode.cpp
+- rzTests/rz-css-layer-cascade-math.htm (new)
+- rzTests/expectations/rz-css-layer-cascade-math.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5: no C++11, space nested templates (`> >`), no sibling for-loop redeclarations.
+
+ACCEPTANCE CRITERIA:
+- [ ] Unlayered rules override layered rules even at lower selector specificity
+- [ ] @layer a, b; orders layer b over layer a regardless of rule appearance order
+- [ ] light-dark(color1, color2) parses and resolves cleanly
+- [ ] Nested and mixed-unit min()/max()/clamp() compute expected values
+- [ ] python3 scripts/gate.py --card 144 exits 0
+
+NOTES:
+- Wave C (M2) card from master execution plan.

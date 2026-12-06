@@ -1,0 +1,36 @@
+ID: 142
+TITLE: Extract inline JS shims out of nsDOMClassInfo.cpp into dom/src/base/shims/
+PRIORITY: P0
+AREA: dom/src/base
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/142-refactor-dom-shims-split
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Decouple dom/src/base/nsDOMClassInfo.cpp (11,081 LOC, #2 hotspot) by moving the six inline RZInstall*Shim functions into standalone VC6/C++98 compilation units under dom/src/base/shims/ (following the precedent of content/base/src/nsDOMFetchTypes.cpp).
+
+CONTEXT / FILES:
+- dom/src/base/nsDOMClassInfo.cpp (RZShimEvalOnWindow, RZInstallWindowShims, RZInstallBlobShims, RZInstallFormDataShim, RZInstallMutationObserverShim, RZInstallWebSocketShim, RZInstallObserversShim, RZInstallWebComponentsShim, RZInstallDOMShims)
+- dom/src/base/Makefile.in
+
+OWNS:
+- dom/src/base/nsDOMClassInfo.cpp
+- dom/src/base/Makefile.in
+- dom/src/base/shims/ (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5: no C++11, update Makefile.in CPPSRCS, keep include paths relative/exported cleanly for both GCC and VC6/MinGW.
+- Pure structural refactor (zero runtime behavior change).
+
+ACCEPTANCE CRITERIA:
+- [ ] All inline RZInstall*Shim definitions moved from nsDOMClassInfo.cpp into dom/src/base/shims/*.cpp
+- [ ] nsDOMClassInfo.cpp calls RZInstallWindowShims(aWin) via dom/src/base/shims/nsRZShimRegistry.h
+- [ ] check_vc6_compat.py --diff-range nightly..HEAD exits 0
+- [ ] python3 scripts/gate.py --card 142 exits 0 with identical test counts
+
+NOTES:
+- Wave 0 hotspot-decoupling prerequisite from master execution plan.

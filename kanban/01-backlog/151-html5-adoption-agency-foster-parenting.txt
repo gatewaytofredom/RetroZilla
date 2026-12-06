@@ -1,0 +1,38 @@
+ID: 151
+TITLE: HTML5 adoption agency and table foster parenting (html5lib ratchet)
+PRIORITY: P1
+AREA: parser/htmlparser
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 150
+BASE: nightly
+BRANCH: feat/151-html5-adoption-agency-foster-parenting
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Implement core HTML5 adoption agency for misnested formatting elements and table foster parenting in Gecko 1.8.1's HTML parser, raising the html5lib tree-construction score substantially from the 2/150 baseline.
+
+CONTEXT / FILES:
+- parser/htmlparser/src/CNavDTD.cpp
+- parser/htmlparser/src/nsElementTable.cpp
+- tests/expectations/html-parser.txt (baseline: 2/150 PASS)
+
+OWNS:
+- parser/htmlparser/src/CNavDTD.cpp
+- parser/htmlparser/src/nsElementTable.cpp
+- tests/expectations/html-parser.txt
+- rzTests/rz-html5-adoption-foster.htm (new)
+- rzTests/expectations/rz-html5-adoption-foster.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; keep nsHTMLTagList.h / nsElementTable.cpp in sync.
+
+ACCEPTANCE CRITERIA:
+- [ ] Misnested formatting tags (<b><p></b></p>, nested <a>) reconstruct per HTML5 adoption agency
+- [ ] Non-table content inside <table> foster-parents cleanly
+- [ ] scripts/run_html_tests.py --max 150 rises from 2/150 to >=45/150 PASS with 0 regressions/crashes
+- [ ] python3 scripts/gate.py --card 151 exits 0
+
+NOTES:
+- Wave D (M3) card from master execution plan.

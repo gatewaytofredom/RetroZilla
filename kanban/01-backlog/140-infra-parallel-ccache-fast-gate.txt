@@ -1,0 +1,45 @@
+ID: 140
+TITLE: Parallel build & fast-gate infra (ccache, dynamic Xvfb, fast test runner, win95 path)
+PRIORITY: P0
+AREA: scripts+build
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/140-infra-parallel-ccache-fast-gate
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Eliminate the 10-minute gate bottleneck and cross-worktree collisions so 3-4 parallel workers can build and test simultaneously:
+1. Enable ccache with cross-worktree sharing in mozconfig-linux.txt.
+2. Replace hardcoded Xvfb :77 in scripts/run_reftests.py with dynamic display allocation (scripts/xvfb_util.py).
+3. Optimize scripts/run_modern_tests.py with early-exit on assertion completion and --jobs N parallel execution.
+4. Teach scripts/gate.py stage_win95() to detect obj-win32-pentium2/dist/bin alongside obj-win32-release/dist/bin.
+
+CONTEXT / FILES:
+- mozconfig-linux.txt
+- scripts/run_reftests.py (hardcoded display = ":77")
+- scripts/run_modern_tests.py (64 sequential 8s sleeps = ~9 min idle wait)
+- scripts/gate.py (looks only for obj-win32-release/dist/bin)
+
+OWNS:
+- mozconfig-linux.txt
+- scripts/xvfb_util.py (new)
+- scripts/run_reftests.py
+- scripts/run_modern_tests.py
+- scripts/gate.py
+
+VC6 / PORTABILITY NOTES:
+- Linux-only build/test harness scripts (Python 3 stdlib only); mozconfig-win32-* untouched.
+- Follow the AGENTS.md contract.
+
+ACCEPTANCE CRITERIA:
+- [ ] ccache enabled in mozconfig-linux.txt with CCACHE_BASEDIR & CCACHE_NOHASHDIR=1
+- [ ] scripts/run_reftests.py allocates Xvfb display dynamically via scripts/xvfb_util.py (no hardcoded :77)
+- [ ] scripts/run_modern_tests.py finishes rzTests in <120s with identical PASS/FAIL/XFAIL/SMOKE/SKIP counts
+- [ ] scripts/gate.py checks obj-win32-pentium2/dist/bin if obj-win32-release/dist/bin is absent
+- [ ] python3 scripts/gate.py --card 140 exits 0
+
+NOTES:
+- Wave 0 infrastructure prerequisite from master execution plan.
