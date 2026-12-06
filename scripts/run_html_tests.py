@@ -17,10 +17,16 @@ import argparse
 import http.server
 import json
 import os
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from xvfb_util import start_xvfb, stop_xvfb
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(REPO, "obj-linux-release", "dist", "bin")
@@ -29,6 +35,10 @@ CASES_JSON = "/tmp/rz-html5lib-cases.json"
 EXPECT = os.path.join(REPO, "tests", "expectations", "html-parser.txt")
 PIN = "9329e64694e7835d0dcff9811e22856ef6ad16f9"
 SMOKE_SECONDS = 10
+
+# Set by the HTTP handler the instant the driver page POSTs id=="DONE";
+# main() watches it to kill the browser instead of idling to the timeout.
+DONE_EVENT = threading.Event()
 
 DRIVER = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
 <iframe id="f" style="width:800px;height:600px"></iframe>
@@ -134,11 +144,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
         params = urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
         cid = params.get("id", [""])[0]
         dump = params.get("dump", [""])[0]
-        State.results[cid] = dump
+        if cid == "DONE":
+            DONE_EVENT.set()
+        else:
+            State.results[cid] = dump
         self.send_response(200)
         self.send_header("Content-Length", "2")
         self.end_headers()
         self.wfile.write(b"ok")
+
+
+def kill_proc_tree(proc):
+    """Terminate the browser's whole process group as fast as possible:
+    SIGTERM first, SIGKILL as fallback. The group is gone well within 1s."""
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=0.5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except OSError:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=0.4)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def main():
@@ -166,13 +207,29 @@ def main():
     tmp = tempfile.mkdtemp(prefix="rzhtml_")
     home = os.path.join(tmp, "home")
     os.makedirs(home, exist_ok=True)
-    import subprocess
-    env = dict(os.environ, HOME=home)
     url = "http://127.0.0.1:%d/driver" % port
-    cmd = ["timeout", "-k", "5", str(6 * len(cases) + 90),
-           "xvfb-run", "-a", RETROZILLA, url]
-    subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    server.shutdown()
+
+    xvfb = None
+    proc = None
+    try:
+        xvfb, display = start_xvfb(1024, 768)
+        env = dict(os.environ, HOME=home, DISPLAY=display)
+        proc = subprocess.Popen([RETROZILLA, url], env=env,
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                preexec_fn=os.setsid)
+        # Hard cap kept from the old `timeout 6*N+90` wrapper, but the run
+        # normally ends in seconds: the driver page POSTs id=="DONE" once
+        # every case has been collected, setting DONE_EVENT.
+        deadline = time.time() + 6 * len(cases) + 90
+        while not DONE_EVENT.is_set() and proc.poll() is None:
+            if time.time() >= deadline:
+                break
+            DONE_EVENT.wait(timeout=0.05)
+    finally:
+        kill_proc_tree(proc)
+        stop_xvfb(xvfb)
+        server.shutdown()
 
     # Compare
     exp = {}
