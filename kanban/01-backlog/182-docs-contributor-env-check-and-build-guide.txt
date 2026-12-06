@@ -1,0 +1,54 @@
+ID: 182
+TITLE: Add contributor environment preflight script (check_env.py) and docs/building.md
+PRIORITY: P1
+AREA: scripts+docs
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 180
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Give new contributors a zero-guesswork path to build and test RetroZilla on a fresh machine without relying on tribal knowledge from the maintainer's workstation:
+
+1. Add scripts/check_env.py (Python 3 stdlib only, read-only):
+   - Checks required Linux build tools & headers: gcc, g++, make, autoconf2.13 / autoconf-2.13, pkg-config, GTK2 / X11 / Xt / Xft / libIDL dev headers, zip, perl, and optional ccache.
+   - Checks test runtime tools: python3, xvfb-run, and whether optional external corpora (Test262, html5lib, WPT reftests) are fetched.
+   - With --win32 (or optional section), checks Win32 cross-compile tools: i686-w64-mingw32-gcc, i686-w64-mingw32-g++, i686-w64-mingw32-objdump, i686-w64-mingw32-windres, and nsinstall / MOZ_TOOLS.
+   - Prints a clean PASS / MISSING / OPTIONAL summary with concrete Debian/Ubuntu, Fedora, and Arch install hints; exits 0 when required checks pass, 1 when required dependencies are missing.
+2. Add docs/building.md:
+   - Concise, practical contributor build & test guide covering:
+     * Linux GCC build (prerequisites, mozconfig-linux.txt, incremental subdir rebuilds)
+     * Win32 Pentium II / Win95 MinGW cross-build (mozconfig-win32-pentium2.txt, zero-SSE & Win95 import audits)
+     * Windows VC6 SP5 native build pointers
+     * Running scripts/gate.py and fetching optional external suites (tools/import_test262.py, tools/import_html5lib.py, tools/import_wpt_reftests.py)
+
+CONTEXT / FILES:
+- mozconfig-linux.txt
+- mozconfig-win32-pentium2.txt
+- scripts/gate.py
+- tools/import_test262.py
+- tools/import_html5lib.py
+- tools/import_wpt_reftests.py
+- AGENTS.md
+
+OWNS:
+- scripts/check_env.py
+- docs/building.md
+
+VC6 / PORTABILITY NOTES:
+- Python 3 standard library only.
+- Do not use em-dashes (U+2014) in docs/building.md or comments in scripts/check_env.py.
+- Keep docs/building.md completely free of local usernames, personal paths, or private LAN IPs.
+
+ACCEPTANCE CRITERIA:
+- [ ] scripts/check_env.py runs cleanly on Linux (--linux default, --win32 optional, --json optional) with clear PASS/MISSING/OPTIONAL diagnostics and distro install hints
+- [ ] scripts/check_env.py exits 0 on this machine for Linux build + test prerequisites
+- [ ] docs/building.md accurately documents Linux build, Win32 cross-build, VC6 notes, scripts/check_env.py, scripts/gate.py, and all three external test corpus importers
+- [ ] Zero em-dashes and zero machine-specific paths in scripts/check_env.py and docs/building.md
+- [ ] python3 scripts/gate.py --card 182 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Depends on Card 180 so docs/building.md can document tools/import_wpt_reftests.py accurately.
