@@ -91,7 +91,7 @@ interface nsIDOMCanvasRenderingContext2D : nsISupports
   attribute DOMString lineJoin; /* "round", "bevel", "miter" (default) */
   attribute float miterLimit; /* default 10 */
   /* RetroZilla (card 057): dashed lines */
-  void setLineDash([array, size_is(aCount)] in float aDash, in unsigned long aCount);
+  void setLineDash();
   DOMString getLineDash();
 
   // shadows
@@ -117,7 +117,7 @@ interface nsIDOMCanvasRenderingContext2D : nsISupports
   void arc(in float x, in float y, in float r, in float startAngle, in float endAngle, in boolean clockwise);
   void rect(in float x, in float y, in float w, in float h);
   /* RetroZilla (card 057): ES6 path additions */
-  void ellipse(in float x, in float y, in float radiusX, in float radiusY, in float rotation, in float startAngle, in float endAngle, in boolean clockwise);
+  void ellipse();
   void roundRect(in float x, in float y, in float w, in float h, in float radius);
   /* RetroZilla (card 057): Path2D (created via createPath2D; the global
      Path2D constructor needs script-namespace wiring outside this card) */

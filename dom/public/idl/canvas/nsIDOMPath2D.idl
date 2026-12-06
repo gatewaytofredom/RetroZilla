@@ -12,7 +12,7 @@ interface nsIDOMPath2D : nsISupports
   void quadraticCurveTo(in float cpx, in float cpy, in float x, in float y);
   void bezierCurveTo(in float cp1x, in float cp1y, in float cp2x, in float cp2y, in float x, in float y);
   void arc(in float x, in float y, in float r, in float startAngle, in float endAngle, in boolean clockwise);
-  void ellipse(in float x, in float y, in float radiusX, in float radiusY, in float rotation, in float startAngle, in float endAngle, in boolean clockwise);
+  void ellipse();
   void rect(in float x, in float y, in float w, in float h);
   void roundRect(in float x, in float y, in float w, in float h, in float radius);
 };
