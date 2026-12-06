@@ -266,6 +266,29 @@ _callHook(JSDContext *jsdc, JSContext *cx, JSStackFrame *fp, JSBool before,
 
 }
 
+static JSDContext*
+_findValidJSDContext(void *closure, JSContext *cx)
+{
+    extern JSCList _jsd_context_list;
+    JSDContext *iter;
+    JSRuntime *rt;
+    JSDContext *found = NULL;
+
+    if (!cx)
+        return NULL;
+    rt = JS_GetRuntime(cx);
+    for (iter = (JSDContext*)_jsd_context_list.next;
+         iter != (JSDContext*)&_jsd_context_list;
+         iter = (JSDContext*)iter->links.next)
+    {
+        if (iter == (JSDContext*)closure)
+            return iter;
+        if (iter->jsrt == rt && !found)
+            found = iter;
+    }
+    return found;
+}
+
 void * JS_DLL_CALLBACK
 jsd_FunctionCallHook(JSContext *cx, JSStackFrame *fp, JSBool before,
                      JSBool *ok, void *closure)
@@ -274,10 +297,13 @@ jsd_FunctionCallHook(JSContext *cx, JSStackFrame *fp, JSBool before,
     JSD_CallHookProc  hook;
     void*             hookData;
 
-    jsdc = (JSDContext*) closure;
-    
     /* local in case jsdc->functionHook gets cleared on another thread */
     JSD_LOCK();
+    jsdc = _findValidJSDContext(closure, cx);
+    if (!jsdc || !jsdc->inited) {
+        JSD_UNLOCK();
+        return NULL;
+    }
     hook     = jsdc->functionHook;
     hookData = jsdc->functionHookData;
     JSD_UNLOCK();
@@ -286,7 +312,7 @@ jsd_FunctionCallHook(JSContext *cx, JSStackFrame *fp, JSBool before,
                    (before) ? JSD_HOOK_FUNCTION_CALL : JSD_HOOK_FUNCTION_RETURN,
                    hook, hookData))
     {
-        return closure;
+        return jsdc;
     }
     
     return NULL;
@@ -300,10 +326,13 @@ jsd_TopLevelCallHook(JSContext *cx, JSStackFrame *fp, JSBool before,
     JSD_CallHookProc  hook;
     void*             hookData;
 
-    jsdc = (JSDContext*) closure;
-
     /* local in case jsdc->toplevelHook gets cleared on another thread */
     JSD_LOCK();
+    jsdc = _findValidJSDContext(closure, cx);
+    if (!jsdc || !jsdc->inited) {
+        JSD_UNLOCK();
+        return NULL;
+    }
     hook     = jsdc->toplevelHook;
     hookData = jsdc->toplevelHookData;
     JSD_UNLOCK();
@@ -312,7 +341,7 @@ jsd_TopLevelCallHook(JSContext *cx, JSStackFrame *fp, JSBool before,
                    (before) ? JSD_HOOK_TOPLEVEL_START : JSD_HOOK_TOPLEVEL_END,
                    hook, hookData))
     {
-        return closure;
+        return jsdc;
     }
     
     return NULL;
