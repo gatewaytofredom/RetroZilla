@@ -3,8 +3,20 @@
 #
 
 # Make Options
-mk_add_options MOZ_MAKE_FLAGS="-j12"
+if [ -n "$RZ_MAKE_FLAGS" ]; then
+  mk_add_options MOZ_MAKE_FLAGS="$RZ_MAKE_FLAGS"
+else
+  mk_add_options MOZ_MAKE_FLAGS="-j12"
+fi
 mk_add_options AUTOCONF=autoconf2.13
+
+# Cross-worktree ccache acceleration (card 140)
+if command -v ccache >/dev/null 2>&1; then
+  export CC="ccache gcc"
+  export CXX="ccache g++"
+  export CCACHE_BASEDIR="/home/gateway/Documents/software-projects"
+  export CCACHE_NOHASHDIR=1
+fi
 
 # Object directory
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-linux-release

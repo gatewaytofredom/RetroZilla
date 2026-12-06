@@ -37,6 +37,9 @@ import time
 import urllib.parse
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from xvfb_util import start_xvfb, stop_xvfb
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(REPO, "obj-linux-release", "dist", "bin")
 RETROZILLA = os.path.join(BIN, "retrozilla")
@@ -454,10 +457,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="rzreftest_")
     home = os.path.join(tmp, "home")
     os.makedirs(os.path.join(home, "prof"), exist_ok=True)
-    display = ":77"
-    xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "%dx%dx24" % (VIEW_W, VIEW_H)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(1.0)
+    xvfb, display = start_xvfb(VIEW_W, VIEW_H)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     STATE.tests = tests
     STATE.roots = sorted({t["root"] for t in tests})
@@ -494,7 +494,7 @@ def main():
         drive(queue, display, home, port, tmp, on_crash)
     finally:
         server.shutdown()
-        xvfb.terminate()
+        stop_xvfb(xvfb)
 
     # decode shots
     imgs = {}

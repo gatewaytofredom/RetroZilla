@@ -33,6 +33,7 @@ Python 3 standard library only. All scratch files live in a system temp dir.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import http.server
 import json
 import os
@@ -45,6 +46,9 @@ import tempfile
 import threading
 import time
 import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from xvfb_util import start_xvfb, stop_xvfb
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(REPO, "obj-linux-release", "dist", "bin")
@@ -83,7 +87,8 @@ COLLECTOR = """<script type="text/javascript">
     x.open("POST", "%s?page=" + encodeURIComponent("@PAGE@"), true);
     x.send(acc.concat(errors).join("\\n"));
   }
-  window.setInterval(send, 500);
+  window.setTimeout(send, 100);
+  window.setInterval(send, 200);
 })();
 </script>
 """ % REPORT_PATH
@@ -174,17 +179,75 @@ def run_xpcshell_js(path, name, suite):
 
 # ------------------------------------------------------------ browser smoke
 
-def launch_browser(url, home):
-    """Run the browser on url for SMOKE_SECONDS. Returns (alive, detail)."""
-    cmd = ["timeout", "-k", "2", str(SMOKE_SECONDS),
-           "xvfb-run", "-a", RETROZILLA, url]
-    env = dict(os.environ, HOME=home)
-    rc, out = run_cmd(cmd, SMOKE_SECONDS + 30, env=env)
-    if rc == 0 or rc == 124:
-        # clean exit or timeout kill => browser stayed alive
-        return True, "alive (rc=%s)" % rc
-    lines = out.strip().splitlines()
-    return False, "rc=%s tail=%s" % (rc, lines[-1] if lines else "")
+def kill_proc_tree(proc):
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except OSError:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def launch_browser(url, home, settle_fn=None):
+    """Run the browser on url inside a dedicated Xvfb for up to SMOKE_SECONDS.
+    If settle_fn is supplied and returns True, terminate early as a clean run.
+    Returns (alive, detail)."""
+    xvfb = None
+    proc = None
+    try:
+        xvfb, display = start_xvfb(1024, 768)
+        env = dict(os.environ, HOME=home, DISPLAY=display)
+        proc = subprocess.Popen(
+            [RETROZILLA, url],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            preexec_fn=os.setsid,
+        )
+        deadline = time.time() + SMOKE_SECONDS
+        while time.time() < deadline:
+            rc = proc.poll()
+            if rc is not None:
+                out = ""
+                try:
+                    out = (proc.stdout.read() or b"").decode("utf-8", "replace")
+                except Exception:
+                    pass
+                if rc == 0:
+                    return True, "alive (rc=0)"
+                lines = out.strip().splitlines()
+                return False, "rc=%s tail=%s" % (rc, lines[-1] if lines else "")
+            if settle_fn is not None and settle_fn():
+                return True, "alive (settled)"
+            time.sleep(0.08)
+        return True, "alive (rc=124)"
+    except Exception as e:
+        return False, "xvfb/launch error: %s" % e
+    finally:
+        kill_proc_tree(proc)
+        if proc is not None and proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+        stop_xvfb(xvfb)
 
 
 def smoke_page(url, name, suite, home):
@@ -211,6 +274,19 @@ class ReportServer(http.server.ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), ReportHandler)
         self.reports = {}
+        self.lock = threading.Lock()
+
+    def set_report(self, page, text):
+        with self.lock:
+            self.reports[page] = text
+
+    def get_report(self, page):
+        with self.lock:
+            return self.reports.get(page)
+
+    def pop_report(self, page):
+        with self.lock:
+            return self.reports.pop(page, None)
 
 
 class ReportHandler(http.server.SimpleHTTPRequestHandler):
@@ -261,7 +337,7 @@ class ReportHandler(http.server.SimpleHTTPRequestHandler):
             return
         page = urllib.parse.parse_qs(parts.query).get("page", [""])[0]
         length = int(self.headers.get("Content-Length") or 0)
-        self.server.reports[page] = self.rfile.read(length).decode("utf-8", "replace")
+        self.server.set_report(page, self.rfile.read(length).decode("utf-8", "replace"))
         self.send_response(204)
         self.end_headers()
 
@@ -308,6 +384,32 @@ def apply_known(result, known):
     return result
 
 
+def _make_settle_fn(server, name, minimum):
+    """Return a predicate that becomes True once a page's collected report has
+    settled (either PASS >= minimum with 450 ms quiet, or explicit FAIL/UNCAUGHT
+    with 800 ms quiet)."""
+    state = {"last": None, "changed": 0.0}
+
+    def settled():
+        text = server.get_report(name)
+        if text is None:
+            return False
+        now = time.time()
+        if text != state["last"]:
+            state["last"] = text
+            state["changed"] = now
+            return False
+        quiet = now - state["changed"]
+        status, detail = judge(text, minimum)
+        if status == "PASS" and quiet >= 0.45:
+            return True
+        if status == "FAIL" and ("UNCAUGHT:" in detail or "problem(s):" in detail) and quiet >= 0.8:
+            return True
+        return False
+
+    return settled
+
+
 def assert_js_browser(server, name, home):
     """Run an rzTests/*.js file inside the browser (card 109) and judge its
     report. Any PASS line and no problems = PASS."""
@@ -316,10 +418,10 @@ def assert_js_browser(server, name, home):
     url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
     detail = ""
     for attempt in range(1, RETRIES + 1):
-        server.reports.pop(name, None)
-        alive, detail = launch_browser(url, home)
+        server.pop_report(name)
+        alive, detail = launch_browser(url, home, settle_fn=_make_settle_fn(server, name, 1))
         if alive:
-            status, detail = judge(server.reports.get(name), 1)
+            status, detail = judge(server.get_report(name), 1)
             return Result(name, "rzTests-js-browser", status, detail)
         log("  retry %d/%d for %s (browser, %s)" % (attempt, RETRIES, name, detail))
         time.sleep(1)
@@ -330,10 +432,10 @@ def assert_page(server, name, minimum, home):
     url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
     detail = ""
     for attempt in range(1, RETRIES + 1):
-        server.reports.pop(name, None)
-        alive, detail = launch_browser(url, home)
+        server.pop_report(name)
+        alive, detail = launch_browser(url, home, settle_fn=_make_settle_fn(server, name, minimum))
         if alive:
-            status, detail = judge(server.reports.get(name), minimum)
+            status, detail = judge(server.get_report(name), minimum)
             return Result(name, "rzTests-html", status, detail)
         log("  retry %d/%d for %s (%s)" % (attempt, RETRIES, name, detail))
         time.sleep(1)
@@ -342,33 +444,55 @@ def assert_page(server, name, minimum, home):
 
 # ------------------------------------------------------------------- suites
 
-def suite_rztests(results, tmp, only=None):
+def suite_rztests(results, tmp, only=None, jobs=4):
     if not os.path.isdir(RZTETS):
         return
     with open(EXPECTED_JSON) as fh:
         expected = json.load(fh)
+    files = []
+    for f in sorted(os.listdir(RZTETS)):
+        if only and only not in f:
+            continue
+        if f.endswith((".js", ".htm", ".html")):
+            files.append(f)
+    if not files:
+        return
+
     server = ReportServer()
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    known = expected.get("known_fail", {})
+    smoke_set = set(expected["smoke_only"])
+    min_pass = expected["min_pass"]
+
+    def run_one(f):
+        job_home = tempfile.mkdtemp(prefix="rzjob_", dir=tmp)
+        out_list = []
+        if f.endswith(".js"):
+            out_list.append(run_xpcshell_js(os.path.join(RZTETS, f), f, "rzTests-js"))
+            rb = apply_known(assert_js_browser(server, f, job_home), known)
+            log("%-6s %s [browser]  %s" % (rb.status, rb.name, rb.detail))
+            out_list.append(rb)
+        else:
+            if f in smoke_set:
+                url = "file://" + os.path.join(RZTETS, f)
+                r = smoke_page(url, f, "rzTests-html", job_home)
+            else:
+                r = apply_known(
+                    assert_page(server, f, min_pass.get(f), job_home),
+                    known)
+            log("%-6s %s  %s" % (r.status, r.name, r.detail))
+            out_list.append(r)
+        return out_list
+
     try:
-        for f in sorted(os.listdir(RZTETS)):
-            if only and only not in f:
-                continue
-            if f.endswith(".js"):
-                results.append(run_xpcshell_js(os.path.join(RZTETS, f), f, "rzTests-js"))
-                rb = apply_known(assert_js_browser(server, f, tmp),
-                                 expected.get("known_fail", {}))
-                log("%-6s %s [browser]  %s" % (rb.status, rb.name, rb.detail))
-                results.append(rb)
-            elif f.endswith((".htm", ".html")):
-                if f in expected["smoke_only"]:
-                    url = "file://" + os.path.join(RZTETS, f)
-                    r = smoke_page(url, f, "rzTests-html", tmp)
-                else:
-                    r = apply_known(
-                        assert_page(server, f, expected["min_pass"].get(f), tmp),
-                        expected.get("known_fail", {}))
-                log("%-6s %s  %s" % (r.status, r.name, r.detail))
-                results.append(r)
+        workers = max(1, min(jobs, len(files)))
+        if workers == 1:
+            for f in files:
+                results.extend(run_one(f))
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+                for out_list in ex.map(run_one, files):
+                    results.extend(out_list)
     finally:
         server.shutdown()
         server.server_close()
@@ -566,6 +690,7 @@ def main():
     ap.add_argument("--suite", action="append", default=[], help="suite to run: rz | pjs | pbrowser (repeatable)")
     ap.add_argument("--max-pbrowser", type=int, default=0, help="cap pbrowser pages (0 = all)")
     ap.add_argument("--only", help="run only rzTests whose file name contains this")
+    ap.add_argument("--jobs", type=int, default=4, help="parallel browser jobs for rzTests (default: 4)")
     ap.add_argument("--list", action="store_true", help="list discovered tests and exit")
     args = ap.parse_args()
 
@@ -577,8 +702,8 @@ def main():
     results = []
     with tempfile.TemporaryDirectory(prefix="rztests_") as tmp:
         if "rz" in suites:
-            log("== suite: rzTests ==")
-            suite_rztests(results, tmp, args.only)
+            log("== suite: rzTests (jobs=%d) ==" % args.jobs)
+            suite_rztests(results, tmp, args.only, jobs=args.jobs)
         if "pjs" in suites:
             log("== suite: pjs (xpcshell snippets) ==")
             suite_pjs(results, tmp)

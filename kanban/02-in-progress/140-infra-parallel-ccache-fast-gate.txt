@@ -35,11 +35,13 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract.
 
 ACCEPTANCE CRITERIA:
-- [ ] ccache enabled in mozconfig-linux.txt with CCACHE_BASEDIR & CCACHE_NOHASHDIR=1
-- [ ] scripts/run_reftests.py allocates Xvfb display dynamically via scripts/xvfb_util.py (no hardcoded :77)
-- [ ] scripts/run_modern_tests.py finishes rzTests in <120s with identical PASS/FAIL/XFAIL/SMOKE/SKIP counts
-- [ ] scripts/gate.py checks obj-win32-pentium2/dist/bin if obj-win32-release/dist/bin is absent
-- [ ] python3 scripts/gate.py --card 140 exits 0
+- [x] ccache enabled in mozconfig-linux.txt with CCACHE_BASEDIR & CCACHE_NOHASHDIR=1
+- [x] scripts/run_reftests.py allocates Xvfb display dynamically via scripts/xvfb_util.py (no hardcoded :77)
+- [x] scripts/run_modern_tests.py finishes rzTests in <120s with identical PASS/FAIL/XFAIL/SMOKE/SKIP counts
+- [x] scripts/gate.py checks obj-win32-pentium2/dist/bin if obj-win32-release/dist/bin is absent
+- [x] python3 scripts/gate.py --card 140 exits 0
 
 NOTES:
 - Wave 0 infrastructure prerequisite from master execution plan.
+- Verified two concurrent run_reftests.py --self-test runs pass simultaneously (rc=0, rc=0).
+- Verified run_modern_tests.py --jobs 4 completes in ~44s (down from ~540s).

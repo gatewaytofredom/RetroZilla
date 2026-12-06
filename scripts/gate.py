@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXPECTED_JSON = os.path.join(REPO, "rzTests", "expected-results.json")
@@ -79,11 +80,16 @@ def stage_reftests():
 
 def stage_win95():
     script = os.path.join(REPO, "scripts", "check_win95_imports.py")
-    win32 = os.path.join(REPO, "obj-win32-release", "dist", "bin")
-    if not os.path.isdir(win32):
-        return None, "no Win32 build tree (obj-win32-release) on this machine"
+    win32 = None
+    for cand in ("obj-win32-release", "obj-win32-pentium2"):
+        p = os.path.join(REPO, cand, "dist", "bin")
+        if os.path.isdir(p):
+            win32 = p
+            break
+    if win32 is None:
+        return None, "no Win32 build tree (obj-win32-release or obj-win32-pentium2) on this machine"
     rc, out = run([sys.executable, script, win32])
-    return rc == 0, "exit=%s" % rc
+    return rc == 0, "exit=%s (%s)" % (rc, os.path.basename(os.path.dirname(os.path.dirname(win32))))
 
 
 STAGES = [
@@ -135,14 +141,17 @@ def main():
         return 2
 
     failed = False
+    t_all = time.time()
     for name, fn in stages:
+        t0 = time.time()
         ok, detail = fn()
+        dt = time.time() - t0
         if ok is None:
-            print("NOT RUN  %-9s %s" % (name, detail))
+            print("NOT RUN  %-9s %s (%.1fs)" % (name, detail, dt))
         elif ok:
-            print("PASS     %-9s %s" % (name, detail))
+            print("PASS     %-9s %s (%.1fs)" % (name, detail, dt))
         else:
-            print("FAIL     %-9s %s" % (name, detail))
+            print("FAIL     %-9s %s (%.1fs)" % (name, detail, dt))
             failed = True
 
     if args.card:
@@ -154,7 +163,7 @@ def main():
                 print("FAIL     card %-4s %s" % (args.card, p))
             failed = True
 
-    print("GATE: %s" % ("FAIL" if failed else "PASS (NOT RUN stages are not passes)"))
+    print("GATE: %s (total %.1fs)" % ("FAIL" if failed else "PASS (NOT RUN stages are not passes)", time.time() - t_all))
     return 1 if failed else 0
 
 
