@@ -5894,6 +5894,43 @@ nsGlobalWindow::GetGlobalStorage(nsIDOMStorageList ** aGlobalStorage)
 #endif
 }
 
+NS_IMETHODIMP
+nsGlobalWindow::GetLocalStorage(nsIDOMStorage ** aLocalStorage)
+{
+  *aLocalStorage = nsnull;
+
+  FORWARD_TO_INNER(GetLocalStorage, (aLocalStorage), NS_ERROR_UNEXPECTED);
+
+#ifdef MOZ_STORAGE
+  nsIPrincipal *principal = GetPrincipal();
+  if (!principal) {
+    return NS_ERROR_DOM_SECURITY_ERR;
+  }
+
+  nsCOMPtr<nsIURI> codebase;
+  nsresult rv = principal->GetURI(getter_AddRefs(codebase));
+  if (NS_FAILED(rv) || !codebase) {
+    return NS_FAILED(rv) ? rv : NS_ERROR_DOM_SECURITY_ERR;
+  }
+
+  nsCAutoString origin;
+  rv = codebase->GetPrePath(origin);
+  if (NS_FAILED(rv) || origin.IsEmpty()) {
+    return NS_ERROR_DOM_SECURITY_ERR;
+  }
+
+  if (!gGlobalStorageList) {
+    rv = NS_NewDOMStorageList(getter_AddRefs(gGlobalStorageList));
+    NS_ENSURE_SUCCESS(rv, rv);
+  }
+
+  return gGlobalStorageList->GetStorageForOrigin(
+    codebase, NS_ConvertUTF8toUTF16(origin), aLocalStorage);
+#else
+  return NS_ERROR_DOM_NOT_SUPPORTED_ERR;
+#endif
+}
+
 //*****************************************************************************
 // nsGlobalWindow::nsIInterfaceRequestor
 //*****************************************************************************
