@@ -2,7 +2,7 @@ ID: 158
 TITLE: Win32 cross build fails: winshim.h #undef CreateEvent breaks nsNotifyAddrListener.cpp
 PRIORITY: P1
 AREA: build/mingw32-cross + netwerk
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-win32
 DEPENDS_ON: none
 BASE: nightly
@@ -50,3 +50,7 @@ NOTES:
     inherits CFLAGS -include winshim.h)
 - Orchestrator also fixed 4 Win32 jschar* -> const PRUnichar* casts in content/base/src/nsRZDataset.cpp (outside original OWNS; required for Win32 cross-build where PRUnichar is wchar_t and jschar is unsigned short).
 - Full MOZCONFIG=mozconfig-win32-pentium2.txt make -f client.mk build exited 0 (fresh retrozilla.exe + gklayout.dll + js3250.dll built); check_win95_imports.py checked 19,982 imports across 108 binaries: RESULT: OK.
+
+DONE-NOTES:
+- gate.py --card 158: ALL 5 STAGES PASS (vc6 0.0s, build 22.3s, tests 45.8s, reftests 82.5s, win95 0.4s; total 151.1s).
+- Verified fresh Win32/Pentium2 cross-build (retrozilla.exe + gklayout.dll + js3250.dll) and 19,982 Win95 imports OK.
