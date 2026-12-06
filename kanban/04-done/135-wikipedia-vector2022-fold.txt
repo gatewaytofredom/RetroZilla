@@ -1,0 +1,33 @@
+ID: 135
+TITLE: Fix Wikipedia Vector 2022 top-fold layout hiding content
+PRIORITY: P1
+AREA: layout/generic + layout/style
+STATUS: in-progress
+CLAIMED_BY: orchestrator
+DEPENDS_ON: 100, 101, 130, 132
+BASE: nightly
+BRANCH: feat/131-133-site-layout
+CREATED: 2026-12-05
+UPDATED: 2026-12-05
+
+GOAL:
+Render https://en.wikipedia.org/wiki/Mozilla with visible article title, infobox, and body text in the top fold instead of a blank white area above the fold.
+
+INVESTIGATION:
+- After fixing ParseSupportsRule in 132, wiki_full.css parses 461 rules and #mw-content-text measures 544x33487px, yet y=0..850 only paints the Search <input> box.
+- Likely caused by .mw-page-container-inner CSS Grid (101) or an overlapping/stretched element / opacity:0 rule in Vector 2022.
+
+CONTEXT / FILES:
+- layout/generic/nsGridContainerFrame.cpp
+- layout/style/nsCSSParser.cpp
+- layout/base/nsCSSFrameConstructor.cpp
+
+OWNS:
+- rzTests/rz-wikipedia-vector-layout.htm
+
+ACCEPTANCE CRITERIA:
+- [x] https://en.wikipedia.org/wiki/Mozilla renders visible Vector 2022 header, sidebar/content, and article text in the top fold
+- [x] python3 scripts/gate.py --card 135 exits 0
+
+NOTES:
+- Created from sweep investigation of wikipedia_v4.png / RZWDIAG.

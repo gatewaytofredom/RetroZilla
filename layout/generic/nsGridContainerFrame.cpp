@@ -51,6 +51,8 @@
 #include "nsIAtom.h"
 #include "nsVoidArray.h"
 #include "nsCRT.h"
+#include "nsIPresShell.h"
+#include "nsSpaceManager.h"
 
 /* Per-child placement record used between the measuring pass and the
    positioning pass of Reflow(). */
@@ -342,6 +344,10 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
                              nsReflowStatus&          aStatus)
 {
   aStatus = NS_FRAME_COMPLETE;
+  RemoveStateBits(NS_FRAME_HAS_DIRTY_CHILDREN);
+
+  nsAutoSpaceManager autoSpaceManager(
+    NS_CONST_CAST(nsHTMLReflowState&, aReflowState));
 
   const nsStylePosition* pos = GetStylePosition();
 
@@ -438,6 +444,36 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     if (rowAutoItem) {
       it->rowStart = cursorRow;
     }
+    if (it->rowStart + it->rowSpan > rowCount) {
+      PRInt32 newRows = it->rowStart + it->rowSpan;
+      nscoord* newH = new nscoord[newRows];
+      PRBool* newAuto = new PRBool[newRows];
+      float* newFr = new float[newRows];
+      if (newH && newAuto && newFr) {
+        PRInt32 r;
+        for (r = 0; r < rowCount; r++) {
+          newH[r] = rowH[r];
+          newAuto[r] = rowAuto[r];
+          newFr[r] = rowFr[r];
+        }
+        for (; r < newRows; r++) {
+          newH[r] = 0;
+          newAuto[r] = PR_TRUE;
+          newFr[r] = 0.0f;
+        }
+        delete[] rowH;
+        delete[] rowAuto;
+        delete[] rowFr;
+        rowH = newH;
+        rowAuto = newAuto;
+        rowFr = newFr;
+        rowCount = newRows;
+      } else {
+        delete[] newH;
+        delete[] newAuto;
+        delete[] newFr;
+      }
+    }
     /* advance the auto-placement cursor (row-major flow) */
     cursorCol += it->colSpan;
     if (cursorCol >= colCount) {
@@ -471,10 +507,22 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       delete it;
       continue;
     }
-    childRS->mComputedWidth = wAuto ? NS_UNCONSTRAINEDSIZE : w;
-    childRS->mComputedHeight = hAuto ? NS_UNCONSTRAINEDSIZE : h;
+    if (!wAuto) {
+      nscoord cw = w - childRS->mComputedBorderPadding.LeftRight();
+      if (cw < 0) cw = 0;
+      childRS->mComputedWidth = cw;
+    }
+    if (!hAuto) {
+      nscoord ch = h - childRS->mComputedBorderPadding.TopBottom();
+      if (ch < 0) ch = 0;
+      childRS->mComputedHeight = ch;
+    }
     it->reflowState = childRS;
     it->metrics = childMetrics;
+    if (child->GetStateBits() & NS_FRAME_FIRST_REFLOW) {
+      child->AddStateBits(NS_FRAME_IS_DIRTY);
+      childRS->reason = eReflowReason_Initial;
+    }
     nsReflowStatus childStatus = NS_FRAME_COMPLETE;
     ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
     FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
@@ -598,6 +646,8 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
 
   for (i = 0; i < nItems; i++) {
     RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(i));
+    nsRect childOverflow = it->metrics->mOverflowArea + it->frame->GetPosition();
+    aDesiredSize.mOverflowArea.UnionRect(aDesiredSize.mOverflowArea, childOverflow);
     delete it->reflowState;
     delete it->metrics;
     delete it;
@@ -612,6 +662,21 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
 }
 
 NS_IMETHODIMP
+nsGridContainerFrame::ReflowDirtyChild(nsIPresShell* aPresShell,
+                                       nsIFrame*     aChild)
+{
+  AddStateBits(NS_FRAME_IS_DIRTY);
+  if (aPresShell && !(GetStateBits() & NS_FRAME_HAS_DIRTY_CHILDREN)) {
+    AddStateBits(NS_FRAME_HAS_DIRTY_CHILDREN);
+    if (mParent) {
+      return mParent->ReflowDirtyChild(aPresShell, this);
+    }
+    aPresShell->AppendReflowCommand(this, eReflowType_ReflowDirty, nsnull);
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
 nsGridContainerFrame::AppendFrames(nsIAtom*  aListName,
                                    nsIFrame* aFrameList)
 {
@@ -620,6 +685,10 @@ nsGridContainerFrame::AppendFrames(nsIAtom*  aListName,
   }
   if (aFrameList) {
     mFrames.AppendFrames(this, aFrameList);
+    nsPresContext* pc = GetPresContext();
+    if (pc) {
+      ReflowDirtyChild(pc->PresShell(), nsnull);
+    }
   }
   return NS_OK;
 }
@@ -634,6 +703,10 @@ nsGridContainerFrame::InsertFrames(nsIAtom*  aListName,
   }
   if (aFrameList) {
     mFrames.InsertFrames(this, aPrevFrame, aFrameList);
+    nsPresContext* pc = GetPresContext();
+    if (pc) {
+      ReflowDirtyChild(pc->PresShell(), nsnull);
+    }
   }
   return NS_OK;
 }
@@ -647,6 +720,10 @@ nsGridContainerFrame::RemoveFrame(nsIAtom*  aListName,
   }
   if (aOldFrame) {
     mFrames.DestroyFrame(GetPresContext(), aOldFrame);
+    nsPresContext* pc = GetPresContext();
+    if (pc) {
+      ReflowDirtyChild(pc->PresShell(), nsnull);
+    }
   }
   return NS_OK;
 }
