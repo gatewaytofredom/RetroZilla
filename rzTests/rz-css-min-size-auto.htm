@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 146: CSS min-width/min-height: auto vs explicit 0</title>
+<style>
+  body { margin: 0; font: 14px/1.2 sans-serif; }
+
+  /* Computed style probes */
+  #cs-default {}
+  #cs-auto { min-width: auto; min-height: auto; }
+  #cs-zero { min-width: 0; min-height: 0; }
+  #cs-px { min-width: 50px; min-height: 40px; }
+  #cs-override { min-width: 0; min-height: 0; }
+  #cs-override { min-width: auto; min-height: auto; }
+  #cs-parent-auto { min-width: auto; }
+  #cs-inherit-auto { min-width: inherit; }
+  #cs-parent-zero { min-width: 0; }
+  #cs-inherit-zero { min-width: inherit; }
+
+  /* Flex row tests */
+  .flex-row-120 { display: flex; width: 120px; }
+  .flex-row-200 { display: flex; width: 200px; }
+  .flex-row-100 { display: flex; width: 100px; }
+  .item-flex1 { flex: 1; }
+  .item-auto { flex: 1; min-width: auto; }
+  .item-zero { flex: 1; min-width: 0; }
+  .item-overflow { flex: 1; overflow: hidden; }
+  .item-styled-w200 { width: 200px; }
+  .wide-inner { width: 180px; height: 16px; }
+  .mid-inner { width: 150px; height: 16px; }
+  .small-inner { width: 20px; height: 16px; }
+
+  /* Flex column tests */
+  .flex-col-80 { display: flex; flex-direction: column; width: 120px; height: 80px; }
+  .citem-auto { flex: 1; }
+  .citem-zero { flex: 1; min-height: 0; }
+  .citem-styled-h200 { height: 200px; }
+  .tall-inner { width: 40px; height: 140px; }
+
+  /* CSS2.1 block regression tests */
+  .block-wrap { width: 100px; }
+  .block-empty { margin-top: 20px; margin-bottom: 20px; }
+  .block-marker { height: 10px; }
+</style>
+</head>
+<body>
+<div id="cs-default"></div>
+<div id="cs-auto"></div>
+<div id="cs-zero"></div>
+<div id="cs-px"></div>
+<div id="cs-override"></div>
+<div id="cs-parent-auto"><div id="cs-inherit-auto"></div></div>
+<div id="cs-parent-zero"><div id="cs-inherit-zero"></div></div>
+
+<div class="flex-row-120">
+  <div id="row-default" class="item-flex1"><div class="wide-inner"></div></div>
+</div>
+<div class="flex-row-120">
+  <div id="row-auto" class="item-auto"><div class="wide-inner"></div></div>
+</div>
+<div class="flex-row-120">
+  <div id="row-zero" class="item-zero"><div class="wide-inner"></div></div>
+</div>
+<div class="flex-row-120">
+  <div id="row-overflow" class="item-overflow"><div class="wide-inner"></div></div>
+</div>
+
+<div class="flex-row-200">
+  <div id="pair-auto-1" class="item-flex1"><div class="mid-inner"></div></div>
+  <div id="pair-auto-2" class="item-flex1"><div class="small-inner"></div></div>
+</div>
+<div class="flex-row-200">
+  <div id="pair-zero-1" class="item-zero"><div class="mid-inner"></div></div>
+  <div id="pair-zero-2" class="item-flex1"><div class="small-inner"></div></div>
+</div>
+
+<div class="flex-row-100">
+  <div id="row-shrink-styled" class="item-styled-w200"><div class="small-inner"></div></div>
+</div>
+
+<div class="flex-col-80">
+  <div id="col-auto" class="citem-auto"><div class="tall-inner"></div></div>
+</div>
+<div class="flex-col-80">
+  <div id="col-zero" class="citem-zero"><div class="tall-inner"></div></div>
+</div>
+<div class="flex-col-80">
+  <div id="col-shrink-styled" class="citem-styled-h200"><div class="small-inner"></div></div>
+</div>
+
+<div id="block-wrap" class="block-wrap">
+  <div id="block-before" class="block-marker"></div>
+  <div id="block-empty" class="block-empty"></div>
+  <div id="block-after" class="block-marker"></div>
+</div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+  function cs(id) {
+    return getComputedStyle(document.getElementById(id), null);
+  }
+  function rect(id) {
+    return document.getElementById(id).getBoundingClientRect();
+  }
+
+  // 1. Computed styles & inline parsing
+  assert(cs("cs-default").minWidth === "auto", "default min-width computes to auto (" + cs("cs-default").minWidth + ")");
+  assert(cs("cs-default").minHeight === "auto", "default min-height computes to auto (" + cs("cs-default").minHeight + ")");
+  assert(cs("cs-auto").minWidth === "auto", "explicit min-width: auto computes to auto (" + cs("cs-auto").minWidth + ")");
+  assert(cs("cs-auto").minHeight === "auto", "explicit min-height: auto computes to auto (" + cs("cs-auto").minHeight + ")");
+  assert(cs("cs-zero").minWidth === "0px", "explicit min-width: 0 computes to 0px (" + cs("cs-zero").minWidth + ")");
+  assert(cs("cs-zero").minHeight === "0px", "explicit min-height: 0 computes to 0px (" + cs("cs-zero").minHeight + ")");
+  assert(cs("cs-px").minWidth === "50px", "explicit min-width: 50px computes to 50px (" + cs("cs-px").minWidth + ")");
+  assert(cs("cs-px").minHeight === "40px", "explicit min-height: 40px computes to 40px (" + cs("cs-px").minHeight + ")");
+  assert(cs("cs-override").minWidth === "auto", "min-width: auto overrides earlier min-width: 0 (" + cs("cs-override").minWidth + ")");
+  assert(cs("cs-inherit-auto").minWidth === "auto", "min-width: inherit inherits auto (" + cs("cs-inherit-auto").minWidth + ")");
+  assert(cs("cs-inherit-zero").minWidth === "0px", "min-width: inherit inherits 0px (" + cs("cs-inherit-zero").minWidth + ")");
+
+  var dyn = document.getElementById("cs-zero");
+  dyn.style.minWidth = "auto";
+  assert(dyn.style.minWidth === "auto" && cs("cs-zero").minWidth === "auto",
+         "inline style.minWidth = 'auto' parses and updates computed style (" + dyn.style.minWidth + "/" + cs("cs-zero").minWidth + ")");
+
+  // 2. Row flexbox automatic minimum size vs explicit min-width: 0
+  var rDef = rect("row-default");
+  var rAuto = rect("row-auto");
+  var rZero = rect("row-zero");
+  var rOv = rect("row-overflow");
+  assert(rDef.width >= 179, "row flex item default min-width resists shrinking below 180px content (" + rDef.width + ")");
+  assert(rAuto.width >= 179, "row flex item min-width: auto resists shrinking below 180px content (" + rAuto.width + ")");
+  assert(Math.abs(rZero.width - 120) <= 1, "row flex item min-width: 0 shrinks to 120px (" + rZero.width + ")");
+  assert(Math.abs(rOv.width - 120) <= 1, "row flex item overflow: hidden shrinks to 120px (" + rOv.width + ")");
+
+  var pa1 = rect("pair-auto-1");
+  var pa2 = rect("pair-auto-2");
+  assert(pa1.width >= 149 && pa2.width <= 51,
+         "two flex:1 siblings with auto min-width preserve 150px item (" + pa1.width + ", " + pa2.width + ")");
+
+  var pz1 = rect("pair-zero-1");
+  var pz2 = rect("pair-zero-2");
+  assert(Math.abs(pz1.width - 100) <= 1 && Math.abs(pz2.width - 100) <= 1,
+         "two flex:1 siblings with min-width: 0 split evenly 100/100 (" + pz1.width + ", " + pz2.width + ")");
+
+  var rShrink = rect("row-shrink-styled");
+  assert(Math.abs(rShrink.width - 100) <= 1,
+         "row flex item width: 200px with small content shrinks to 100px (" + rShrink.width + ")");
+
+  // 3. Column flexbox automatic minimum size vs explicit min-height: 0
+  var cAuto = rect("col-auto");
+  var cZero = rect("col-zero");
+  var cShrink = rect("col-shrink-styled");
+  assert(cAuto.height >= 139, "col flex item default min-height resists shrinking below 140px content (" + cAuto.height + ")");
+  assert(Math.abs(cZero.height - 80) <= 1, "col flex item min-height: 0 shrinks to 80px (" + cZero.height + ")");
+  assert(Math.abs(cShrink.height - 80) <= 1, "col flex item height: 200px with small content shrinks to 80px (" + cShrink.height + ")");
+
+  // 4. CSS2.1 block layout regression checks
+  var bEmpty = rect("block-empty");
+  var bBefore = rect("block-before");
+  var bAfter = rect("block-after");
+  assert(Math.abs(bEmpty.width - 100) <= 1 && Math.abs(bEmpty.height) <= 1,
+         "non-flex empty block has width 100px and height 0px (" + bEmpty.width + "x" + bEmpty.height + ")");
+  assert(Math.abs((bAfter.top - bBefore.bottom) - 20) <= 1,
+         "empty block with default min-height: auto collapses its own 20px top/bottom margins (" + (bAfter.top - bBefore.bottom) + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

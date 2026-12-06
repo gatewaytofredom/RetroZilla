@@ -3110,6 +3110,8 @@ nsBlockFrame::IsSelfEmpty()
   const nsStylePosition* position = GetStylePosition();
 
   switch (position->mMinHeight.GetUnit()) {
+    case eStyleUnit_Auto:
+      break;
     case eStyleUnit_Coord:
       if (position->mMinHeight.GetCoordValue() != 0)
         return PR_FALSE;

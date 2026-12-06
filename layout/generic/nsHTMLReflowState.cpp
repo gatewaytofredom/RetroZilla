@@ -2603,8 +2603,12 @@ nsHTMLReflowState::ComputeMinMaxValues(nscoord aContainingBlockWidth,
                                        const nsHTMLReflowState* aContainingBlockRS)
 {
   nsStyleUnit minWidthUnit = mStylePosition->mMinWidth.GetUnit();
-  ComputeHorizontalValue(aContainingBlockWidth, minWidthUnit,
-                         mStylePosition->mMinWidth, mComputedMinWidth);
+  if (eStyleUnit_Auto == minWidthUnit) {
+    mComputedMinWidth = 0;
+  } else {
+    ComputeHorizontalValue(aContainingBlockWidth, minWidthUnit,
+                           mStylePosition->mMinWidth, mComputedMinWidth);
+  }
   nsStyleUnit maxWidthUnit = mStylePosition->mMaxWidth.GetUnit();
   if (eStyleUnit_Null == maxWidthUnit) {
     // Specified value of 'none'
@@ -2621,10 +2625,12 @@ nsHTMLReflowState::ComputeMinMaxValues(nscoord aContainingBlockWidth,
   }
 
   nsStyleUnit minHeightUnit = mStylePosition->mMinHeight.GetUnit();
-  // Check for percentage based values and a containing block height that
+  // Check for 'auto' (treated as 0 in CSS2.1 non-flex/grid layout) or
+  // percentage based values and a containing block height that
   // depends on the content height. Treat them like 'auto'
-  if ((NS_AUTOHEIGHT == aContainingBlockHeight) &&
-      (eStyleUnit_Percent == minHeightUnit)) {
+  if ((eStyleUnit_Auto == minHeightUnit) ||
+      ((NS_AUTOHEIGHT == aContainingBlockHeight) &&
+       (eStyleUnit_Percent == minHeightUnit))) {
     mComputedMinHeight = 0;
   } else {
     ComputeVerticalValue(aContainingBlockHeight, minHeightUnit,

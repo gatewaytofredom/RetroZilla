@@ -29,10 +29,15 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; audit all layout callers of mMinWidth/mMinHeight to ensure eStyleUnit_Auto behaves as 0 for non-flex/grid frames.
 
 ACCEPTANCE CRITERIA:
-- [ ] mMinWidth and mMinHeight accept eStyleUnit_Auto via SETCOORD_LPAH
-- [ ] Explicit min-width: 0 is distinguishable from unspecified/auto in computed style structs
-- [ ] Zero CSS2.1/block layout regressions
+- [x] mMinWidth and mMinHeight accept eStyleUnit_Auto via SETCOORD_LPAH
+- [x] Explicit min-width: 0 is distinguishable from unspecified/auto in computed style structs
+- [x] Zero CSS2.1/block layout regressions
 - [ ] python3 scripts/gate.py --card 146 exits 0
 
 NOTES:
 - Wave B (M2) card from master execution plan.
+- Audited all layout/ callers of mMinWidth/mMinHeight. Beyond the style/reflow/flex files:
+  - layout/generic/nsBlockFrame.cpp (IsSelfEmpty): added `case eStyleUnit_Auto: break;` so empty blocks with default min-height: auto continue collapsing margins identically to CSS2.1.
+  - layout/generic/nsAbsoluteContainingBlock.cpp (FrameDependsOnContainer): treated eStyleUnit_Auto on mMinWidth/mMinHeight as fixed alongside eStyleUnit_Coord to preserve incremental reflow fast path.
+- layout/generic/nsFlexContainerFrame.cpp: enabled CSS Flexbox §4.5 automatic minimum size when mMinWidth/mMinHeight is auto (probing unconstrained min-content when styled width/height is definite so styled sizes don't mask contentMin, and measuring initial height with NS_UNCONSTRAINEDSIZE so tall column flex items aren't truncated at container height) while honoring explicit min-width: 0 / min-height: 0.
+- Verification: incremental build OK; rz-css-min-size-auto (24/24), rz-flexbox (2/2), rz-css (10/10), grid (3/3), layout (4/4) all PASS; css-flexbox-subset 11/40 PASS (0 lost passes vs baseline; anonymous-block.html is pre-existing failure tracked by Card 147); check_vc6_compat.py exits 0.

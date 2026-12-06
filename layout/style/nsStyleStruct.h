@@ -678,10 +678,10 @@ struct nsStylePosition : public nsStyleStruct {
   
   nsStyleSides  mOffset;                // [reset]
   nsStyleCoord  mWidth;                 // [reset] coord, percent, auto, inherit
-  nsStyleCoord  mMinWidth;              // [reset] coord, percent, inherit
+  nsStyleCoord  mMinWidth;              // [reset] coord, percent, auto, inherit
   nsStyleCoord  mMaxWidth;              // [reset] coord, percent, null, inherit
   nsStyleCoord  mHeight;                // [reset] coord, percent, auto, inherit
-  nsStyleCoord  mMinHeight;             // [reset] coord, percent, inherit
+  nsStyleCoord  mMinHeight;             // [reset] coord, percent, auto, inherit
   nsStyleCoord  mMaxHeight;             // [reset] coord, percent, null, inherit
   PRUint8       mBoxSizing;             // [reset] see nsStyleConsts.h
   nsStyleCoord  mZIndex;                // [reset] 
