@@ -49,7 +49,6 @@
   "known_fail": {
     "rz-web-components-test.htm": "104",
     "rz-js-es6-stdlib.js": "125",
-    "rz-js-arrow-template-let.js": "127",
     "rz-js-regexp-positions.js": "128",
     "rz5-json-test.js": "129"
   }

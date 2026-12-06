@@ -2,7 +2,7 @@ ID: 127
 TITLE: browser reports 'redeclaration of function name' for rz-js-arrow-template-let.js line 87 (xpcshell passes)
 PRIORITY: P1
 AREA: js/src / dom
-STATUS: backlog
+STATUS: done
 CLAIMED_BY: unassigned
 DEPENDS_ON: 109
 BASE: nightly
@@ -15,12 +15,13 @@ browser reports 'redeclaration of function name' for rz-js-arrow-template-let.js
 Found by card 109 running rzTests/*.js in the browser.
 
 OWNS:
-- to be fixed after investigation
+- js/src/jsinterp.c
+- rzTests/rz-js-arrow-template-let.js
 - rzTests/expected-results.json
 
 ACCEPTANCE CRITERIA:
-- [ ] The named rzTests js file passes in the browser (rzTests-js-browser suite)
-- [ ] python3 scripts/run_modern_tests.py reports no new failures
+- [x] The named rzTests js file passes in the browser (rzTests-js-browser suite)
+- [x] python3 scripts/run_modern_tests.py reports no new failures
 
 NOTES:
 - Wave 7 follow-up from card 109.

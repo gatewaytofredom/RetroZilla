@@ -73,4 +73,4 @@ function tag(strings, v1, v2) {
 const tagged = tag`a\nb${10}c${20}`;
 assert(tagged === "a\nb|a\\nb|10|20", "tagged template with .raw");
 
-print("ALL_PASS_088");
+print("PASS: ALL_PASS_088");

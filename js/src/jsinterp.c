@@ -1796,6 +1796,14 @@ js_CheckRedeclaration(JSContext *cx, JSObject *obj, jsid id, uintN attrs,
     }
     if (!prop)
         return JS_TRUE;
+    if (obj2 != obj) {
+        OBJ_DROP_PROPERTY(cx, obj2, prop);
+        if (propp) {
+            *objp = NULL;
+            *propp = NULL;
+        }
+        return JS_TRUE;
+    }
 
     /*
      * Use prop as a speedup hint to OBJ_GET_ATTRIBUTES, but drop it on error.
