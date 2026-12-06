@@ -1,7 +1,7 @@
 # Test262 JS conformance expectations (card 114)
 # upstream: https://github.com/tc39/test262.git
 # upstream pin: b0f0d0972a66d8d35665c16edba725889faef15b (BSD-3-Clause)
-# counts: PASS=192 FAIL=196 CRASH=10 TIMEOUT=1 total=399
+# counts: PASS=195 FAIL=198 CRASH=5 TIMEOUT=1 total=399
 built-ins/JSON/15.12-0-1.js	PASS
 built-ins/JSON/parse/15.12.1.1-0-1.js	PASS
 built-ins/JSON/parse/15.12.1.1-0-6.js	PASS
@@ -55,7 +55,7 @@ built-ins/Object/assign/source-non-enum.js	PASS
 built-ins/Object/assign/target-is-frozen-accessor-property-set-succeeds.js	FAIL
 built-ins/Object/assign/target-is-non-extensible-existing-data-property.js	FAIL
 built-ins/Object/assign/target-is-sealed-existing-data-property.js	FAIL
-built-ins/Object/assign/target-set-user-error.js	CRASH
+built-ins/Object/assign/target-set-user-error.js	PASS
 built-ins/Object/create/15.2.3.5-0-1.js	PASS
 built-ins/Object/create/15.2.3.5-4-118.js	PASS
 built-ins/Object/create/15.2.3.5-4-145.js	PASS
@@ -86,7 +86,7 @@ built-ins/Object/defineProperty/15.2.3.6-4-457.js	FAIL
 built-ins/Object/defineProperty/15.2.3.6-4-512.js	PASS
 built-ins/Object/defineProperty/15.2.3.6-4-563.js	FAIL
 built-ins/Object/defineProperty/redefine-length-with-various-values-and-configurable-true.js	FAIL
-built-ins/Object/entries/exception-during-enumeration.js	CRASH
+built-ins/Object/entries/exception-during-enumeration.js	FAIL
 built-ins/Object/entries/getter-adding-key.js	FAIL
 built-ins/Object/entries/getter-making-future-key-nonenumerable.js	FAIL
 built-ins/Object/entries/inherited-properties-omitted.js	FAIL
@@ -119,7 +119,7 @@ built-ins/Object/getPrototypeOf/15.2.3.2-2-3.js	PASS
 built-ins/Object/getPrototypeOf/15.2.3.2-2-5.js	PASS
 built-ins/Object/getPrototypeOf/15.2.3.2-2-9.js	PASS
 built-ins/Object/keys/15.2.3.14-0-1.js	PASS
-built-ins/Object/keys/15.2.3.14-1-5.js	CRASH
+built-ins/Object/keys/15.2.3.14-1-5.js	PASS
 built-ins/Object/keys/15.2.3.14-2-5.js	PASS
 built-ins/Object/keys/15.2.3.14-3-3.js	FAIL
 built-ins/Object/keys/15.2.3.14-5-1.js	PASS
@@ -128,8 +128,8 @@ built-ins/Object/keys/15.2.3.14-5-5.js	PASS
 built-ins/Object/keys/15.2.3.14-5-a-2.js	PASS
 built-ins/Object/keys/15.2.3.14-6-2.js	FAIL
 built-ins/Object/keys/proxy-keys.js	FAIL
-built-ins/Object/values/exception-during-enumeration.js	CRASH
-built-ins/Object/values/exception-not-object-coercible.js	CRASH
+built-ins/Object/values/exception-during-enumeration.js	FAIL
+built-ins/Object/values/exception-not-object-coercible.js	PASS
 built-ins/Object/values/getter-making-future-key-nonenumerable.js	FAIL
 built-ins/Object/values/getter-removing-future-key.js	FAIL
 built-ins/Object/values/order-after-define-property.js	FAIL
