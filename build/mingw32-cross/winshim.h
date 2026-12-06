@@ -18,3 +18,7 @@
 #ifdef GetObject
 #undef GetObject
 #endif
+/* winuser.h maps CreateEvent to CreateEventA/W, colliding with DOM CreateEvent. */
+#ifdef CreateEvent
+#undef CreateEvent
+#endif
