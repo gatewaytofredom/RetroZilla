@@ -2,7 +2,7 @@ ID: 142
 TITLE: Extract inline JS shims out of nsDOMClassInfo.cpp into dom/src/base/shims/
 PRIORITY: P0
 AREA: dom/src/base
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-dom
 DEPENDS_ON: none
 BASE: nightly
@@ -39,3 +39,6 @@ NOTES:
 - Note: nsGlobalWindow.cpp (outside OWNS) is the caller of RZInstallWindowShims(aWin) and continues to link against the same symbol now defined in dom/src/base/shims/nsRZShimRegistry.cpp; nsDOMClassInfo.cpp includes shims/nsRZShimRegistry.h.
 - Updated dom/src/base/Makefile.in with VPATH := $(srcdir) $(srcdir)/shims, SHIM_CPPSRCS in CPPSRCS, -I$(srcdir) -I$(srcdir)/shims in LOCAL_INCLUDES, and WINNT export:: $(INSTALL) fallback for cygwin make (matching uriloader/exthandler/Makefile.in).
 - Verified all 4 TUs compile cleanly with g++ -fsyntax-only -std=gnu++98 -pedantic; pending orchestrator gate.py --card 142 run.
+
+DONE-NOTES:
+- gate.py --card 142: ALL 5 STAGES PASS (vc6 0.1s, build 24.8s, tests 44.4s, reftests 82.6s, win95 0.5s; total 152.4s).
