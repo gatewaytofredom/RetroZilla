@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla Selectors L4 / Tailwind CSS Test</title>
+	<style type="text/css" id="tw">
+		/* Tailwind/Ars Technica root rule: must NOT be dropped because of
+		   ::backdrop (CSS_PSEUDO_ELEMENT registered in nsCSSPseudoElementList.h) */
+		*, ::backdrop, :after, :before { --tw-x: 10px; }
+		::placeholder { color: rgb(1, 1, 1); }
+		::marker { color: rgb(2, 2, 2); }
+		::file-selector-button { color: rgb(3, 3, 3); }
+	</style>
+	<style type="text/css">
+		/* the * part of the root rule applies to every element */
+		#g1 { width: var(--tw-x); }
+		#g1c { width: var(--tw-x); }
+		/* Selectors L4 :not(sel1, sel2, ...) list */
+		#notlist li:not(.a, [data-x], :focus-within) { background-color: rgb(1, 2, 3); }
+		/* empty / whitespace-only custom property values (CSS Custom Props L1) */
+		#g3 { --tw-empty: ; color: rgb(9, 9, 9); z-index: var(--tw-empty, 5); }
+		#g3b { --tw-pan-x:   ; color: rgb(10, 10, 10); }
+		/* escaped Tailwind arbitrary-value class selectors */
+		.h-\[36px\] { height: 36px; }
+		.px-\[15px\] { padding-left: 15px; }
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla Selectors L4 / Tailwind CSS Test Page</h1>
+
+	<div id="g1">g1</div>
+	<span id="g1c">g1c</span>
+
+	<ul id="notlist">
+		<li id="n0">plain (bg)</li>
+		<li id="n1" class="a">excluded by :not(.a, ...)</li>
+		<li id="n2" data-x="1">excluded by :not(..., [data-x], ...)</li>
+		<li id="n3">plain again (bg)</li>
+	</ul>
+
+	<div id="g3">g3</div>
+	<div id="g3b">g3b</div>
+	<div class="h-[36px]" id="g4a">g4a</div>
+	<div class="px-[15px]" id="g4b">g4b</div>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		function cs(id) {
+			return document.defaultView.getComputedStyle(document.getElementById(id), null);
+		}
+		try {
+			/* 1. "*, ::backdrop, :after, :before { --tw-x: 10px; }" parses and
+			      the custom property reaches every element */
+			check('root rule parses: 4 rules in #tw sheet', document.getElementById('tw').sheet.cssRules.length == 4);
+			check('root rule selectorText contains ::backdrop',
+				document.getElementById('tw').sheet.cssRules[0].selectorText.indexOf('::backdrop') != -1);
+			check('--tw-x = 10px on div', cs('g1').getPropertyValue('--tw-x') == '10px');
+			check('--tw-x = 10px on span (all elements)', cs('g1c').getPropertyValue('--tw-x') == '10px');
+			check('width: var(--tw-x) on div is 10px', cs('g1').width == '10px');
+			check('width: var(--tw-x) on span is 10px', cs('g1c').width == '10px');
+
+			/* 2. :not(.a, [data-x], :focus-within) per Selectors L4 */
+			check(':not list: plain li gets bg', cs('n0').backgroundColor == 'rgb(1, 2, 3)');
+			check(':not list: li.a excluded', cs('n1').backgroundColor != 'rgb(1, 2, 3)');
+			check(':not list: li[data-x] excluded', cs('n2').backgroundColor != 'rgb(1, 2, 3)');
+			check(':not list: second plain li gets bg', cs('n3').backgroundColor == 'rgb(1, 2, 3)');
+
+			/* 3. "--tw-empty: ;" is a valid custom property */
+			check('"--tw-empty: ;" keeps following declaration (color)', cs('g3').color == 'rgb(9, 9, 9)');
+			check('var(--tw-empty, 5) does not use fallback (set-but-empty)', cs('g3').zIndex != '5');
+			check('"--tw-pan-x:   ;" (whitespace-only) keeps declaration', cs('g3b').color == 'rgb(10, 10, 10)');
+
+			/* 4. escaped Tailwind class selectors match unescaped class names */
+			check('.h-\\[36px\\] matches class="h-[36px]"', cs('g4a').height == '36px');
+			check('.px-\\[15px\\] matches class="px-[15px]"', cs('g4b').paddingLeft == '15px');
+		} catch (e) {
+			check('exception: ' + e, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>
