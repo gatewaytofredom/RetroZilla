@@ -4435,8 +4435,12 @@ RZGetTemplateContent(JSContext* aCx, JSObject* aObj, PRUint32 aArgc,
   if (!frag) {
     return JS_TRUE;
   }
+  JSObject* scope = JS_GetGlobalObject(aCx);
+  if (!scope) {
+    scope = aObj;
+  }
   nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
-  nsresult rv = xpc->WrapNative(aCx, aObj, frag,
+  nsresult rv = xpc->WrapNative(aCx, scope, frag,
                                 NS_GET_IID(nsIDOMDocumentFragment),
                                 getter_AddRefs(holder));
   if (NS_SUCCEEDED(rv) && holder) {
@@ -4484,8 +4488,12 @@ RZFragQuerySelector(JSContext* aCx, JSObject* aObj, PRUint32 aArgc,
     return JS_FALSE;
   }
   if (result) {
+    JSObject* scope = JS_GetGlobalObject(aCx);
+    if (!scope) {
+      scope = aObj;
+    }
     nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
-    rv = xpc->WrapNative(aCx, aObj, result, NS_GET_IID(nsIDOMElement),
+    rv = xpc->WrapNative(aCx, scope, result, NS_GET_IID(nsIDOMElement),
                          getter_AddRefs(holder));
     if (NS_SUCCEEDED(rv) && holder) {
       JSObject* elObj = nsnull;
@@ -4533,8 +4541,12 @@ RZFragQuerySelectorAll(JSContext* aCx, JSObject* aObj, PRUint32 aArgc,
     return JS_FALSE;
   }
   if (list) {
+    JSObject* scope = JS_GetGlobalObject(aCx);
+    if (!scope) {
+      scope = aObj;
+    }
     nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
-    rv = xpc->WrapNative(aCx, aObj, list, NS_GET_IID(nsIDOMNodeList),
+    rv = xpc->WrapNative(aCx, scope, list, NS_GET_IID(nsIDOMNodeList),
                          getter_AddRefs(holder));
     if (NS_SUCCEEDED(rv) && holder) {
       JSObject* listObj = nsnull;

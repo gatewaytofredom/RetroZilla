@@ -1465,7 +1465,7 @@ const nsHTMLElement gHTMLElements[] = {
     /*req-parent excl-parent*/          eHTMLTag_unknown,eHTMLTag_unknown,
     /*rootnodes,endrootnodes*/          &gRootTags,&gRootTags,
     /*autoclose starttags and endtags*/ 0,0,0,0,
-    /*parent,incl,exclgroups*/          kInlineEntity, kAllTags, kNone,
+    /*parent,incl,exclgroups*/          kInlineEntity, (kSelf|kFlowEntity|kTable|kDLChild|kHeadContent|kHeadMisc|kBlockMisc), kNone, /* MUST NOT include kCDATA (nsHTMLTokenizer checks CanContainType(kCDATA)) */
     /*special props, prop-range*/       (kNoStyleLeaksIn|kNoStyleLeaksOut|kRequiresBody),kDefaultPropRange,
     /*special parents,kids,skip*/       0,0,eHTMLTag_unknown,
     /*contain-func*/                    0
