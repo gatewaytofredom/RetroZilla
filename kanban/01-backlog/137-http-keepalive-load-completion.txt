@@ -1,0 +1,30 @@
+ID: 137
+TITLE: Investigate HTTP/1.1 keep-alive / TLS load-completion delay on minimal HTTPS pages
+PRIORITY: P2
+AREA: netwerk
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 098
+BASE: nightly
+BRANCH: feat/137-http-keepalive-load-completion
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Ensure minimal HTTPS pages (such as https://example.com/) fire onload and stop the browser throbber promptly without waiting 35+ seconds.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttpTransaction.cpp
+- netwerk/protocol/http/src/nsHttpConnection.cpp
+
+OWNS:
+- netwerk/protocol/http/src/
+- rzTests/rz-net-keepalive-load.htm (new)
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [ ] Minimal HTTPS response completes onload within normal timeout
+- [ ] python3 scripts/gate.py --card 137 exits 0
+
+NOTES:
+- Created from Card 121 triage (docs/site-triage.md).

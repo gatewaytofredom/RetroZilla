@@ -2,8 +2,8 @@ ID: 121
 TITLE: Find why simple and popular pages render blank or never finish
 PRIORITY: P1
 AREA: investigation
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 106, 108, 117
 BASE: nightly
 BRANCH: feat/121-blank-page-triage
@@ -24,9 +24,9 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] Each site has an identified cause or a stated unknown
-- [ ] Each cause has a reduced test and a card
-- [ ] No site-specific fixes
+- [x] Each site has an identified cause or a stated unknown
+- [x] Each cause has a reduced test and a card
+- [x] No site-specific fixes
 
 NOTES:
 - Wave 7.
