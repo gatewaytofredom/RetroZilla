@@ -79,6 +79,16 @@ CSS_PSEUDO_ELEMENT(mozListNumber, ":-moz-list-number")
 CSS_PSEUDO_ELEMENT(horizontalFramesetBorder, ":-moz-hframeset-border")
 CSS_PSEUDO_ELEMENT(verticalFramesetBorder, ":-moz-vframeset-border")
 
+/* Modern pseudo-elements (Selectors L4 / CSS UI L4).  These are only valid
+ * with the double-colon syntax (like the other non-CSS2 entries above), but
+ * registering them here keeps selector lists such as Tailwind's
+ * "*, ::backdrop, :after, :before { --tw-...: ...; }" from being dropped
+ * wholesale just because one pseudo-element is unknown. */
+CSS_PSEUDO_ELEMENT(backdrop, ":backdrop")
+CSS_PSEUDO_ELEMENT(placeholder, ":placeholder")
+CSS_PSEUDO_ELEMENT(fileSelectorButton, ":file-selector-button")
+CSS_PSEUDO_ELEMENT(marker, ":marker")
+
 #ifdef DEFINED_CSS2_PSEUDO_ELEMENT
 #undef CSS2_PSEUDO_ELEMENT
 #endif
