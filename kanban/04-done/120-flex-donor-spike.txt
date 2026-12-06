@@ -2,8 +2,8 @@ ID: 120
 TITLE: Decide the flexbox donor: later Gecko frame or targeted fixes
 PRIORITY: P1
 AREA: investigation
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: done
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 111
 BASE: nightly
 BRANCH: feat/120-flex-donor-spike
@@ -23,8 +23,8 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] Written recommendation with effort estimate and risks
-- [ ] No source changes
+- [x] Written recommendation with effort estimate and risks
+- [x] No source changes
 
 NOTES:
 - Wave 7.
