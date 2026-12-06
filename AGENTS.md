@@ -1,6 +1,6 @@
-# RetroZilla Developer & Agent Guidelines
+# RetroZilla Repository & Engineering Guide
 
-**Mission:** Modernize RetroZilla (Gecko 1.8.1 / SeaMonkey) so modern websites render reliably on vintage hardware (**Windows 95 / 98 / ME / NT 3.51 / NT 4.0 / 2000**, Pentium II with zero SSE) alongside modern **Linux** (GCC 13+).
+RetroZilla is a Gecko 1.8.1 / SeaMonkey browser codebase targeting **Windows 95 / 98 / ME / NT 3.51 / NT 4.0 / 2000** (Pentium II, zero SSE, Visual C++ 6.0 SP5 / MinGW-w64) and **Linux** (GCC 13+). This file documents the repository layout, portability constraints, coupled files, and build/test standards.
 
 ---
 
@@ -104,11 +104,11 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
 - Win32 Pentium II zero-SSE audit: `python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin`
 - Opt-in live-site visual scoreboard (never gates merges): `python3 scripts/site_scoreboard.py`
 
-### Engineering & Honesty Rules
-- **Spec-level fixes only:** Never hardcode site-specific or test-specific hacks in core layout, parser, DOM, or JS code.
-- **Reproduce first, verify in browser:** Reproduce a bug with a failing test before fixing it; web features are done only when verified in an actual browser page (not just `xpcshell`).
-- **Never weaken tests:** Never lower `min_pass`, delete assertions, or add to `known_fail` to make a run pass; file new bugs separately.
-- **Isolate test state:** Always run headless browser tests with a temporary `HOME` and keep downloads/scratch outputs outside the repo (e.g., `/tmp`).
+### Engineering & Testing Practices
+- **Fix root causes cleanly:** Prefer general, spec-compliant changes over site-specific or test-specific workarounds.
+- **Verify changes end-to-end:** Add or update regression tests for behavioral changes; verify browser/web-facing changes in the browser binary (not only `xpcshell`).
+- **Keep baselines honest:** Do not lower `min_pass`, delete failing assertions, or add regressions to `known_fail` to make a run pass; track separate bugs separately.
+- **Isolate test state:** Run headless browser tests with a temporary `HOME` and keep downloads or scratch outputs outside the repository (e.g., `/tmp`).
 
 ---
 
