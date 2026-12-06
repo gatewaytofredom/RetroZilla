@@ -3079,6 +3079,11 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
         }
         else if (eCSSToken_Number == mToken.mType) {
           if (mToken.mIntegerValid) {
+            if (!arg.IsEmpty() &&
+                (arg.Last() == PRUnichar('n') || arg.Last() == PRUnichar('N')) &&
+                mToken.mInteger >= 0) {
+              arg.Append(PRUnichar('+'));
+            }
             arg.AppendInt(mToken.mInteger);
           }
           else {
@@ -3089,6 +3094,9 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
         else if (eCSSToken_Dimension == mToken.mType) {
           if (mToken.mIntegerValid) {
             arg.AppendInt(mToken.mInteger);
+          }
+          else if ((float)(PRInt32)mToken.mNumber == mToken.mNumber) {
+            arg.AppendInt((PRInt32)mToken.mNumber);
           }
           else {
             REPORT_UNEXPECTED_TOKEN(PEPseudoSelBadName);
@@ -3148,6 +3156,7 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
         PRBool gotAny = PR_FALSE;
         for (;;) {
           nsSelectorParsingStatus parsingStatus = eSelectorParsingStatus_Continue;
+          PRBool needNextToken = PR_TRUE;
           if (eCSSToken_ID == mToken.mType) { // #id
             parsingStatus = ParseIDSelector(aDataMask, *newSel, aErrorCode);
             gotAny = PR_TRUE;
@@ -3175,7 +3184,10 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
           if (eSelectorParsingStatus_Error == parsingStatus) {
             return parsingStatus;
           }
-          if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+          if (eSelectorParsingStatus_Done == parsingStatus) {
+            break;
+          }
+          if (needNextToken && ! GetToken(aErrorCode, PR_TRUE)) { // premature eof
             REPORT_UNEXPECTED_EOF(PEPseudoSelEOF);
             return eSelectorParsingStatus_Error;
           }
@@ -3185,10 +3197,6 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
           return eSelectorParsingStatus_Error;
         }
         if (mToken.IsSymbol(',')) {
-          if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
-            REPORT_UNEXPECTED_EOF(PEPseudoSelEOF);
-            return eSelectorParsingStatus_Error;
-          }
           continue;
         }
         if (mToken.IsSymbol(')')) {

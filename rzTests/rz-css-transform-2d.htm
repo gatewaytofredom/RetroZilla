@@ -44,8 +44,8 @@
 			check('transform-origin default readable', cs.getPropertyValue('transform-origin').length >= 0);
 			var el2 = document.getElementById('t-scale');
 			check('transform-origin left top parsed', document.defaultView.getComputedStyle(el2, null).getPropertyValue('transform-origin').length > 0);
-			// transform affects painting only; layout box stays put
-			check('layout box unchanged by transform', el.offsetWidth == 100 && el.offsetHeight == 40);
+			// transform affects painting only; layout box stays put (100x40 + 1px border)
+			check('layout box unchanged by transform', el.offsetWidth == 102 && el.offsetHeight == 42);
 			check('all transform functions parsed without crashing', true);
 		} catch (ex) {
 			check('exception: ' + ex, false);

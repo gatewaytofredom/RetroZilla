@@ -3020,7 +3020,7 @@ static PRInt32 RZSiblingIndex(RuleProcessorData& data, PRBool aFromEnd,
     if (child && IsSignificantChild(child, PR_FALSE, PR_FALSE)) {
       if (!aOfType ||
           (child->Tag() == data.mContentTag &&
-           child->GetNameSpaceID() == data.mNameSpaceID)) {
+           child->GetNameSpaceID() == data.mContent->GetNameSpaceID())) {
         count++;
         if (child == data.mContent) {
           aFound = PR_TRUE;
@@ -3072,7 +3072,7 @@ static PRBool SelectorMatches(RuleProcessorData &data,
       }
     }
     // optimization : bail out early if we can
-    if (!result) {
+    if (0 == aNegationIndex && !result) {
       return PR_FALSE;
     }
   }

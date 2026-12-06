@@ -1,0 +1,31 @@
+ID: 102
+TITLE: Fix modern selectors, 2D transform and background-size/object-fit
+PRIORITY: P1
+AREA: layout/style
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: 092
+BASE: nightly
+BRANCH: feat/131-133-site-layout
+CREATED: 2026-12-05
+UPDATED: 2026-12-06
+
+GOAL:
+Cards 035-037: assertions fail in all three pages.
+
+OWNS:
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSStyleSheet.cpp
+- layout/style/nsComputedDOMStyle.h
+- layout/style/nsComputedDOMStyle.cpp
+- rzTests/rz-css-transform-2d.htm
+- rzTests/expected-results.json
+
+ACCEPTANCE CRITERIA:
+- [x] rz-css-modern-selectors.htm passes and moves from known_fail to min_pass
+- [x] rz-css-transform-2d.htm passes and moves from known_fail to min_pass
+- [x] rz-css-gradients-bgsize.htm passes and moves from known_fail to min_pass
+
+NOTES:
+- Found by card 092 when HTML assertions were first enforced.
+- Fixed :nth-*() An+B dimension/signed-number parsing and :is()/:where() comma token skip in nsCSSParser.cpp; fixed RZSiblingIndex HTML namespace comparison and :not() multi-item bailout in nsCSSStyleSheet.cpp; added GetBackgroundSize/GetObjectFit/GetTransform/GetTransformOrigin to nsComputedDOMStyle; fixed border-box offsetWidth/Height expectation (102x42) in rz-css-transform-2d.htm. All 3 tests pass (14, 5, 4 assertions).

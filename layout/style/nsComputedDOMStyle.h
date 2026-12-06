@@ -292,6 +292,10 @@ private:
   nsresult GetOverflow(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetOverflowX(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetOverflowY(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetBackgroundSize(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetObjectFit(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetTransform(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetTransformOrigin(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
 
   /* User interface properties */
   nsresult GetCursor(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
