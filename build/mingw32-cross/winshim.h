@@ -22,3 +22,7 @@
 #ifdef CreateEvent
 #undef CreateEvent
 #endif
+/* winnls.h maps CompareString to A/W, colliding with nsICollation::CompareString. */
+#ifdef CompareString
+#undef CompareString
+#endif
