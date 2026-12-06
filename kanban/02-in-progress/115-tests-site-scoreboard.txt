@@ -24,9 +24,24 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] Only runs when explicitly invoked
-- [ ] Fresh profile per site; screenshot, crash status and top stack frames saved outside the tree
-- [ ] Output compares with the previous run
+- [x] Only runs when explicitly invoked
+- [x] Fresh profile per site; screenshot, crash status and top stack frames saved outside the tree
+- [x] Output compares with the previous run
 
 NOTES:
 - Wave 7.
+- scripts/site_scoreboard.py + tests/sites.txt (15 live sites). Opt-in only; never
+  invoked by the merge gate. Artifacts (PNG screenshots, browser logs, gdb logs,
+  results.json) go to /tmp/rz-scoreboard/<UTC-stamp>/ with a latest symlink; each
+  run prints a NOW/PREV/CHANGE table against the previous run.
+- Fresh HOME + profile per site; browser under Xvfb; screenshot via ImageMagick
+  `import -window root`; BLANK heuristic via image mean > 0.98. Crashed sites are
+  re-run under `gdb -batch` on retrozilla-bin to capture top 12 stack frames.
+- Full run 2026-12-06 (stamp 20261206-075532): 14/15 OK with rendered content
+  (image means 0.13-0.32), old.reddit.com CRASH (exit 139 = SIGSEGV).
+  gdb backtrace (stamp 20261206-080038): jsd_Lock <- _callHook <-
+  jsd_FunctionCallHook <- js_Interpret <- js_Invoke (libjsd.so / libmozjs.so)
+  => JavaScript-Debugger service hook crashes while interpreting old.reddit JS.
+  New card 136 filed for that crash.
+- Compared to the 2026-12-05 manual baseline: BBC, docs.python.org, FrogFind and
+  GitHub no longer crash (flaky or fixed since); old Reddit still crashes.
