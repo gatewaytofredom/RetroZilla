@@ -10767,6 +10767,12 @@ PRBool RZInstallWebSocketShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     return PR_FALSE;
   }
   gRZWsCx = aCx;
+  /* Don't clobber a native WebSocket constructor if the engine has one. */
+  jsval existing;
+  if (JS_GetProperty(aCx, aGlobal, "WebSocket", &existing) &&
+      JSVAL_IS_OBJECT(existing) && !JSVAL_IS_NULL(existing)) {
+    return PR_TRUE;
+  }
   JSFunction* ctor = JS_DefineFunction(aCx, aGlobal, "WebSocket", RZWsCtor, 1, 0);
   if (!ctor)
     return PR_FALSE;

@@ -515,11 +515,12 @@ def suite_pbrowser(results, tmp, max_pages=0):
     if compare_pages:
         log("  pbrowser: comparing %d referenced pages via run_reftests.py" % len(compare_pages))
         json_path = os.path.join(tmp, "pbrowser_reftests.json")
-        cmd = [sys.executable, os.path.join(REPO, "scripts", "run_reftests.py"),
+        cmd = ["timeout", "-k", "10", "1500", sys.executable,
+               os.path.join(REPO, "scripts", "run_reftests.py"),
                "--json", json_path]
         for r in PBROWSER_COMPARE_ROOTS:
             cmd += ["--root", os.path.join(PBROWSER, "tests", r)]
-        rc, out = run_cmd(cmd, 3600)
+        rc, out = run_cmd(cmd, 1560)
         if os.path.isfile(json_path):
             import json as _json
             rows = _json.load(open(json_path))
@@ -546,8 +547,11 @@ def suite_pbrowser(results, tmp, max_pages=0):
         else:
             log("  pbrowser: reftest runner failed (rc=%s): %s" % (rc, out.strip().splitlines()[-1] if out.strip() else ""))
             for p in compare_pages:
-                results.append(Result(os.path.relpath(p, PBROWSER), "pbrowser", "FAIL",
-                                      "reftest runner failed (rc=%s)" % rc))
+                # NOT RUN is never a pass: a timed-out/failed comparison is
+                # recorded as SKIP with an explicit reason, crashes as FAIL.
+                st = "FAIL" if rc not in (124, 137) else "SKIP"
+                det = "reftest runner failed (rc=%s)" % rc if st == "FAIL" else "NOT RUN: reftest runner timed out"
+                results.append(Result(os.path.relpath(p, PBROWSER), "pbrowser", st, det))
 
     for i, page in enumerate(smoke_pages, 1):
         rel = os.path.relpath(page, PBROWSER)

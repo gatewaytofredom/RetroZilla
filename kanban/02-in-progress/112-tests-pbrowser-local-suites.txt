@@ -26,9 +26,23 @@ VC6 / PORTABILITY NOTES:
 - Follow the AGENTS.md contract (C89 in .c, VC6-safe C++98 in .cpp).
 
 ACCEPTANCE CRITERIA:
-- [ ] sites, wikipedia, js and conformance pages are compared against references where one exists
-- [ ] pjs snippets are recorded per snippet; a newly throwing snippet fails the run
-- [ ] Pages with no reference are reported as SMOKE
+- [x] sites, wikipedia, js and conformance pages are compared against references where one exists (pixel compare via scripts/run_reftests.py; PASS/XFAIL recorded, no-ref pages stay SMOKE)
+- [x] pjs snippets are recorded per snippet (pjs:<file>#<n>); baseline in tests/expectations/pjs.txt; a newly throwing snippet is FAIL
+- [x] Pages with no reference are reported as SMOKE
 
 NOTES:
 - Wave 7.
+- Implemented in scripts/run_modern_tests.py: suite_pbrowser now splits pages
+  into referenced (compared through run_reftests.py --json, statuses mapped
+  PASS/XFAIL-pixel-mismatch/SMOKE-blank/FAIL-error-timeout-crash, with a 1500s
+  hard timeout — a hung reftest page is recorded as SKIP "NOT RUN", never a
+  pass) and unreferenced (crash-only SMOKE as before). suite_pjs emits one
+  result per eng.eval snippet and ratchets tests/expectations/pjs.txt
+  (first run writes the baseline; later runs fail on newly throwing snippets).
+- Verified: --suite pjs run twice (58 snippets: 37 PASS / 21 SKIP baseline,
+  second run ratchets clean); pbrowser comparison path validated on 5 sites
+  pages (all pixel-FAIL as expected on Gecko 1.8.1, recorded with diff stats);
+  full rz suite unchanged; gate.py --card 112 PASS.
+- Known limitation: one pbrowser page hung the reftest driver for >20 min
+  (run_reftests.py card-110 robustness issue); worked around with the
+  subprocess timeout. NOT fixed here.
