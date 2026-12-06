@@ -2,8 +2,8 @@ ID: 147
 TITLE: Flexbox Cluster 1: fix anonymous-block regression, anonymous flex items, align-items/self/baseline
 PRIORITY: P1
 AREA: layout/generic+layout/base
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-flex
 DEPENDS_ON: 146
 BASE: nightly
 BRANCH: feat/147-flex-anon-blocks-align-baseline
