@@ -50,7 +50,5 @@
     "rz-python-docs-layout.htm": 6,
     "rz-dom-localstorage.htm": 10
   },
-  "known_fail": {
-    "rz-web-components-test.htm": "104"
-  }
+  "known_fail": {}
 }
