@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 131: Positioned SVG 100% inside flex item</title>
+<style>
+  body { display: flex; flex-direction: column; margin: 0; }
+  header { display: flex; align-items: center; padding: 8px; }
+  #logo {
+    position: relative;
+    display: inline-block;
+    width: 32px;
+    height: 32px;
+    z-index: 1;
+  }
+  #logo svg {
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="logo"><svg aria-hidden="true"><rect width="100%" height="100%" fill="#ac130d"/></svg>L</h1>
+</header>
+<div id="results"></div>
+<script>
+function check(name, cond) {
+  var el = document.createElement('div');
+  el.textContent = (cond ? 'PASS' : 'FAIL') + ': ' + name;
+  document.getElementById('results').appendChild(el);
+}
+var logo = document.getElementById('logo').getBoundingClientRect();
+var svg = document.querySelector('#logo svg').getBoundingClientRect();
+check('logo width is 32px', Math.abs(logo.width - 32) <= 1);
+check('logo height is 32px', Math.abs(logo.height - 32) <= 1);
+check('svg width matches logo (not viewport)', Math.abs(svg.width - 32) <= 1);
+check('svg height matches logo (not viewport)', Math.abs(svg.height - 32) <= 1);
+</script>
+</body>
+</html>

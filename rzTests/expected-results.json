@@ -29,7 +29,8 @@
     "rz-flexbox-layout-test.htm": 10,
     "rz-grid-parse-test.htm": 15,
     "rz-grid-basic-test.htm": 9,
-    "rz-grid-fr-gap-test.htm": 10
+    "rz-grid-fr-gap-test.htm": 10,
+    "rz-svg-abs-in-flex.htm": 4
   },
   "known_fail": {
     "rz-dom-customevent.htm": "098",
