@@ -117,11 +117,7 @@ EXPECTED_SKIP_SMOKE = {
 
 # rzTests JS files that rely on globals only eager-initialized in the browser
 # binary (xpcshell uses lazy JS_ResolveStandardClass and lacks them).
-EXPECTED_SKIP_XPC = {
-    # fails in xpcshell too (JSON.parse error type, card 129); covered in the
-    # browser by the rzTests-js-browser suite
-    "rz5-json-test.js": "fails in xpcshell as well (card 129); run in browser instead",
-}
+EXPECTED_SKIP_XPC = {}
 
 # RetroZilla (card 109): rzTests JS files that can only run in xpcshell because
 # they need chrome privileges (Components.classes etc.).
