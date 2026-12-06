@@ -1,0 +1,24 @@
+ID: 156
+TITLE: Add window.performance shim
+PRIORITY: P2
+AREA: dom
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/156-triage-finding
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Found by card 121 proxy triage: bbc.com and github.com scripts throw 'performance is not defined'. Reduced test: typeof performance === 'object' and typeof performance.now === 'function' returning a number.
+
+OWNS:
+- dom/src/base/, rzTests/rz-dom-performance.htm (new)
+
+ACCEPTANCE CRITERIA:
+- [ ] Reduced test passes in the browser (rzTests page)
+- [ ] No new failures in scripts/run_modern_tests.py
+
+NOTES:
+- Spawned from card 121 triage (2026-12-06 proxy run; raw data in /tmp/rz121/).
