@@ -2,8 +2,8 @@ ID: 095
 TITLE: Remove non-Win95 imports from the MinGW Pentium II build
 PRIORITY: P0
 AREA: build
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: orchestrator
 DEPENDS_ON: 094
 BASE: nightly
 BRANCH: feat/095-win95-imports
