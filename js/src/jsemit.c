@@ -3946,6 +3946,7 @@ JSBool
 js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
 {
     JSBool ok, useful, wantval;
+    JSBool computedKey; /* RetroZilla (card 160) */
     JSStmtInfo *stmt, stmtInfo;
     ptrdiff_t top, off, tmp, beq, jmp;
     JSParseNode *pn2, *pn3;
@@ -6307,19 +6308,30 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
             }
             /* Emit an index for t[2], else map an atom for t.p or t['%q']. */
             pn3 = pn2->pn_left;
-            switch (pn3->pn_type) {
-              case TOK_NUMBER:
-                if (!EmitNumberOp(cx, pn3->pn_dval, cg))
+            /* RetroZilla (card 160): a TOK_LB key node holds the computed
+               property name expression; evaluate it before the value so
+               the stack is [obj, key, value] and JSOP_INITELEM below (also
+               used for computed getters/setters via JSOP_GETTER/SETTER)
+               consumes key and value, leaving the object. */
+            computedKey = (pn3->pn_type == TOK_LB);
+            if (computedKey) {
+                if (!js_EmitTree(cx, cg, pn3->pn_kid))
                     return JS_FALSE;
-                break;
-              case TOK_NAME:
-              case TOK_STRING:
-                ale = js_IndexAtom(cx, pn3->pn_atom, &cg->atomList);
-                if (!ale)
-                    return JS_FALSE;
-                break;
-              default:
-                JS_ASSERT(0);
+            } else {
+                switch (pn3->pn_type) {
+                  case TOK_NUMBER:
+                    if (!EmitNumberOp(cx, pn3->pn_dval, cg))
+                        return JS_FALSE;
+                    break;
+                  case TOK_NAME:
+                  case TOK_STRING:
+                    ale = js_IndexAtom(cx, pn3->pn_atom, &cg->atomList);
+                    if (!ale)
+                        return JS_FALSE;
+                    break;
+                  default:
+                    JS_ASSERT(0);
+                }
             }
 
             /* Emit code for the property initializer. */
@@ -6329,7 +6341,8 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
 #if JS_HAS_GETTER_SETTER
             op = pn2->pn_op;
             if (op == JSOP_GETTER || op == JSOP_SETTER) {
-                if (pn3->pn_type != TOK_NUMBER &&
+                if (!computedKey &&
+                    pn3->pn_type != TOK_NUMBER &&
                     ALE_INDEX(ale) >= JS_BIT(16)) {
                     ReportStatementTooLarge(cx, cg);
                     return JS_FALSE;
@@ -6338,8 +6351,13 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
                     return JS_FALSE;
             }
 #endif
-            /* Annotate JSOP_INITELEM so we decompile 2:c and not just c. */
-            if (pn3->pn_type == TOK_NUMBER) {
+            if (computedKey) {
+                /* Stack is [obj, key, value]; JSOP_INITELEM pops value and
+                   key and leaves obj, preserving evaluation order. */
+                if (js_Emit1(cx, cg, JSOP_INITELEM) < 0)
+                    return JS_FALSE;
+            } else if (pn3->pn_type == TOK_NUMBER) {
+                /* Annotate JSOP_INITELEM so we decompile 2:c and not just c. */
                 if (js_NewSrcNote(cx, cg, SRC_INITPROP) < 0)
                     return JS_FALSE;
                 if (js_Emit1(cx, cg, JSOP_INITELEM) < 0)
