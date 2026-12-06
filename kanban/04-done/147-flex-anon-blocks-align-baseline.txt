@@ -2,7 +2,7 @@ ID: 147
 TITLE: Flexbox Cluster 1: fix anonymous-block regression, anonymous flex items, align-items/self/baseline
 PRIORITY: P1
 AREA: layout/generic+layout/base
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-flex
 DEPENDS_ON: 146
 BASE: nightly
@@ -48,3 +48,7 @@ NOTES:
 - Added rzTests/rz-flex-align-anon.htm (26/26 PASS) covering anonymous flex items, dynamic removal/display:none merging, abspos splitting, inline blockification, align-items/align-self, baseline alignment, column fit-content cross sizing, min-height + dynamic align-items, and wrap single-line align-content.
 - Orchestrator fixed two WPT harness bugs in scripts/run_reftests.py (outside original OWNS): (1) shared WPT /reference/ lookup fallback to pbrowser/tests/external/ladybird/expected/wpt-import/css/reference/ and (2) serving .xht/.xhtml as application/xhtml+xml instead of text/html so CDATA <style> blocks parse.
 - Verified css-flexbox-subset score jumped 11/40 (1 LOST PASS) -> 25/40 PASS (0 LOST PASS, 0 BLANK/CRASH/TIMEOUT) with expectations ratcheted in tests/expectations/css-flexbox-subset.txt.
+
+DONE-NOTES:
+- gate.py --card 147: ALL 5 STAGES PASS (vc6 0.0s, build 21.7s, tests 44.9s, reftests 82.1s, win95 0.4s; total 149.2s).
+- css-flexbox-subset: 11/40 (1 LOST PASS) -> 25/40 PASS (0 LOST PASS); rz-flex-align-anon.htm: 26/26 PASS.
