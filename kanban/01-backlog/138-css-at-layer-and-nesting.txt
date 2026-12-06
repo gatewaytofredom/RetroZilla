@@ -1,4 +1,4 @@
-ID: 136
+ID: 138
 TITLE: Support CSS @layer and CSS nesting (&) in nsCSSParser
 PRIORITY: P2
 AREA: layout/style
@@ -6,7 +6,7 @@ STATUS: backlog
 CLAIMED_BY: unassigned
 DEPENDS_ON: 132
 BASE: nightly
-BRANCH: feat/136-css-at-layer-and-nesting
+BRANCH: feat/138-css-at-layer-and-nesting
 CREATED: 2026-12-06
 UPDATED: 2026-12-06
 
@@ -25,7 +25,7 @@ OWNS:
 ACCEPTANCE CRITERIA:
 - [ ] @layer { ... } and @layer name { ... } rules parse and apply
 - [ ] Basic CSS nesting (&) inside style rules parses without dropping inner rules
-- [ ] python3 scripts/gate.py --card 136 exits 0
+- [ ] python3 scripts/gate.py --card 138 exits 0
 
 NOTES:
 - Created from Card 121 triage (docs/site-triage.md).

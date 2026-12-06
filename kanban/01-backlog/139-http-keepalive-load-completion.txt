@@ -1,4 +1,4 @@
-ID: 137
+ID: 139
 TITLE: Investigate HTTP/1.1 keep-alive / TLS load-completion delay on minimal HTTPS pages
 PRIORITY: P2
 AREA: netwerk
@@ -6,7 +6,7 @@ STATUS: backlog
 CLAIMED_BY: unassigned
 DEPENDS_ON: 098
 BASE: nightly
-BRANCH: feat/137-http-keepalive-load-completion
+BRANCH: feat/139-http-keepalive-load-completion
 CREATED: 2026-12-06
 UPDATED: 2026-12-06
 
@@ -24,7 +24,7 @@ OWNS:
 
 ACCEPTANCE CRITERIA:
 - [ ] Minimal HTTPS response completes onload within normal timeout
-- [ ] python3 scripts/gate.py --card 137 exits 0
+- [ ] python3 scripts/gate.py --card 139 exits 0
 
 NOTES:
 - Created from Card 121 triage (docs/site-triage.md).
