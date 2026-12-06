@@ -83,7 +83,7 @@ js_UnlockGlobal(void *id)
 }
 
 /* Exclude Alpha NT. */
-#if defined(_WIN32) && defined(_M_IX86)
+#if defined(_WIN32) && defined(_M_IX86) && !defined(__GNUC__)
 #pragma warning( disable : 4035 )
 
 static JS_INLINE int
