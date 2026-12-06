@@ -29,11 +29,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C89 in js/src/*.c; ensure JSREG_* bitflags fit in uintN/uint16 flag storage without truncating on 32-bit x86/VC6.
 
 ACCEPTANCE CRITERIA:
-- [ ] RegExp literals and new RegExp() accept u, s, y, d flags without SyntaxError
-- [ ] /a.b/s matches "a\nb"; /abc/y respects lastIndex sticky matching; /.../u handles \u{XXXX} escapes
-- [ ] re.unicode, re.dotAll, re.sticky, re.hasIndices, and sorted re.flags return spec values
-- [ ] rzTests/rz-js-regexp-flags.js passes in both xpcshell and browser
-- [ ] python3 scripts/gate.py --card 161 exits 0
+- [x] RegExp literals and new RegExp() accept u, s, y, d flags without SyntaxError
+- [x] /a.b/s matches "a\nb"; /abc/y respects lastIndex sticky matching; /.../u handles \u{XXXX} escapes
+- [x] re.unicode, re.dotAll, re.sticky, re.hasIndices, and sorted re.flags return spec values
+- [x] rzTests/rz-js-regexp-flags.js passes in both xpcshell and browser
+- [x] python3 scripts/gate.py --card 161 exits 0
 
 NOTES:
 - Swarm JS RegExp Lane (unblocked immediately; strictly file-disjoint from Card 159/160 in jsparse.c and Card 163 in jsobj.c).
