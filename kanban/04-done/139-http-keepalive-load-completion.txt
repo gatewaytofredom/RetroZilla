@@ -2,7 +2,7 @@ ID: 139
 TITLE: Investigate HTTP/1.1 keep-alive / TLS load-completion delay on minimal HTTPS pages
 PRIORITY: P2
 AREA: netwerk
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-net
 DEPENDS_ON: 098
 BASE: nightly
@@ -40,3 +40,7 @@ NOTES:
      - Synchronously inside `nsHttpChannel::OnStopRequest` -> `nsStreamListenerTee` -> `nsHTTPCompressConv` -> `nsStreamLoader` -> `nsScriptLoader::OnStreamComplete` -> `nsScriptLoader::EvaluateScript` -> `js_Interpret` -> `js_GetProperty` -> `js_InternalInvoke` -> `js_AllocStack` (`js/src/jsinterp.c:402-404`), `end = fp->spbase + fp->script->depth` computes `fp->spbase + 32 GiB` (`rcx=0x7ff7bffff030`, `rdx=0x7fffbffff028`) and loops writing `JSVAL_VOID` across 32 GiB of overcommitted pages, freezing the UI thread for 35+ s before `OnStopRequest` can return.
      - No `netwerk/protocol/http/src/` code change is required; once Card 143 (`feat/143-js-spread-stack-depth-fix`) merges, `https://example.com/` stops hanging immediately. (Follow-up note: `example.com/s.js` also accesses `document.body.children`, which is `undefined` until `ParentNode.children` is added, so after Card 143 it throws cleanly in <1 ms and the page renders and finishes `"Done"`.)
 - Added deterministic regression test `rzTests/rz-net-keepalive-load.htm` + sidecar `rzTests/expectations/rz-net-keepalive-load.json` (`min_pass: 11`), verified 11/11 PASS under both standard `run_modern_tests.py` server and strict HTTP/1.1 keep-alive server.
+
+DONE-NOTES:
+- gate.py --card 139: ALL 5 STAGES PASS (vc6 0.0s, build 21.9s, tests 44.2s, reftests 81.2s, win95 0.4s; total 147.7s).
+- rz-net-keepalive-load.htm: 11/11 PASS via sidecar expectation; example.com 35s hang root-caused to Card 143 JSOP_SPREADINIT nuses=2 underflow.
