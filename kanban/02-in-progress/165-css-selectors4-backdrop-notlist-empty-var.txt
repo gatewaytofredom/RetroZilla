@@ -34,11 +34,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5: no C++11, no sibling for-loop declarations, space nested templates (> >).
 
 ACCEPTANCE CRITERIA:
-- [ ] "*, ::backdrop, :after, :before { --tw-x: 10px; }" parses and applies to all elements
-- [ ] :not(.a, [data-x], :focus-within) parses and matches per Selectors Level 4
-- [ ] "--tw-empty: ;" parses as a valid custom property without dropping the declaration or breaking var(--tw-empty)
-- [ ] Escaped Tailwind class selectors ".h-\[36px\]" match class="h-[36px]"
-- [ ] rzTests/rz-css-selectors4-tailwind.htm passes and python3 scripts/gate.py --card 165 exits 0
+- [x] "*, ::backdrop, :after, :before { --tw-x: 10px; }" parses and applies to all elements
+- [x] :not(.a, [data-x], :focus-within) parses and matches per Selectors Level 4
+- [x] "--tw-empty: ;" parses as a valid custom property without dropping the declaration or breaking var(--tw-empty)
+- [x] Escaped Tailwind class selectors ".h-\[36px\]" match class="h-[36px]"
+- [x] rzTests/rz-css-selectors4-tailwind.htm passes and python3 scripts/gate.py --card 165 exits 0
 
 NOTES:
 - Swarm CSS Style Lane step 1 (unblocked immediately; must complete before Cards 166, 175, 176, 152).
