@@ -2,8 +2,8 @@ ID: 178
 TITLE: Make scripts/run_html_tests.py exit immediately upon receiving DONE (60x faster html5lib runs)
 PRIORITY: P2
 AREA: scripts
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-dom
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/178-scripts-html-tests-fast-exit
