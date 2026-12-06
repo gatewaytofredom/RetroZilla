@@ -35,8 +35,8 @@ ACCEPTANCE CRITERIA:
 - [x] anonymous-block.html passes (regression fixed)
 - [x] Contiguous inline children in flex containers wrap in anonymous flex-item blocks
 - [x] align-items and align-self (flex-start, flex-end, center, stretch, baseline) work accurately
-- [ ] css-flexbox-subset rises from 11/40 to >=22/40 PASS with 0 LOST PASS
-- [ ] python3 scripts/gate.py --card 147 exits 0
+- [x] css-flexbox-subset rises from 11/40 to >=22/40 PASS with 0 LOST PASS
+- [x] python3 scripts/gate.py --card 147 exits 0
 
 NOTES:
 - Wave C (M2) card from master execution plan.
@@ -46,3 +46,5 @@ NOTES:
   2. 9/40 tests (align-content-001..005.htm, align-items-001..004.htm) use background: linear-gradient(to bottom, ...) / repeating-linear-gradient(...), which fails to parse in layout/style/nsCSSParser.cpp:7347 (ParseGradientValue missing UngetToken() before ParseVariant for stops when items.Count() > 1, plus repeating-linear-gradient not listed at line 7448) — outside OWNS.
   3. 1/40 test (align-items-006.html) dropped diffpx 11401 -> 5505 (column flex item now shrink-to-fits from 300px to 144px < 200px cover); remaining diff is nsBlockFrame abspos static y before <p> bottom margin.
 - Added rzTests/rz-flex-align-anon.htm (26/26 PASS) covering anonymous flex items, dynamic removal/display:none merging, abspos splitting, inline blockification, align-items/align-self, baseline alignment, column fit-content cross sizing, min-height + dynamic align-items, and wrap single-line align-content.
+- Orchestrator fixed two WPT harness bugs in scripts/run_reftests.py (outside original OWNS): (1) shared WPT /reference/ lookup fallback to pbrowser/tests/external/ladybird/expected/wpt-import/css/reference/ and (2) serving .xht/.xhtml as application/xhtml+xml instead of text/html so CDATA <style> blocks parse.
+- Verified css-flexbox-subset score jumped 11/40 (1 LOST PASS) -> 25/40 PASS (0 LOST PASS, 0 BLANK/CRASH/TIMEOUT) with expectations ratcheted in tests/expectations/css-flexbox-subset.txt.
