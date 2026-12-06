@@ -25,5 +25,5 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave 6: verification and Win95 hardening.
-- On ../retrozilla-xp/obj-win32-pentium2: 21247 imports, 107 binaries; flags TryEnterCriticalSection (83 files), _strtoi64 and _strtoui64 (8 files each).
+- On obj-win32-pentium2: 21247 imports, 107 binaries; flags TryEnterCriticalSection (83 files), _strtoi64 and _strtoui64 (8 files each).
 - The built-in absent list is incomplete. --win95-dlls has only had its export parser tested; no Win95 DLLs were available.

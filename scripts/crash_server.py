@@ -15,15 +15,16 @@ import re
 import subprocess
 import sys
 
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIND_HOST = os.environ.get("CRASH_SERVER_HOST", "0.0.0.0")
 BIND_PORT = int(os.environ.get("CRASH_SERVER_PORT", "9999"))
 DIST_BIN = os.environ.get(
     "RETROZILLA_SYMBOLS_BIN",
-    "/home/gateway/Documents/software-projects/retrozilla-xp/obj-win32-pentium2/dist/bin",
+    os.path.join(REPO_ROOT, "obj-win32-pentium2", "dist", "bin"),
 )
 LOG_DIR = os.environ.get(
     "RETROZILLA_CRASH_LOG_DIR",
-    "/home/gateway/Documents/software-projects/retrozilla/crash-reports",
+    os.path.join(REPO_ROOT, "crash-reports"),
 )
 
 MOD_OFFSET_RE = re.compile(r"([A-Za-z0-9_.-]+\.(?:dll|exe))\+0x([0-9A-Fa-f]+)")

@@ -3,6 +3,7 @@
 mozconfig
 .mozconfig
 .mozconfig.mk
+.mozconfig.out
 .mozconfig-browser
 .mozconfig-suite
 mozconfig-browser
@@ -35,6 +36,8 @@ $RECYCLE.BIN/
 
 #object directories
 obj-*/
+dist/
+crash-reports/
 
 __pycache__/
 *.pyc

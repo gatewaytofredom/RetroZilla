@@ -30,7 +30,7 @@ ACCEPTANCE CRITERIA:
 - [ ] security/nss/lib/freebl/Makefile enables fast x86 bignum math (no MP_NO_MP_WORD 16-bit fallback) for MinGW Win32
 - [ ] freebl3.dll compiles cleanly for Win32 Pentium II with 0 %xmm instructions
 - [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
-- [ ] Verified HTTPS page load / TLS handshake speedup on 192.168.1.113
+- [ ] Verified HTTPS page load / TLS handshake speedup on Gateway Solo 9150 (366 MHz Pentium II)
 
 NOTES:
 - Directly accelerates every HTTPS TLS handshake on Pentium II / 486 / Pentium III Win32 builds.

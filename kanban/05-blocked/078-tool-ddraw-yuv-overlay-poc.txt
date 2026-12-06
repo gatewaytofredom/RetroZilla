@@ -29,10 +29,10 @@ VC6 / PORTABILITY NOTES:
 - Cleanly reports DDCAPS_OVERLAY, supported FourCCs, max/min stretch factors, and exits safely if run under RDP or on a display without overlay hardware.
 
 ACCEPTANCE CRITERIA:
-- [ ] --probe mode prints DirectDraw overlay caps, FourCCs (YUY2/UYVY/YV12), and stretch limits on 192.168.1.113
+- [ ] --probe mode prints DirectDraw overlay caps, FourCCs (YUY2/UYVY/YV12), and stretch limits on Gateway Solo 9150
 - [ ] --test mode renders an animated YUY2 SMPTE/gradient pattern via hardware overlay at 320x240 scaled in hardware to 640x480 and reports FPS and CPU usage
 - [ ] --listen <port> mode accepts raw 320x240 YUY2 frames over TCP from a Linux host (e.g., ffmpeg -f rawvideo -pix_fmt yuyv422) and displays them directly on the hardware YUV overlay
-- [ ] Verified 0 %xmm instructions via objdump and tested live on 192.168.1.113
+- [ ] Verified 0 %xmm instructions via objdump and tested live on Gateway Solo 9150
 
 NOTES:
 - Validates the Rage LT Pro's hardware YUV overlay + RCA TV-Out path before integrating into RetroZilla.

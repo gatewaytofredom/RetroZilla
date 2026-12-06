@@ -9,20 +9,34 @@
 # with per-file -mmmx and are gated at runtime via CPUID + gfx.mmx.enabled.
 #
 
-mk_add_options MOZ_MAKE_FLAGS="-j12"
+if [ -n "$RZ_MAKE_FLAGS" ]; then
+  mk_add_options MOZ_MAKE_FLAGS="$RZ_MAKE_FLAGS"
+else
+  _RZ_JOBS="$(nproc 2>/dev/null || echo 4)"
+  mk_add_options MOZ_MAKE_FLAGS="-j${_RZ_JOBS}"
+fi
 mk_add_options AUTOCONF=autoconf2.13
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-win32-pentium2
 
+if [ -n "$topsrcdir" ] && [ -d "$topsrcdir/build/mingw32-cross" ]; then
+  _RZ_TOPSRCDIR="$(cd "$topsrcdir" && pwd)"
+elif [ -n "$MOZCONFIG" ] && [ -d "$(dirname "$MOZCONFIG")/build/mingw32-cross" ]; then
+  _RZ_TOPSRCDIR="$(cd "$(dirname "$MOZCONFIG")" && pwd)"
+else
+  _RZ_TOPSRCDIR="$PWD"
+fi
+_RZ_CROSS_DIR="$_RZ_TOPSRCDIR/build/mingw32-cross"
+
 export CROSS_COMPILE=1
 export CONFIG_SHELL=/bin/bash
-export MOZ_TOOLS=/home/gateway/.local
+export MOZ_TOOLS="${MOZ_TOOLS:-$HOME/.local}"
 export HOST_RANLIB=ranlib
 export LIBS="-lws2_32 -lwsock32 -luuid -lole32 -loleaut32 -lshell32 -lshlwapi -lversion -lmpr -lgdi32 -luser32 -lkernel32 -ladvapi32 -lwinmm -lwinspool -lcomdlg32 -lrpcrt4"
 export HOST_AR=ar
 # autoconf 2.13 vs mingw: shims rename conftest.exe so configure detects cross
 export ac_exeext=.exe
-export CC="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/i686-w64-mingw32-gcc"
-export CXX="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/i686-w64-mingw32-g++"
+export CC="$_RZ_CROSS_DIR/i686-w64-mingw32-gcc"
+export CXX="$_RZ_CROSS_DIR/i686-w64-mingw32-g++"
 export AS="i686-w64-mingw32-as"
 export LD="i686-w64-mingw32-ld"
 export AR="i686-w64-mingw32-ar"
@@ -31,13 +45,13 @@ export STRIP="i686-w64-mingw32-strip"
 export WINDRES="i686-w64-mingw32-windres"
 export RC="i686-w64-mingw32-windres"
 
-export HOST_CC="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/host-gcc"
-export HOST_CXX="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/host-g++"
+export HOST_CC="$_RZ_CROSS_DIR/host-gcc"
+export HOST_CXX="$_RZ_CROSS_DIR/host-g++"
 export HOST_CFLAGS="-O2 -D_X86_=1"
 export HOST_CXXFLAGS="-O2 -std=gnu++98 -D_X86_=1"
 
-export CFLAGS="-include /home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/winshim.h -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -D_X86_=1 -O2 -fomit-frame-pointer -fno-math-errno -fcommon"
-export CXXFLAGS="-include /home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/winshim.h -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -std=gnu++98 -D_X86_=1 -fpermissive -fno-delete-null-pointer-checks -fno-strict-aliasing -fcommon -O2 -fomit-frame-pointer -fno-math-errno -fcommon"
+export CFLAGS="-include $_RZ_CROSS_DIR/winshim.h -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -D_X86_=1 -O2 -fomit-frame-pointer -fno-math-errno -fcommon"
+export CXXFLAGS="-include $_RZ_CROSS_DIR/winshim.h -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -std=gnu++98 -D_X86_=1 -fpermissive -fno-delete-null-pointer-checks -fno-strict-aliasing -fcommon -O2 -fomit-frame-pointer -fno-math-errno -fcommon"
 
 ac_add_options --target=i686-pc-mingw32
 ac_add_options --host=i686-pc-mingw32

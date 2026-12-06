@@ -29,7 +29,7 @@ ACCEPTANCE CRITERIA:
 - [ ] mozconfig-win32-pentium2.txt uses --enable-optimize="-O2 -fomit-frame-pointer -fno-math-errno"
 - [ ] Hot Win32 Pentium II DLLs rebuilt cleanly with true -O2 -fomit-frame-pointer and 0 %xmm instructions
 - [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
-- [ ] Benchmarked on 192.168.1.113 (JS/JPEG/PNG/opacity/scroll) and results recorded in docs/pentium2-tuning.md
+- [ ] Benchmarked on Gateway Solo 9150 (366 MHz Pentium II: JS/JPEG/PNG/opacity/scroll) and results recorded in docs/pentium2-tuning.md
 
 NOTES:
 - Highest universal CPU win across the entire browser on 32-bit x86 Pentium II.

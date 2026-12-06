@@ -6,15 +6,17 @@
 if [ -n "$RZ_MAKE_FLAGS" ]; then
   mk_add_options MOZ_MAKE_FLAGS="$RZ_MAKE_FLAGS"
 else
-  mk_add_options MOZ_MAKE_FLAGS="-j12"
+  _RZ_JOBS="$(nproc 2>/dev/null || echo 4)"
+  mk_add_options MOZ_MAKE_FLAGS="-j${_RZ_JOBS}"
 fi
 mk_add_options AUTOCONF=autoconf2.13
 
-# Cross-worktree ccache acceleration (card 140)
+# Cross-worktree ccache acceleration
 if command -v ccache >/dev/null 2>&1; then
   export CC="ccache gcc"
   export CXX="ccache g++"
-  export CCACHE_BASEDIR="/home/gateway/Documents/software-projects"
+  _RZ_SRC="${topsrcdir:-$PWD}"
+  export CCACHE_BASEDIR="${CCACHE_BASEDIR:-$(cd "$_RZ_SRC/.." && pwd)}"
   export CCACHE_NOHASHDIR=1
 fi
 

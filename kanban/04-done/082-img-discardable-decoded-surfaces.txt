@@ -44,7 +44,7 @@ ACCEPTANCE CRITERIA:
 - [ ] Discarded imgContainers transparently re-decode on GetCurrentFrame() / GetFrameAt() with zero blank frames
 - [ ] imgCache "memory-pressure" observer triggers imgContainer::RZDiscardAllDiscardable()
 - [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
-- [ ] Compiles cleanly on Linux GCC 13 and Win32 MinGW Pentium II (0 %xmm) and verified live on 192.168.1.113
+- [ ] Compiles cleanly on Linux GCC 13 and Win32 MinGW Pentium II (0 %xmm) and verified live on Gateway Solo 9150 (366 MHz Pentium II)
 
 NOTES:
 - Directly implements Firefox MemShrink's highest-impact memory reduction without sacrificing any features.

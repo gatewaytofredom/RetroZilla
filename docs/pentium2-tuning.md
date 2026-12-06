@@ -24,7 +24,7 @@ Copy `rzTests/profiles/lowram-128mb-user.js` as `user.js` into your RetroZilla p
 
 ## Hardware Benchmark Results (366 MHz Pentium II, 128 MB RAM, XP SP3)
 
-Measured live on Gateway Solo (`192.168.1.113`, Mobile Pentium II "Dixon" 366 MHz, 127.5 MB RAM, ATI Rage LT Pro AGP 2X 8 MB VRAM, 1024x768 @ 16bpp, Windows XP SP3) using the local loopback benchmark (`12x` 640x480 JPEG decode, `12x` 512x512 RGBA PNG decode, `30` frames of 6 overlapping 512x512 RGBA layers, active & +15s idle `tasklist` working set):
+Measured live on a Gateway Solo 9150 (Mobile Pentium II "Dixon" 366 MHz, 127.5 MB RAM, ATI Rage LT Pro AGP 2X 8 MB VRAM, 1024x768 @ 16bpp, Windows XP SP3) using the local loopback benchmark (`12x` 640x480 JPEG decode, `12x` 512x512 RGBA PNG decode, `30` frames of 6 overlapping 512x512 RGBA layers, active & +15s idle `tasklist` working set):
 
 | Workload | Baseline (Stock) | Optimized (`067`–`070`) | Optimized + `lowram-128mb-user.js` (`067`–`071`) | Delta vs Baseline |
 | --- | ---: | ---: | ---: | ---: |
@@ -33,9 +33,9 @@ Measured live on Gateway Solo (`192.168.1.113`, Mobile Pentium II "Dixon" 366 MH
 | Alpha 30 frames (6 layers, XP DDB) | 6,790 ms | 6,800 ms | 6,830 ms | ~0% (XP uses `msimg32!AlphaBlend` for DDBs; Card 068 accelerates Win95/98/NT4 & unoptimized/progressive paints) |
 | Active Mem Usage (`retrozilla.exe`) | 44,336 K | 38,276 K | **38,112 K** | **-14.0%** (-6,224 K) |
 | Idle (+15s) Mem Usage (`retrozilla.exe`) | 44,336 K | **412 K** | **752 K** | **-99.1%** (-43,924 K) |
-| CSS `opacity` solid (40 frames, 4 layers — Card 072) | 2,273 ms | **1,983 ms** | — | **-12.8%** (-290 ms) |
-| CSS `opacity` dual-buffer (40 frames, 4 layers — Card 072) | 3,225 ms | **2,954 ms** | — | **-8.4%** (-271 ms) |
-| 500-comment HN table fast scroll (50x 900px — Cards 073/074) | 3,025 ms | **2,884 ms** | — | **-4.7%** (-141 ms; plus interactive `WM_MOUSEMOVE` drag coalescing) |
+| CSS `opacity` solid (40 frames, 4 layers, Card 072) | 2,273 ms | **1,983 ms** | n/a | **-12.8%** (-290 ms) |
+| CSS `opacity` dual-buffer (40 frames, 4 layers, Card 072) | 3,225 ms | **2,954 ms** | n/a | **-8.4%** (-271 ms) |
+| 500-comment HN table fast scroll (50x 900px, Cards 073/074) | 3,025 ms | **2,884 ms** | n/a | **-4.7%** (-141 ms; plus interactive `WM_MOUSEMOVE` drag coalescing) |
 
 ### Microarchitecture Notes from Hardware Testing
 - **libpng MMX row filters (`UP`/`SUB`/`AVG`/`PAETH`):** Big win (-17.8% end-to-end including HTTP + zlib + GDI) because row unfiltering runs inside L1/L2 cache and branchless 4-channel MMX Paeth eliminates P6 branch mispredictions.

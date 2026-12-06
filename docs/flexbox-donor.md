@@ -34,8 +34,7 @@ spot — matching the failure clusters above.
 
 ## Donor candidates
 
-1. **Modern Gecko** (`../firefox/layout/generic/nsFlexContainerFrame.cpp`,
-   present locally): 6763 lines + 701-line header, multi-pass with flex
+1. **Modern Gecko** (`mozilla-central` `layout/generic/nsFlexContainerFrame.cpp`): 6763 lines + 701-line header, multi-pass with flex
    lines and cached per-item data. Hard dependencies that **1.8.1 lacks**:
    - frame property tables — `nsIFrame::GetProperty/SetProperty` do not
      exist in 1.8.1 (landed in Gecko 1.9); the donor calls them 13 times

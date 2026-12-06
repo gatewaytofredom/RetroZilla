@@ -35,7 +35,7 @@ ACCEPTANCE CRITERIA:
 - [ ] scripts/crash_server.py listens on 0.0.0.0:9999, auto-symbolicates module+offset frames via addr2line, and saves logs to crash-reports/
 - [ ] Passes python3 scripts/check_vc6_compat.py --diff-range nightly..HEAD (exit 0)
 - [ ] Compiles cleanly on Linux GCC 13 and Win32 MinGW Pentium II (0 %xmm, 0 libgcc imports)
-- [ ] Verified end-to-end from 192.168.1.113 -> 192.168.1.75:9999
+- [ ] Verified end-to-end from Gateway Solo 9150 test machine to local crash collector on port 9999
 
 NOTES:
 - Replaces manual screenshots of XP's dwwin.exe crash dialog with instant symbolicated stack traces.
