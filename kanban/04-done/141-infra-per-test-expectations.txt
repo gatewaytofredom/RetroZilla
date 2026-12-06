@@ -2,7 +2,7 @@ ID: 141
 TITLE: Split rzTests/expected-results.json into per-test sidecar expectations
 PRIORITY: P0
 AREA: scripts+tests
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: 140
 BASE: nightly
@@ -36,3 +36,6 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Wave 0 infrastructure prerequisite from master execution plan.
 - Unit-verified sidecar overlay, stem auto-resolution, known_fail propagation, and duplicate fail-fast ValueError.
+
+DONE-NOTES:
+- gate.py --card 141: ALL 5 STAGES PASS (vc6 0.0s, build 22.5s, tests 44.7s, reftests 82.8s, win95 0.5s; total 150.5s).
