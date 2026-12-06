@@ -50,6 +50,25 @@
 #include "jsdhash.h"
 #endif
 
+/*
+ * ES2015+ RegExp flags.  JSREG_FOLD/GLOB/MULTILINE are defined in jsapi.h;
+ * the bits below extend the same set.  All JSREG_* bits (0x01..0x40) fit in
+ * the uint16 flag storage of JSRegExp and CompilerState, so no truncation
+ * occurs on 32-bit platforms.
+ */
+#ifndef JSREG_UNICODE
+#define JSREG_UNICODE       0x08    /* 'u': unicode mode, \u{XXXX} escapes */
+#endif
+#ifndef JSREG_DOTALL
+#define JSREG_DOTALL        0x10    /* 's': dot matches line terminators */
+#endif
+#ifndef JSREG_STICKY
+#define JSREG_STICKY        0x20    /* 'y': match only at lastIndex */
+#endif
+#ifndef JSREG_HASINDICES
+#define JSREG_HASINDICES    0x40    /* 'd': exec result has indices */
+#endif
+
 struct JSRegExpStatics {
     JSString    *input;         /* input string to match (perl $_, GC root) */
     JSString    *pendingInput;  /* pending input string to match */

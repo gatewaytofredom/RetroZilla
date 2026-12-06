@@ -118,6 +118,8 @@ typedef enum REOp {
     REOP_ALTPREREQ2    = 55, /* prerequisite for ALT, a char or a class */
     REOP_ENDALT        = 56, /* end of final alternate */
     REOP_CONCAT        = 57, /* concatenation of terms (parse time only) */
+    REOP_UCPAIR        = 58, /* astral char as UTF-16 surrogate pair:
+                                two inline jschar operands (unicode mode) */
 
     REOP_END
 } REOp;
@@ -891,6 +893,7 @@ CalculateBitmapSize(CompilerState *state, RENode *target, const jschar *src,
 {
     uintN max = 0;
     JSBool inRange = JS_FALSE;
+    JSBool skipChar = JS_FALSE;
     jschar c, rangeStart = 0;
     uintN n, digit, nDigits, i;
 
@@ -942,6 +945,39 @@ CalculateBitmapSize(CompilerState *state, RENode *target, const jschar *src,
                 nDigits = 2;
                 goto lexHex;
             case 'u':
+                if ((state->flags & JSREG_UNICODE) && src < end &&
+                    *src == '{') {
+                    /*
+                     * ES2015 code point escape \u{XXXXXX} in unicode mode.
+                     * Astral values cannot be represented in a per-code-unit
+                     * class bitmap, so they are skipped here.
+                     */
+                    ++src;      /* skip '{' */
+                    n = 0;
+                    i = 0;
+                    while (src < end && isASCIIHexDigit(*src, &digit)) {
+                        n = (n << 4) | digit;
+                        ++i;
+                        ++src;
+                        if (n > 0x10FFFF)
+                            break;
+                    }
+                    if (i == 0 || n > 0x10FFFF || src >= end ||
+                        *src != '}') {
+                        JS_ReportErrorNumber(state->context,
+                                             js_GetErrorMessage, NULL,
+                                             JSMSG_UNTERMINATED_REGEXP);
+                        return JS_FALSE;
+                    }
+                    ++src;      /* skip '}' */
+                    if (n > 0xFFFF) {
+                        skipChar = JS_TRUE;
+                        localMax = 0;
+                        break;
+                    }
+                    localMax = n;
+                    break;
+                }
                 nDigits = 4;
 lexHex:
                 n = 0;
@@ -1023,6 +1059,8 @@ lexHex:
             localMax = *src++;
             break;
         }
+        if (skipChar)
+            continue;
         if (state->flags & JSREG_FOLD) {
             c = JS_MAX(upcase((jschar) localMax), downcase((jschar) localMax));
             if (c > localMax)
@@ -1266,6 +1304,48 @@ ParseTerm(CompilerState *state)
             goto lexHex;
         /* UnicodeEscapeSequence */
         case 'u':
+            if ((state->flags & JSREG_UNICODE) &&
+                state->cp < state->cpend && *state->cp == '{') {
+                /*
+                 * ES2015 Unicode code point escape: \u{XXXXXX} (unicode
+                 * mode only).  Values above 0xFFFF are matched as a UTF-16
+                 * surrogate pair via REOP_UCPAIR.
+                 */
+                uintN digit;
+                ++state->cp;    /* skip '{' */
+                n = 0;
+                i = 0;
+                while (state->cp < state->cpend &&
+                       isASCIIHexDigit(*state->cp, &digit)) {
+                    n = (n << 4) | digit;
+                    ++i;
+                    ++state->cp;
+                    if (n > 0x10FFFF)
+                        break;
+                }
+                if (i == 0 || n > 0x10FFFF ||
+                    state->cp >= state->cpend || *state->cp != '}') {
+                    js_ReportCompileErrorNumber(state->context,
+                                                state->tokenStream,
+                                                JSREPORT_TS | JSREPORT_ERROR,
+                                                JSMSG_UNTERMINATED_REGEXP);
+                    return JS_FALSE;
+                }
+                ++state->cp;    /* skip '}' */
+                if (n <= 0xFFFF) {
+                    c = (jschar) n;
+                    goto doFlat;
+                }
+                n -= 0x10000;
+                state->result = NewRENode(state, REOP_UCPAIR);
+                if (!state->result)
+                    return JS_FALSE;
+                state->result->u.flat.chr = (jschar) (0xD800 + (n >> 10));
+                state->result->u.flat.length = (jschar) (0xDC00 + (n & 0x3FF));
+                /* UCPAIR, <high surrogate>, <low surrogate> */
+                state->progLength += 5;
+                break;
+            }
             nDigits = 4;
 lexHex:
             n = 0;
@@ -1804,6 +1884,14 @@ EmitREBytecode(CompilerState *state, JSRegExp *re, size_t treeDepth,
             pc = WriteCompactIndex(pc, t->u.parenIndex);
             break;
 
+        case REOP_UCPAIR:
+            /* two inline jschar operands: high then low surrogate */
+            SET_ARG(pc, t->u.flat.chr);
+            pc += ARG_LEN;
+            SET_ARG(pc, (jschar) t->u.flat.length);
+            pc += ARG_LEN;
+            break;
+
         case REOP_ASSERT:
             JS_ASSERT(emitStateSP);
             emitStateSP->nextTermFixup = pc;
@@ -2028,6 +2116,18 @@ js_NewRegExpOpt(JSContext *cx, JSTokenStream *ts,
             case 'm':
                 flags |= JSREG_MULTILINE;
                 break;
+            case 'u':
+                flags |= JSREG_UNICODE;
+                break;
+            case 's':
+                flags |= JSREG_DOTALL;
+                break;
+            case 'y':
+                flags |= JSREG_STICKY;
+                break;
+            case 'd':
+                flags |= JSREG_HASINDICES;
+                break;
             default:
                 charBuf[0] = (char)s[i];
                 charBuf[1] = '\0';
@@ -2236,6 +2336,7 @@ ProcessCharSet(REGlobalData *gData, RECharSet *charSet)
 {
     const jschar *src, *end;
     JSBool inRange = JS_FALSE;
+    JSBool skipChar = JS_FALSE;
     jschar rangeStart = 0;
     uintN byteLength, n;
     jschar c, thisCh;
@@ -2313,6 +2414,39 @@ ProcessCharSet(REGlobalData *gData, RECharSet *charSet)
                 nDigits = 2;
                 goto lexHex;
             case 'u':
+                if ((gData->regexp->flags & JSREG_UNICODE) && src < end &&
+                    *src == '{') {
+                    /*
+                     * ES2015 code point escape \u{XXXXXX} in unicode mode.
+                     * Astral values cannot be represented in a per-code-unit
+                     * class bitmap, so they are skipped here.
+                     */
+                    uintN digit;
+                    ++src;      /* skip '{' */
+                    n = 0;
+                    i = 0;
+                    while (src < end && isASCIIHexDigit(*src, &digit)) {
+                        n = (n << 4) | digit;
+                        ++i;
+                        ++src;
+                        if (n > 0x10FFFF)
+                            break;
+                    }
+                    if (i == 0 || n > 0x10FFFF || src >= end ||
+                        *src != '}') {
+                        JS_ReportErrorNumber(gData->cx, js_GetErrorMessage,
+                                             NULL, JSMSG_UNTERMINATED_REGEXP);
+                        return JS_FALSE;
+                    }
+                    ++src;      /* skip '}' */
+                    if (n > 0xFFFF) {
+                        skipChar = JS_TRUE;
+                        thisCh = 0;
+                        break;
+                    }
+                    thisCh = (jschar) n;
+                    break;
+                }
                 nDigits = 4;
             lexHex:
                 n = 0;
@@ -2404,6 +2538,8 @@ ProcessCharSet(REGlobalData *gData, RECharSet *charSet)
             break;
 
         }
+        if (skipChar)
+            continue;
         if (inRange) {
             if (gData->regexp->flags & JSREG_FOLD) {
                 AddCharacterRangeToCharSet(charSet, upcase(rangeStart),
@@ -2530,7 +2666,9 @@ SimpleMatch(REGlobalData *gData, REMatchState *x, REOp op,
         }
         break;
     case REOP_DOT:
-        if (x->cp != gData->cpend && !RE_IS_LINE_TERM(*x->cp)) {
+        if (x->cp != gData->cpend &&
+            ((gData->regexp->flags & JSREG_DOTALL) ||
+             !RE_IS_LINE_TERM(*x->cp))) {
             result = x;
             result->cp++;
         }
@@ -2725,6 +2863,8 @@ ExecuteREBytecode(REGlobalData *gData, REMatchState *x)
                 op = (REOp) *pc++;
                 break;
             }
+            if (gData->regexp->flags & JSREG_STICKY)
+                break;  /* sticky: only the lastIndex position may match */
             gData->skipped++;
             x->cp++;
         }
@@ -2740,6 +2880,18 @@ ExecuteREBytecode(REGlobalData *gData, REMatchState *x)
             switch (op) {
             case REOP_EMPTY:
                 result = x;
+                break;
+
+            case REOP_UCPAIR:
+                matchCh1 = GET_ARG(pc);
+                pc += ARG_LEN;
+                matchCh2 = GET_ARG(pc);
+                pc += ARG_LEN;
+                if (x->cp + 1 < gData->cpend &&
+                    x->cp[0] == matchCh1 && x->cp[1] == matchCh2) {
+                    result = x;
+                    result->cp += 2;
+                }
                 break;
 
             case REOP_ALTPREREQ2:
@@ -3220,6 +3372,8 @@ MatchRegExp(REGlobalData *gData, REMatchState *x)
         result = ExecuteREBytecode(gData, x);
         if (!gData->ok || result)
             return result;
+        if (gData->regexp->flags & JSREG_STICKY)
+            return NULL;    /* sticky: do not try later start positions */
         gData->backTrackSP = gData->backTrackStack;
         gData->cursz = 0;
         gData->stateStackTop = 0;
@@ -3515,7 +3669,12 @@ enum regexp_tinyid {
     REGEXP_GLOBAL       = -2,
     REGEXP_IGNORE_CASE  = -3,
     REGEXP_LAST_INDEX   = -4,
-    REGEXP_MULTILINE    = -5
+    REGEXP_MULTILINE    = -5,
+    REGEXP_UNICODE      = -6,
+    REGEXP_DOTALL       = -7,
+    REGEXP_STICKY       = -8,
+    REGEXP_HASINDICES   = -9,
+    REGEXP_FLAGS        = -10
 };
 
 #define REGEXP_PROP_ATTRS (JSPROP_PERMANENT|JSPROP_SHARED)
@@ -3526,8 +3685,40 @@ static JSPropertySpec regexp_props[] = {
     {"ignoreCase", REGEXP_IGNORE_CASE, REGEXP_PROP_ATTRS | JSPROP_READONLY,0,0},
     {"lastIndex",  REGEXP_LAST_INDEX,  REGEXP_PROP_ATTRS,0,0},
     {"multiline",  REGEXP_MULTILINE,   REGEXP_PROP_ATTRS | JSPROP_READONLY,0,0},
+    {"unicode",    REGEXP_UNICODE,     REGEXP_PROP_ATTRS | JSPROP_READONLY,0,0},
+    {"dotAll",     REGEXP_DOTALL,      REGEXP_PROP_ATTRS | JSPROP_READONLY,0,0},
+    {"sticky",     REGEXP_STICKY,      REGEXP_PROP_ATTRS | JSPROP_READONLY,0,0},
+    {"hasIndices", REGEXP_HASINDICES,  REGEXP_PROP_ATTRS | JSPROP_READONLY,0,0},
+    {"flags",      REGEXP_FLAGS,       REGEXP_PROP_ATTRS | JSPROP_READONLY,0,0},
     {0,0,0,0,0}
 };
+
+/*
+ * Build the ES2015 RegExp "flags" string: the set flags in alphabetical
+ * order d, g, i, m, s, u, y.
+ */
+static JSString *
+regexp_flags_string(JSContext *cx, uint16 flags)
+{
+    jschar chars[7];
+    size_t n = 0;
+
+    if (flags & JSREG_HASINDICES)
+        chars[n++] = 'd';
+    if (flags & JSREG_GLOB)
+        chars[n++] = 'g';
+    if (flags & JSREG_FOLD)
+        chars[n++] = 'i';
+    if (flags & JSREG_MULTILINE)
+        chars[n++] = 'm';
+    if (flags & JSREG_DOTALL)
+        chars[n++] = 's';
+    if (flags & JSREG_UNICODE)
+        chars[n++] = 'u';
+    if (flags & JSREG_STICKY)
+        chars[n++] = 'y';
+    return js_NewStringCopyN(cx, chars, n, 0);
+}
 
 static JSBool
 regexp_getProperty(JSContext *cx, JSObject *obj, jsval id, jsval *vp)
@@ -3557,6 +3748,27 @@ regexp_getProperty(JSContext *cx, JSObject *obj, jsval id, jsval *vp)
           case REGEXP_MULTILINE:
             *vp = BOOLEAN_TO_JSVAL((re->flags & JSREG_MULTILINE) != 0);
             break;
+          case REGEXP_UNICODE:
+            *vp = BOOLEAN_TO_JSVAL((re->flags & JSREG_UNICODE) != 0);
+            break;
+          case REGEXP_DOTALL:
+            *vp = BOOLEAN_TO_JSVAL((re->flags & JSREG_DOTALL) != 0);
+            break;
+          case REGEXP_STICKY:
+            *vp = BOOLEAN_TO_JSVAL((re->flags & JSREG_STICKY) != 0);
+            break;
+          case REGEXP_HASINDICES:
+            *vp = BOOLEAN_TO_JSVAL((re->flags & JSREG_HASINDICES) != 0);
+            break;
+          case REGEXP_FLAGS: {
+            JSString *str = regexp_flags_string(cx, re->flags);
+            if (!str) {
+                JS_UNLOCK_OBJ(cx, obj);
+                return JS_FALSE;
+            }
+            *vp = STRING_TO_JSVAL(str);
+            break;
+          }
         }
     }
     JS_UNLOCK_OBJ(cx, obj);
@@ -3876,12 +4088,21 @@ js_regexp_toString(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     js_strncpy(&chars[1], source, length - 2);
     chars[length-1] = '/';
     if (nflags) {
+        /* ES2015: flags appear in alphabetical order d, g, i, m, s, u, y. */
+        if (re->flags & JSREG_HASINDICES)
+            chars[length++] = 'd';
         if (re->flags & JSREG_GLOB)
             chars[length++] = 'g';
         if (re->flags & JSREG_FOLD)
             chars[length++] = 'i';
         if (re->flags & JSREG_MULTILINE)
             chars[length++] = 'm';
+        if (re->flags & JSREG_DOTALL)
+            chars[length++] = 's';
+        if (re->flags & JSREG_UNICODE)
+            chars[length++] = 'u';
+        if (re->flags & JSREG_STICKY)
+            chars[length++] = 'y';
     }
     JS_UNLOCK_OBJ(cx, obj);
     chars[length] = 0;
@@ -4037,7 +4258,7 @@ regexp_exec_sub(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
 
     /* NB: we must reach out: after this paragraph, in order to drop re. */
     HOLD_REGEXP(cx, re);
-    if (re->flags & JSREG_GLOB) {
+    if (re->flags & (JSREG_GLOB | JSREG_STICKY)) {
         ok = js_GetLastIndex(cx, obj, &lastIndex);
     } else {
         lastIndex = 0;
@@ -4074,7 +4295,7 @@ regexp_exec_sub(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     } else {
         i = (size_t) lastIndex;
         ok = js_ExecuteRegExp(cx, re, str, &i, test, rval);
-        if (ok && (re->flags & JSREG_GLOB))
+        if (ok && (re->flags & (JSREG_GLOB | JSREG_STICKY)))
             ok = js_SetLastIndex(cx, obj, (*rval == JSVAL_NULL) ? 0 : i);
     }
 

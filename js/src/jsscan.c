@@ -2090,6 +2090,14 @@ skipline:
                     flags |= JSREG_FOLD;
                 else if (MatchChar(ts, 'm'))
                     flags |= JSREG_MULTILINE;
+                else if (MatchChar(ts, 'u'))
+                    flags |= JSREG_UNICODE;
+                else if (MatchChar(ts, 's'))
+                    flags |= JSREG_DOTALL;
+                else if (MatchChar(ts, 'y'))
+                    flags |= JSREG_STICKY;
+                else if (MatchChar(ts, 'd'))
+                    flags |= JSREG_HASINDICES;
                 else
                     break;
             }
