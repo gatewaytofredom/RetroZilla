@@ -2,7 +2,7 @@ ID: 156
 TITLE: Add window.performance shim
 PRIORITY: P2
 AREA: dom
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-performance
 DEPENDS_ON: none
 BASE: nightly
@@ -27,3 +27,7 @@ NOTES:
 - Strict ES3 JS split across 5 string literals (max 1,848 bytes, under VC6 SP5's 2,048-byte limit) assembled via `nsCAutoString`.
 - Added `rzTests/rz-dom-performance.htm` (32 checks) and sidecar `rzTests/expectations/rz-dom-performance.json`.
 - Verified with `g++ -std=gnu++98 -fsyntax-only -Wall`, `xpcshell` (32/32 PASS + pre-existing `window.performance` preservation), `load_expected_results('rzTests')`, and `scripts/check_vc6_compat.py --diff-range nightly..HEAD`. Pending orchestrator full build & browser gate.
+
+DONE-NOTES:
+- gate.py --card 156: ALL 5 STAGES PASS (vc6 0.0s, build 24.6s, tests 44.8s, reftests 82.8s, win95 0.5s; total 152.7s).
+- rz-dom-performance.htm: 32/32 PASS via sidecar expectation.
