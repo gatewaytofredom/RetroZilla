@@ -110,6 +110,12 @@ include $(topsrcdir)/config/rules.mk
 
 PROGS	= $(OBJDIR)/now$(PROG_SUFFIX)
 
+# RetroZilla cross (mingw on Linux): now/nsinstall are host tools and run
+# on the build machine, so they need the host OS define, not the target's.
+ifneq (,$(CROSS_COMPILE))
+XCFLAGS += -DXP_UNIX
+endif
+
 ifeq (,$(CROSS_COMPILE)$(filter-out OS2 WINNT,$(OS_ARCH)))
 TARGETS = $(PROGS)
 else
