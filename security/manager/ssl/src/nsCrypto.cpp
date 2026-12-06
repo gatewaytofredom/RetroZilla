@@ -2073,59 +2073,70 @@ nsCrypto::Random(PRInt32 aNumBytes, nsAString& aReturn)
    CSPRNG (PK11_GenerateRandom, works on Win95/NT4) and returns the object.
    Rejects non-object arguments and buffers larger than 65536 bytes. */
 NS_IMETHODIMP
-nsCrypto::GetRandomValues(nsISupports* aArray, nsISupports** aRet)
+nsCrypto::GetRandomValues()
 {
-  if (!aArray || !aRet)
-    return NS_ERROR_INVALID_ARG;
-  *aRet = nsnull;
+  nsresult rv = NS_OK;
+  nsCOMPtr<nsIXPConnect> xpc(do_GetService(nsIXPConnect::GetCID(), &rv));
+  NS_ENSURE_SUCCESS(rv, rv);
 
-  nsCOMPtr<nsIXPConnectWrappedNative> wn = do_QueryInterface(aArray);
-  JSObject* obj = nsnull;
-  if (!wn || NS_FAILED(wn->GetJSObject(&obj)) || !obj)
-    return NS_ERROR_DOM_NOT_OBJECT_ERR; /* TypeError: not an object */
+  nsCOMPtr<nsIXPCNativeCallContext> ncc;
+  rv = xpc->GetCurrentNativeCallContext(getter_AddRefs(ncc));
+  NS_ENSURE_SUCCESS(rv, rv);
+  if (!ncc)
+    return NS_ERROR_FAILURE;
 
-  nsCOMPtr<nsIJSContextStack> stack =
-    do_GetService("@mozilla.org/js/xpc/ContextStack;1");
   JSContext* cx = nsnull;
-  if (stack)
-    stack->Peek(&cx); /* we are called from script, so a context is current */
+  rv = ncc->GetJSContext(&cx);
+  NS_ENSURE_SUCCESS(rv, rv);
   if (!cx)
     return NS_ERROR_FAILURE;
 
+  PRUint32 argc = 0;
+  jsval* argv = nsnull;
+  ncc->GetArgc(&argc);
+  ncc->GetArgvPtr(&argv);
+  if (argc < 1 || !JSVAL_IS_OBJECT(argv[0]) || JSVAL_IS_NULL(argv[0]))
+    return NS_ERROR_DOM_NOT_OBJECT_ERR; /* TypeError: not an object */
+
+  JSObject* obj = JSVAL_TO_OBJECT(argv[0]);
   JS_BeginRequest(cx);
   jsval lenval;
   PRInt32 len = 0;
   PRUint8* buf = nsnull;
-  nsresult rv = NS_OK;
   if (!JS_GetProperty(cx, obj, "length", &lenval) ||
-      !JSVAL_IS_NUMBER(lenval)) {
+      !JSVAL_IS_NUMBER(lenval) ||
+      !JS_ValueToInt32(cx, lenval, &len)) {
     rv = NS_ERROR_DOM_NOT_OBJECT_ERR; /* TypeError: not an array-like object */
+  } else if (len < 0 || len > 65536) {
+    rv = NS_ERROR_DOM_QUOTA_REACHED; /* QuotaExceededError */
   } else {
-    len = JSVAL_TO_INT(lenval);
-    if (len < 0 || len > 65536) {
-      rv = NS_ERROR_DOM_QUOTA_REACHED; /* QuotaExceededError */
+    buf = new PRUint8[len > 0 ? len : 1];
+    if (!buf) {
+      rv = NS_ERROR_OUT_OF_MEMORY;
+    } else if (len > 0 && PK11_GenerateRandom(buf, len) != SECSuccess) {
+      rv = NS_ERROR_FAILURE;
     } else {
-      buf = new PRUint8[len > 0 ? len : 1];
-      if (!buf) {
-        rv = NS_ERROR_OUT_OF_MEMORY;
-      } else if (len > 0 && PK11_GenerateRandom(buf, len) != SECSuccess) {
-        rv = NS_ERROR_FAILURE;
-      } else {
-        PRInt32 i;
-        for (i = 0; i < len; i++) {
-          jsval v = INT_TO_JSVAL((PRInt32)buf[i]);
-          if (!JS_SetElement(cx, obj, i, &v)) {
-            rv = NS_ERROR_FAILURE;
-            break;
-          }
+      PRInt32 i;
+      for (i = 0; i < len; i++) {
+        jsval v = INT_TO_JSVAL((PRInt32)buf[i]);
+        if (!JS_SetElement(cx, obj, i, &v)) {
+          rv = NS_ERROR_FAILURE;
+          break;
         }
       }
     }
   }
   delete [] buf;
   JS_EndRequest(cx);
-  if (NS_SUCCEEDED(rv))
-    NS_ADDREF(*aRet = aArray);
+
+  if (NS_SUCCEEDED(rv)) {
+    jsval* retvalPtr = nsnull;
+    ncc->GetRetValPtr(&retvalPtr);
+    if (retvalPtr) {
+      *retvalPtr = argv[0];
+      ncc->SetReturnValueWasSet(PR_TRUE);
+    }
+  }
   return rv;
 }
 

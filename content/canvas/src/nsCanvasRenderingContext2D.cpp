@@ -3303,7 +3303,13 @@ private:
     cairo_t *mCairo;
 };
 
-NS_IMPL_ISUPPORTS1(nsPath2D, nsIDOMPath2D)
+NS_IMPL_ADDREF(nsPath2D)
+NS_IMPL_RELEASE(nsPath2D)
+NS_INTERFACE_MAP_BEGIN(nsPath2D)
+  NS_INTERFACE_MAP_ENTRY(nsIDOMPath2D)
+  NS_INTERFACE_MAP_ENTRY_CONTENT_CLASSINFO(Path2D)
+  NS_INTERFACE_MAP_ENTRY(nsISupports)
+NS_INTERFACE_MAP_END
 
 nsPath2D::nsPath2D()
 {
@@ -3343,8 +3349,58 @@ NS_IMETHODIMP nsPath2D::Arc(float x, float y, float r, float startAngle, float e
         cairo_arc(mCairo, x, y, r, startAngle, endAngle);
     return NS_OK;
 }
-NS_IMETHODIMP nsPath2D::Ellipse(float x, float y, float rx, float ry, float rot, float startAngle, float endAngle, int ccw)
+static nsresult
+ExtractEllipseArgs(float *aX, float *aY, float *aRx, float *aRy,
+                   float *aRot, float *aStart, float *aEnd, PRBool *aCcw)
 {
+    nsCOMPtr<nsIXPCNativeCallContext> ncc;
+    nsresult rv = nsContentUtils::XPConnect()->
+        GetCurrentNativeCallContext(getter_AddRefs(ncc));
+    NS_ENSURE_SUCCESS(rv, rv);
+    if (!ncc)
+        return NS_ERROR_FAILURE;
+
+    JSContext *ctx = nsnull;
+    rv = ncc->GetJSContext(&ctx);
+    NS_ENSURE_SUCCESS(rv, rv);
+
+    PRUint32 argc = 0;
+    jsval *argv = nsnull;
+    ncc->GetArgc(&argc);
+    ncc->GetArgvPtr(&argv);
+    if (argc < 7)
+        return NS_ERROR_XPC_NOT_ENOUGH_ARGS;
+
+    jsdouble nums[7];
+    PRInt32 i;
+    for (i = 0; i < 7; i++) {
+        if (!JS_ValueToNumber(ctx, argv[i], &nums[i]))
+            return NS_ERROR_DOM_TYPE_MISMATCH_ERR;
+    }
+    *aX = (float)nums[0];
+    *aY = (float)nums[1];
+    *aRx = (float)nums[2];
+    *aRy = (float)nums[3];
+    *aRot = (float)nums[4];
+    *aStart = (float)nums[5];
+    *aEnd = (float)nums[6];
+
+    *aCcw = PR_FALSE;
+    if (argc >= 8) {
+        JSBool b = JS_FALSE;
+        if (JS_ValueToBoolean(ctx, argv[7], &b))
+            *aCcw = b ? PR_TRUE : PR_FALSE;
+    }
+    return NS_OK;
+}
+
+NS_IMETHODIMP nsPath2D::Ellipse()
+{
+    float x, y, rx, ry, rot, startAngle, endAngle;
+    PRBool ccw = PR_FALSE;
+    nsresult rv = ExtractEllipseArgs(&x, &y, &rx, &ry, &rot,
+                                     &startAngle, &endAngle, &ccw);
+    NS_ENSURE_SUCCESS(rv, rv);
     cairo_save(mCairo);
     cairo_translate(mCairo, x, y);
     cairo_rotate(mCairo, rot);
@@ -3384,10 +3440,13 @@ nsCanvasRenderingContext2D::ResetTransform()
 }
 
 NS_IMETHODIMP
-nsCanvasRenderingContext2D::Ellipse(float x, float y, float rx, float ry,
-                                     float rot, float startAngle, float endAngle,
-                                     int ccw)
+nsCanvasRenderingContext2D::Ellipse()
 {
+    float x, y, rx, ry, rot, startAngle, endAngle;
+    PRBool ccw = PR_FALSE;
+    nsresult rv = ExtractEllipseArgs(&x, &y, &rx, &ry, &rot,
+                                     &startAngle, &endAngle, &ccw);
+    NS_ENSURE_SUCCESS(rv, rv);
     if (!FloatValidate(x, y, rx, ry, rot, startAngle, endAngle))
         return NS_ERROR_DOM_SYNTAX_ERR;
     cairo_save(mCairo);
@@ -3418,22 +3477,53 @@ nsCanvasRenderingContext2D::RoundRect(float x, float y, float w, float h, float 
 }
 
 NS_IMETHODIMP
-nsCanvasRenderingContext2D::SetLineDash(float *aDash, PRUint32 aCount)
+nsCanvasRenderingContext2D::SetLineDash()
 {
+    nsCOMPtr<nsIXPCNativeCallContext> ncc;
+    nsresult rv = nsContentUtils::XPConnect()->
+        GetCurrentNativeCallContext(getter_AddRefs(ncc));
+    NS_ENSURE_SUCCESS(rv, rv);
+    if (!ncc)
+        return NS_ERROR_FAILURE;
+
+    JSContext *ctx = nsnull;
+    rv = ncc->GetJSContext(&ctx);
+    NS_ENSURE_SUCCESS(rv, rv);
+
+    PRUint32 argc = 0;
+    jsval *argv = nsnull;
+    ncc->GetArgc(&argc);
+    ncc->GetArgvPtr(&argv);
+    if (argc < 1 || !JSVAL_IS_OBJECT(argv[0]) || JSVAL_IS_NULL(argv[0]))
+        return NS_ERROR_DOM_TYPE_MISMATCH_ERR;
+
+    JSObject *arr = JSVAL_TO_OBJECT(argv[0]);
+    jsuint len = 0;
+    if (!JS_GetArrayLength(ctx, arr, &len))
+        return NS_ERROR_DOM_TYPE_MISMATCH_ERR;
+
     double *d = nsnull;
-    PRUint32 i;
-    if (aDash && aCount > 0) {
-        d = (double *) NS_Alloc(aCount * sizeof(double));
+    if (len > 0) {
+        d = (double *) NS_Alloc(len * sizeof(double));
         if (!d)
             return NS_ERROR_OUT_OF_MEMORY;
-        for (i = 0; i < aCount; i++)
-            d[i] = aDash[i];
+        jsuint i;
+        for (i = 0; i < len; i++) {
+            jsval elem = JSVAL_VOID;
+            jsdouble num = 0.0;
+            if (!JS_GetElement(ctx, arr, i, &elem) ||
+                !JS_ValueToNumber(ctx, elem, &num)) {
+                NS_Free(d);
+                return NS_ERROR_DOM_TYPE_MISMATCH_ERR;
+            }
+            d[i] = num;
+        }
     }
-    cairo_set_dash(mCairo, d, aCount, 0.0);
+    cairo_set_dash(mCairo, d, len, 0.0);
     if (mDash)
         NS_Free(mDash);
     mDash = d;
-    mDashCount = aCount;
+    mDashCount = len;
     return NS_OK;
 }
 
