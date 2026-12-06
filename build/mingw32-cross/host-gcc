@@ -1,9 +1,13 @@
 #!/bin/sh
-# Host-compiler shim: drop -mno-cygwin (obsolete); neutralize __declspec
-# because host tools compile with target WIN32 defines in NSPR headers.
+# Host-compiler shim for mingw-on-linux cross builds: host tools run on the
+# build machine, so drop -mno-cygwin and the target's WIN32 defines, and
+# neutralize __declspec from target NSPR headers.
 n=0
 for a in "$@"; do
-  [ "$a" = "-mno-cygwin" ] && continue
+  case "$a" in
+    -mno-cygwin) continue ;;
+    -DWIN32|-D_WIN32|-DWINNT|-DXP_WIN|-DXP_WIN32|-D_WINDOWS) continue ;;
+  esac
   n=$((n + 1))
   eval "arg$n=\$a"
 done
@@ -13,4 +17,4 @@ while [ $j -le $n ]; do
   eval "set -- \"\$@\" \"\$arg$j\""
   j=$((j + 1))
 done
-exec /usr/bin/gcc "$@" '-D__declspec(x)='
+exec /usr/bin/gcc "$@" -DXP_UNIX '-D__declspec(x)='
