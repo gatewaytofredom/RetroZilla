@@ -46,7 +46,6 @@
  */
 
 interface nsIDOMStorage;
-interface nsIURI;
 
 [scriptable, uuid(f2166929-91B6-4372-8D5F-C366F47A5F54)]
 interface nsIDOMStorageList : nsISupports
@@ -58,6 +57,4 @@ interface nsIDOMStorageList : nsISupports
    * @returns a storage area for the given domain
    */
   nsIDOMStorage namedItem(in DOMString domain);
-
-  [noscript] nsIDOMStorage getStorageForOrigin(in nsIURI aURI, in DOMString aOrigin);
 };

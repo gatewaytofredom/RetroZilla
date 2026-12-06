@@ -451,9 +451,9 @@ nsDOMStorage::Key(PRUint32 aIndex, nsAString& aKey)
 }
 
 NS_IMETHODIMP
-nsDOMStorage::GetItem(const nsAString& aKey, nsAString& aData)
+nsDOMStorage::GetItem(const nsAString& aKey, nsIDOMStorageItem **aItem)
 {
-  aData.SetIsVoid(PR_TRUE);
+  *aItem = nsnull;
 
   if (!CacheStoragePermissions())
     return NS_ERROR_DOM_SECURITY_ERR;
@@ -467,7 +467,7 @@ nsDOMStorage::GetItem(const nsAString& aKey, nsAString& aData)
     if (!IsCallerSecure() && entry->mItem->IsSecure()) {
       return NS_OK;
     }
-    aData.Assign(entry->mItem->GetValueInternal());
+    NS_ADDREF(*aItem = entry->mItem);
   }
   else if (UseDB()) {
     PRBool secure;
@@ -488,7 +488,7 @@ nsDOMStorage::GetItem(const nsAString& aKey, nsAString& aData)
     NS_ENSURE_TRUE(entry, NS_ERROR_OUT_OF_MEMORY);
 
     entry->mItem = newitem;
-    aData.Assign(value);
+    NS_ADDREF(*aItem = newitem);
   }
 
   return NS_OK;
@@ -510,7 +510,9 @@ nsDOMStorage::SetItem(const nsAString& aKey, const nsAString& aData)
     if (entry->mItem->IsSecure() && !IsCallerSecure()) {
       return NS_ERROR_DOM_SECURITY_ERR;
     }
-    entry->mItem->SetValueInternal(aData);
+    if (!UseDB()) {
+      entry->mItem->SetValueInternal(aData);
+    }
   }
   else {
     if (UseDB())
@@ -929,55 +931,6 @@ nsDOMStorageList::CanAccessDomain(const nsAString& aRequestedDomain,
   }
 
   return PR_TRUE;
-}
-
-NS_IMETHODIMP
-nsDOMStorage::Clear()
-{
-  if (!CacheStoragePermissions())
-    return NS_ERROR_DOM_SECURITY_ERR;
-
-  if (UseDB())
-    CacheKeysFromDB();
-
-  nsTArray<nsString>* keys = GetKeys();
-  if (!keys)
-    return NS_ERROR_OUT_OF_MEMORY;
-
-  PRUint32 i;
-  for (i = 0; i < keys->Length(); i++) {
-    RemoveItem((*keys)[i]);
-  }
-  delete keys;
-  return NS_OK;
-}
-
-nsresult
-nsDOMStorageList::GetStorageForOrigin(nsIURI* aURI,
-                                      const nsAString& aOrigin,
-                                      nsIDOMStorage** aStorage)
-{
-  *aStorage = nsnull;
-  if (!aURI || aOrigin.IsEmpty())
-    return NS_ERROR_DOM_SECURITY_ERR;
-
-  PRPackedBool sessionOnly;
-  if (!nsDOMStorage::CanUseStorage(aURI, &sessionOnly))
-    return NS_ERROR_DOM_SECURITY_ERR;
-
-  if (!mStorages.Get(aOrigin, aStorage)) {
-    nsCOMPtr<nsIDOMStorage> newstorage =
-      new nsDOMStorage(aURI, aOrigin, PR_TRUE);
-    if (!newstorage)
-      return NS_ERROR_OUT_OF_MEMORY;
-
-    if (!mStorages.Put(aOrigin, newstorage))
-      return NS_ERROR_OUT_OF_MEMORY;
-
-    newstorage.swap(*aStorage);
-  }
-
-  return NS_OK;
 }
 
 nsresult
