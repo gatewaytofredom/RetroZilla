@@ -36,6 +36,11 @@
  *
  * ***** END LICENSE BLOCK ***** */
 
+#if defined(__MINGW32__)
+/* mingw-w64 gates the GAA types (IP_PREFIX_ORIGIN etc.) on _WIN32_WINNT;
+   0x0501 is only used for declarations - the APIs are loaded dynamically. */
+#define _WIN32_WINNT 0x0501
+#endif
 #include <stdarg.h>
 #include <windef.h>
 #include <winbase.h>
