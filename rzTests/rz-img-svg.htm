@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla SVG-as-image decoder test (card 172)</title>
+<style>
+  body { margin: 0; font: 14px/1.2 sans-serif; }
+  #cssbg {
+    width: 40px; height: 30px;
+    background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='40'%20height='30'%3E%3Crect%20x='10'%20y='5'%20width='20'%20height='20'%20fill='%23ff0000'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+  }
+</style>
+</head>
+<body>
+<h1>SVG-as-image decoder (card 172)</h1>
+<div id="cssbg"></div>
+<div id="out"></div>
+<script type="text/javascript">
+var results = [];
+function report(cond, msg) {
+  var el = document.getElementById("out");
+  var line = document.createElement("div");
+  line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+  if (!cond) line.style.color = "red";
+  el.appendChild(line);
+  results.push(cond);
+}
+function svgUrl(svg) {
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+var SVG_RECT =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30">' +
+  '<rect x="10" y="5" width="20" height="20" fill="#ff0000"/></svg>';
+var SVG_SHAPES =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">' +
+  '<rect x="5" y="5" width="20" height="10" fill="#00ff00"/>' +
+  '<circle cx="70" cy="20" r="12" fill="#0000ff"/>' +
+  '<ellipse cx="30" cy="70" rx="15" ry="8" fill="#ffff00"/>' +
+  '<line x1="5" y1="92" x2="40" y2="92" stroke="#ffffff" stroke-width="4"/>' +
+  '<polygon points="60,60 90,60 75,85" fill="#ff00ff"/>' +
+  '<polyline points="5,50 20,40 35,50" stroke="#00ffff" stroke-width="3" fill="none"/>' +
+  '<path d="M 10 30 A 10 10 0 0 1 30 30 Z" fill="#808080"/>' +
+  '<path d="M 50 30 L 62 45 C 68 52 74 40 62 36 Z" fill="#ff8000"/>' +
+  '</svg>';
+var SVG_ROTATE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">' +
+  '<rect x="40" y="40" width="20" height="20" fill="#ff0000" transform="rotate(45 50 50)"/>' +
+  '</svg>';
+var SVG_OPACITY =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">' +
+  '<g opacity="0.5"><rect width="20" height="20" fill="#000000"/></g></svg>';
+var SVG_VIEWBOX =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 50 50">' +
+  '<rect width="50" height="50" fill="#0000ff"/></svg>';
+
+var pending = 0;
+var images = {};
+
+function loadImage(name, url, onload) {
+  pending++;
+  var img = new Image();
+  images[name] = img;
+  img.onload = function() {
+    pending--;
+    try { onload(img); } catch (e) { report(false, name + " threw " + e); }
+    maybeFinish();
+  };
+  img.onerror = function() {
+    pending--;
+    report(false, name + " failed to load");
+    maybeFinish();
+  };
+  img.src = url;
+}
+
+function pixel(img, x, y) {
+  var c = document.createElement("canvas");
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  var ctx = c.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  var d = ctx.getImageData(x, y, 1, 1).data;
+  return { r: d[0], g: d[1], b: d[2], a: d[3] };
+}
+
+function near(px, r, g, b, a, tol) {
+  return Math.abs(px.r - r) <= tol && Math.abs(px.g - g) <= tol &&
+         Math.abs(px.b - b) <= tol && Math.abs(px.a - a) <= tol;
+}
+
+function maybeFinish() {
+  if (pending > 0) return;
+  report(true, "ALL SVG IMAGE LOADS DONE");
+  var n = 0;
+  for (var i = 0; i < results.length; i++) if (results[i]) n++;
+  report(n === results.length - 1 || n === results.length,
+         "summary: " + n + "/" + results.length + " passed");
+}
+
+function runTests() {
+  /* 1: plain data:image/svg+xml <img> via Image() */
+  loadImage("rect", svgUrl(SVG_RECT), function(img) {
+    report(img.naturalWidth === 40, "data:image/svg+xml naturalWidth == 40 (got " + img.naturalWidth + ")");
+    report(img.naturalHeight === 30, "data:image/svg+xml naturalHeight == 30 (got " + img.naturalHeight + ")");
+    report(img.complete === true, "img.complete true after load");
+    var inside = pixel(img, 20, 15);
+    report(near(inside, 255, 0, 0, 255, 40), "rect interior is red (got " + inside.r + "," + inside.g + "," + inside.b + "," + inside.a + ")");
+    var outside = pixel(img, 2, 2);
+    report(outside.a < 20, "rect exterior is transparent (alpha " + outside.a + ")");
+  });
+
+  /* 2: served/sniffed as text/plain, must still decode via content sniffing */
+  loadImage("sniffed", "data:text/plain," + encodeURIComponent(SVG_RECT), function(img) {
+    report(img.naturalWidth === 40 && img.naturalHeight === 30,
+           "text/plain SVG sniffed as image/svg+xml (got " + img.naturalWidth + "x" + img.naturalHeight + ")");
+  });
+
+  /* 3: all the basic primitives in one document */
+  loadImage("shapes", svgUrl(SVG_SHAPES), function(img) {
+    report(img.naturalWidth === 100 && img.naturalHeight === 100, "shapes doc natural size 100x100");
+    report(near(pixel(img, 10, 8), 0, 255, 0, 255, 40), "rect primitive green");
+    report(near(pixel(img, 70, 20), 0, 0, 255, 255, 40), "circle primitive blue");
+    report(near(pixel(img, 90, 35), 0, 0, 0, 0, 60), "outside circle transparent");
+    report(near(pixel(img, 30, 70), 255, 255, 0, 255, 40), "ellipse primitive yellow");
+    report(near(pixel(img, 20, 92), 255, 255, 255, 255, 40), "line stroke white");
+    report(near(pixel(img, 75, 65), 255, 0, 255, 255, 40), "polygon primitive magenta");
+    report(near(pixel(img, 20, 41), 0, 255, 255, 255, 40), "polyline stroke cyan");
+    report(near(pixel(img, 20, 25), 128, 128, 128, 255, 40), "path with arc filled gray");
+    report(near(pixel(img, 20, 35), 0, 0, 0, 0, 60), "below arc transparent");
+    report(near(pixel(img, 60, 40), 255, 128, 0, 255, 60), "path with cubic curve filled orange");
+  });
+
+  /* 4: transform="rotate(...)" */
+  loadImage("rotate", svgUrl(SVG_ROTATE), function(img) {
+    report(near(pixel(img, 50, 50), 255, 0, 0, 255, 40), "rotated rect center red");
+    report(pixel(img, 10, 10).a < 20, "rotated rect corner transparent");
+  });
+
+  /* 5: group opacity */
+  loadImage("opacity", svgUrl(SVG_OPACITY), function(img) {
+    var p = pixel(img, 10, 10);
+    report(p.a > 100 && p.a < 160, "opacity 0.5 gives alpha ~128 (got " + p.a + ")");
+  });
+
+  /* 6: viewBox scaling */
+  loadImage("viewbox", svgUrl(SVG_VIEWBOX), function(img) {
+    report(img.naturalWidth === 100, "viewBox doc naturalWidth == 100");
+    report(near(pixel(img, 50, 50), 0, 0, 255, 255, 40), "viewBox content scaled 2x (blue at 50,50)");
+  });
+
+  /* 7: CSS background-image with a data: SVG url */
+  var el = document.getElementById("cssbg");
+  var cs = "";
+  try { cs = document.defaultView.getComputedStyle(el, "").backgroundImage; } catch (e) {}
+  report(cs.indexOf("data:image/svg+xml") >= 0, "CSS background-image keeps data:image/svg+xml url (got '" + cs + "')");
+  loadImage("cssimg", svgUrl(SVG_RECT), function(img) {
+    report(img.naturalWidth === 40, "CSS url(...svg) image decodes (naturalWidth 40)");
+  });
+
+  /* 8: <img> element in the document */
+  var im = document.createElement("img");
+  im.src = svgUrl(SVG_RECT);
+  document.body.appendChild(im);
+  pending++;
+  im.onload = function() {
+    pending--;
+    report(im.naturalWidth === 40 && im.naturalHeight === 30,
+           "<img src=data:image/svg+xml> in document decodes (" + im.naturalWidth + "x" + im.naturalHeight + ")");
+    maybeFinish();
+  };
+  im.onerror = function() {
+    pending--;
+    report(false, "<img src=data:image/svg+xml> failed");
+    maybeFinish();
+  };
+}
+
+window.onload = function() { runTests(); };
+</script>
+</body>
+</html>

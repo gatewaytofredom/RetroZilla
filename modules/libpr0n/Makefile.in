@@ -44,7 +44,14 @@ include $(DEPTH)/config/autoconf.mk
 
 MODULE		= imglib2
 
-DIRS		= public src 
+# RetroZilla card 172: the SVG-as-image decoder (decoders/svg) has no
+# external library dependencies and is always built, on every platform
+# (Linux and WINNT alike), independently of the configure-selected
+# decoder set.  decoders/Makefile.in, decoders/svg/Makefile.in and
+# build/Makefile.in all key off MOZ_IMG_DECODERS, so append "svg" here.
+MOZ_IMG_DECODERS += svg
+
+DIRS		= public src
 
 ifdef MOZ_IMG_DECODERS
 DIRS		+= decoders
@@ -57,5 +64,25 @@ endif
 DIRS		+= build
 
 include $(topsrcdir)/config/rules.mk
+
+# Each sub-make re-reads config/autoconf.mk (whose MOZ_IMG_DECODERS
+# assignment would override an exported variable), so pass the augmented
+# decoder list to sub-makes as a command-line variable, which takes
+# precedence over makefile assignments.  This is what makes decoders/ and
+# build/ pick up decoders/svg and IMG_BUILD_DECODER_svg on both the Linux
+# and the WINNT builds.
+LOOP_OVER_DIRS = \
+    @$(EXIT_ON_ERROR) \
+    for d in $(DIRS); do \
+        $(UPDATE_TITLE) \
+        $(MAKE) -C $$d $@ MOZ_IMG_DECODERS="$(MOZ_IMG_DECODERS)"; \
+    done
+
+LOOP_OVER_MOZ_DIRS = \
+    @$(EXIT_ON_ERROR) \
+    for d in $(filter-out $(STATIC_MAKEFILES), $(DIRS)); do \
+        $(UPDATE_TITLE) \
+        $(MAKE) -C $$d $@ MOZ_IMG_DECODERS="$(MOZ_IMG_DECODERS)"; \
+    done
 
 

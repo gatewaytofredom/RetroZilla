@@ -86,6 +86,11 @@
 #include "nsXBMDecoder.h"
 #endif
 
+#ifdef IMG_BUILD_DECODER_svg
+// svg
+#include "nsSVGDecoder.h"
+#endif
+
 
 #ifdef IMG_BUILD_ENCODER_png
 // png
@@ -139,6 +144,11 @@ NS_GENERIC_FACTORY_CONSTRUCTOR(nsPNGEncoder)
 NS_GENERIC_FACTORY_CONSTRUCTOR(nsXBMDecoder)
 #endif
 
+#ifdef IMG_BUILD_DECODER_svg
+// svg
+NS_GENERIC_FACTORY_CONSTRUCTOR(nsSVGDecoder)
+#endif
+
 static const char* gImageMimeTypes[] = {
 #ifdef IMG_BUILD_DECODER_gif
   "image/gif",
@@ -161,6 +171,9 @@ static const char* gImageMimeTypes[] = {
   "image/x-xbitmap",
   "image/x-xbm",
   "image/xbm"
+#endif
+#ifdef IMG_BUILD_DECODER_svg
+  "image/svg+xml"
 #endif
 };
 
@@ -304,6 +317,14 @@ static const nsModuleComponentInfo components[] =
      NS_XBMDECODER_CID,
      "@mozilla.org/image/decoder;2?type=image/xbm",
      nsXBMDecoderConstructor, },
+#endif
+
+#ifdef IMG_BUILD_DECODER_svg
+  // svg
+  { "SVG Decoder",
+    NS_SVGDECODER_CID,
+    "@mozilla.org/image/decoder;2?type=image/svg+xml",
+    nsSVGDecoderConstructor, },
 #endif
 };
 
