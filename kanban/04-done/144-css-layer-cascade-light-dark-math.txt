@@ -2,7 +2,7 @@ ID: 144
 TITLE: True @layer cascade precedence, light-dark(), and min()/max()/clamp() completeness
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-css-modern
 DEPENDS_ON: 138, 146
 BASE: nightly
@@ -50,3 +50,7 @@ NOTES:
   - `min()`/`max()`/`clamp()`/`calc()`: recursive-descent arithmetic expression parser (`+`, `-`, `*`, `/`, parens, nested math functions, unary sign, arbitrary arg count) and type-aware evaluator in `nsRuleNode.cpp` with containing-block percentage resolution (`width`/`height`/`font-size`/`line-height`), spec-correct `clamp(MIN, VAL, MAX) = max(MIN, min(VAL, MAX))`, and `aInherited = PR_TRUE` for percent/relative units.
   - Added browser test `rzTests/rz-css-layer-cascade-math.htm` (30 assertions) + sidecar `rzTests/expectations/rz-css-layer-cascade-math.json`.
   - Ready for orchestrator full build + `python3 scripts/gate.py --card 144`.
+
+DONE-NOTES:
+- gate.py --card 144: ALL 5 STAGES PASS (vc6 0.1s, build 54.2s, tests 45.4s, reftests 82.1s, win95 0.4s; total 182.2s).
+- rz-css-layer-cascade-math.htm: 30/30 PASS via sidecar expectation.
