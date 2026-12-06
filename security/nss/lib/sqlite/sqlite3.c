@@ -31502,6 +31502,10 @@ int Utf8ToWideChar(unsigned int unused1, unsigned long unused2, char *sb, int ss
   }
 }
 
+#if defined(__MINGW32__)
+#define WideCharToUtf8(u1,u2,wb,ws,sb,ss,d8,d9) \
+        WideCharToMultiByte(CP_UTF8,0,(wb),(ws),(sb),(ss),(d8),(d9))
+#else
 int WideCharToUtf8(unsigned int unused1, unsigned long unused2, wchar_t * wb, int ws, char *sb, int ss) {
   wchar_t *p = (wchar_t *)(wb);
   wchar_t *e = (wchar_t *)(wb + ws);
@@ -31573,6 +31577,7 @@ int WideCharToUtf8(unsigned int unused1, unsigned long unused2, wchar_t * wb, in
     return cnt+1;
   }
 }
+#endif /* !__MINGW32__ */
 /*** Ends ***/
 
 /*
