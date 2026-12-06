@@ -97,7 +97,7 @@ static const char kRZFetchShimsJS[] =
   "  RZPromise.prototype['catch'] = function(onErr){ return this.then(null, onErr); };"
   "  RZPromise.resolve = function(v){ return new RZPromise(function(res){ res(v); }); };"
   "  RZPromise.reject = function(e){ return new RZPromise(function(res, rej){ rej(e); }); };"
-  "  w.Promise = RZPromise;"
+  "  if (typeof w.Promise !== 'function') w.Promise = RZPromise; else RZPromise = w.Promise;"
 
   /* --- Headers --- */
   "  function RZHeaders(init){"
