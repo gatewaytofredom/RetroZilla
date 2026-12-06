@@ -25,7 +25,7 @@ OWNS:
 ACCEPTANCE CRITERIA:
 - [x] @layer { ... } and @layer name { ... } rules parse and apply
 - [x] Basic CSS nesting (&) inside style rules parses without dropping inner rules
-- [ ] python3 scripts/gate.py --card 138 exits 0
+- [x] python3 scripts/gate.py --card 138 exits 0
 
 NOTES:
 - Created from Card 121 triage (docs/site-triage.md).
