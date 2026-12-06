@@ -2,7 +2,7 @@ ID: 140
 TITLE: Parallel build & fast-gate infra (ccache, dynamic Xvfb, fast test runner, win95 path)
 PRIORITY: P0
 AREA: scripts+build
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: orchestrator
 DEPENDS_ON: none
 BASE: nightly
@@ -45,3 +45,6 @@ NOTES:
 - Wave 0 infrastructure prerequisite from master execution plan.
 - Verified two concurrent run_reftests.py --self-test runs pass simultaneously (rc=0, rc=0).
 - Verified run_modern_tests.py --jobs 4 completes in ~44s (down from ~540s).
+
+DONE-NOTES:
+- gate.py --card 140: ALL 5 STAGES PASS (vc6 0.0s, build 28.3s, tests 44.4s, reftests 81.8s, win95 0.5s; total 155.0s).
