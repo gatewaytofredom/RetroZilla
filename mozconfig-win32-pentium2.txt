@@ -30,8 +30,8 @@ export RC="i686-w64-mingw32-windres"
 
 export HOST_CC="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/host-gcc"
 export HOST_CXX="/home/gateway/Documents/software-projects/retrozilla/build/mingw32-cross/host-g++"
-export HOST_CFLAGS="-O2"
-export HOST_CXXFLAGS="-O2 -std=gnu++98"
+export HOST_CFLAGS="-O2 -D_X86_=1"
+export HOST_CXXFLAGS="-O2 -std=gnu++98 -D_X86_=1"
 
 export CFLAGS="-march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -D_X86_=1 -O2 -fomit-frame-pointer -fno-math-errno"
 export CXXFLAGS="-march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -std=gnu++98 -D_X86_=1 -fpermissive -fno-delete-null-pointer-checks -fno-strict-aliasing -O2 -fomit-frame-pointer -fno-math-errno"
