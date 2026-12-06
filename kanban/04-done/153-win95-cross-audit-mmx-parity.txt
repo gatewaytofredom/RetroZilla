@@ -2,7 +2,7 @@ ID: 153
 TITLE: Linux-runnable Win95/MinGW import audit and MMX-vs-scalar parity harness
 PRIORITY: P2
 AREA: gfx+scripts
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-win95-audit
 DEPENDS_ON: 140
 BASE: nightly
@@ -40,3 +40,7 @@ NOTES:
 - Audited obj-win32-pentium2/dist/bin: 19,982 imports across 108 binaries (0 known-absent Win95 imports); 0 executable SSE/SSE2/%xmm instructions across all 107 PE32 binaries (4 non-code .gcc_except_table LSDA matches transparently filtered; 287 %mm + 9 emms across gkgfx.dll, gkgfxwin.dll, imglib2.dll).
 - Standalone C++98 parity harness (gfx/tests/test_mmx_scalar_parity.cpp) passed 9,466/9,466 cases on Linux host and cross-compiled cleanly for Pentium II Win32 with 0 SSE instructions.
 - Documented MinGW dynamic libstdc++-6.dll Win95 caveat (5 post-Win95 imports in host 13-win32/libstdc++-6.dll) and remaining hardware-gated items for Cards 122/123 in docs/win95-cross-audit.md.
+
+DONE-NOTES:
+- gate.py --card 153: ALL 5 STAGES PASS (vc6 0.1s, build 44.1s, tests 44.6s, reftests 82.4s, win95 0.4s; total 171.6s).
+- Audited 107 PE32 Pentium II binaries: 0 SSE/%xmm instructions, 19,982 Win95 imports OK, 9,466/9,466 MMX-vs-scalar parity cases PASS.
