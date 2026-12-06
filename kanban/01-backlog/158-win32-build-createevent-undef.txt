@@ -1,0 +1,31 @@
+ID: 158
+TITLE: Win32 cross build fails: winshim.h #undef CreateEvent breaks nsNotifyAddrListener.cpp
+PRIORITY: P1
+AREA: build/mingw32-cross + netwerk
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/158-win32-createevent
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+MOZCONFIG=mozconfig-win32-pentium2.txt make -f client.mk build fails:
+  netwerk/system/win32/nsNotifyAddrListener.cpp:322/385: error: 'CreateEvent'
+  was not declared (winshim.h does `#undef CreateEvent` to avoid a DOM clash).
+Reduced test: the win32 build itself.
+
+OWNS:
+- build/mingw32-cross/winshim.h
+- netwerk/system/win32/nsNotifyAddrListener.cpp
+
+ACCEPTANCE CRITERIA:
+- [ ] Win32 cross build completes (exit 0)
+- [ ] check_win95_imports.py obj-win32-pentium2/dist/bin still OK
+
+NOTES:
+- Found by the orchestrator's final win32 rebuild 2026-12-06 (log
+  /tmp/rz_final_win32build.log). Pre-existing since the 095-era winshim.
+- Suggested fix: call CreateEventA explicitly at the two call sites, or
+  re-#define CreateEvent after the winshim include in that file.
