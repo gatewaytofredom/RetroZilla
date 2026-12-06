@@ -112,6 +112,7 @@ endif
 CPPSRCS = \
         nsBlender.cpp \
         nsCPUDetect.cpp \
+        nsRZKernelDispatch.cpp \
         nsHardwareCaps.cpp \
         nsColor.cpp \
         nsColorNames.cpp \
@@ -127,10 +128,12 @@ CPPSRCS = \
         nsPrintSession.cpp \
         $(NULL)
 
-EXPORTS += nsCPUDetect.h nsHardwareCaps.h
+EXPORTS += nsCPUDetect.h nsRZKernelDispatch.h nsHardwareCaps.h
 
 CSRCS = \
+        nsBlender_scalar.c \
         nsBlender_mmx.c \
+        nsBlender_sse2.c \
         $(NULL)
 
 ifeq (,$(filter windows,$(MOZ_WIDGET_TOOLKIT)))
@@ -186,5 +189,9 @@ DEFINES     += -D_IMPL_NS_GFX
 ifdef GNU_CC
 ifneq (,$(filter i386 i486 i586 i686,$(TARGET_CPU)))
 nsBlender_mmx.$(OBJ_SUFFIX): CFLAGS += -mmmx
+nsBlender_sse2.$(OBJ_SUFFIX): CFLAGS += -msse2
+endif
+ifneq (,$(filter x86_64 amd64,$(TARGET_CPU)))
+nsBlender_sse2.$(OBJ_SUFFIX): CFLAGS += -msse2
 endif
 endif
