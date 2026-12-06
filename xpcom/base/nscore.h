@@ -50,6 +50,12 @@
  */
 #include "prtypes.h"
 
+#if defined(XP_WIN) && defined(GetCurrentTime)
+/* mingw-w64 winbase.h defines GetCurrentTime() as a macro; it collides
+   with nsIDOMSVGSVGElement::GetCurrentTime. */
+#undef GetCurrentTime
+#endif
+
 /* Core XPCOM declarations. */
 
 /**
