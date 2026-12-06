@@ -2,7 +2,7 @@ ID: 149
 TITLE: HTML5 <template> inert content parsing and HTMLTemplateElement.content fragment
 PRIORITY: P1
 AREA: parser+content
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-parser
 DEPENDS_ON: 141
 BASE: nightly
@@ -47,3 +47,8 @@ NOTES:
   and rzTests/rz-html-template-inert.htm (32 assertions) + sidecar expectation.
 - Verified g++ -fsyntax-only (-std=gnu++98 -fno-rtti -fno-exceptions) on all 7 C++ files
   and scripts/check_vc6_compat.py --diff-range nightly..HEAD. Ready for orchestrator build/gate.
+
+DONE-NOTES:
+- gate.py --card 149: ALL 5 STAGES PASS (vc6 0.1s, build 67.3s, tests 45.6s, reftests 82.2s, win95 0.5s; total 195.6s).
+- rz-html-template-inert.htm: 32/32 PASS; rz-dom-dataset-template.htm: 11/11 PASS; rz-web-components-test.htm: 15/15 PASS.
+- scripts/run_html_tests.py --max 150: RESULT: OK vs baseline (2 PASS, 148 known FAIL, 0 MISSING, 0 TIMEOUT).
