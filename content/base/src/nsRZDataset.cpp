@@ -49,7 +49,8 @@ RZDatasetGetProperty(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
   if (!ds || !ds->mElement) {
     return JS_TRUE;
   }
-  nsAutoString prop(JS_GetStringChars(JSVAL_TO_STRING(aId)));
+  nsAutoString prop(NS_REINTERPRET_CAST(const PRUnichar*,
+                    JS_GetStringChars(JSVAL_TO_STRING(aId))));
   nsAutoString attr;
   RZDatasetPropToAttr(prop, attr);
   nsCOMPtr<nsIAtom> atom = do_GetAtom(attr);
@@ -73,7 +74,8 @@ RZDatasetAddProperty(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
   if (!ds || !ds->mElement || !JSVAL_IS_STRING(aId)) {
     return JS_TRUE;
   }
-  nsAutoString prop(JS_GetStringChars(JSVAL_TO_STRING(aId)));
+  nsAutoString prop(NS_REINTERPRET_CAST(const PRUnichar*,
+                    JS_GetStringChars(JSVAL_TO_STRING(aId))));
   nsAutoString attr;
   RZDatasetPropToAttr(prop, attr);
   nsCOMPtr<nsIAtom> atom = do_GetAtom(attr);
@@ -81,7 +83,8 @@ RZDatasetAddProperty(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
   if (!vs) {
     return JS_FALSE;
   }
-  nsAutoString val(JS_GetStringChars(vs));
+  nsAutoString val(NS_REINTERPRET_CAST(const PRUnichar*,
+                   JS_GetStringChars(vs)));
   ds->mElement->SetAttr(kNameSpaceID_None, atom, val, PR_TRUE);
   return JS_TRUE;
 }
@@ -93,7 +96,8 @@ RZDatasetDelProperty(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
   if (!ds || !ds->mElement || !JSVAL_IS_STRING(aId)) {
     return JS_TRUE;
   }
-  nsAutoString prop(JS_GetStringChars(JSVAL_TO_STRING(aId)));
+  nsAutoString prop(NS_REINTERPRET_CAST(const PRUnichar*,
+                    JS_GetStringChars(JSVAL_TO_STRING(aId))));
   nsAutoString attr;
   RZDatasetPropToAttr(prop, attr);
   nsCOMPtr<nsIAtom> atom = do_GetAtom(attr);
