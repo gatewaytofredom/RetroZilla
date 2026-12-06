@@ -2,7 +2,7 @@ ID: 124
 TITLE: Implement Object.defineProperty, Object.getOwnPropertyNames and related reflection methods
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
+STATUS: done
 CLAIMED_BY: unassigned
 DEPENDS_ON: none
 BASE: nightly
@@ -21,9 +21,9 @@ OWNS:
 - rzTests/expected-results.json
 
 ACCEPTANCE CRITERIA:
-- [ ] defineProperty works for data and accessor properties in a content page
-- [ ] getOwnPropertyNames/getOwnPropertyDescriptor return correct values
-- [ ] python3 scripts/run_modern_tests.py reports no new failures
+- [x] defineProperty works for data and accessor properties in a content page
+- [x] getOwnPropertyNames/getOwnPropertyDescriptor return correct values
+- [x] python3 scripts/run_modern_tests.py reports no new failures
 
 NOTES:
 - Filed by card 108 (browser globals audit).
