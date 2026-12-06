@@ -2,7 +2,7 @@ ID: 101
 TITLE: Fix CSS Grid: display:grid computes to -moz-grid
 PRIORITY: P1
 AREA: layout
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: 092
 BASE: nightly
