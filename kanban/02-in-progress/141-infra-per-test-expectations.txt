@@ -27,11 +27,12 @@ VC6 / PORTABILITY NOTES:
 - Python 3 stdlib only; no C/C++ changes.
 
 ACCEPTANCE CRITERIA:
-- [ ] scripts/run_modern_tests.py loads rzTests/expected-results.json and overlays rzTests/expectations/*.json
-- [ ] scripts/gate.py --card checks both expected-results.json and rzTests/expectations/*.json for known_fail entries
-- [ ] Duplicate entry in both expected-results.json and a sidecar fails fast with a clear error
-- [ ] Adding a new rzTests/*.htm test works with only a sidecar file (zero edits to expected-results.json)
-- [ ] python3 scripts/gate.py --card 141 exits 0
+- [x] scripts/run_modern_tests.py loads rzTests/expected-results.json and overlays rzTests/expectations/*.json
+- [x] scripts/gate.py --card checks both expected-results.json and rzTests/expectations/*.json for known_fail entries
+- [x] Duplicate entry in both expected-results.json and a sidecar fails fast with a clear error
+- [x] Adding a new rzTests/*.htm test works with only a sidecar file (zero edits to expected-results.json)
+- [x] python3 scripts/gate.py --card 141 exits 0
 
 NOTES:
 - Wave 0 infrastructure prerequisite from master execution plan.
+- Unit-verified sidecar overlay, stem auto-resolution, known_fail propagation, and duplicate fail-fast ValueError.

@@ -59,7 +59,70 @@ RZTETS = os.path.join(REPO, "rzTests")
 PBROWSER = os.path.normpath(os.path.join(REPO, "..", "pbrowser"))
 PJS = os.path.normpath(os.path.join(REPO, "..", "pjs"))
 EXPECTED_JSON = os.path.join(RZTETS, "expected-results.json")
+EXPECTATIONS_DIR = os.path.join(RZTETS, "expectations")
 REPORT_PATH = "/__rz_report"
+
+
+def load_expected_results(rztests_dir=RZTETS):
+    """Load rzTests/expected-results.json and overlay per-test sidecars in
+    rzTests/expectations/*.json (card 141). Fails fast on duplicate entries."""
+    expected_path = os.path.join(rztests_dir, "expected-results.json")
+    with open(expected_path, encoding="utf-8") as fh:
+        base = json.load(fh)
+    smoke_only = set(base.get("smoke_only", []))
+    min_pass = dict(base.get("min_pass", {}))
+    known_fail = dict(base.get("known_fail", {}))
+
+    seen_sources = {}
+    for name in smoke_only:
+        seen_sources[name] = "expected-results.json (smoke_only)"
+    for name in min_pass:
+        if name in seen_sources:
+            raise ValueError("duplicate expectation for %s: %s and expected-results.json (min_pass)" % (name, seen_sources[name]))
+        seen_sources[name] = "expected-results.json (min_pass)"
+    for name in known_fail:
+        # A test may be listed in known_fail alongside min_pass only if legacy,
+        # but track source for sidecar collision detection.
+        seen_sources.setdefault(name, "expected-results.json (known_fail)")
+
+    exp_dir = os.path.join(rztests_dir, "expectations")
+    if os.path.isdir(exp_dir):
+        for fn in sorted(os.listdir(exp_dir)):
+            if not fn.endswith(".json"):
+                continue
+            full = os.path.join(exp_dir, fn)
+            with open(full, encoding="utf-8") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                raise ValueError("%s: expected JSON object" % full)
+            target = data.get("file")
+            if not target:
+                stem = fn[:-5]
+                for ext in (".htm", ".html", ".js"):
+                    if os.path.isfile(os.path.join(rztests_dir, stem + ext)):
+                        target = stem + ext
+                        break
+                if not target:
+                    target = stem + ".htm"
+            rel_src = "expectations/" + fn
+            if target in seen_sources:
+                raise ValueError(
+                    "duplicate expectation for %s: found in both %s and %s"
+                    % (target, seen_sources[target], rel_src)
+                )
+            seen_sources[target] = rel_src
+            if data.get("smoke_only"):
+                smoke_only.add(target)
+            if "min_pass" in data:
+                min_pass[target] = data["min_pass"]
+            if "known_fail" in data:
+                known_fail[target] = str(data["known_fail"])
+
+    return {
+        "smoke_only": sorted(smoke_only),
+        "min_pass": min_pass,
+        "known_fail": known_fail,
+    }
 
 # Injected at the top of <head> (so that errors in the page's own scripts are
 # seen). Must stay ES3 so that a regression in newer syntax cannot take the
@@ -447,8 +510,7 @@ def assert_page(server, name, minimum, home):
 def suite_rztests(results, tmp, only=None, jobs=4):
     if not os.path.isdir(RZTETS):
         return
-    with open(EXPECTED_JSON) as fh:
-        expected = json.load(fh)
+    expected = load_expected_results(RZTETS)
     files = []
     for f in sorted(os.listdir(RZTETS)):
         if only and only not in f:
