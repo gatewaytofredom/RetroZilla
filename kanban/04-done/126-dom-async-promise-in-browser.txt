@@ -2,7 +2,7 @@ ID: 126
 TITLE: async/await and Promise microtasks never run in content pages (rz-js-async-await.js and rz-js-promise.js report 0 assertions in the browser)
 PRIORITY: P1
 AREA: js/src / dom
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: 109
 BASE: nightly
