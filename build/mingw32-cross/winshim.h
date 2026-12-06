@@ -14,3 +14,7 @@
 #ifdef GetClassName
 #undef GetClassName
 #endif
+/* wingdi.h maps GetObject to GetObjectA/W, colliding with DOM GetObject. */
+#ifdef GetObject
+#undef GetObject
+#endif
