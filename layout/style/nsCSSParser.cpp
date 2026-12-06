@@ -262,7 +262,14 @@ protected:
   PRBool ParseSelectorList(nsresult& aErrorCode, nsCSSSelectorList*& aListHead);
   PRBool ParseSelectorGroup(nsresult& aErrorCode, nsCSSSelectorList*& aListHead);
   nsCSSDeclaration* ParseDeclarationBlock(nsresult& aErrorCode,
-                                           PRBool aCheckForBraces);
+                                           PRBool aCheckForBraces,
+                                           const nsAString* aParentSel = nsnull,
+                                           RuleAppendFunc aAppendFunc = nsnull,
+                                           void* aData = nsnull);
+  void ParseNestedRuleString(const nsAString& aRuleText,
+                             PRUint32 aLineNum,
+                             RuleAppendFunc aAppendFunc,
+                             void* aData);
   PRBool ParseDeclaration(nsresult& aErrorCode,
                           nsCSSDeclaration* aDeclaration,
                           PRBool aCheckForBraces,
@@ -2251,8 +2258,19 @@ PRBool CSSParserImpl::ParseRuleSet(nsresult& aErrorCode, RuleAppendFunc aAppendF
   NS_ASSERTION(nsnull != slist, "null selector list");
   CLEAR_ERROR();
 
-  // Next parse the declaration block
-  nsCSSDeclaration* declaration = ParseDeclarationBlock(aErrorCode, PR_TRUE);
+  // Next parse the declaration block (supporting CSS nesting via &)
+  nsAutoString parentSel;
+  if (aAppendFunc) {
+    slist->ToString(parentSel, mSheet);
+    if (slist->mSelectors && slist->mSelectors->mNext && !parentSel.IsEmpty()) {
+      parentSel.Insert(NS_LITERAL_STRING(":is("), 0);
+      parentSel.Append(PRUnichar(')'));
+    }
+  }
+  nsCSSDeclaration* declaration =
+    ParseDeclarationBlock(aErrorCode, PR_TRUE,
+                          (aAppendFunc && !parentSel.IsEmpty()) ? &parentSel : nsnull,
+                          aAppendFunc, aData);
   if (nsnull == declaration) {
     // XXX skip something here
     delete slist;
@@ -3448,9 +3466,42 @@ CSSParserImpl::ParseSelector(nsresult& aErrorCode, nsCSSSelector& aSelector)
   return dataMask ? parsingStatus : eSelectorParsingStatus_Empty;
 }
 
+void
+CSSParserImpl::ParseNestedRuleString(const nsAString& aRuleText,
+                                     PRUint32 aLineNum,
+                                     RuleAppendFunc aAppendFunc,
+                                     void* aData)
+{
+  CSSParserImpl subParser;
+  subParser.mSheet = mSheet;
+  subParser.mNameSpaceMap = mNameSpaceMap;
+  if (NS_SUCCEEDED(subParser.InitScanner(aRuleText, mSheetURL, aLineNum, mSheetURL))) {
+    nsresult parseRv = NS_OK;
+    subParser.ParseRuleSet(parseRv, aAppendFunc, aData);
+    subParser.ReleaseScanner();
+  }
+}
+
+static PRBool
+RZIsNestedRuleStart(const nsCSSToken& aTok)
+{
+  if (aTok.mType == eCSSToken_ID || aTok.mType == eCSSToken_Ref) {
+    return PR_TRUE;
+  }
+  if (aTok.mType == eCSSToken_Symbol) {
+    PRUnichar c = aTok.mSymbol;
+    return (c == '&' || c == '.' || c == '[' || c == '>' ||
+            c == '+' || c == '~' || c == '*' || c == ':');
+  }
+  return PR_FALSE;
+}
+
 nsCSSDeclaration*
 CSSParserImpl::ParseDeclarationBlock(nsresult& aErrorCode,
-                                     PRBool aCheckForBraces)
+                                     PRBool aCheckForBraces,
+                                     const nsAString* aParentSel,
+                                     RuleAppendFunc aAppendFunc,
+                                     void* aData)
 {
   if (aCheckForBraces) {
     if (!ExpectSymbol(aErrorCode, '{', PR_TRUE)) {
@@ -3463,6 +3514,102 @@ CSSParserImpl::ParseDeclarationBlock(nsresult& aErrorCode,
   mData.AssertInitialState();
   if (declaration) {
     for (;;) {
+      if (aCheckForBraces && aParentSel && aAppendFunc) {
+        if (!GetToken(aErrorCode, PR_TRUE)) {
+          break;
+        }
+        if (eCSSToken_Symbol == mToken.mType && '}' == mToken.mSymbol) {
+          break;
+        }
+        if (eCSSToken_Symbol == mToken.mType && ';' == mToken.mSymbol) {
+          continue;
+        }
+        if (RZIsNestedRuleStart(mToken)) {
+          PRUint32 nestedLine = mScanner.GetLineNumber();
+          nsAutoString selBuf;
+          mToken.AppendToString(selBuf);
+          PRInt32 parenDepth = (mToken.mType == eCSSToken_Function ||
+                                (mToken.mType == eCSSToken_Symbol && mToken.mSymbol == '(')) ? 1 : 0;
+          PRInt32 bracketDepth = (mToken.mType == eCSSToken_Symbol && mToken.mSymbol == '[') ? 1 : 0;
+          PRBool foundBrace = PR_FALSE;
+          PRBool aborted = PR_FALSE;
+          for (;;) {
+            if (!GetToken(aErrorCode, PR_FALSE)) {
+              aborted = PR_TRUE;
+              break;
+            }
+            if (eCSSToken_WhiteSpace == mToken.mType) {
+              selBuf.Append(PRUnichar(' '));
+              continue;
+            }
+            if (eCSSToken_Symbol == mToken.mType && parenDepth == 0 && bracketDepth == 0) {
+              if ('{' == mToken.mSymbol) {
+                foundBrace = PR_TRUE;
+                break;
+              }
+              if (';' == mToken.mSymbol || '}' == mToken.mSymbol) {
+                if ('}' == mToken.mSymbol) {
+                  UngetToken();
+                }
+                break;
+              }
+            }
+            if (eCSSToken_Function == mToken.mType ||
+                (eCSSToken_Symbol == mToken.mType && '(' == mToken.mSymbol)) {
+              ++parenDepth;
+            } else if (eCSSToken_Symbol == mToken.mType && ')' == mToken.mSymbol && parenDepth > 0) {
+              --parenDepth;
+            } else if (eCSSToken_Symbol == mToken.mType && '[' == mToken.mSymbol) {
+              ++bracketDepth;
+            } else if (eCSSToken_Symbol == mToken.mType && ']' == mToken.mSymbol && bracketDepth > 0) {
+              --bracketDepth;
+            }
+            mToken.AppendToString(selBuf);
+          }
+          if (aborted) {
+            break;
+          }
+          if (foundBrace) {
+            nsAutoString bodyBuf;
+            bodyBuf.Assign(PRUnichar('{'));
+            PRInt32 braceDepth = 1;
+            while (braceDepth > 0 && GetToken(aErrorCode, PR_FALSE)) {
+              if (eCSSToken_WhiteSpace == mToken.mType) {
+                bodyBuf.Append(PRUnichar(' '));
+                continue;
+              }
+              if (eCSSToken_Symbol == mToken.mType) {
+                if ('{' == mToken.mSymbol) {
+                  ++braceDepth;
+                } else if ('}' == mToken.mSymbol) {
+                  --braceDepth;
+                }
+              }
+              mToken.AppendToString(bodyBuf);
+            }
+            nsAutoString expandedSel;
+            PRBool hasAmp = PR_FALSE;
+            PRUint32 si;
+            for (si = 0; si < selBuf.Length(); ++si) {
+              if (selBuf[si] == '&') {
+                expandedSel.Append(*aParentSel);
+                hasAmp = PR_TRUE;
+              } else {
+                expandedSel.Append(selBuf[si]);
+              }
+            }
+            if (!hasAmp) {
+              expandedSel.Insert(*aParentSel + NS_LITERAL_STRING(" "), 0);
+            }
+            expandedSel.Append(PRUnichar(' '));
+            expandedSel.Append(bodyBuf);
+            fprintf(stderr, "NESTED: %s\n", NS_LossyConvertUCS2toASCII(expandedSel).get());
+            ParseNestedRuleString(expandedSel, nestedLine, aAppendFunc, aData);
+          }
+          continue;
+        }
+        UngetToken();
+      }
       PRBool changed;
       if (!ParseDeclaration(aErrorCode, declaration, aCheckForBraces,
                             PR_TRUE, &changed)) {

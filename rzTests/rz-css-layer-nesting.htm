@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 138: CSS @layer and CSS nesting (&amp;)</title>
+<style>
+  @layer base, theme;
+  @layer theme {
+    .layered { color: rgb(0, 128, 0); }
+  }
+  @layer base {
+    .layered { color: rgb(255, 0, 0); }
+  }
+
+  .card {
+    padding: 8px;
+    &.active {
+      color: rgb(10, 20, 30);
+    }
+    & .title {
+      font-weight: bold;
+      & > span {
+        color: rgb(40, 50, 60);
+      }
+    }
+    .subtitle {
+      color: rgb(70, 80, 90);
+    }
+  }
+</style>
+</head>
+<body>
+  <div id="l1" class="layered">layered</div>
+  <div id="c1" class="card active">
+    <div id="t1" class="title"><span id="s1">nested span</span></div>
+    <div id="sub1" class="subtitle">implicit descendant</div>
+  </div>
+  <pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+
+  assert(getComputedStyle(document.getElementById("l1"), null).color === "rgb(0, 128, 0)",
+         "@layer order applies theme over base");
+  assert(getComputedStyle(document.getElementById("c1"), null).paddingTop === "8px",
+         "outer .card declaration preserved");
+  assert(getComputedStyle(document.getElementById("c1"), null).color === "rgb(10, 20, 30)",
+         "nested &.active applies");
+  assert(getComputedStyle(document.getElementById("t1"), null).fontWeight === "bold" ||
+         getComputedStyle(document.getElementById("t1"), null).fontWeight === "700",
+         "nested & .title applies");
+  var s1c = getComputedStyle(document.getElementById("s1"), null).color;
+  assert(s1c === "rgb(40, 50, 60)",
+         "multi-level nested & > span applies (got " + s1c + ")");
+  assert(getComputedStyle(document.getElementById("sub1"), null).color === "rgb(70, 80, 90)",
+         "nested .subtitle without & applies");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>
