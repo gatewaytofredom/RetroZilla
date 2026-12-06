@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 133: docs.python.org/3/ flex + float:left item &amp; dark-theme currentColor</title>
+<style>
+  :root {
+    --fg-dark: rgba(255, 255, 255, 0.87);
+    --bg-dark: #222;
+  }
+  body {
+    margin: 0;
+    background-color: var(--bg-dark);
+    color: var(--fg-dark);
+    font: 14px/1.4 sans-serif;
+  }
+  div.related {
+    color: rgba(255, 255, 255, 0.7);
+    padding: 8px;
+  }
+  .related a { color: #444444; }
+  div.related a { color: currentColor; }
+  div.document {
+    display: flex;
+  }
+  div.sphinxsidebar {
+    display: flex;
+    width: 180px;
+    flex-shrink: 0;
+    background-color: #333;
+    color: inherit;
+  }
+  div.documentwrapper {
+    float: left;
+    width: 100%;
+  }
+  div.documentwrapper {
+    flex: 1;
+    min-width: 0;
+  }
+</style>
+</head>
+<body>
+  <div class="related"><a id="rel-link" href="#doc">Python Documentation</a></div>
+  <div class="document" id="doc">
+    <div class="sphinxsidebar" id="sidebar">
+      <div>Sidebar Navigation</div>
+    </div>
+    <div class="documentwrapper" id="docwrap">
+      <div class="body">
+        <h1 id="title">Python 3.15 documentation</h1>
+        <p>Welcome! Main content column beside sidebar.</p>
+      </div>
+    </div>
+  </div>
+  <pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+
+  var sb = document.getElementById("sidebar").getBoundingClientRect();
+  var dw = document.getElementById("docwrap").getBoundingClientRect();
+  var title = document.getElementById("title").getBoundingClientRect();
+  assert(Math.abs(sb.width - 180) <= 2, "sidebar width ~180 (" + sb.width + ")");
+  assert(dw.width > 150 && dw.height > 40, "float:left + flex:1 documentwrapper non-zero (" + dw.width + "x" + dw.height + ")");
+  assert(dw.left >= sb.right - 1 && Math.abs(dw.top - sb.top) <= 2,
+         "documentwrapper beside sidebar (dw.left=" + dw.left + ", sb.right=" + sb.right + ")");
+  assert(title.width > 150 && title.height >= 20, "h1 inside documentwrapper visible (" + title.width + "x" + title.height + ")");
+
+  var dwcs = getComputedStyle(document.getElementById("docwrap"), null);
+  assert(dwcs.cssFloat === "none" || dwcs.styleFloat === "none" || !dwcs.cssFloat,
+         "float fixed up on flex item (" + dwcs.cssFloat + ")");
+
+  var relColor = getComputedStyle(document.getElementById("rel-link"), null).color;
+  assert(relColor === "rgb(255, 255, 255)" || relColor.indexOf("rgba(255, 255, 255") === 0,
+         "div.related a currentColor inherits light fg (" + relColor + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

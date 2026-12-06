@@ -56,6 +56,8 @@ public:
                     nsHTMLReflowMetrics&     aDesiredSize,
                     const nsHTMLReflowState& aReflowState,
                     nsReflowStatus&          aStatus);
+  NS_IMETHOD ReflowDirtyChild(nsIPresShell* aPresShell,
+                              nsIFrame*     aChild);
   NS_IMETHOD AppendFrames(nsIAtom*  aListName,
                           nsIFrame* aFrameList);
   NS_IMETHOD InsertFrames(nsIAtom*  aListName,
@@ -64,6 +66,7 @@ public:
   NS_IMETHOD RemoveFrame(nsIAtom*  aListName,
                          nsIFrame* aOldFrame);
   virtual nsIAtom* GetType() const;
+  virtual PRBool IsContainingBlock() const { return PR_TRUE; }
   virtual PRIntn GetSkipSides() const { return 0; }
 #ifdef DEBUG
   NS_IMETHOD GetFrameName(nsString& aResult) const;
