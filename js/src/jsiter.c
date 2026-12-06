@@ -274,7 +274,7 @@ js_ThrowStopIteration(JSContext *cx, JSObject *obj)
     jsval v;
 
     JS_ASSERT(!JS_IsExceptionPending(cx));
-    if (js_FindClassObject(cx, NULL, INT_TO_JSID(JSProto_StopIteration), &v))
+    if (js_FindClassObject(cx, obj, INT_TO_JSID(JSProto_StopIteration), &v))
         JS_SetPendingException(cx, v);
     return JS_FALSE;
 }
@@ -1044,9 +1044,10 @@ generator_close(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
 static JSBool
 pending_is_stop_iteration(JSContext *cx)
 {
-    jsval v;
-    JS_GetPendingException(cx, &v);
-    return JSVAL_IS_OBJECT(v) &&
+    jsval v = JSVAL_VOID;
+    if (!JS_GetPendingException(cx, &v))
+        return JS_FALSE;
+    return !JSVAL_IS_NULL(v) && JSVAL_IS_OBJECT(v) &&
            OBJ_GET_CLASS(cx, JSVAL_TO_OBJECT(v)) == &js_StopIterationClass;
 }
 

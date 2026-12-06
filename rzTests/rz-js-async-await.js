@@ -55,6 +55,7 @@ Promise.all([
     assert(vals[3] === "caught:async_boom", "try/catch await reject (got " + vals[3] + ")");
     assert(vals[4] === 55, "async lexical this == 55 (got " + vals[4] + ")");
     print("ALL_PASS_090_ASYNC");
+    print("PASS: ALL_PASS_090_ASYNC");
   } catch (e) {
     print("ERR: " + e.message);
     throw e;
