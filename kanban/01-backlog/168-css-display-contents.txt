@@ -1,0 +1,42 @@
+ID: 168
+TITLE: Support CSS display: contents in style system and frame construction
+PRIORITY: P1
+AREA: layout/style+layout/base
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 145
+BASE: nightly
+BRANCH: feat/168-css-display-contents
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Implement CSS Display 3 "display: contents" so an element generates no principal box of its own while its children (and ::before/::after pseudo-elements) participate directly in the parent's block/inline/flex/grid formatting context.
+Live-site audit (docs/live-site-audit-2026-12-06.md) proved MDN (17 DSD components with ":host { display: contents }"), BBC, Ars Technica, and Old Reddit rely on display: contents to keep Web Component wrappers transparent to flex/grid layouts.
+
+CONTEXT / FILES:
+- layout/style/nsStyleConsts.h (NS_STYLE_DISPLAY_CONTENTS)
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSProps.cpp (kDisplayKTable)
+- layout/base/nsCSSFrameConstructor.cpp (ConstructFrameInternal / ProcessChildren / dynamic ContentInserted/Removed)
+
+OWNS:
+- layout/style/nsStyleConsts.h
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSProps.cpp
+- layout/base/nsCSSFrameConstructor.cpp
+- rzTests/rz-css-display-contents.htm (new)
+- rzTests/expectations/rz-css-display-contents.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; ensure style inheritance still flows through the display: contents element to its children.
+
+ACCEPTANCE CRITERIA:
+- [ ] display: contents parses and getComputedStyle returns "contents"
+- [ ] Children of a display: contents wrapper become direct flex/grid items of the outer container
+- [ ] Inherited styles (color, font-size, custom properties) pass through display: contents to descendants
+- [ ] Dynamic insertion/removal of children inside display: contents updates layout cleanly without crashing
+- [ ] python3 scripts/gate.py --card 168 exits 0
+
+NOTES:
+- Swarm CSS Style Lane step 5 (DEPENDS_ON 145 on layout/style/nsCSSProps.cpp; must complete before Card 169).

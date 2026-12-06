@@ -1,0 +1,41 @@
+ID: 175
+TITLE: Support functional :host(...) selectors and <link rel="stylesheet"> inside Shadow DOM & DSD
+PRIORITY: P1
+AREA: dom+content
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 104, 154, 165
+BASE: nightly
+BRANCH: feat/175-dom-shadow-host-functional-and-links
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Upgrade Shadow DOM / Declarative Shadow DOM style scoping in nsRZWebComponentsShim.cpp and nsHTMLContentSink.cpp so real-world Lit/MDN/Polymer Web Components style cleanly:
+1. Rewrite functional ":host(<compound-selector>)" (e.g. MDN's ":host(:not([loaded], :focus-within)) slot[name=dropdown] { display: none }" and ":host(.active)") into "[data-rz-host='N']<compound-selector>" (currently scopeCSS and RZRewriteDsdStyleHost only replace bare ":host\b").
+2. Support ":host-context(<selector>)" rewriting.
+3. Preserve/scope <link rel="stylesheet"> inside Declarative Shadow DOM and imperative shadowRoot.innerHTML so component stylesheets apply to the host subtree.
+
+CONTEXT / FILES:
+- dom/src/base/shims/nsRZWebComponentsShim.cpp (scopeCSS)
+- content/html/document/src/nsHTMLContentSink.cpp (RZRewriteDsdStyleHost)
+- docs/live-site-audit-2026-12-06.md
+
+OWNS:
+- dom/src/base/shims/nsRZWebComponentsShim.cpp
+- content/html/document/src/nsHTMLContentSink.cpp
+- rzTests/rz-shadow-host-functional.htm (new)
+- rzTests/expectations/rz-shadow-host-functional.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; keep each static const char literal in nsRZWebComponentsShim.cpp under VC6's 2,048-byte limit!
+
+ACCEPTANCE CRITERIA:
+- [ ] :host(.active), :host([open]), and :host(:not([loaded], :focus-within)) match accurately in both DSD and attachShadow()
+- [ ] :host-context(.dark) matches when an ancestor has class="dark"
+- [ ] Nested parentheses inside :host(:not(...)) are parsed with balanced parenthesis matching (not naive [^)]+ regex)
+- [ ] rz-web-components-test.htm (15/15) and rz-html-template-inert.htm (32/32) remain green
+- [ ] rzTests/rz-shadow-host-functional.htm passes and python3 scripts/gate.py --card 175 exits 0
+
+NOTES:
+- Swarm DOM/Shadow Lane step 3 (DEPENDS_ON 104 [done], 154 [DOM shims], and 165 [:not(a, b) selector lists]).

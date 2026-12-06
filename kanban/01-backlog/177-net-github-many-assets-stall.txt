@@ -1,0 +1,44 @@
+ID: 177
+TITLE: Investigate and fix GitHub "Read github.githubassets.com" 18s+ blank-page stall (37-CSS / large-ESM pipeline)
+PRIORITY: P1
+AREA: netwerk+content+layout
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 159
+BASE: nightly
+BRANCH: feat/177-net-github-many-assets-stall
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Root-cause and fix why https://github.com/ and https://github.com/rn10950/RetroZilla remain blank white with the status bar stuck on "Read github.githubassets.com" after 18+ seconds (observed in docs/live-site-audit-2026-12-06.md).
+GitHub serves 37 external CSS stylesheets + 5 <script type="module"> bundles (including a 2.5 MB landing-pages bundle) from github.githubassets.com. Capture an NSPR HTTP/socket trace and GDB stack sample to determine whether the stall is:
+- HTTP/1.1 per-host connection pool starvation / stalled keep-alive socket,
+- nsCSSLoader / nsScriptLoader blocking first paint across 37 stylesheets or failing ESM sub-imports, or
+- A quadratic/O(N^2) slowdown in CSS/JS parsing of multi-megabyte bundles.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttpConnectionMgr.cpp
+- netwerk/protocol/http/src/nsHttpChannel.cpp
+- content/base/src/nsScriptLoader.cpp
+- layout/style/nsCSSLoader.cpp
+- docs/live-site-audit-2026-12-06.md
+
+OWNS:
+- netwerk/protocol/http/src/
+- content/base/src/nsScriptLoader.cpp
+- layout/style/nsCSSLoader.cpp
+- rzTests/rz-net-many-assets-load.htm (new)
+- rzTests/expectations/rz-net-many-assets-load.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; NSPR APIs only, Win95 safe.
+
+ACCEPTANCE CRITERIA:
+- [ ] Root cause of the "Read github.githubassets.com" stall documented in NOTES with NSPR/GDB evidence
+- [ ] Spec-level fix resolves the stall so a local 35-stylesheet + multi-module test page (rz-net-many-assets-load.htm) completes onload promptly
+- [ ] Live https://github.com/rn10950/RetroZilla completes loading and paints content within normal timeout
+- [ ] python3 scripts/gate.py --card 177 exits 0
+
+NOTES:
+- Swarm Network/Asset Pipeline Lane (DEPENDS_ON 159 so GitHub's ES module bundles parse cleanly).

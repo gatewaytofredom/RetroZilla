@@ -1,0 +1,38 @@
+ID: 179
+TITLE: Statically link libgcc/libstdc++ in mozconfig-win32-pentium2.txt for stock Windows 95 boot
+PRIORITY: P2
+AREA: build+release
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 153, 158
+BASE: nightly
+BRANCH: feat/179-win95-mingw-static-runtime
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Resolve the stock Windows 95 boot blocker uncovered by Card 153 (docs/win95-cross-audit.md): 93 MinGW Pentium II binaries dynamically import libgcc_s_dw2-1.dll and 83 import libstdc++-6.dll, and Ubuntu's libstdc++-6.dll imports 5 post-Win95 symbols (kernel32!GetFileSizeEx, kernel32!GetModuleHandleExW, kernel32!TryEnterCriticalSection, msvcrt!_aligned_malloc, msvcrt!_fstat64).
+Update mozconfig-win32-pentium2.txt to pass -static-libgcc -static-libstdc++ (or link libgcc/libstdc++ statically without pulling post-Win95 symbols), rebuild obj-win32-pentium2, and verify both check_win95_imports.py AND check_no_sse.py pass with 0 libstdc++-6.dll / libgcc_s_dw2-1.dll imports!
+
+CONTEXT / FILES:
+- mozconfig-win32-pentium2.txt
+- docs/win95-cross-audit.md
+- scripts/check_win95_imports.py
+- scripts/check_no_sse.py
+
+OWNS:
+- mozconfig-win32-pentium2.txt
+- docs/win95-cross-audit.md
+
+VC6 / PORTABILITY NOTES:
+- MinGW Pentium II cross-build must maintain 0 %xmm / SSE instructions and 0 post-Win95 imports across all PE32 binaries; VC6 SP5 build path untouched.
+
+ACCEPTANCE CRITERIA:
+- [ ] Fresh MOZCONFIG=mozconfig-win32-pentium2.txt make -f client.mk build succeeds
+- [ ] Zero binaries in obj-win32-pentium2/dist/bin dynamically import libstdc++-6.dll or libgcc_s_dw2-1.dll
+- [ ] python3 scripts/check_win95_imports.py obj-win32-pentium2/dist/bin exits 0
+- [ ] python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin exits 0 (0 SSE/%xmm instructions)
+- [ ] docs/win95-cross-audit.md updated and python3 scripts/gate.py --card 179 exits 0
+
+NOTES:
+- Swarm Win95 Release Lane (unblocked immediately — DEPENDS_ON 153 & 158 both done; directly prepares Card 122 real Win95 boot!).

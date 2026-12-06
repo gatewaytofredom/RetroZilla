@@ -1,0 +1,39 @@
+ID: 161
+TITLE: Support ES6/ES2018/ES2022 RegExp flags (u unicode, s dotAll, y sticky, d hasIndices)
+PRIORITY: P0
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 143
+BASE: nightly
+BRANCH: feat/161-js-regexp-modern-flags
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Accept and implement modern RegExp flags u (unicode), s (dotAll), y (sticky), and d (hasIndices) in both RegExp literals (/pat/u) and new RegExp(pat, flags), plus corresponding boolean properties (.unicode, .dotAll, .sticky, .hasIndices, .flags).
+Live-site audit (docs/live-site-audit-2026-12-06.md) proved YouTube's main Kevlar app bundle (kevlar_base_module) parses 11,681 lines cleanly before failing at line 11,682 with "SyntaxError: invalid flag after regular expression" on a /.../u literal.
+
+CONTEXT / FILES:
+- js/src/jsscan.c (regexp literal flag scanning)
+- js/src/jsregexp.c (JSREG_* flags, JS_NewRegExpObject, dotAll '.', sticky lastIndex, unicode \u{...} escapes, flags getter)
+- js/src/jsregexp.h (JSREG_UNICODE, JSREG_DOTALL, JSREG_STICKY, JSREG_HASINDICES bit flags)
+
+OWNS:
+- js/src/jsscan.c
+- js/src/jsregexp.c
+- js/src/jsregexp.h
+- rzTests/rz-js-regexp-flags.js (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in js/src/*.c; ensure JSREG_* bitflags fit in uintN/uint16 flag storage without truncating on 32-bit x86/VC6.
+
+ACCEPTANCE CRITERIA:
+- [ ] RegExp literals and new RegExp() accept u, s, y, d flags without SyntaxError
+- [ ] /a.b/s matches "a\nb"; /abc/y respects lastIndex sticky matching; /.../u handles \u{XXXX} escapes
+- [ ] re.unicode, re.dotAll, re.sticky, re.hasIndices, and sorted re.flags return spec values
+- [ ] rzTests/rz-js-regexp-flags.js passes in both xpcshell and browser
+- [ ] python3 scripts/gate.py --card 161 exits 0
+
+NOTES:
+- Swarm JS RegExp Lane (unblocked immediately; strictly file-disjoint from Card 159/160 in jsparse.c and Card 163 in jsobj.c).

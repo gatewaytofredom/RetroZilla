@@ -1,0 +1,40 @@
+ID: 166
+TITLE: Fix ParseGradientValue multi-stop bug (+8-9 flex reftests) and support #RGBA/#RRGGBBAA, color-mix(), oklch()
+PRIORITY: P1
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 165, 148
+BASE: nightly
+BRANCH: feat/166-css-gradients-fix-and-color4-hex8-colormix
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+1. Fix the pre-existing bug in layout/style/nsCSSParser.cpp:7347 CSSParserImpl::ParseGradientValue() where GetToken() after a comma (items.Count() >= 2) fails to UngetToken() before ParseVariant(..., VARIANT_COLOR), causing every multi-stop linear-gradient(to bottom, green 0, green 25px, ...) and repeating-linear-gradient() to fail to parse! (Card 147 audit proved this alone blocks 8-9 tests in css-flexbox-subset, lifting Flexbox from 25/40 to ~33-34/40!)
+2. Support CSS Color 4 4-digit (#RGBA) and 8-digit (#RRGGBBAA) hex colors (e.g. BBC's #000000F2 and #0000004d).
+3. Support basic CSS Color 5 color-mix(in srgb, c1 p1, c2 p2) and CSS Color 4 oklch(L C H [/ A]) / oklab() conversion to sRGB RGBA so modern Tailwind v4 / GitHub / MDN color declarations apply cleanly.
+
+CONTEXT / FILES:
+- layout/style/nsCSSParser.cpp (ParseGradientValue, ParseColor, hex parsing)
+- tests/expectations/css-flexbox-subset.txt
+- docs/live-site-audit-2026-12-06.md
+
+OWNS:
+- layout/style/nsCSSParser.cpp
+- tests/expectations/css-flexbox-subset.txt
+- rzTests/rz-css-gradients-color4.htm (new)
+- rzTests/expectations/rz-css-gradients-color4.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; use <math.h> C89 functions (pow, sin, cos, floor) — do NOT use C99 cbrt()/fmax()/round().
+
+ACCEPTANCE CRITERIA:
+- [ ] Multi-stop linear-gradient(to bottom, ...) and repeating-linear-gradient() parse and paint accurately
+- [ ] css-flexbox-subset rises by +7 or more PASSes (reaching >=32/40) with 0 LOST PASS (expectations ratcheted)
+- [ ] #0f08 and #000000F2 parse to accurate RGBA values
+- [ ] color-mix(in srgb, ...) and oklch(...) parse and compute valid sRGB colors
+- [ ] python3 scripts/gate.py --card 166 exits 0
+
+NOTES:
+- Swarm CSS Style Lane step 2 (DEPENDS_ON 165 on nsCSSParser.cpp and 148 on tests/expectations/css-flexbox-subset.txt; must complete before Card 167).

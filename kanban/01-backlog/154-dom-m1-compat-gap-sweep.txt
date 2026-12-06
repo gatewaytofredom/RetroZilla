@@ -4,7 +4,7 @@ PRIORITY: P2
 AREA: dom/src/base/shims
 STATUS: backlog
 CLAIMED_BY: unassigned
-DEPENDS_ON: 104, 143
+DEPENDS_ON: 104, 143, 157
 BASE: nightly
 BRANCH: feat/154-dom-m1-compat-gap-sweep
 CREATED: 2026-12-06

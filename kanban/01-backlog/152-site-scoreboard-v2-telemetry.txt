@@ -4,7 +4,7 @@ PRIORITY: P1
 AREA: scripts+docs
 STATUS: backlog
 CLAIMED_BY: unassigned
-DEPENDS_ON: 104, 139
+DEPENDS_ON: 104, 139, 159, 165, 171
 BASE: nightly
 BRANCH: feat/152-site-scoreboard-v2-telemetry
 CREATED: 2026-12-06

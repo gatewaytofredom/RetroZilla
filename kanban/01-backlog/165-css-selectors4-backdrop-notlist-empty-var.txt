@@ -1,0 +1,44 @@
+ID: 165
+TITLE: Support ::backdrop pseudo-element, :not(sel1, sel2) selector lists, escaped Tailwind classes, and empty custom properties (--x: ;)
+PRIORITY: P0
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 144
+BASE: nightly
+BRANCH: feat/165-css-selectors4-backdrop-notlist-empty-var
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Fix three high-impact modern CSS selector/custom-property bugs caught in docs/live-site-audit-2026-12-06.md:
+1. Register ::backdrop (and ::placeholder, ::file-selector-button, ::marker) in nsCSSPseudoElementList.h so selector lists like Tailwind's "*, ::backdrop, :after, :before { --tw-translate-x: 0; ... }" (Ars Technica and all Tailwind sites) are NOT dropped wholesale!
+2. Support CSS Selectors Level 4 comma-separated selector lists inside :not(a, b, ...) (used directly by MDN's ":host(:not([loaded], :focus-within))").
+3. Allow whitespace-only / empty CSS custom property values ("--tw-pan-x: ;") per CSS Custom Properties Level 1 (used in every Tailwind stylesheet).
+4. Verify escaped arbitrary-value Tailwind class names (".h-\[36px\]", ".px-\[15px\]") match DOM class names ("h-[36px]", "px-[15px]").
+
+CONTEXT / FILES:
+- layout/style/nsCSSPseudoElementList.h
+- layout/style/nsCSSParser.cpp (ParseNegation, ParseSelector, ParseDeclaration custom property empty value)
+- layout/style/nsCSSStyleRule.cpp (SelectorMatches for multi-selector :not())
+- docs/live-site-audit-2026-12-06.md
+
+OWNS:
+- layout/style/nsCSSPseudoElementList.h
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSStyleRule.cpp
+- rzTests/rz-css-selectors4-tailwind.htm (new)
+- rzTests/expectations/rz-css-selectors4-tailwind.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5: no C++11, no sibling for-loop declarations, space nested templates (> >).
+
+ACCEPTANCE CRITERIA:
+- [ ] "*, ::backdrop, :after, :before { --tw-x: 10px; }" parses and applies to all elements
+- [ ] :not(.a, [data-x], :focus-within) parses and matches per Selectors Level 4
+- [ ] "--tw-empty: ;" parses as a valid custom property without dropping the declaration or breaking var(--tw-empty)
+- [ ] Escaped Tailwind class selectors ".h-\[36px\]" match class="h-[36px]"
+- [ ] rzTests/rz-css-selectors4-tailwind.htm passes and python3 scripts/gate.py --card 165 exits 0
+
+NOTES:
+- Swarm CSS Style Lane step 1 (unblocked immediately; must complete before Cards 166, 175, 176, 152).

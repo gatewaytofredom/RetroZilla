@@ -1,0 +1,40 @@
+ID: 160
+TITLE: Implement ES6 computed property names ({ [expr]: val }, { [expr]() {} }, class { [expr]() {} })
+PRIORITY: P0
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 159
+BASE: nightly
+BRANCH: feat/160-js-computed-property-names
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Support ES6 computed property names in object literals (data properties, concise methods, getters/setters, mixed with spread {...a, [k]: v}) and class bodies (instance & static methods/accessors).
+Live-site audit (docs/live-site-audit-2026-12-06.md) proved BBC (dotcom-bootstrap.js: {...vendor, [e]: o}) and Ars Technica (v6.js: {[me]: we}) fail on line 1-9 with "SyntaxError: invalid property id" (also 9x failures in Test262).
+
+CONTEXT / FILES:
+- js/src/jsparse.c (object literal TOK_LB key & ParseClass computed member name)
+- js/src/jsemit.c (object literal emitter using JSOP_INITELEM / dynamic setter/getter)
+- js/src/jsinterp.c (if helper/opcode adjustment needed)
+- docs/live-site-audit-2026-12-06.md
+
+OWNS:
+- js/src/jsparse.c
+- js/src/jsemit.c
+- js/src/jsinterp.c
+- rzTests/rz-js-computed-properties.js (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in js/src/*.c: top-of-block declarations, /* ... */ comments, accurate cg->stackDepth accounting (avoid Card 143-style stack underflow).
+
+ACCEPTANCE CRITERIA:
+- [ ] { [key]: val }, { ...obj, [k1]: v1, [k2]() {} }, { get [k]() {}, set [k](v) {} } work in evaluation order
+- [ ] class C { [sym]() {} static [key]() {} } works
+- [ ] Symbol keys ({ [Symbol.iterator]() {} }) work cleanly
+- [ ] rzTests/rz-js-computed-properties.js passes in both xpcshell and browser
+- [ ] python3 scripts/gate.py --card 160 exits 0
+
+NOTES:
+- Swarm JS Parser Lane step 2 (DEPENDS_ON 159 on js/src/jsparse.c; must complete before Card 162).

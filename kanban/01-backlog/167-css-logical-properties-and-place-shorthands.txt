@@ -1,0 +1,45 @@
+ID: 167
+TITLE: Support CSS Logical Properties (margin/padding/border-inline/block, inset, inline/block-size) and place-items/content/self shorthands
+PRIORITY: P1
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 166
+BASE: nightly
+BRANCH: feat/167-css-logical-properties-and-place-shorthands
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Support modern CSS Logical Properties (mapped cleanly to LTR physical longhands for horizontal-tb writing mode) and Box Alignment shorthands used heavily across Lobsters, BBC, GitHub, MDN, Ars Technica, and Old Reddit:
+- margin-inline, margin-inline-start, margin-inline-end, margin-block, margin-block-start, margin-block-end
+- padding-inline, padding-inline-start, padding-inline-end, padding-block, padding-block-start, padding-block-end
+- inset, inset-inline, inset-inline-start, inset-inline-end, inset-block, inset-block-start, inset-block-end
+- inline-size, block-size, min-inline-size, max-inline-size, min-block-size, max-block-size
+- border-inline, border-block, border-inline-start/end, border-block-start/end
+- place-items, place-content, place-self shorthands (expanding to align-* + justify-*)
+
+CONTEXT / FILES:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParser.cpp
+- docs/live-site-audit-2026-12-06.md
+
+OWNS:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParser.cpp
+- rzTests/rz-css-logical-place.htm (new)
+- rzTests/expectations/rz-css-logical-place.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; keep nsCSSPropList.h and nsCSSProps.cpp synchronized (shorthands listed in eCSSProperty_* cleanly).
+
+ACCEPTANCE CRITERIA:
+- [ ] margin-inline/block, padding-inline/block, inset/inset-inline/block, inline-size/block-size parse and expand to physical properties
+- [ ] place-items, place-content, place-self expand to align-* and justify-* cleanly (1-value and 2-value forms)
+- [ ] rzTests/rz-css-logical-place.htm passes all assertions
+- [ ] python3 scripts/gate.py --card 167 exits 0
+
+NOTES:
+- Swarm CSS Style Lane step 3 (DEPENDS_ON 166 on nsCSSParser.cpp; must complete before Card 145).

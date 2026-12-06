@@ -4,7 +4,7 @@ PRIORITY: P1
 AREA: layout/style+layout/generic
 STATUS: backlog
 CLAIMED_BY: unassigned
-DEPENDS_ON: 144, 146
+DEPENDS_ON: 144, 146, 167, 171
 BASE: nightly
 BRANCH: feat/145-css-grid-minmax-areas-template
 CREATED: 2026-12-06

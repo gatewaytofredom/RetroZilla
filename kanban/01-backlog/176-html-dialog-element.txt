@@ -1,0 +1,44 @@
+ID: 176
+TITLE: Implement HTML5 <dialog> element with show(), showModal(), close(), and returnValue
+PRIORITY: P2
+AREA: parser+content+layout
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 165, 174
+BASE: nightly
+BRANCH: feat/176-html-dialog-element
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Implement the HTML5 <dialog> element so modern modals on GitHub, MDN, and web applications do not leak visible closed dialogs onto the page and can open/close via JS:
+- Closed <dialog> (without "open" attribute) is hidden by UA CSS ("dialog:not([open]) { display: none; }").
+- show(), showModal(), close(returnValue), open boolean property, returnValue property, and "close" event.
+- Escape key dismisses an open modal dialog and fires "cancel" + "close".
+
+CONTEXT / FILES:
+- parser/htmlparser/public/nsHTMLTagList.h
+- parser/htmlparser/src/nsElementTable.cpp
+- content/html/content/src/nsHTMLDialogElement.cpp (new)
+- content/html/content/src/Makefile.in
+- layout/style/html.css
+
+OWNS:
+- parser/htmlparser/public/nsHTMLTagList.h
+- parser/htmlparser/src/nsElementTable.cpp
+- content/html/content/src/nsHTMLDialogElement.cpp (new)
+- content/html/content/src/Makefile.in
+- layout/style/html.css
+- rzTests/rz-html-dialog.htm (new)
+- rzTests/expectations/rz-html-dialog.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; keep nsHTMLTagList.h and gHTMLElements[] synchronized index-for-index.
+
+ACCEPTANCE CRITERIA:
+- [ ] <dialog> without "open" is display: none; show() / showModal() sets open and displays it centered
+- [ ] close("ok") removes open, sets dialog.returnValue === "ok", and fires "close" event
+- [ ] rzTests/rz-html-dialog.htm passes and python3 scripts/gate.py --card 176 exits 0
+
+NOTES:
+- Swarm Parser/HTML Elements Lane step 5 (DEPENDS_ON 165 [::backdrop] and 174 on nsHTMLTagList.h / nsElementTable.cpp / html.css).

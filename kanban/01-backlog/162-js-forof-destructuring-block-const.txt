@@ -1,0 +1,39 @@
+ID: 162
+TITLE: Support ES6 for-of/for-in destructuring and block-scoped const/let in sibling blocks
+PRIORITY: P1
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 160
+BASE: nightly
+BRANCH: feat/162-js-forof-destructuring-block-const
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Fix two real-site JS parse failures caught in docs/live-site-audit-2026-12-06.md:
+1. ES6 destructuring bindings in for-of and for-in headers: for (let [k, v] of Object.entries(obj)) and for (const {a, b = 1} of list) (currently fails on old.reddit.com with "SyntaxError: missing = in destructuring declaration").
+2. Block-scoped const/let bindings across sibling { ... } blocks and for-loop headers: { const a = 1; } { const a = 2; } (currently fails on arstechnica.com with "TypeError: redeclaration of const a").
+
+CONTEXT / FILES:
+- js/src/jsparse.c (Statement TOK_FOR, Variables destructuring initializer check, block-level const/let binding)
+- js/src/jsemit.c (for-of destructuring lowering, block scope slot emit)
+- docs/live-site-audit-2026-12-06.md
+
+OWNS:
+- js/src/jsparse.c
+- js/src/jsemit.c
+- rzTests/rz-js-block-const-forof-destr.js (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in js/src/*.c (top-of-block declarations, /* ... */ comments).
+
+ACCEPTANCE CRITERIA:
+- [ ] for (let [k, v] of entries) and for (const {a, b = 2} of arr) parse and execute cleanly
+- [ ] Sibling blocks { const a = 1; } { const a = 2; } and nested shadowing const a = 1; { const a = 2; } work without redeclaration errors
+- [ ] Same-block duplicate const/let declarations still behave safely without crashing
+- [ ] rzTests/rz-js-block-const-forof-destr.js passes in both xpcshell and browser
+- [ ] python3 scripts/gate.py --card 162 exits 0
+
+NOTES:
+- Swarm JS Parser Lane step 3 (DEPENDS_ON 160 on js/src/jsparse.c).

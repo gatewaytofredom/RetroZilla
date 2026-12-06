@@ -1,0 +1,47 @@
+ID: 169
+TITLE: Support CSS mask-image / -webkit-mask-image for modern monochrome UI icons (Wikipedia Vector 2022, MDN)
+PRIORITY: P1
+AREA: layout/style+layout/base
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 168, 172
+BASE: nightly
+BRANCH: feat/169-css-mask-image-icons
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Support CSS mask-image / -webkit-mask-image (plus mask-size, mask-repeat, mask-position, mask shorthand) so modern icon elements styled as "background-color: currentColor; mask-image: url(...)" paint the masked icon glyph instead of a solid black square.
+Live-site audit (docs/live-site-audit-2026-12-06.md) visually confirmed Wikipedia Vector 2022 renders solid black squares in the header where hamburger/search/user icons belong, and MDN uses mask-image across its navigation icons.
+
+CONTEXT / FILES:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParser.cpp
+- layout/style/nsStyleStruct.h
+- layout/style/nsStyleStruct.cpp
+- layout/style/nsRuleNode.cpp
+- layout/base/nsCSSRendering.cpp (alpha-masking PaintBackgroundWithSC using the resolved mask image)
+
+OWNS:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSParser.cpp
+- layout/style/nsStyleStruct.h
+- layout/style/nsStyleStruct.cpp
+- layout/style/nsRuleNode.cpp
+- layout/base/nsCSSRendering.cpp
+- rzTests/rz-css-mask-image.htm (new)
+- rzTests/expectations/rz-css-mask-image.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; keep nsCSSRendering.cpp compatible with both Linux GTK/Cairo and Win32 GDI/nsIRenderingContext!
+
+ACCEPTANCE CRITERIA:
+- [ ] mask-image and -webkit-mask-image (url(...) including data:image/svg+xml and PNG) parse and load image requests
+- [ ] Background painting clips/modulates alpha by the mask image instead of painting a solid opaque rectangle
+- [ ] mask-size, mask-repeat, mask-position, and mask shorthand work cleanly
+- [ ] rzTests/rz-css-mask-image.htm passes and python3 scripts/gate.py --card 169 exits 0
+
+NOTES:
+- Swarm CSS Style Lane step 6 (DEPENDS_ON 168 on layout/style + 172 for SVG data-URL icon images; must complete before Card 170).

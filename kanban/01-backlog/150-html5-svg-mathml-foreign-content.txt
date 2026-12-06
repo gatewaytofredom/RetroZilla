@@ -4,7 +4,7 @@ PRIORITY: P1
 AREA: parser/htmlparser
 STATUS: backlog
 CLAIMED_BY: unassigned
-DEPENDS_ON: 149
+DEPENDS_ON: 149, 178
 BASE: nightly
 BRANCH: feat/150-html5-svg-mathml-foreign-content
 CREATED: 2026-12-06

@@ -1,0 +1,39 @@
+ID: 171
+TITLE: Fix BBC & Ars Technica blank above-the-fold: nsGridContainerFrame visibility:hidden & unsized inline <svg> viewport blowup
+PRIORITY: P1
+AREA: layout/svg+layout/generic
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: 147
+BASE: nightly
+BRANCH: feat/171-layout-svg-sizing-and-grid-visibility
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Fix two layout/rendering bugs directly responsible for BBC (691 KB SSR HTML with headlines) and Ars Technica (40 SSR articles) painting blank white above the fold in docs/live-site-audit-2026-12-06.md:
+1. Audit nsGridContainerFrame (and nsFlexContainerFrame if affected) painting/reflow when visibility: hidden is set (BBC's fixed full-viewport backdrop .gcnTDO has "position: fixed; top: 0; bottom: 0; width: 100%; display: grid; visibility: hidden; z-index: 5000") and ensure hidden containers never paint opaque backgrounds or occlude content underneath.
+2. Fix unsized inline <svg viewBox="0 0 W H"> default intrinsic sizing in layout/svg/base/src/nsSVGOuterSVGFrame.cpp: when an inline <svg> omits explicit width/height attributes (BBC has 110 <svg>s, Ars Technica has 132 <svg>s), Gecko 1.8.1's 100%x100% fallback blows up tiny icon SVGs to full viewport size, pushing all page content below the fold! Respect CSS width/height + viewBox aspect ratio and CSS Sizing default 300x150 (or viewBox intrinsic ratio) cleanly.
+
+CONTEXT / FILES:
+- layout/svg/base/src/nsSVGOuterSVGFrame.cpp
+- layout/generic/nsGridContainerFrame.cpp
+- docs/live-site-audit-2026-12-06.md
+
+OWNS:
+- layout/svg/base/src/nsSVGOuterSVGFrame.cpp
+- layout/generic/nsGridContainerFrame.cpp
+- rzTests/rz-svg-sizing-grid-visibility.htm (new)
+- rzTests/expectations/rz-svg-sizing-grid-visibility.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C++98 / VC6 SP5; preserve existing rz-html5-inline-svg.htm and rz-svg-abs-in-flex.htm tests.
+
+ACCEPTANCE CRITERIA:
+- [ ] position: fixed; display: grid; visibility: hidden overlay does not paint background or block content underneath
+- [ ] Inline <svg viewBox="0 0 40 40"> sized via CSS width/height (or with only width/only height) computes aspect-ratio size instead of blowing up to viewport height
+- [ ] rz-html5-inline-svg.htm, rz-svg-abs-in-flex.htm, and rz-grid-* all stay green
+- [ ] rzTests/rz-svg-sizing-grid-visibility.htm passes and python3 scripts/gate.py --card 171 exits 0
+
+NOTES:
+- Swarm Layout/SVG Lane (unblocked immediately; strictly file-disjoint from Card 148 in nsFlexContainerFrame.cpp and Card 165 in layout/style/; must complete before Cards 145 and 152).
