@@ -2,7 +2,7 @@ ID: 172
 TITLE: Add SVG-as-image decoder (image/svg+xml for <img src="...svg"> and CSS url(...svg)) in modules/libpr0n
 PRIORITY: P1
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-net-parser
 DEPENDS_ON: none
 BASE: nightly
@@ -40,3 +40,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Swarm Image Lane (unblocked immediately; 100% file-disjoint from JS, layout, parser, DOM, and network lanes; must complete before Card 169).
+
+DONE-NOTES:
+- gate.py --card 172: all 5 stages PASS, exit 0, 156.3s (build 23.1s, tests 48.7s, reftests 83.9s); first attempt failed tests on canvas drawImage NS_ERROR_FAILURE (fixed: RGB_A8 frame format for non-cairo build + same-origin pixel test)
+- rz-img-svg.htm 26/26 PASS incl. real-pixel checks; full suite BASELINE OK
