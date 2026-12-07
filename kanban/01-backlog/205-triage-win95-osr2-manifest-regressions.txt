@@ -1,0 +1,49 @@
+ID: 205
+TITLE: Triage win95 OSR2 manifest regressions: gcc13 gthr-win32 pulls Vista+ imports into gkparser/imglib2/necko
+PRIORITY: P1
+AREA: build+win32
+STATUS: backlog
+CLAIMED_BY: unassigned
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: feat/205-triage-win95-osr2
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+The win95 gate stage turned red for ALL cards after scripts/data/win95_osr2_exports.json switched
+check_win95_imports.py from the fallback known-absent list to the strict OSR2 manifest. Fresh and
+pre-existing binaries now fail with toolchain-level imports, NOT card-diff regressions:
+- kernel32!GetThreadId (WinVista+): gkparser.dll, imglib2.dll, necko.dll
+- kernel32!TryEnterCriticalSection: gkparser.dll, imglib2.dll, necko.dll
+- kernel32!InitializeConditionVariable / SleepConditionVariableCS / WakeConditionVariable /
+  WakeAllConditionVariable (all Vista+): gkparser.dll
+Root cause: Ubuntu gcc-13 mingw-w64 (13-win32 thread model) libgcc.a gthr-win32.o is monolithic and
+pulled into any binary whose objects use __cxa_guard/__cxa_allocate_exception (libstdc++ eh_alloc/
+guard/locale refs keep it alive); its mutex/condvar code references the Vista+ APIs above. Card 179
+proved no flags-only fix exists (gc-sections, GTHREAD macros, partial static link all fail).
+
+FIX DIRECTION (needs files outside old card OWNS, e.g. build/mingw32-cross/ which already hosts
+mingw_crt_compat.o linked into every binary by the compiler wrapper):
+- Add Win95-floor shims for TryEnterCriticalSection (EnterCriticalSection + return TRUE; trylock
+  path never called in this tree), GetThreadId (emulate via a TLS counter or NSPR thread id),
+  and the four condition-variable APIs (implement on top of Win95 events/semaphores or
+  critical sections) to mingw_crt_compat.c, so the linker resolves them locally instead of
+  importing from kernel32.
+- Verify: full win32 rebuild + check_win95_imports.py (manifest mode) exits 0 AND check_no_sse.py OK.
+
+CONTEXT / FILES:
+- build/mingw32-cross/mingw_crt_compat.c, winshim.h, i686-w64-mingw32-gcc/g++ wrappers
+- scripts/check_win95_imports.py, scripts/data/win95_osr2_exports.json
+- docs/win95-cross-audit.md (card 179 analysis, branch deleted; see kanban/05-blocked/179 card NOTES)
+
+ACCEPTANCE CRITERIA:
+- [ ] check_win95_imports.py on a fresh obj-win32-pentium2 build exits 0 in manifest mode
+- [ ] check_no_sse.py exits 0
+- [ ] No new DLL imports introduced (libgcc_s_dw2-1.dll / libstdc++-6.dll must stay absent or shimmed)
+- [ ] python3 scripts/gate.py --card 205 exits 0
+
+NOTES:
+- Filed by orchestrator 2026-12-07 after the OSR2 manifest exposed pre-existing gcc13-gthr imports.
+- Blocks the win95 gate stage for every card until fixed; orchestrator is merging with documented
+  win95-stage exception while this is open.
