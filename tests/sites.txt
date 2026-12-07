@@ -1,9 +1,12 @@
-# Real-site scoreboard inputs for scripts/site_scoreboard.py (card 115).
+# Real-site scoreboard inputs for scripts/site_scoreboard.py (cards 115, 152).
 # One URL per line; blank lines and #-comments ignored.
 # Opt-in only: this list is never used by the merge gate.
 # Baseline run 2026-12-05: good = HN, DDG Lite; partial = Google, Wikipedia;
 # blank = example.com, MDN, Reddit, YouTube, SO; refused = text.npr.org;
 # crashed = old Reddit, BBC, Python docs, FrogFind, GitHub (1 of 2).
+# Card 152 (M4): added lobste.rs and en.wikipedia.org/wiki/Mozilla so the
+# scoreboard v2 telemetry (coverage/entropy, load_ms, js_errors, INTERSTITIAL)
+# covers the sites named in docs/live-site-audit-2026-12-06.md.
 https://news.ycombinator.com/
 https://lite.duckduckgo.com/lite/
 https://www.google.com/
@@ -19,3 +22,5 @@ https://www.bbc.com/
 https://docs.python.org/3/
 https://frogfind.com/
 https://github.com/
+https://lobste.rs/
+https://en.wikipedia.org/wiki/Mozilla
