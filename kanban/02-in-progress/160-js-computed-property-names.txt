@@ -30,11 +30,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C89 in js/src/*.c: top-of-block declarations, /* ... */ comments, accurate cg->stackDepth accounting (avoid Card 143-style stack underflow).
 
 ACCEPTANCE CRITERIA:
-- [ ] { [key]: val }, { ...obj, [k1]: v1, [k2]() {} }, { get [k]() {}, set [k](v) {} } work in evaluation order
-- [ ] class C { [sym]() {} static [key]() {} } works
-- [ ] Symbol keys ({ [Symbol.iterator]() {} }) work cleanly
-- [ ] rzTests/rz-js-computed-properties.js passes in both xpcshell and browser
-- [ ] python3 scripts/gate.py --card 160 exits 0
+- [x] { [key]: val }, { ...obj, [k1]: v1, [k2]() {} }, { get [k]() {}, set [k](v) {} } work in evaluation order
+- [x] class C { [sym]() {} static [key]() {} } works
+- [x] Symbol keys ({ [Symbol.iterator]() {} }) work cleanly
+- [x] rzTests/rz-js-computed-properties.js passes in both xpcshell and browser
+- [x] python3 scripts/gate.py --card 160 exits 0
 
 NOTES:
 - Swarm JS Parser Lane step 2 (DEPENDS_ON 159 on js/src/jsparse.c; must complete before Card 162).

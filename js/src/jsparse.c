@@ -2502,7 +2502,9 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     for (;;) {
         JSAtom *methodAtom;
         JSParseNode *methodFn, *nameNode, *base, *lhs, *assign, *semi;
+        JSParseNode *nameExpr;
 
+        nameExpr = NULL;
         tt = js_GetToken(cx, ts);
         if (tt == TOK_RC)
             break;
@@ -2517,22 +2519,15 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             if (tt == TOK_ERROR)
                 return NULL;
         }
-        if (tt != TOK_NAME && tt != TOK_STRING) {
-            js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
-                                        JSMSG_BAD_FORMAL,
-                                        js_AtomToPrintableString(cx,
-                                            CURRENT_TOKEN(ts).t_atom));
-            return NULL;
-        }
-        methodAtom = CURRENT_TOKEN(ts).t_atom;
-        accKind = 0;
-        if (tt == TOK_NAME &&
-            (methodAtom == getAtom || methodAtom == setAtom) &&
-            js_PeekToken(cx, ts) != TOK_LP) {
-            accKind = (methodAtom == getAtom) ? 1 : 2;
-            ts->flags |= TSF_KEYWORD_IS_NAME;
-            tt = js_GetToken(cx, ts);
-            ts->flags &= ~TSF_KEYWORD_IS_NAME;
+        /* RetroZilla (card 160): computed member name, e.g.
+           class C { [sym]() {} static [key]() {} }. */
+        if (tt == TOK_LB) {
+            nameExpr = AssignExpr(cx, ts, tc);
+            if (!nameExpr)
+                return NULL;
+            MUST_MATCH_TOKEN(TOK_RB, JSMSG_BRACKET_IN_INDEX);
+            methodAtom = NULL;
+        } else {
             if (tt != TOK_NAME && tt != TOK_STRING) {
                 js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
                                             JSMSG_BAD_FORMAL,
@@ -2542,7 +2537,40 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             }
             methodAtom = CURRENT_TOKEN(ts).t_atom;
         }
-        isCtor = (!isStatic && !accKind && methodAtom == ctorAtom);
+        accKind = 0;
+        if (tt == TOK_NAME &&
+            (methodAtom == getAtom || methodAtom == setAtom) &&
+            js_PeekToken(cx, ts) != TOK_LP) {
+            JSTokenType ptt;
+
+            accKind = (methodAtom == getAtom) ? 1 : 2;
+            ts->flags |= TSF_KEYWORD_IS_NAME;
+            ptt = js_PeekToken(cx, ts);
+            ts->flags &= ~TSF_KEYWORD_IS_NAME;
+            /* RetroZilla (card 160): computed accessor name, e.g.
+               class C { get [k]() {} set [k](v) {} }. */
+            if (ptt == TOK_LB) {
+                js_GetToken(cx, ts);
+                nameExpr = AssignExpr(cx, ts, tc);
+                if (!nameExpr)
+                    return NULL;
+                MUST_MATCH_TOKEN(TOK_RB, JSMSG_BRACKET_IN_INDEX);
+                methodAtom = NULL;
+            } else {
+                ts->flags |= TSF_KEYWORD_IS_NAME;
+                tt = js_GetToken(cx, ts);
+                ts->flags &= ~TSF_KEYWORD_IS_NAME;
+                if (tt != TOK_NAME && tt != TOK_STRING) {
+                    js_ReportCompileErrorNumber(cx, ts, JSREPORT_TS | JSREPORT_ERROR,
+                                                JSMSG_BAD_FORMAL,
+                                                js_AtomToPrintableString(cx,
+                                                    CURRENT_TOKEN(ts).t_atom));
+                    return NULL;
+                }
+                methodAtom = CURRENT_TOKEN(ts).t_atom;
+            }
+        }
+        isCtor = (!isStatic && !accKind && !nameExpr && methodAtom == ctorAtom);
         methodFn = ParseMethodFunction(cx, ts, tc, methodAtom);
         if (!methodFn)
             return NULL;
@@ -2578,13 +2606,25 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             PN_INIT_LIST(callNode);
             fnProp = ClassDotNode(cx, ts, tc, base,
                                   accKind == 1 ? defGetterAtom : defSetterAtom);
-            keyNode = MakeStringNode(cx, ts, tc, methodAtom);
+            /* RetroZilla (card 160): computed accessor name is passed as
+               the key expression itself instead of a string literal. */
+            keyNode = nameExpr ? nameExpr : MakeStringNode(cx, ts, tc, methodAtom);
             if (!fnProp || !keyNode)
                 return NULL;
             PN_APPEND(callNode, fnProp);
             PN_APPEND(callNode, keyNode);
             PN_APPEND(callNode, methodFn);
             semi->pn_kid = callNode;
+        } else if (nameExpr) {
+            /* RetroZilla (card 160): computed member name desugars to
+               base[keyExpr] = method, i.e. a TOK_LB lvalue. */
+            lhs = NewBinary(cx, TOK_LB, JSOP_SETELEM, base, nameExpr, tc);
+            if (!lhs)
+                return NULL;
+            assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, methodFn, tc);
+            if (!assign)
+                return NULL;
+            semi->pn_kid = assign;
         } else {
             lhs = ClassDotNode(cx, ts, tc, base, methodAtom);
             if (!lhs)
@@ -8563,10 +8603,12 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         for (;;) {
             JSBool keyWasName;
             JSBool methodGen, methodAsync;
+            JSBool keyComputed;
             JSTokenType ptt;
 
             methodGen = JS_FALSE;
             methodAsync = JS_FALSE;
+            keyComputed = JS_FALSE;
             ts->flags |= TSF_KEYWORD_IS_NAME;
             tt = js_GetToken(cx, ts);
             ts->flags &= ~TSF_KEYWORD_IS_NAME;
@@ -8589,6 +8631,8 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                 ptt = js_PeekToken(cx, ts);
                 ts->flags &= ~TSF_KEYWORD_IS_NAME;
                 if (ptt == TOK_NAME || ptt == TOK_NUMBER || ptt == TOK_STRING
+                    /* RetroZilla (card 160): { async [k]() {} } */
+                    || ptt == TOK_LB
 #if JS_HAS_GENERATORS
                     || ptt == TOK_STAR
 #endif
@@ -8607,9 +8651,10 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
             }
 #if JS_HAS_GENERATORS
             /* RetroZilla (card 159): a generator '*' prefix (from { *g() {} }
-               or { async *g() {} }) must be followed by a property key. */
+               or { async *g() {} }) must be followed by a property key.
+               RetroZilla (card 160): the key may be computed, { *[k]() {} }. */
             if (methodGen && tt != TOK_NAME && tt != TOK_NUMBER &&
-                tt != TOK_STRING) {
+                tt != TOK_STRING && tt != TOK_LB) {
                 js_ReportCompileErrorNumber(cx, ts,
                                             JSREPORT_TS | JSREPORT_ERROR,
                                             JSMSG_BAD_PROP_ID);
@@ -8661,6 +8706,43 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                         op = (atom == rt->atomState.getAtom)
                             ? JSOP_GETTER
                             : JSOP_SETTER;
+                        /* RetroZilla (card 160): computed getter/setter
+                           { get [k]() {} } / { set [k](v) {} }.  A 'get'/'set'
+                           followed by '[' is always an accessor prefix (per
+                           ES6, { get [k]: v } is a syntax error), so require
+                           '(' after the computed name. */
+                        if (js_PeekToken(cx, ts) == TOK_LB) {
+                            JSParseNode *keyExpr;
+
+                            js_GetToken(cx, ts);
+                            keyExpr = AssignExpr(cx, ts, tc);
+                            if (!keyExpr)
+                                return NULL;
+                            MUST_MATCH_TOKEN(TOK_RB, JSMSG_BRACKET_IN_INDEX);
+                            pn3 = NewParseNode(cx, ts, PN_UNARY, tc);
+                            if (!pn3)
+                                return NULL;
+                            pn3->pn_type = TOK_LB;
+                            pn3->pn_op = JSOP_NOP;
+                            pn3->pn_kid = keyExpr;
+                            if (js_GetToken(cx, ts) != TOK_LP) {
+                                js_ReportCompileErrorNumber(cx, ts,
+                                                            JSREPORT_TS |
+                                                            JSREPORT_ERROR,
+                                                            JSMSG_PAREN_BEFORE_FORMAL);
+                                return NULL;
+                            }
+                            js_UngetToken(ts);
+                            CURRENT_TOKEN(ts).t_op = JSOP_NOP;
+                            CURRENT_TOKEN(ts).type = TOK_FUNCTION;
+                            pn2 = FunctionExpr(cx, ts, tc);
+                            if (!pn2)
+                                return NULL;
+                            pn2 = NewBinary(cx, TOK_COLON, op, pn3, pn2, tc);
+                            if (!pn2)
+                                return NULL;
+                            goto skip;
+                        }
                         if (js_MatchToken(cx, ts, TOK_NAME)) {
                             pn3 = NewParseNode(cx, ts, PN_NAME, tc);
                             if (!pn3)
@@ -8686,6 +8768,27 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                 if (pn3)
                     pn3->pn_atom = CURRENT_TOKEN(ts).t_atom;
                 break;
+              case TOK_LB:
+                /* RetroZilla (card 160): ES6 computed property name, e.g.
+                   { [k]: v }, { [k]() {} }, { * [k]() {} }.  The key node is
+                   a unary TOK_LB whose kid is the key expression; the emitter
+                   evaluates it before the value and uses JSOP_INITELEM. */
+                {
+                    JSParseNode *keyExpr;
+
+                    keyExpr = AssignExpr(cx, ts, tc);
+                    if (!keyExpr)
+                        return NULL;
+                    MUST_MATCH_TOKEN(TOK_RB, JSMSG_BRACKET_IN_INDEX);
+                    pn3 = NewParseNode(cx, ts, PN_UNARY, tc);
+                    if (!pn3)
+                        return NULL;
+                    pn3->pn_type = TOK_LB;
+                    pn3->pn_op = JSOP_NOP;
+                    pn3->pn_kid = keyExpr;
+                    keyComputed = JS_TRUE;
+                }
+                break;
               case TOK_RC:
                 if (afterComma &&
                     !js_ReportCompileErrorNumber(cx, ts,
@@ -8705,7 +8808,9 @@ PrimaryExpr(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 
             tt = js_GetToken(cx, ts);
 #if JS_HAS_GETTER_SETTER
-            if (tt == TOK_NAME) {
+            /* RetroZilla (card 160): after a computed key { [k] ... } a
+               following 'get'/'set' name is not an accessor prefix. */
+            if (tt == TOK_NAME && !keyComputed) {
                 tt = CheckGetterOrSetter(cx, ts, TOK_COLON);
                 if (tt == TOK_ERROR)
                     return NULL;
