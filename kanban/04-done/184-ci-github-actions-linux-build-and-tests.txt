@@ -2,7 +2,7 @@ ID: 184
 TITLE: Add GitHub Actions CI workflow for VC6 audit, Linux build, and rzTests
 PRIORITY: P1
 AREA: ci
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: none
 DEPENDS_ON: none
 BASE: nightly
@@ -46,3 +46,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Proves end-to-end build and test reproducibility on a clean cloud runner independent of local workstation setup.
+
+DONE-NOTES:
+- gate.py --card 184: PASS exit 0, 176.7s (build 24.1s, tests 53.1s, reftests 99.3s; win95 NOT RUN stale, see card 205)
+- ci.yml validated; vc6-compat + linux-build-and-test + on-demand win32 jobs
