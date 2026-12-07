@@ -36,11 +36,14 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsRZShimRegistry.h"
+#include "nsString.h"
+
+#include "nsRZShimRegistry.h"
 
 /* RetroZilla (card 091): Custom Elements + Shadow DOM shims */
 PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  static const char kWebComponentsShim[] =
+  static const char kWebComponentsShimPart1[] =
     "(function(win) {\n"
     "  if (win.__rzWebComponentsInstalled) return;\n"
     "  win.__rzWebComponentsInstalled = true;\n"
@@ -94,7 +97,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "  }\n"
     "  function hookAttrs(el) {\n"
     "    if (el.__rzAttrWrapped) return;\n"
-    "    el.__rzAttrWrapped = true;\n"
+    "    el.__rzAttrWrapped = true;\n";
+
+  static const char kWebComponentsShimPart2[] =
     "    if (typeof el.setAttribute === 'function') {\n"
     "      var origSet = el.setAttribute;\n"
     "      el.setAttribute = function(name, value) {\n"
@@ -140,7 +145,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "    if (entry.observed && entry.observed.length && typeof el.attributeChangedCallback === 'function') {\n"
     "      for (var i = 0; i < entry.observed.length; i++) {\n"
     "        var attr = entry.observed[i];\n"
-    "        if (el.hasAttribute && el.hasAttribute(attr)) {\n"
+    "        if (el.hasAttribute && el.hasAttribute(attr)) {\n";
+
+  static const char kWebComponentsShimPart3[] =
     "          el.attributeChangedCallback(attr, null, el.getAttribute(attr));\n"
     "        }\n"
     "      }\n"
@@ -200,7 +207,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "  win.customElements = {\n"
     "    define: function(name, ctor) {\n"
     "      validateName(name);\n"
-    "      if (registry[name]) throw new Error('Already defined: ' + name);\n"
+    "      if (registry[name]) throw new Error('Already defined: ' + name);\n";
+
+  static const char kWebComponentsShimPart4[] =
     "      if (typeof ctor !== 'function') throw new TypeError('Constructor must be a function');\n"
     "      var obs = isArr(ctor.observedAttributes) ? ctor.observedAttributes.slice() : [];\n"
     "      registry[name] = { ctor: ctor, observed: obs };\n"
@@ -258,7 +267,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "        var isCtx = false;\n"
     "        if (css.substr(j, 8) === '-context') { isCtx = true; j += 8; }\n"
     "        while (j < n && (css.charAt(j) === ' ' || css.charAt(j) === '\\t' ||\n"
-    "                         css.charAt(j) === '\\n' || css.charAt(j) === '\\r')) j++;\n"
+    "                         css.charAt(j) === '\\n' || css.charAt(j) === '\\r')) j++;\n";
+
+  static const char kWebComponentsShimPart5[] =
     "        if (j < n && css.charAt(j) === '(') {\n"
     "          var depth = 0;\n"
     "          var k = j;\n"
@@ -319,7 +330,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "  function scopeShadowLinks(root, hostSel, doc) {\n"
     "    if (!root.getElementsByTagName) return;\n"
     "    var all = root.getElementsByTagName('link');\n"
-    "    var links = [];\n"
+    "    var links = [];\n";
+
+  static const char kWebComponentsShimPart6[] =
     "    for (var i = 0; i < all.length; i++) links.push(all[i]);\n"
     "    for (var q = 0; q < links.length; q++) {\n"
     "      var lk = links[q];\n"
@@ -368,7 +381,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "    for (var s = 0; s < slots.length; s++) {\n"
     "      var sl = slots[s];\n"
     "      var sname = sl.getAttribute('name') || '';\n"
-    "      sl.__rzAssigned = [];\n"
+    "      sl.__rzAssigned = [];\n";
+
+  static const char kWebComponentsShimPart7[] =
     "      sl.assignedNodes = function() { return this.__rzAssigned.slice(); };\n"
     "      sl.assignedElements = function() {\n"
     "        return this.__rzAssigned.filter(function(n) { return n.nodeType === 1; });\n"
@@ -424,7 +439,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "    sr.__defineGetter__('innerHTML', function() { return host.innerHTML; });\n"
     "    sr.__defineSetter__('innerHTML', function(html) {\n"
     "      var tmp = doc.createElement('div');\n"
-    "      tmp.innerHTML = html;\n"
+    "      tmp.innerHTML = html;\n";
+
+  static const char kWebComponentsShimPart8[] =
     "      while (frag.firstChild) frag.removeChild(frag.firstChild);\n"
     "      while (tmp.firstChild) frag.appendChild(tmp.firstChild);\n"
     "      renderShadow(host, sr);\n"
@@ -456,6 +473,16 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "  }\n"
     "})(this);\n";
 
-  return RZShimEvalOnWindow(aWin, aGlobal, kWebComponentsShim,
+  nsCAutoString script;
+  script.Append(kWebComponentsShimPart1);
+  script.Append(kWebComponentsShimPart2);
+  script.Append(kWebComponentsShimPart3);
+  script.Append(kWebComponentsShimPart4);
+  script.Append(kWebComponentsShimPart5);
+  script.Append(kWebComponentsShimPart6);
+  script.Append(kWebComponentsShimPart7);
+  script.Append(kWebComponentsShimPart8);
+
+  return RZShimEvalOnWindow(aWin, aGlobal, script.get(),
                             "web-components-shim");
 }
