@@ -1,0 +1,53 @@
+ID: 179
+TITLE: Statically link libgcc/libstdc++ in mozconfig-win32-pentium2.txt for stock Windows 95 boot
+PRIORITY: P0
+AREA: build+release
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 153, 158, 205
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-07
+
+GOAL:
+Resolve the stock Windows 95 boot blocker uncovered by Card 153 (docs/win95-cross-audit.md): 93 MinGW Pentium II binaries dynamically import libgcc_s_dw2-1.dll and 83 import libstdc++-6.dll, and Ubuntu's libstdc++-6.dll imports post-Win95 symbols (kernel32!GetFileSizeEx, kernel32!GetModuleHandleExW, kernel32!TryEnterCriticalSection, msvcrt!_aligned_malloc, msvcrt!_fstat64).
+
+1. Update `mozconfig-win32-pentium2.txt` (and `build/mingw32-cross/i686-w64-mingw32-gcc` / `i686-w64-mingw32-g++` as needed) to pass `-static-libgcc -static-libstdc++` and ensure `mingw_crt_compat.o` is compiled with `-march=pentium2 -mno-sse -mno-sse2` and linked in the right order (including `-Wl,--wrap=...` or symbol overrides in `build/mingw32-cross/mingw_crt_compat.c`) so static `libgcc.a` / `libstdc++.a` never pull post-Win95 imports (such as `kernel32!TryEnterCriticalSection` from `gthr-win32.o` or `GetFileSizeEx` / `GetModuleHandleExW` / `_aligned_malloc` / `_fstat64`).
+2. Card 205 already implemented Win95-floor shims for `GetThreadId`, `TryEnterCriticalSection`, and Vista condvar APIs in `build/mingw32-cross/mingw_crt_compat.c`; extend `mingw_crt_compat.c` / linker flags if any additional post-Win95 symbols appear once `libgcc`/`libstdc++` are linked statically.
+3. Rebuild `obj-win32-pentium2`, clean up `.mozconfig.mk` and `.mozconfig.out`, and verify both `python3 scripts/check_win95_imports.py obj-win32-pentium2/dist/bin` AND `python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin` exit 0 with zero `libstdc++-6.dll` / `libgcc_s_dw2-1.dll` imports.
+4. Update `docs/win95-cross-audit.md` with the post-static-link audit results.
+
+CONTEXT / FILES:
+- mozconfig-win32-pentium2.txt
+- build/mingw32-cross/mingw_crt_compat.c
+- build/mingw32-cross/winshim.h
+- build/mingw32-cross/i686-w64-mingw32-gcc
+- build/mingw32-cross/i686-w64-mingw32-g++
+- docs/win95-cross-audit.md
+- scripts/check_win95_imports.py
+- scripts/check_no_sse.py
+
+OWNS:
+- mozconfig-win32-pentium2.txt
+- build/mingw32-cross/mingw_crt_compat.c
+- build/mingw32-cross/winshim.h
+- build/mingw32-cross/i686-w64-mingw32-gcc
+- build/mingw32-cross/i686-w64-mingw32-g++
+- docs/win95-cross-audit.md
+
+VC6 / PORTABILITY NOTES:
+- MinGW Pentium II cross-build must maintain 0 %xmm / SSE instructions (compile `mingw_crt_compat.c` with `-march=pentium2 -mno-sse -mno-sse2`) and 0 post-Win95 imports across all PE32 binaries; VC6 SP5 build path untouched.
+- Strict C89 in `mingw_crt_compat.c`.
+- Do not use em-dashes (U+2014) anywhere.
+
+ACCEPTANCE CRITERIA:
+- [ ] Fresh `MOZCONFIG="$PWD/mozconfig-win32-pentium2.txt" make -f client.mk build` succeeds (and `.mozconfig.mk` / `.mozconfig.out` are cleaned afterward)
+- [ ] Zero binaries in `obj-win32-pentium2/dist/bin` dynamically import `libstdc++-6.dll` or `libgcc_s_dw2-1.dll`
+- [ ] `python3 scripts/check_win95_imports.py obj-win32-pentium2/dist/bin` exits 0
+- [ ] `python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin` exits 0 (0 SSE/%xmm instructions)
+- [ ] `docs/win95-cross-audit.md` updated and `python3 scripts/gate.py --card 179` exits 0
+
+NOTES:
+- UNBLOCKED 2026-12-07: Previously blocked because static `libgcc.a` (`gthr-win32.o`) imported `kernel32!TryEnterCriticalSection` and the shim files under `build/mingw32-cross/` were outside `OWNS`. Card 205 has now landed the Win95-floor `gthr-win32` shims in `build/mingw32-cross/mingw_crt_compat.c`, and `OWNS` has been expanded to include `build/mingw32-cross/*` so linker ordering / `--wrap` / any remaining static libstdc++ shims can be completed cleanly in one card.
+- Critical-path root for Wave 9 (unblocks 181 -> 185, 188 -> 190, 201 -> 191, 195, 199, 200 -> 196, 202, 203, 209 -> 204, 210, 211).
