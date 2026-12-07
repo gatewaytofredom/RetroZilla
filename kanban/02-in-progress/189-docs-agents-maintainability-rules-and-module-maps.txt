@@ -2,11 +2,11 @@ ID: 189
 TITLE: Add AI-maintainability discipline to AGENTS.md and create subsystem MODULE_MAP.md guides
 PRIORITY: P1
 AREA: docs
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: antigravity
 DEPENDS_ON: 186, 187
 BASE: nightly
-BRANCH: none
+BRANCH: feat/189-docs-agents-maintainability-rules-and-module-maps
 CREATED: 2026-12-06
 UPDATED: 2026-12-06
 

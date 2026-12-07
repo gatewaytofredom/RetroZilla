@@ -2,11 +2,11 @@ ID: 186
 TITLE: Harden check_vc6_compat.py with VC6 literal, C++98, coupled-file, and monolith checks
 PRIORITY: P0
 AREA: scripts
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: feat/186-scripts-vc6-compat-hardening-and-monolith-lint
 CREATED: 2026-12-06
 UPDATED: 2026-12-06
 
