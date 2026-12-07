@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla DOM M1 Compat Gap Sweep Test (card 154)</title>
+  <style type="text/css">
+    .result-pass { color: green; font-weight: bold; }
+    .result-fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>RetroZilla DOM M1 Compat Gap Sweep Test (card 154)</h1>
+  <div id="fixture" class="wrap">
+    <div id="outer" class="box">
+      <p id="inner" class="box item">hello <b id="bold">world</b></p>
+      <span id="sibling" class="item">sib</span>
+    </div>
+  </div>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(name, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'result-pass' : 'result-fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    try {
+      var outer = document.getElementById('outer');
+      var inner = document.getElementById('inner');
+      var bold = document.getElementById('bold');
+      var sibling = document.getElementById('sibling');
+
+      /* 1. Element.prototype.matches + vendor fallbacks */
+      check('typeof Element.prototype.matches === function',
+            typeof Element.prototype.matches === 'function');
+      check('matches(.item) true on inner', inner.matches('.item') === true);
+      check('matches(div .box) true on inner (descendant combinator)',
+            inner.matches('div .box') === true);
+      check('matches(#bold) true on bold', bold.matches('#bold') === true);
+      check('matches(.nope) false', inner.matches('.nope') === false);
+      check('msMatchesSelector fallback works',
+            typeof inner.msMatchesSelector === 'function' &&
+            inner.msMatchesSelector('.item') === true);
+      check('webkitMatchesSelector fallback works',
+            typeof inner.webkitMatchesSelector === 'function' &&
+            inner.webkitMatchesSelector('p.item') === true);
+      var detached = document.createElement('em');
+      detached.setAttribute('class', 'solo');
+      check('matches works on detached element',
+            detached.matches('.solo') === true && detached.parentNode === null);
+      var threwSel = false;
+      try { inner.matches('..not-a-selector'); } catch (eSel) { threwSel = true; }
+      check('matches throws on invalid selector', threwSel);
+
+      /* 2. Element.prototype.closest */
+      check('typeof Element.prototype.closest === function',
+            typeof Element.prototype.closest === 'function');
+      check('closest finds self', bold.closest('#bold') === bold);
+      check('closest returns nearest matching ancestor',
+            bold.closest('.box') === inner);
+      check('closest matches self against complex selector',
+            inner.closest('div .box') === inner);
+      check('closest skips non-matching ancestors',
+            bold.closest('#outer') === outer);
+      check('closest returns null when no match', bold.closest('table') === null);
+      check('closest works on detached element',
+            detached.closest('.solo') === detached);
+
+      /* 3. Element.prototype.children */
+      var kids = outer.children;
+      check('typeof children === object with length',
+            kids && typeof kids.length === 'number');
+      check('children.length counts element children only', kids.length === 2);
+      check('children[0] and children[1] are the elements',
+            kids[0] === inner && kids[1] === sibling);
+      check('children.item() works and returns null out of range',
+            kids.item(1) === sibling && kids.item(99) === null);
+      var extra = document.createElement('u');
+      outer.appendChild(extra);
+      check('children is live', outer.children.length === 3 &&
+            outer.children[2] === extra);
+      outer.removeChild(extra);
+
+      /* 4. Element.prototype.toggleAttribute */
+      check('typeof toggleAttribute === function',
+            typeof inner.toggleAttribute === 'function');
+      check('toggleAttribute adds missing attribute and returns true',
+            inner.toggleAttribute('hidden') === true &&
+            inner.hasAttribute('hidden'));
+      check('toggleAttribute removes existing attribute and returns false',
+            inner.toggleAttribute('hidden') === false &&
+            !inner.hasAttribute('hidden'));
+      check('toggleAttribute(name, true) sets and returns true',
+            inner.toggleAttribute('data-x', true) === true &&
+            inner.getAttribute('data-x') === '');
+      check('toggleAttribute(name, true) is idempotent',
+            inner.toggleAttribute('data-x', true) === true &&
+            inner.hasAttribute('data-x'));
+      check('toggleAttribute(name, false) removes and returns false',
+            inner.toggleAttribute('data-x', false) === false &&
+            !inner.hasAttribute('data-x'));
+      var threwName = false;
+      try { inner.toggleAttribute(''); } catch (eName) { threwName = true; }
+      check('toggleAttribute throws on empty name', threwName);
+
+      /* 5. window.structuredClone */
+      check('typeof structuredClone === function',
+            typeof structuredClone === 'function');
+      var src = {
+        n: 42, s: 'hi', b: false, z: null,
+        d: new Date(1234567890),
+        r: /ab+c/gi,
+        arr: [1, { q: 2 }],
+        nested: { deep: { v: 7 } }
+      };
+      src.self = src;
+      var cl = structuredClone(src);
+      check('structuredClone copies primitives',
+            cl.n === 42 && cl.s === 'hi' && cl.b === false && cl.z === null);
+      check('structuredClone copies Date by value',
+            cl.d instanceof Date && cl.d.getTime() === 1234567890 &&
+            cl.d !== src.d);
+      check('structuredClone copies RegExp with flags',
+            cl.r instanceof RegExp && cl.r.source === 'ab+c' &&
+            cl.r.global === true && cl.r.ignoreCase === true &&
+            cl.r.multiline === false && cl.r !== src.r);
+      check('structuredClone deep-copies arrays and objects',
+            Object.prototype.toString.call(cl.arr) === '[object Array]' &&
+            cl.arr[1].q === 2 && cl.arr !== src.arr &&
+            cl.nested.deep.v === 7 && cl.nested !== src.nested);
+      check('structuredClone preserves cycles', cl.self === cl);
+      var threwFn = false;
+      try { structuredClone(function() {}); } catch (eFn) { threwFn = true; }
+      check('structuredClone throws on functions', threwFn);
+      var threwNode = false;
+      try { structuredClone(outer); } catch (eNode) { threwNode = true; }
+      check('structuredClone throws on DOM nodes', threwNode);
+
+      /* 6. window.queueMicrotask (async ordering checked later) */
+      check('typeof queueMicrotask === function',
+            typeof queueMicrotask === 'function');
+      var order = [];
+      queueMicrotask(function() {
+        order.push('micro');
+        check('queueMicrotask callback runs asynchronously after sync code',
+              order.join(',') === 'sync,micro');
+      });
+      order.push('sync');
+      var threwCb = false;
+      try { queueMicrotask(42); } catch (eCb) { threwCb = true; }
+      check('queueMicrotask throws on non-function argument', threwCb);
+
+      /* 7. AbortSignal.timeout (abort checked asynchronously later) */
+      check('typeof AbortSignal.timeout === function',
+            typeof AbortSignal !== 'undefined' &&
+            typeof AbortSignal.timeout === 'function');
+      var sig = AbortSignal.timeout(30);
+      check('AbortSignal.timeout returns a non-aborted signal',
+            sig && sig.aborted === false);
+      setTimeout(function() {
+        check('AbortSignal.timeout signal aborts after the delay',
+              sig.aborted === true);
+      }, 150);
+    } catch (ex) {
+      check('unexpected exception: ' + ex, false);
+    }
+
+    var summary = document.createElement('div');
+    summary.appendChild(document.createTextNode(
+      'DONE (sync phase; async checks follow)'
+    ));
+    document.getElementById('results').appendChild(summary);
+  </script>
+</body>
+</html>

@@ -25,9 +25,9 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; spec-level implementations only (zero site-specific hacks).
 
 ACCEPTANCE CRITERIA:
-- [ ] Top post-M1 missing Web APIs implemented cleanly in nsRZDOMMiscShim.cpp
-- [ ] rzTests/rz-dom-m1-compat-gaps.htm covers every added API and passes
-- [ ] python3 scripts/gate.py --card 154 exits 0
+- [x] Top post-M1 missing Web APIs implemented cleanly in nsRZDOMMiscShim.cpp
+- [x] rzTests/rz-dom-m1-compat-gaps.htm covers every added API and passes
+- [x] python3 scripts/gate.py --card 154 exits 0
 
 NOTES:
 - Wave C (M1 follow-up) card from master execution plan.

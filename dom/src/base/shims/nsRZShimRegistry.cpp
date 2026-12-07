@@ -99,5 +99,6 @@ RZInstallWindowShims(nsGlobalWindow *aWin)
   RZInstallObserversShim(aWin, g);
   RZInstallWebComponentsShim(aWin, g);
   RZInstallInnerTextShim(aWin, g);
+  RZInstallDOMMiscShim(aWin, g);
   RZInstallDOMShims(aWin, g);
 }
