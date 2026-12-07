@@ -60,11 +60,11 @@ VC6 / PORTABILITY NOTES:
 - Preserve GC rooting invariants across every allocation in `jsmap.c` and `jsinterp_es6.c`.
 
 ACCEPTANCE CRITERIA:
-- [ ] `jsparse_class.c`, `jsparse_iter.c`, `jsemit_es6.c`, and `jsinterp_es6.c` are cleanly extracted and registered in both `js/src/Makefile.in` and `js/src/js.mak`
-- [ ] `Map`/`Set`/`WeakMap`/`WeakSet` use O(1) average hash lookups while preserving ES6 insertion order for `Map`/`Set`
-- [ ] `js_WeakCollectionsGC` runs a global multi-store ephemeron fixpoint with `WeakMap` liveness checks and `ScanDelayedChildren(cx)`
-- [ ] `js_GC()` emits per-phase pause telemetry when `javascript.options.gc_telemetry` is enabled with zero overhead when disabled
-- [ ] `rzTests/rz-js-weakmap-ephemeron-chain.js`, `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 194` all exit 0
+- [x] `jsparse_class.c`, `jsparse_iter.c`, `jsemit_es6.c`, and `jsinterp_es6.c` are cleanly extracted and registered in both `js/src/Makefile.in` and `js/src/js.mak`
+- [x] `Map`/`Set`/`WeakMap`/`WeakSet` use O(1) average hash lookups while preserving ES6 insertion order for `Map`/`Set`
+- [x] `js_WeakCollectionsGC` runs a global multi-store ephemeron fixpoint with `WeakMap` liveness checks and `ScanDelayedChildren(cx)`
+- [x] `js_GC()` emits per-phase pause telemetry when `javascript.options.gc_telemetry` is enabled with zero overhead when disabled
+- [x] `rzTests/rz-js-weakmap-ephemeron-chain.js`, `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 194` all exit 0
 
 NOTES:
 - Depends on Card 164 (ES6 stdlib) and Card 186 (`js.mak` sync check).
