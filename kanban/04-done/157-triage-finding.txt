@@ -2,7 +2,7 @@ ID: 157
 TITLE: Support HTMLElement.innerText
 PRIORITY: P2
 AREA: dom
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-dom
 DEPENDS_ON: none
 BASE: nightly
@@ -22,3 +22,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Spawned from card 121 triage (2026-12-06 proxy run; raw data in /tmp/rz121/).
+
+DONE-NOTES:
+- gate.py --card 157: all 5 stages PASS, exit 0, 156.8s (build 25.3s, tests 49.3s, reftests 81.7s)
+- rz-dom-innertext.htm 13/13 PASS in browser
