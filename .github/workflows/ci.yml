@@ -1,0 +1,117 @@
+name: RetroZilla CI
+
+# Linux GCC build + gate stages on GitHub-hosted Ubuntu runners (card 184).
+# Stages mirrored from scripts/gate.py: vc6 check, build, rzTests, fast reftests.
+# The Win32 Pentium II cross-build audit runs on demand via workflow_dispatch.
+
+on:
+  pull_request:
+    branches: [nightly]
+  push:
+    branches: [nightly]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vc6-compat:
+    name: vc6-compat (fast portability check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      # PR: audit base..head. Push/dispatch: audit the last commit.
+      VC6_DIFF_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || 'HEAD~1..HEAD' }}
+    steps:
+      - name: Checkout (full history for diff range)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: VC6 / C89 / C++98 compatibility check
+        run: python3 scripts/check_vc6_compat.py --diff-range "$VC6_DIFF_RANGE"
+
+  linux-build-and-test:
+    name: linux-build-and-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux build and headless test packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            autoconf2.13 \
+            build-essential \
+            ccache \
+            imagemagick \
+            libasound2-dev \
+            libdbus-glib-1-dev \
+            libglib2.0-dev \
+            libgtk2.0-dev \
+            libidl-dev \
+            liborbit2-dev \
+            libxft-dev \
+            libxt-dev \
+            pkg-config \
+            python3 \
+            xvfb \
+            zip
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ${{ runner.os }}-ccache-${{ hashFiles('mozconfig-linux.txt') }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-${{ hashFiles('mozconfig-linux.txt') }}-
+            ${{ runner.os }}-ccache-
+
+      - name: Build (Linux GCC, mozconfig-linux.txt)
+        run: MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build
+
+      - name: Run rzTests under an isolated temporary HOME
+        env:
+          HOME: ${{ runner.temp }}/rz-ci-home
+        run: |
+          mkdir -p "$HOME"
+          python3 scripts/run_modern_tests.py
+
+      - name: Fast reftests
+        env:
+          HOME: ${{ runner.temp }}/rz-ci-home
+        run: python3 scripts/run_reftests.py --fast
+
+  win32-pentium2-check:
+    name: win32-pentium2-check (on demand)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install MinGW cross toolchain and build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            autoconf2.13 \
+            binutils-mingw-w64-i686 \
+            build-essential \
+            g++-mingw-w64-i686 \
+            gcc-mingw-w64-i686 \
+            python3 \
+            zip
+
+      - name: Cross-build Win32 Pentium II (mozconfig-win32-pentium2.txt)
+        run: MOZCONFIG="$PWD/mozconfig-win32-pentium2.txt" make -f client.mk build
+
+      - name: Zero SSE/SSE2 instruction check
+        run: python3 scripts/check_no_sse.py
+
+      - name: Win95 import table check
+        run: python3 scripts/check_win95_imports.py
