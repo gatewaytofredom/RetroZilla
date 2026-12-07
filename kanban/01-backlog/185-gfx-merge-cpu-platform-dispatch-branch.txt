@@ -1,0 +1,86 @@
+ID: 185
+TITLE: Reconcile and merge feat/cpu-platform-dispatch branch into nightly
+PRIORITY: P2
+AREA: gfx+config+scripts
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 152, 162, 164, 173, 175, 176, 177, 181, 182, 183, 184
+BASE: nightly
+BRANCH: feat/cpu-platform-dispatch
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Once all other backlog cards are completed and merged onto nightly, reconcile, verify, and merge the pre-built feature branch `feat/cpu-platform-dispatch` (local branch `feat/cpu-platform-dispatch`, also pushed to `fork/feat/cpu-platform-dispatch`) into `nightly`.
+
+What `feat/cpu-platform-dispatch` contains (already implemented and tested at commit `93067d97`):
+1. Shared zero-dependency strict C89 CPU ISA + microarchitecture quirk probe (`config/rz_cpu_caps.h`, exported via `config/Makefile.in`), replacing duplicated CPUID inline assembly across `gfx`, `jpeg`, and `libpng`.
+2. Win95-safe OS XMM/YMM gating via dynamic `IsProcessorFeaturePresent` in `gfx/src/nsCPUDetect.{h,cpp}` plus `pref("gfx.cpu.tier", "auto");` in `modules/libpref/src/init/all.js`.
+3. Cascading function-pointer kernel dispatch table (`gfx/src/nsRZKernelDispatch.{h,cpp}`), isolated `gfx/src/nsBlender_scalar.c` and `gfx/src/nsBlender_sse2.c`, wired into `nsBlender.cpp` and `nsImageWin.cpp`.
+4. Standalone CPU dispatch / quirk / SSE2 parity & `--bench` harness (`gfx/tests/test_cpu_dispatch.cpp`), updated `rzTests/rz-perf-cpuid-prefs.js`, per-symbol gated-kernel support in `scripts/check_no_sse.py`, and `docs/cpu-platform-dispatch.md`.
+
+Reconciliation steps:
+1. Ensure all cards in `DEPENDS_ON` (and any other remaining cards in `kanban/01-backlog/` or `kanban/02-in-progress/`) are in `kanban/04-done/` first.
+2. Fetch/check `feat/cpu-platform-dispatch` (or `fork/feat/cpu-platform-dispatch`) and merge or rebase it cleanly onto current `nightly`, resolving any minor contextual conflicts (most likely in `modules/libpref/src/init/all.js`, `gfx/src/Makefile.in`, or `scripts/check_no_sse.py`) without dropping any changes from either `nightly` or `feat/cpu-platform-dispatch`.
+3. Verify standalone `gfx/tests/test_cpu_dispatch.cpp --bench` (41+ PASS, 0 FAIL, bit-exact SSE2 parity) and `gfx/tests/test_mmx_scalar_parity.cpp` (9466 cases, 0 FAIL) per `gfx/tests/README.txt`.
+4. Run full `python3 scripts/gate.py --card 185` (must exit 0 on all runnable stages) and, if a Win32 build tree exists, run `python3 scripts/check_no_sse.py` to confirm 0 unguarded SSE/SSE2 instructions.
+5. Merge cleanly into `nightly` and move Card 185 to `kanban/04-done/`.
+
+CONTEXT / FILES:
+- Branch: feat/cpu-platform-dispatch (also fork/feat/cpu-platform-dispatch)
+- config/Makefile.in
+- config/rz_cpu_caps.h
+- gfx/src/Makefile.in
+- gfx/src/nsCPUDetect.h
+- gfx/src/nsCPUDetect.cpp
+- gfx/src/nsRZKernelDispatch.h
+- gfx/src/nsRZKernelDispatch.cpp
+- gfx/src/nsBlender.cpp
+- gfx/src/nsBlender_scalar.c
+- gfx/src/nsBlender_sse2.c
+- gfx/src/windows/nsImageWin.cpp
+- gfx/tests/test_cpu_dispatch.cpp
+- gfx/tests/README.txt
+- jpeg/jidct_mmx_gcc.c
+- modules/libimg/png/png_mmx_gcc.c
+- modules/libpref/src/init/all.js
+- rzTests/rz-perf-cpuid-prefs.js
+- scripts/check_no_sse.py
+- docs/cpu-platform-dispatch.md
+
+OWNS:
+- config/Makefile.in
+- config/rz_cpu_caps.h
+- docs/cpu-platform-dispatch.md
+- gfx/src/Makefile.in
+- gfx/src/nsBlender.cpp
+- gfx/src/nsBlender_scalar.c
+- gfx/src/nsBlender_sse2.c
+- gfx/src/nsCPUDetect.cpp
+- gfx/src/nsCPUDetect.h
+- gfx/src/nsRZKernelDispatch.cpp
+- gfx/src/nsRZKernelDispatch.h
+- gfx/src/windows/nsImageWin.cpp
+- gfx/tests/README.txt
+- gfx/tests/test_cpu_dispatch.cpp
+- jpeg/jidct_mmx_gcc.c
+- modules/libimg/png/png_mmx_gcc.c
+- modules/libpref/src/init/all.js
+- rzTests/rz-perf-cpuid-prefs.js
+- scripts/check_no_sse.py
+
+VC6 / PORTABILITY NOTES:
+- Preserve strict C89 in config/rz_cpu_caps.h, nsBlender_scalar.c, nsBlender_sse2.c, jpeg/jidct_mmx_gcc.c, and modules/libimg/png/png_mmx_gcc.c.
+- Preserve Win95-safe dynamic GetProcAddress("IsProcessorFeaturePresent") gating and 0 unguarded SSE/SSE2 instructions on Win32 Pentium II builds.
+- Do not use em-dashes (U+2014) in commit messages or comments.
+
+ACCEPTANCE CRITERIA:
+- [ ] All other backlog cards are completed before claiming/merging this card
+- [ ] feat/cpu-platform-dispatch is cleanly reconciled and merged into nightly with zero lost changes from intervening cards
+- [ ] Standalone gfx/tests/test_cpu_dispatch.cpp --bench passes with 0 failures (bit-exact SSE2 vs Scalar parity)
+- [ ] Standalone gfx/tests/test_mmx_scalar_parity.cpp passes with 0 failures (9466 cases)
+- [ ] python3 scripts/gate.py --card 185 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Terminal integration card: DEPENDS_ON lists every DAG sink so it runs last once the active backlog drains.
+- Note: a worktree ../retrozilla-wt-cpu-dispatch may still have feat/cpu-platform-dispatch checked out; merge from its tip commit or fork/feat/cpu-platform-dispatch (do not fail if git refuses to check out the same branch in two worktrees).
