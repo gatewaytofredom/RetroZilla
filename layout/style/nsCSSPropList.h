@@ -487,6 +487,54 @@ CSS_PROP_POSITION(flex-basis, flex_basis, FlexBasis, Position, mFlexBasis, eCSST
 CSS_PROP_SHORTHAND(flex, flex, Flex)
 CSS_PROP_POSITION(order, order, Order, Position, mOrder, eCSSType_Value, nsnull)
 
+/* RetroZilla (card 167): CSS Logical Properties.  All logical longhands are
+   mapped to the physical LTR horizontal-tb longhand storage (the engine has
+   no writing-mode-dependent layout, so inline-start == left, inline-end ==
+   right, block-start == top, block-end == bottom).
+   These are wrapped in CSS_PROP_LIST_EXCLUDE_INTERNAL because they have no
+   nsIDOMCSS2Properties accessors; they are still parsed, cascaded, and
+   reachable via getPropertyValue()/setProperty(). */
+#ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
+CSS_PROP_MARGIN(margin-inline-start, margin_inline_start, MarginInlineStart, Margin, mMargin.mLeft, eCSSType_Value, nsnull)
+CSS_PROP_MARGIN(margin-inline-end, margin_inline_end, MarginInlineEnd, Margin, mMargin.mRight, eCSSType_Value, nsnull)
+CSS_PROP_MARGIN(margin-block-start, margin_block_start, MarginBlockStart, Margin, mMargin.mTop, eCSSType_Value, nsnull)
+CSS_PROP_MARGIN(margin-block-end, margin_block_end, MarginBlockEnd, Margin, mMargin.mBottom, eCSSType_Value, nsnull)
+CSS_PROP_SHORTHAND(margin-inline, margin_inline, MarginInline)
+CSS_PROP_SHORTHAND(margin-block, margin_block, MarginBlock)
+CSS_PROP_PADDING(padding-inline-start, padding_inline_start, PaddingInlineStart, Margin, mPadding.mLeft, eCSSType_Value, nsnull)
+CSS_PROP_PADDING(padding-inline-end, padding_inline_end, PaddingInlineEnd, Margin, mPadding.mRight, eCSSType_Value, nsnull)
+CSS_PROP_PADDING(padding-block-start, padding_block_start, PaddingBlockStart, Margin, mPadding.mTop, eCSSType_Value, nsnull)
+CSS_PROP_PADDING(padding-block-end, padding_block_end, PaddingBlockEnd, Margin, mPadding.mBottom, eCSSType_Value, nsnull)
+CSS_PROP_SHORTHAND(padding-inline, padding_inline, PaddingInline)
+CSS_PROP_SHORTHAND(padding-block, padding_block, PaddingBlock)
+CSS_PROP_POSITION(inset-inline-start, inset_inline_start, InsetInlineStart, Position, mOffset.mLeft, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(inset-inline-end, inset_inline_end, InsetInlineEnd, Position, mOffset.mRight, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(inset-block-start, inset_block_start, InsetBlockStart, Position, mOffset.mTop, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(inset-block-end, inset_block_end, InsetBlockEnd, Position, mOffset.mBottom, eCSSType_Value, nsnull)
+CSS_PROP_SHORTHAND(inset, inset, Inset)
+CSS_PROP_SHORTHAND(inset-inline, inset_inline, InsetInline)
+CSS_PROP_SHORTHAND(inset-block, inset_block, InsetBlock)
+CSS_PROP_POSITION(inline-size, inline_size, InlineSize, Position, mWidth, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(block-size, block_size, BlockSize, Position, mHeight, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(min-inline-size, min_inline_size, MinInlineSize, Position, mMinWidth, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(max-inline-size, max_inline_size, MaxInlineSize, Position, mMaxWidth, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(min-block-size, min_block_size, MinBlockSize, Position, mMinHeight, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(max-block-size, max_block_size, MaxBlockSize, Position, mMaxHeight, eCSSType_Value, nsnull)
+/* RetroZilla (card 167): logical border shorthands expanding to physical sides */
+CSS_PROP_SHORTHAND(border-inline-start, border_inline_start, BorderInlineStart)
+CSS_PROP_SHORTHAND(border-inline-end, border_inline_end, BorderInlineEnd)
+CSS_PROP_SHORTHAND(border-block-start, border_block_start, BorderBlockStart)
+CSS_PROP_SHORTHAND(border-block-end, border_block_end, BorderBlockEnd)
+CSS_PROP_SHORTHAND(border-inline, border_inline, BorderInline)
+CSS_PROP_SHORTHAND(border-block, border_block, BorderBlock)
+/* RetroZilla (card 167): Box Alignment place-* shorthands.  justify-items /
+   justify-self are aliased to justify-content in nsCSSProps.cpp (gAliases),
+   since the engine has a single justify-* storage slot. */
+CSS_PROP_SHORTHAND(place-items, place_items, PlaceItems)
+CSS_PROP_SHORTHAND(place-content, place_content, PlaceContent)
+CSS_PROP_SHORTHAND(place-self, place_self, PlaceSelf)
+#endif /* !defined(CSS_PROP_LIST_EXCLUDE_INTERNAL) */
+
 CSS_PROP_XUL(-moz-box-align, box_align, MozBoxAlign, XUL, mBoxAlign, eCSSType_Value, kBoxAlignKTable) // XXX bug 3935
 CSS_PROP_XUL(-moz-box-direction, box_direction, MozBoxDirection, XUL, mBoxDirection, eCSSType_Value, kBoxDirectionKTable) // XXX bug 3935
 CSS_PROP_XUL(-moz-box-flex, box_flex, MozBoxFlex, XUL, mBoxFlex, eCSSType_Value, nsnull) // XXX bug 3935

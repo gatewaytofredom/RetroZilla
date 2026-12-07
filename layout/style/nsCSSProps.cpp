@@ -116,7 +116,11 @@ static const CSSPropertyAlias gAliases[] = {
   { "border-top-left-radius", eCSSProperty__moz_border_radius_topLeft },
   { "border-top-right-radius", eCSSProperty__moz_border_radius_topRight },
   { "border-bottom-left-radius", eCSSProperty__moz_border_radius_bottomLeft },
-  { "border-bottom-right-radius", eCSSProperty__moz_border_radius_bottomRight }
+  { "border-bottom-right-radius", eCSSProperty__moz_border_radius_bottomRight },
+  /* RetroZilla (card 167): justify-items / justify-self have no separate
+     storage slot in this engine; alias them to justify-content. */
+  { "justify-items", eCSSProperty_justify_content },
+  { "justify-self", eCSSProperty_justify_content }
   // Don't forget to update the sizeof in CSSPropertyAlias above with the
   // longest string when you add stuff here.
 };
@@ -1516,6 +1520,126 @@ static const nsCSSProperty gFlexSubpropTable[] = {
 static const nsCSSProperty gFlexFlowSubpropTable[] = {
   eCSSProperty_flex_direction,
   eCSSProperty_flex_wrap,
+  eCSSProperty_UNKNOWN
+};
+
+/* RetroZilla (card 167): CSS logical property shorthands.  Logical
+   longhands map to the physical LTR longhands (inline-start == left etc.),
+   so these tables only reference the logical property ids. */
+static const nsCSSProperty gMarginInlineSubpropTable[] = {
+  eCSSProperty_margin_inline_start,
+  eCSSProperty_margin_inline_end,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gMarginBlockSubpropTable[] = {
+  eCSSProperty_margin_block_start,
+  eCSSProperty_margin_block_end,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gPaddingInlineSubpropTable[] = {
+  eCSSProperty_padding_inline_start,
+  eCSSProperty_padding_inline_end,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gPaddingBlockSubpropTable[] = {
+  eCSSProperty_padding_block_start,
+  eCSSProperty_padding_block_end,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gInsetSubpropTable[] = {
+  // Code relies on these being in top-right-bottom-left order.
+  eCSSProperty_inset_block_start,
+  eCSSProperty_inset_inline_end,
+  eCSSProperty_inset_block_end,
+  eCSSProperty_inset_inline_start,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gInsetInlineSubpropTable[] = {
+  eCSSProperty_inset_inline_start,
+  eCSSProperty_inset_inline_end,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gInsetBlockSubpropTable[] = {
+  eCSSProperty_inset_block_start,
+  eCSSProperty_inset_block_end,
+  eCSSProperty_UNKNOWN
+};
+
+/* RetroZilla (card 167): logical border shorthands expand to the physical
+   side longhands (border-inline-start == border-left etc. in LTR). */
+static const nsCSSProperty gBorderInlineStartSubpropTable[] = {
+  eCSSProperty_border_left_width,
+  eCSSProperty_border_left_style,
+  eCSSProperty_border_left_color,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gBorderInlineEndSubpropTable[] = {
+  eCSSProperty_border_right_width,
+  eCSSProperty_border_right_style,
+  eCSSProperty_border_right_color,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gBorderBlockStartSubpropTable[] = {
+  eCSSProperty_border_top_width,
+  eCSSProperty_border_top_style,
+  eCSSProperty_border_top_color,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gBorderBlockEndSubpropTable[] = {
+  eCSSProperty_border_bottom_width,
+  eCSSProperty_border_bottom_style,
+  eCSSProperty_border_bottom_color,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gBorderInlineSubpropTable[] = {
+  eCSSProperty_border_left_width,
+  eCSSProperty_border_left_style,
+  eCSSProperty_border_left_color,
+  eCSSProperty_border_right_width,
+  eCSSProperty_border_right_style,
+  eCSSProperty_border_right_color,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gBorderBlockSubpropTable[] = {
+  eCSSProperty_border_top_width,
+  eCSSProperty_border_top_style,
+  eCSSProperty_border_top_color,
+  eCSSProperty_border_bottom_width,
+  eCSSProperty_border_bottom_style,
+  eCSSProperty_border_bottom_color,
+  eCSSProperty_UNKNOWN
+};
+
+/* RetroZilla (card 167): place-* shorthands expand to align-* + justify-*.
+   justify-items / justify-self have no separate storage in this engine, so
+   the justify half always lands on justify-content (they are also aliased
+   to justify-content in gAliases above). */
+static const nsCSSProperty gPlaceItemsSubpropTable[] = {
+  eCSSProperty_align_items,
+  eCSSProperty_justify_content,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gPlaceContentSubpropTable[] = {
+  eCSSProperty_align_content,
+  eCSSProperty_justify_content,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gPlaceSelfSubpropTable[] = {
+  eCSSProperty_align_self,
+  eCSSProperty_justify_content,
   eCSSProperty_UNKNOWN
 };
 
