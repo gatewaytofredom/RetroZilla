@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 167: CSS logical properties and place-* shorthands</title>
+<style>
+  body { margin: 0; font: 14px/1.2 sans-serif; }
+
+  /* logical margin longhands + shorthands */
+  #m1 { margin-inline-start: 11px; }
+  #m2 { margin-inline-end: 12px; }
+  #m3 { margin-block-start: 13px; margin-block-end: 14px; }
+  #m4 { margin-inline: 15px 16px; }
+  #m5 { margin-inline: 17px; }
+  #m6 { margin-block: 18px 19px; }
+
+  /* logical padding */
+  #p1 { padding-inline-start: 21px; padding-inline-end: 22px; padding-block: 23px 24px; }
+  #p2 { padding-inline: 25px; }
+
+  /* logical inset */
+  #i1 { position: absolute; inset-block-start: 31px; inset-inline-end: 32px; }
+  #i2 { position: absolute; inset: 40px 41px 42px 43px; }
+  #i3 { position: absolute; inset-inline: 44px 45px; inset-block: 46px; }
+
+  /* logical sizes */
+  #s1 { inline-size: 210px; block-size: 60px; }
+  #s2 { min-inline-size: 30px; max-inline-size: 400px; min-block-size: 20px; max-block-size: 90px; }
+
+  /* logical border shorthands */
+  #b1 { border-inline-start: 2px solid red; }
+  #b2 { border-block-end: 3px dashed green; }
+  #b3 { border-inline: 1px dotted blue; }
+  #b4 { border-block: 2px double; }
+
+  /* place-* shorthands */
+  #pl1 { display: flex; place-items: center; }
+  #pl2 { display: flex; place-content: space-between start; }
+  #pl3 { place-self: end start; }
+  #pl4 { display: grid; place-items: baseline end; }
+</style>
+</head>
+<body>
+<div id="m1"></div><div id="m2"></div><div id="m3"></div>
+<div id="m4"></div><div id="m5"></div><div id="m6"></div>
+<div id="p1"></div><div id="p2"></div>
+<div id="i1"></div><div id="i2"></div><div id="i3"></div>
+<div id="s1"></div><div id="s2"></div>
+<div id="b1"></div><div id="b2"></div><div id="b3"></div><div id="b4"></div>
+<div id="pl1"></div><div id="pl2"></div><div id="pl3"></div><div id="pl4"></div>
+<div id="dyn"></div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+  function cs(id) {
+    return getComputedStyle(document.getElementById(id), null);
+  }
+
+  /* 1. logical margin longhands map to physical LTR longhands */
+  assert(cs("m1").marginLeft === "11px", "margin-inline-start -> margin-left 11px (" + cs("m1").marginLeft + ")");
+  assert(cs("m1").marginRight === "0px", "margin-inline-start leaves margin-right 0px (" + cs("m1").marginRight + ")");
+  assert(cs("m2").marginRight === "12px", "margin-inline-end -> margin-right 12px (" + cs("m2").marginRight + ")");
+  assert(cs("m3").marginTop === "13px", "margin-block-start -> margin-top 13px (" + cs("m3").marginTop + ")");
+  assert(cs("m3").marginBottom === "14px", "margin-block-end -> margin-bottom 14px (" + cs("m3").marginBottom + ")");
+
+  /* 2. margin-inline / margin-block shorthands (1- and 2-value forms) */
+  assert(cs("m4").marginLeft === "15px", "margin-inline: 15px 16px -> margin-left 15px (" + cs("m4").marginLeft + ")");
+  assert(cs("m4").marginRight === "16px", "margin-inline: 15px 16px -> margin-right 16px (" + cs("m4").marginRight + ")");
+  assert(cs("m5").marginLeft === "17px", "margin-inline: 17px -> margin-left 17px (" + cs("m5").marginLeft + ")");
+  assert(cs("m5").marginRight === "17px", "margin-inline: 17px -> margin-right 17px (" + cs("m5").marginRight + ")");
+  assert(cs("m6").marginTop === "18px", "margin-block: 18px 19px -> margin-top 18px (" + cs("m6").marginTop + ")");
+  assert(cs("m6").marginBottom === "19px", "margin-block: 18px 19px -> margin-bottom 19px (" + cs("m6").marginBottom + ")");
+
+  /* 3. logical padding */
+  assert(cs("p1").paddingLeft === "21px", "padding-inline-start -> padding-left 21px (" + cs("p1").paddingLeft + ")");
+  assert(cs("p1").paddingRight === "22px", "padding-inline-end -> padding-right 22px (" + cs("p1").paddingRight + ")");
+  assert(cs("p1").paddingTop === "23px", "padding-block: 23px 24px -> padding-top 23px (" + cs("p1").paddingTop + ")");
+  assert(cs("p1").paddingBottom === "24px", "padding-block: 23px 24px -> padding-bottom 24px (" + cs("p1").paddingBottom + ")");
+  assert(cs("p2").paddingLeft === "25px", "padding-inline: 25px -> padding-left 25px (" + cs("p2").paddingLeft + ")");
+  assert(cs("p2").paddingRight === "25px", "padding-inline: 25px -> padding-right 25px (" + cs("p2").paddingRight + ")");
+
+  /* 4. logical inset */
+  assert(cs("i1").top === "31px", "inset-block-start -> top 31px (" + cs("i1").top + ")");
+  assert(cs("i1").right === "32px", "inset-inline-end -> right 32px (" + cs("i1").right + ")");
+  assert(cs("i2").top === "40px", "inset: 40px 41px 42px 43px -> top 40px (" + cs("i2").top + ")");
+  assert(cs("i2").right === "41px", "inset: 40px 41px 42px 43px -> right 41px (" + cs("i2").right + ")");
+  assert(cs("i2").left === "43px", "inset: 40px 41px 42px 43px -> left 43px (" + cs("i2").left + ")");
+  assert(cs("i3").left === "44px", "inset-inline: 44px 45px -> left 44px (" + cs("i3").left + ")");
+  assert(cs("i3").right === "45px", "inset-inline: 44px 45px -> right 45px (" + cs("i3").right + ")");
+  assert(cs("i3").top === "46px", "inset-block: 46px -> top 46px (" + cs("i3").top + ")");
+
+  /* 5. logical sizes */
+  assert(cs("s1").width === "210px", "inline-size: 210px -> width 210px (" + cs("s1").width + ")");
+  assert(cs("s1").height === "60px", "block-size: 60px -> height 60px (" + cs("s1").height + ")");
+  assert(cs("s2").minWidth === "30px", "min-inline-size: 30px -> min-width 30px (" + cs("s2").minWidth + ")");
+  assert(cs("s2").maxWidth === "400px", "max-inline-size: 400px -> max-width 400px (" + cs("s2").maxWidth + ")");
+  assert(cs("s2").minHeight === "20px", "min-block-size: 20px -> min-height 20px (" + cs("s2").minHeight + ")");
+  assert(cs("s2").maxHeight === "90px", "max-block-size: 90px -> max-height 90px (" + cs("s2").maxHeight + ")");
+
+  /* 6. logical border shorthands */
+  assert(cs("b1").borderLeftWidth === "2px", "border-inline-start -> border-left-width 2px (" + cs("b1").borderLeftWidth + ")");
+  assert(cs("b1").borderLeftStyle === "solid", "border-inline-start -> border-left-style solid (" + cs("b1").borderLeftStyle + ")");
+  assert(cs("b2").borderBottomWidth === "3px", "border-block-end -> border-bottom-width 3px (" + cs("b2").borderBottomWidth + ")");
+  assert(cs("b2").borderBottomStyle === "dashed", "border-block-end -> border-bottom-style dashed (" + cs("b2").borderBottomStyle + ")");
+  assert(cs("b3").borderLeftWidth === "1px" && cs("b3").borderRightWidth === "1px",
+         "border-inline: 1px dotted -> both inline sides 1px (" + cs("b3").borderLeftWidth + "/" + cs("b3").borderRightWidth + ")");
+  assert(cs("b3").borderLeftStyle === "dotted" && cs("b3").borderRightStyle === "dotted",
+         "border-inline: 1px dotted -> both inline sides dotted (" + cs("b3").borderLeftStyle + "/" + cs("b3").borderRightStyle + ")");
+  assert(cs("b4").borderTopWidth === "2px" && cs("b4").borderBottomWidth === "2px",
+         "border-block: 2px double -> top+bottom 2px (" + cs("b4").borderTopWidth + "/" + cs("b4").borderBottomWidth + ")");
+
+  /* 7. place-* shorthands */
+  assert(cs("pl1").alignItems === "center", "place-items: center -> align-items center (" + cs("pl1").alignItems + ")");
+  assert(cs("pl1").justifyContent === "center", "place-items: center -> justify-items center (" + cs("pl1").justifyContent + ")");
+  assert(cs("pl2").alignContent === "space-between", "place-content: space-between start -> align-content space-between (" + cs("pl2").alignContent + ")");
+  assert(cs("pl2").justifyContent === "start", "place-content: space-between start -> justify-content start (" + cs("pl2").justifyContent + ")");
+  assert(cs("pl3").alignSelf === "end", "place-self: end start -> align-self end (" + cs("pl3").alignSelf + ")");
+  assert(cs("pl3").justifyContent === "start", "place-self: end start -> justify-self start (" + cs("pl3").justifyContent + ")");
+  assert(cs("pl4").alignItems === "baseline", "place-items: baseline end -> align-items baseline (" + cs("pl4").alignItems + ")");
+  assert(cs("pl4").justifyContent === "end", "place-items: baseline end -> justify-items end (" + cs("pl4").justifyContent + ")");
+
+  /* 8. inline style parse round-trips */
+  var dyn = document.getElementById("dyn");
+  var dcs = getComputedStyle(dyn, null);
+
+  dyn.style.setProperty("margin-inline-start", "10px", "");
+  assert(dyn.style.getPropertyValue("margin-inline-start") === "10px",
+         "inline margin-inline-start round-trips (" + dyn.style.getPropertyValue("margin-inline-start") + ")");
+  assert(dcs.marginLeft === "10px", "inline margin-inline-start computes margin-left 10px (" + dcs.marginLeft + ")");
+
+  dyn.style.setProperty("margin-inline", "20px 21px", "");
+  assert(dyn.style.getPropertyValue("margin-inline-start") === "20px",
+         "inline margin-inline expands start 20px (" + dyn.style.getPropertyValue("margin-inline-start") + ")");
+  assert(dyn.style.getPropertyValue("margin-inline-end") === "21px",
+         "inline margin-inline expands end 21px (" + dyn.style.getPropertyValue("margin-inline-end") + ")");
+  assert(dcs.marginLeft === "20px" && dcs.marginRight === "21px",
+         "inline margin-inline computes 20px/21px (" + dcs.marginLeft + "/" + dcs.marginRight + ")");
+
+  dyn.style.setProperty("inset-block-start", "5px", "");
+  assert(dyn.style.getPropertyValue("inset-block-start") === "5px",
+         "inline inset-block-start round-trips (" + dyn.style.getPropertyValue("inset-block-start") + ")");
+
+  dyn.style.setProperty("inset", "1px 2px 3px 4px", "");
+  assert(dyn.style.getPropertyValue("inset-block-end") === "3px" &&
+         dyn.style.getPropertyValue("inset-inline-start") === "4px",
+         "inline inset 4-value expands block-end 3px / inline-start 4px (" +
+         dyn.style.getPropertyValue("inset-block-end") + "/" + dyn.style.getPropertyValue("inset-inline-start") + ")");
+
+  dyn.style.setProperty("inset-block-end", "7px", "");
+  assert(dyn.style.getPropertyValue("inset-block-end") === "7px",
+         "inline inset-block-end round-trips (" + dyn.style.getPropertyValue("inset-block-end") + ")");
+
+  dyn.style.setProperty("inline-size", "123px", "");
+  assert(dyn.style.getPropertyValue("inline-size") === "123px" && dcs.width === "123px",
+         "inline inline-size 123px parses and computes width (" + dyn.style.getPropertyValue("inline-size") + "/" + dcs.width + ")");
+
+  dyn.style.setProperty("place-items", "center start", "");
+  assert(dyn.style.getPropertyValue("align-items") === "center",
+         "inline place-items: center start -> align-items center (" + dyn.style.getPropertyValue("align-items") + ")");
+  assert(dyn.style.getPropertyValue("justify-content") === "start",
+         "inline place-items: center start -> justify-content start (" + dyn.style.getPropertyValue("justify-content") + ")");
+
+  dyn.style.setProperty("justify-items", "center", "");
+  assert(dyn.style.getPropertyValue("justify-items") === "center",
+         "justify-items alias parses as justify-content center (" + dyn.style.getPropertyValue("justify-items") + ")");
+
+  dyn.style.setProperty("place-content", "space-around", "");
+  assert(dyn.style.getPropertyValue("align-content") === "space-around" &&
+         dyn.style.getPropertyValue("justify-content") === "space-around",
+         "inline place-content: space-around -> both space-around (" +
+         dyn.style.getPropertyValue("align-content") + "/" + dyn.style.getPropertyValue("justify-content") + ")");
+
+  dyn.style.setProperty("margin-inline", "1px 2px 3px", "");
+  assert(dyn.style.getPropertyValue("margin-inline-start") === "20px",
+         "3-value margin-inline rejected, previous value kept (" + dyn.style.getPropertyValue("margin-inline-start") + ")");
+
+  dyn.style.setProperty("place-self", "end start", "");
+  assert(dyn.style.getPropertyValue("align-self") === "end" && dyn.style.getPropertyValue("justify-content") === "start",
+         "inline place-self: end start -> align-self end, justify-content start (" +
+         dyn.style.getPropertyValue("align-self") + "/" + dyn.style.getPropertyValue("justify-content") + ")");
+
+  dyn.style.setProperty("border-inline-start", "4px solid", "");
+  assert(dcs.borderLeftWidth === "4px" && dcs.borderLeftStyle === "solid",
+         "inline border-inline-start: 4px solid computes border-left (" + dcs.borderLeftWidth + "/" + dcs.borderLeftStyle + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

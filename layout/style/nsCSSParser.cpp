@@ -377,6 +377,15 @@ protected:
   PRBool ParseDirectionalBoxProperty(nsresult& aErrorCode,
                                      nsCSSProperty aProperty,
                                      PRInt32 aSourceType);
+  /* RetroZilla (card 167): CSS logical properties + place-* shorthands */
+  PRBool ParseLogicalBoxPair(nsresult& aErrorCode,
+                             nsCSSProperty aStartProp, nsCSSProperty aEndProp);
+  PRBool ParseBorderSidePair(nsresult& aErrorCode,
+                             const nsCSSProperty aPropIDsA[],
+                             const nsCSSProperty aPropIDsB[]);
+  PRBool ParsePlace(nsresult& aErrorCode,
+                    nsCSSProperty aAlignProp, const PRInt32 aAlignKTable[],
+                    nsCSSProperty aJustifyProp, const PRInt32 aJustifyKTable[]);
   PRInt32 ParseChoice(nsresult& aErrorCode, nsCSSValue aValues[],
                       const nsCSSProperty aPropIDs[], PRInt32 aNumIDs);
   PRBool ParseColor(nsresult& aErrorCode, nsCSSValue& aValue);
@@ -6140,6 +6149,70 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
   /* RetroZilla (card 034): aspect-ratio */
   case eCSSProperty_aspect_ratio:
     return ParseAspectRatio(aErrorCode, aPropID);
+  /* RetroZilla (card 167): CSS logical property shorthands.  Logical edges
+     are stored in the physical LTR longhand slots (inline-start == left,
+     block-start == top), so expansion is a plain longhand append. */
+  case eCSSProperty_margin_inline:
+    return ParseLogicalBoxPair(aErrorCode, eCSSProperty_margin_inline_start,
+                               eCSSProperty_margin_inline_end);
+  case eCSSProperty_margin_block:
+    return ParseLogicalBoxPair(aErrorCode, eCSSProperty_margin_block_start,
+                               eCSSProperty_margin_block_end);
+  case eCSSProperty_padding_inline:
+    return ParseLogicalBoxPair(aErrorCode, eCSSProperty_padding_inline_start,
+                               eCSSProperty_padding_inline_end);
+  case eCSSProperty_padding_block:
+    return ParseLogicalBoxPair(aErrorCode, eCSSProperty_padding_block_start,
+                               eCSSProperty_padding_block_end);
+  case eCSSProperty_inset:
+    {
+      // top-right-bottom-left order, like the 'margin' shorthand
+      static const nsCSSProperty kInsetIDs[] = {
+        eCSSProperty_inset_block_start,
+        eCSSProperty_inset_inline_end,
+        eCSSProperty_inset_block_end,
+        eCSSProperty_inset_inline_start
+      };
+      return ParseBoxProperties(aErrorCode, mTempData.mPosition.mOffset,
+                                kInsetIDs);
+    }
+  case eCSSProperty_inset_inline:
+    return ParseLogicalBoxPair(aErrorCode, eCSSProperty_inset_inline_start,
+                               eCSSProperty_inset_inline_end);
+  case eCSSProperty_inset_block:
+    return ParseLogicalBoxPair(aErrorCode, eCSSProperty_inset_block_start,
+                               eCSSProperty_inset_block_end);
+  /* RetroZilla (card 167): logical border shorthands (LTR mapping) */
+  case eCSSProperty_border_inline_start:
+    return ParseBorderSide(aErrorCode, kBorderLeftIDs, PR_FALSE);
+  case eCSSProperty_border_inline_end:
+    return ParseBorderSide(aErrorCode, kBorderRightIDs, PR_FALSE);
+  case eCSSProperty_border_block_start:
+    return ParseBorderSide(aErrorCode, kBorderTopIDs, PR_FALSE);
+  case eCSSProperty_border_block_end:
+    return ParseBorderSide(aErrorCode, kBorderBottomIDs, PR_FALSE);
+  case eCSSProperty_border_inline:
+    return ParseBorderSidePair(aErrorCode, kBorderLeftIDs, kBorderRightIDs);
+  case eCSSProperty_border_block:
+    return ParseBorderSidePair(aErrorCode, kBorderTopIDs, kBorderBottomIDs);
+  /* RetroZilla (card 167): place-items / place-content / place-self.
+     The justify half lands on justify-content (justify-items/justify-self
+     are aliased to it). */
+  case eCSSProperty_place_items:
+    return ParsePlace(aErrorCode, eCSSProperty_align_items,
+                      nsCSSProps::kAlignItemsKTable,
+                      eCSSProperty_justify_content,
+                      nsCSSProps::kJustifyContentKTable);
+  case eCSSProperty_place_content:
+    return ParsePlace(aErrorCode, eCSSProperty_align_content,
+                      nsCSSProps::kAlignContentKTable,
+                      eCSSProperty_justify_content,
+                      nsCSSProps::kJustifyContentKTable);
+  case eCSSProperty_place_self:
+    return ParsePlace(aErrorCode, eCSSProperty_align_self,
+                      nsCSSProps::kAlignSelfKTable,
+                      eCSSProperty_justify_content,
+                      nsCSSProps::kJustifyContentKTable);
 
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:
@@ -6270,6 +6343,23 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_transform_origin:
   case eCSSProperty_flex:
   case eCSSProperty_flex_flow:
+  /* RetroZilla (card 167): logical/place shorthands are not single-value */
+  case eCSSProperty_margin_inline:
+  case eCSSProperty_margin_block:
+  case eCSSProperty_padding_inline:
+  case eCSSProperty_padding_block:
+  case eCSSProperty_inset:
+  case eCSSProperty_inset_inline:
+  case eCSSProperty_inset_block:
+  case eCSSProperty_border_inline_start:
+  case eCSSProperty_border_inline_end:
+  case eCSSProperty_border_block_start:
+  case eCSSProperty_border_block_end:
+  case eCSSProperty_border_inline:
+  case eCSSProperty_border_block:
+  case eCSSProperty_place_items:
+  case eCSSProperty_place_content:
+  case eCSSProperty_place_self:
   case eCSSProperty_COUNT:
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:
@@ -6366,6 +6456,11 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_top:
   case eCSSProperty_left:
   case eCSSProperty_right:
+  /* RetroZilla (card 167): logical inset longhands (LTR physical mapping) */
+  case eCSSProperty_inset_inline_start:
+  case eCSSProperty_inset_inline_end:
+  case eCSSProperty_inset_block_start:
+  case eCSSProperty_inset_block_end:
 	  return ParseVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
   case eCSSProperty_box_align:
     return ParseVariant(aErrorCode, aValue, VARIANT_HK,
@@ -6477,6 +6572,9 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
                         VARIANT_INHERIT | VARIANT_INTEGER, nsnull);
   case eCSSProperty_height:
   case eCSSProperty_width:
+  /* RetroZilla (card 167): logical sizes (LTR physical mapping) */
+  case eCSSProperty_inline_size:
+  case eCSSProperty_block_size:
     return ParsePositiveVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
   case eCSSProperty_force_broken_image_icon:
     return ParsePositiveVariant(aErrorCode, aValue, VARIANT_INTEGER, nsnull);
@@ -6556,6 +6654,11 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_margin_right_value: // for internal use
   case eCSSProperty_margin_start_value: // for internal use
   case eCSSProperty_margin_top:
+  /* RetroZilla (card 167): logical margin longhands (LTR physical mapping) */
+  case eCSSProperty_margin_inline_start:
+  case eCSSProperty_margin_inline_end:
+  case eCSSProperty_margin_block_start:
+  case eCSSProperty_margin_block_end:
     return ParseVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
   case eCSSProperty_marker_offset:
     return ParseVariant(aErrorCode, aValue, VARIANT_AHL, nsnull);
@@ -6563,9 +6666,15 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
     return ParseMarks(aErrorCode, aValue);
   case eCSSProperty_max_height:
   case eCSSProperty_max_width:
+  /* RetroZilla (card 167): logical max sizes (LTR physical mapping) */
+  case eCSSProperty_max_inline_size:
+  case eCSSProperty_max_block_size:
     return ParsePositiveVariant(aErrorCode, aValue, VARIANT_HLPO, nsnull);
   case eCSSProperty_min_height:
   case eCSSProperty_min_width:
+  /* RetroZilla (card 167): logical min sizes (LTR physical mapping) */
+  case eCSSProperty_min_inline_size:
+  case eCSSProperty_min_block_size:
     return ParsePositiveVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
   case eCSSProperty_opacity:
     return ParseVariant(aErrorCode, aValue, VARIANT_HN, nsnull);
@@ -6593,6 +6702,11 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_padding_right_value: // for internal use
   case eCSSProperty_padding_start_value: // for internal use
   case eCSSProperty_padding_top:
+  /* RetroZilla (card 167): logical padding longhands (LTR physical mapping) */
+  case eCSSProperty_padding_inline_start:
+  case eCSSProperty_padding_inline_end:
+  case eCSSProperty_padding_block_start:
+  case eCSSProperty_padding_block_end:
     return ParsePositiveVariant(aErrorCode, aValue, VARIANT_HLP, nsnull);
   case eCSSProperty_page:
     return ParseVariant(aErrorCode, aValue, VARIANT_AUTO | VARIANT_IDENTIFIER, nsnull);
@@ -9284,6 +9398,124 @@ PRBool CSSParserImpl::ParseFlexFlow(nsresult& aErrorCode)
 
   AppendValue(eCSSProperty_flex_direction, dir);
   AppendValue(eCSSProperty_flex_wrap, wrap);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 167): parse a 1-2 value logical box-pair shorthand
+   (margin-inline, margin-block, padding-inline, padding-block,
+   inset-inline, inset-block).  One value sets both edges; 'inherit'
+   applies to both edges and may not be combined with a second value. */
+PRBool CSSParserImpl::ParseLogicalBoxPair(nsresult& aErrorCode,
+                                           nsCSSProperty aStartProp,
+                                           nsCSSProperty aEndProp)
+{
+  nsCSSValue start, end;
+  if (!ParseSingleValueProperty(aErrorCode, start, aStartProp)) {
+    return PR_FALSE;
+  }
+  if (eCSSUnit_Inherit == start.GetUnit()) {
+    if (!ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+    AppendValue(aStartProp, start);
+    AppendValue(aEndProp, start);
+    aErrorCode = NS_OK;
+    return PR_TRUE;
+  }
+  if (!ParseSingleValueProperty(aErrorCode, end, aEndProp)) {
+    end = start;
+  }
+  if (!ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  AppendValue(aStartProp, start);
+  AppendValue(aEndProp, end);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 167): parse a logical border pair shorthand
+   (border-inline, border-block) which sets both physical sides to the
+   same width/style/color values, like ParseBorderSide but for two sides. */
+PRBool CSSParserImpl::ParseBorderSidePair(nsresult& aErrorCode,
+                                           const nsCSSProperty aPropIDsA[],
+                                           const nsCSSProperty aPropIDsB[])
+{
+  const PRInt32 numProps = 3;
+  nsCSSValue values[numProps];
+
+  PRInt32 found = ParseChoice(aErrorCode, values, aPropIDsA, numProps);
+  if ((found < 1) || (PR_FALSE == ExpectEndProperty(aErrorCode, PR_TRUE))) {
+    return PR_FALSE;
+  }
+
+  // Provide default values, same defaults as ParseBorderSide
+  if ((found & 1) == 0) { // Provide default border-width
+    values[0].SetIntValue(NS_STYLE_BORDER_WIDTH_MEDIUM, eCSSUnit_Enumerated);
+  }
+  if ((found & 2) == 0) { // Provide default border-style
+    values[1].SetNoneValue();
+  }
+  if ((found & 4) == 0) { // text color will be used
+    values[2].SetIntValue(NS_STYLE_COLOR_MOZ_USE_TEXT_COLOR, eCSSUnit_Enumerated);
+  }
+
+  PRInt32 index;
+  for (index = 0; index < numProps; index++) {
+    AppendValue(aPropIDsA[index], values[index]);
+    AppendValue(aPropIDsB[index], values[index]);
+  }
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 167): parse the place-items / place-content / place-self
+   shorthands.  Two values set align-* then justify-*; a single value sets
+   align-* and copies to justify-* (translated through the keyword, since the
+   align and justify keyword tables use different enum values); 'inherit'
+   applies to both. */
+PRBool CSSParserImpl::ParsePlace(nsresult& aErrorCode,
+                                 nsCSSProperty aAlignProp,
+                                 const PRInt32 aAlignKTable[],
+                                 nsCSSProperty aJustifyProp,
+                                 const PRInt32 aJustifyKTable[])
+{
+  nsCSSValue alignVal, justifyVal;
+  PRBool haveJustify = PR_FALSE;
+  if (!ParseVariant(aErrorCode, alignVal, VARIANT_HK, aAlignKTable)) {
+    return PR_FALSE;
+  }
+  if (eCSSUnit_Inherit == alignVal.GetUnit()) {
+    if (!ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+    AppendValue(aAlignProp, alignVal);
+    AppendValue(aJustifyProp, alignVal);
+    aErrorCode = NS_OK;
+    return PR_TRUE;
+  }
+  if (ParseVariant(aErrorCode, justifyVal, VARIANT_HK, aJustifyKTable)) {
+    haveJustify = PR_TRUE;
+  } else if (eCSSUnit_Enumerated == alignVal.GetUnit()) {
+    /* one-value form: copy the align value across, but translate it through
+       the keyword so the stored enum is valid in the justify keyword table */
+    nsCSSKeyword kw = nsCSSProps::ValueToKeywordEnum(alignVal.GetIntValue(),
+                                                     aAlignKTable);
+    PRInt32 jval = 0;
+    if (kw != eCSSKeyword_UNKNOWN &&
+        nsCSSProps::FindKeyword(kw, aJustifyKTable, jval)) {
+      justifyVal.SetIntValue(jval, eCSSUnit_Enumerated);
+      haveJustify = PR_TRUE;
+    }
+  }
+  if (!ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  AppendValue(aAlignProp, alignVal);
+  if (haveJustify) {
+    AppendValue(aJustifyProp, justifyVal);
+  }
   aErrorCode = NS_OK;
   return PR_TRUE;
 }
