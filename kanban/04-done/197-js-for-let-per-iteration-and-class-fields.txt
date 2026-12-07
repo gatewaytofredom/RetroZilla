@@ -2,7 +2,7 @@ ID: 197
 TITLE: Implement ES6 per-iteration for-let closure bindings and ES2022 public/private class fields
 PRIORITY: P1
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: none
 DEPENDS_ON: 194
 BASE: nightly
@@ -55,3 +55,6 @@ NOTES:
 - Depends on Card 194 (`jsparse_class.c`, `jsemit_es6.c`, `jsinterp_es6.c`).
 - Wave 3 card from architectural review (Pillar 3). Blocks Card 198 (lazy parser must scan class fields and `for-let` cleanly).
 - Worker note: per-iteration for-let is delivered by a parse-time desugar in jsparse.c (fresh inner lexical scope per iteration; runtime clone helper js_ES6OpCloneBlock in jsinterp_es6.c). `#private` syntax is NOT implemented: jsscan.c rejects `#`+letter ("illegal character") and jsscan.c is outside this card's OWNS; needs a follow-up card that owns the scanner.
+
+DONE-NOTES:
+- gate.py --card 197: PASS exit 0, 199.7s (build 62.5s, tests 53.7s, reftests 83.3s; win95 NOT RUN stale)
