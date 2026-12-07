@@ -2143,6 +2143,207 @@ array_flat(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
     return JS_TRUE;
 }
 
+/* RetroZilla (card 164): Array.isArray, Array.prototype.{at,fill,
+   copyWithin,flatMap}. Strict C89. */
+
+static JSBool
+array_isArray(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+              jsval *rval)
+{
+    *rval = JSVAL_FALSE;
+    if (argc > 0 && JSVAL_IS_OBJECT(argv[0]) && !JSVAL_IS_NULL(argv[0]) &&
+        JS_IsArrayObject(cx, JSVAL_TO_OBJECT(argv[0])))
+        *rval = JSVAL_TRUE;
+    return JS_TRUE;
+}
+
+static JSBool
+array_at(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    jsdouble d;
+    jsint length, idx;
+
+    if (!js_GetLengthProperty(cx, obj, (jsuint *)&length))
+        return JS_FALSE;
+    idx = 0;
+    if (argc > 0 && !JSVAL_IS_VOID(argv[0])) {
+        if (!js_ValueToNumber(cx, argv[0], &d))
+            return JS_FALSE;
+        idx = js_DoubleToInteger(d);
+        if (idx < 0)
+            idx += length;
+    }
+    if (idx < 0 || idx >= length) {
+        *rval = JSVAL_VOID;
+        return JS_TRUE;
+    }
+    return JS_GetElement(cx, obj, idx, rval);
+}
+
+/* Clamp a relative index per the Common Slicing semantics: ToInteger, then
+   negative values count from length, finally clamped to [0, length]. */
+static jsint
+rz_clamp_index(jsdouble d, jsint length)
+{
+    jsint i;
+
+    i = js_DoubleToInteger(d);
+    if (i < 0)
+        i += length;
+    if (i < 0)
+        i = 0;
+    if (i > length)
+        i = length;
+    return i;
+}
+
+static JSBool
+array_fill(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    jsval value;
+    jsdouble dstart, dend;
+    jsint length, start, end, i;
+
+    if (!js_GetLengthProperty(cx, obj, (jsuint *)&length))
+        return JS_FALSE;
+    value = argc > 0 ? argv[0] : JSVAL_VOID;
+    dstart = 0;
+    dend = (jsdouble)length;
+    if (argc > 1 && !JSVAL_IS_VOID(argv[1])) {
+        if (!js_ValueToNumber(cx, argv[1], &dstart))
+            return JS_FALSE;
+    }
+    if (argc > 2 && !JSVAL_IS_VOID(argv[2])) {
+        if (!js_ValueToNumber(cx, argv[2], &dend))
+            return JS_FALSE;
+    }
+    start = rz_clamp_index(dstart, length);
+    end = rz_clamp_index(dend, length);
+    for (i = start; i < end; i++) {
+        if (!JS_SetElement(cx, obj, i, &value))
+            return JS_FALSE;
+    }
+    *rval = OBJECT_TO_JSVAL(obj);
+    return JS_TRUE;
+}
+
+static JSBool
+array_copyWithin(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                 jsval *rval)
+{
+    jsdouble dtarget, dstart, dend;
+    jsint length, target, start, end, count, i;
+    jsval *buf;
+    JSTempValueRooter tvr;
+
+    if (!js_GetLengthProperty(cx, obj, (jsuint *)&length))
+        return JS_FALSE;
+    dtarget = 0;
+    dstart = 0;
+    dend = (jsdouble)length;
+    if (argc > 0 && !JSVAL_IS_VOID(argv[0])) {
+        if (!js_ValueToNumber(cx, argv[0], &dtarget))
+            return JS_FALSE;
+    }
+    if (argc > 1 && !JSVAL_IS_VOID(argv[1])) {
+        if (!js_ValueToNumber(cx, argv[1], &dstart))
+            return JS_FALSE;
+    }
+    if (argc > 2 && !JSVAL_IS_VOID(argv[2])) {
+        if (!js_ValueToNumber(cx, argv[2], &dend))
+            return JS_FALSE;
+    }
+    target = rz_clamp_index(dtarget, length);
+    start = rz_clamp_index(dstart, length);
+    end = rz_clamp_index(dend, length);
+    if (target >= length || start >= end)
+        count = 0;
+    else {
+        count = end - start;
+        if (target + count > length)
+            count = length - target;
+    }
+    if (count > 0) {
+        buf = (jsval *)JS_malloc(cx, (size_t)count * sizeof(jsval));
+        if (!buf)
+            return JS_FALSE;
+        JS_PUSH_TEMP_ROOT(cx, count, buf, &tvr);
+        for (i = 0; i < count; i++) {
+            if (!JS_GetElement(cx, obj, start + i, &buf[i])) {
+                JS_POP_TEMP_ROOT(cx, &tvr);
+                JS_free(cx, buf);
+                return JS_FALSE;
+            }
+        }
+        for (i = 0; i < count; i++) {
+            if (!JS_SetElement(cx, obj, target + i, &buf[i])) {
+                JS_POP_TEMP_ROOT(cx, &tvr);
+                JS_free(cx, buf);
+                return JS_FALSE;
+            }
+        }
+        JS_POP_TEMP_ROOT(cx, &tvr);
+        JS_free(cx, buf);
+    }
+    *rval = OBJECT_TO_JSVAL(obj);
+    return JS_TRUE;
+}
+
+static JSBool
+array_flatMap(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+              jsval *rval)
+{
+    JSObject *mapped, *result;
+    jsval callback, thisArg, val, callargs[3], mappedVal;
+    jsuint length;
+    jsint i, dstLen;
+    JSBool ok;
+    JSTempValueRooter tvr;
+
+    if (argc < 1 || !JSVAL_IS_OBJECT(argv[0]) ||
+        !JS_ObjectIsFunction(cx, JSVAL_TO_OBJECT(argv[0]))) {
+        JS_ReportError(cx, "Array.prototype.flatMap requires a callback function");
+        return JS_FALSE;
+    }
+    callback = argv[0];
+    thisArg = argc > 1 ? argv[1] : JSVAL_VOID;
+    (void)thisArg;
+    if (!js_GetLengthProperty(cx, obj, &length))
+        return JS_FALSE;
+    mapped = JS_NewArrayObject(cx, 0, NULL);
+    if (!mapped)
+        return JS_FALSE;
+    result = JS_NewArrayObject(cx, 0, NULL);
+    if (!result)
+        return JS_FALSE;
+    JS_PUSH_TEMP_ROOT(cx, 2, callargs, &tvr);
+    ok = JS_TRUE;
+    for (i = 0; i < (jsint)length && ok; i++) {
+        if (!JS_GetElement(cx, obj, i, &val)) {
+            ok = JS_FALSE;
+            break;
+        }
+        callargs[0] = val;
+        callargs[1] = INT_TO_JSVAL(i);
+        callargs[2] = OBJECT_TO_JSVAL(obj);
+        if (!JS_CallFunctionValue(cx, obj, callback, 3, callargs, &mappedVal)) {
+            ok = JS_FALSE;
+            break;
+        }
+        if (!JS_SetElement(cx, mapped, i, &mappedVal))
+            ok = JS_FALSE;
+    }
+    if (ok) {
+        dstLen = 0;
+        ok = rz_flat_into(cx, mapped, result, 1, &dstLen);
+    }
+    JS_POP_TEMP_ROOT(cx, &tvr);
+    if (!ok)
+        return JS_FALSE;
+    *rval = OBJECT_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
 static JSFunctionSpec array_methods[] = {
 #if JS_HAS_TOSOURCE
     {js_toSource_str,       array_toSource,         0,0,0},
@@ -2164,6 +2365,11 @@ static JSFunctionSpec array_methods[] = {
     {"find",                array_find,             1,JSFUN_GENERIC_NATIVE,0},
     {"findIndex",           array_findIndex,        1,JSFUN_GENERIC_NATIVE,0},
     {"flat",                array_flat,             0,JSFUN_GENERIC_NATIVE,0},
+    /* RetroZilla (card 164): more ES2019+ array methods */
+    {"flatMap",             array_flatMap,          1,JSFUN_GENERIC_NATIVE,0},
+    {"at",                  array_at,               1,JSFUN_GENERIC_NATIVE,0},
+    {"fill",                array_fill,             1,JSFUN_GENERIC_NATIVE,0},
+    {"copyWithin",          array_copyWithin,       2,JSFUN_GENERIC_NATIVE,0},
 
     /* Python-esque sequence methods. */
     {"concat",              array_concat,           1,JSFUN_GENERIC_NATIVE,1},
@@ -2219,6 +2425,8 @@ Array(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
 static JSFunctionSpec array_static_methods[] = {
     {"of",                  array_of,               0,JSFUN_GENERIC_NATIVE,0},
     {"from",                array_from,             1,JSFUN_GENERIC_NATIVE,0},
+    /* RetroZilla (card 164): Array.isArray */
+    {"isArray",             array_isArray,          1,JSFUN_GENERIC_NATIVE,0},
     {0,0,0,0,0}
 };
 
