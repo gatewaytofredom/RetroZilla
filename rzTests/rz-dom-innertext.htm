@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTMLElement.innerText Shim Test</title>
+  <style type="text/css">
+    .result-pass { color: green; font-weight: bold; }
+    .result-fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>RetroZilla HTMLElement.innerText Shim Test</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(name, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'result-pass' : 'result-fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    try {
+      /* Original card 121 triage finding: body.innerText must not throw */
+      var bodyOk = true;
+      var bodyText = null;
+      try { bodyText = document.body.innerText; } catch (e0) { bodyOk = false; }
+      check('body.innerText does not throw', bodyOk);
+      check('typeof body.innerText === string', typeof bodyText === 'string');
+
+      /* Reduced test from the card: div.innerText = 'x' then === 'x' */
+      var d = document.createElement('div');
+      document.body.appendChild(d);
+      d.innerText = 'x';
+      check('reduced test: div.innerText = "x" then div.innerText === "x"',
+            d.innerText === 'x');
+
+      /* Setter replaces all children with a single text node */
+      check('setter replaces children with a single text node',
+            d.childNodes.length === 1 &&
+            d.firstChild.nodeType === 3 &&
+            d.firstChild.data === 'x');
+
+      /* Re-setting replaces previous content */
+      d.innerText = 'y';
+      check('re-setting innerText replaces previous content',
+            d.innerText === 'y' && d.childNodes.length === 1);
+
+      /* Setter stringifies non-string values */
+      d.innerText = 42;
+      check('setter stringifies numbers', d.innerText === '42');
+      d.innerText = null;
+      check('setter maps null to empty string', d.innerText === '');
+
+      /* Multi-block text extraction: block boundaries become newlines */
+      var m = document.createElement('div');
+      var p1 = document.createElement('p');
+      p1.appendChild(document.createTextNode('alpha'));
+      var p2 = document.createElement('p');
+      p2.appendChild(document.createTextNode('beta'));
+      m.appendChild(p1);
+      m.appendChild(p2);
+      document.body.appendChild(m);
+      check('multi-block extraction: two <p> children give "alpha\\nbeta"',
+            m.innerText === 'alpha\nbeta');
+
+      /* <br> becomes a newline */
+      var b = document.createElement('div');
+      b.appendChild(document.createTextNode('a'));
+      b.appendChild(document.createElement('br'));
+      b.appendChild(document.createTextNode('b'));
+      document.body.appendChild(b);
+      check('<br> becomes a newline ("a\\nb")', b.innerText === 'a\nb');
+
+      /* Inline elements concatenate without newlines */
+      var inl = document.createElement('div');
+      inl.appendChild(document.createTextNode('hello '));
+      var sp = document.createElement('span');
+      sp.appendChild(document.createTextNode('world'));
+      inl.appendChild(sp);
+      document.body.appendChild(inl);
+      check('inline span concatenates ("hello world")', inl.innerText === 'hello world');
+
+      /* Hidden elements (display:none) are excluded */
+      var h = document.createElement('div');
+      h.appendChild(document.createTextNode('vis'));
+      var hidden = document.createElement('span');
+      hidden.style.display = 'none';
+      hidden.appendChild(document.createTextNode('hid'));
+      h.appendChild(hidden);
+      document.body.appendChild(h);
+      check('display:none child is excluded', h.innerText === 'vis');
+
+      /* visibility:hidden elements are excluded */
+      var v = document.createElement('div');
+      v.appendChild(document.createTextNode('show'));
+      var vh = document.createElement('span');
+      vh.style.visibility = 'hidden';
+      vh.appendChild(document.createTextNode('secret'));
+      v.appendChild(vh);
+      document.body.appendChild(v);
+      check('visibility:hidden child is excluded', v.innerText === 'show');
+
+      /* A hidden ancestor excludes its whole subtree */
+      var outer = document.createElement('div');
+      var inner = document.createElement('div');
+      inner.style.display = 'none';
+      var deep = document.createElement('span');
+      deep.appendChild(document.createTextNode('deep'));
+      inner.appendChild(deep);
+      outer.appendChild(document.createTextNode('out'));
+      outer.appendChild(inner);
+      document.body.appendChild(outer);
+      check('hidden ancestor excludes its subtree', outer.innerText === 'out');
+
+      /* Cleanup scratch nodes */
+      document.body.removeChild(d);
+      document.body.removeChild(m);
+      document.body.removeChild(b);
+      document.body.removeChild(inl);
+      document.body.removeChild(h);
+      document.body.removeChild(v);
+      document.body.removeChild(outer);
+    } catch (ex) {
+      check('unexpected exception: ' + ex, false);
+    }
+
+    var summary = document.createElement('div');
+    summary.appendChild(document.createTextNode(
+      failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+    ));
+    document.getElementById('results').appendChild(summary);
+  </script>
+</body>
+</html>
