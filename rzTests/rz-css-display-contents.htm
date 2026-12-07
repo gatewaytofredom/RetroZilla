@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 168: CSS display: contents</title>
+<style>
+  body { margin: 0; font: 14px/1.2 sans-serif; }
+  .flex200 { display: flex; width: 200px; }
+  .fitem { flex: 1; height: 20px; }
+  .blk { display: block; width: 60px; height: 20px; }
+  .grid200 { display: grid; width: 200px; grid-template-columns: 100px 100px; grid-template-rows: 20px; }
+  .gcell1 { grid-column: 1; grid-row: 1; height: 20px; }
+  .gcell2 { grid-column: 2; grid-row: 1; height: 20px; }
+  #wrap-c { display: contents; }
+  #wrap-b { display: block; }
+  #wrap-style { display: contents; color: rgb(255, 0, 0); font-size: 20px; --brand: teal; }
+  #wrap-gen { display: contents; }
+  #wrap-gen:before { content: ""; display: block; height: 10px; }
+  #wrap-gen:after { content: ""; display: block; height: 7px; }
+  #wrap-dyn { display: contents; }
+</style>
+</head>
+<body>
+
+<!-- computed style probes -->
+<div id="cs-plain"></div>
+<div id="cs-contents" style="display: contents"></div>
+
+<!-- flex container: contents wrapper vs block wrapper (control) -->
+<div class="flex200" id="flex-c"><div id="wrap-c"><div id="fc1" class="fitem"></div><div id="fc2" class="fitem"></div></div></div>
+<div class="flex200" id="flex-b"><div id="wrap-b"><div id="fb1" class="blk"></div><div id="fb2" class="blk"></div></div></div>
+
+<!-- grid container: contents wrapper children become grid items -->
+<div class="grid200" id="grid-c"><div id="wrap-g" style="display: contents"><div id="gc1" class="gcell1"></div><div id="gc2" class="gcell2"></div></div></div>
+
+<!-- inheritance through a display: contents element -->
+<div id="wrap-style"><div id="inh-child">x</div><div id="inh-mid"><span id="inh-grand">y</span></div></div>
+
+<!-- ::before/::after generated content of a contents element -->
+<div id="gen-parent" style="width: 200px"><div id="wrap-gen"><div id="gen-kid" style="height: 5px"></div></div><div id="marker-after-gen" style="height: 5px"></div></div>
+
+<!-- dynamic insertion/removal inside a contents wrapper -->
+<div class="flex200" id="flex-dyn"><div id="wrap-dyn"><div id="fd1" class="fitem"></div><div id="fd2" class="fitem"></div></div></div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+  function cs(id) {
+    return getComputedStyle(document.getElementById(id), null);
+  }
+  function rect(id) {
+    return document.getElementById(id).getBoundingClientRect();
+  }
+
+  // 1. Parsing and computed style
+  assert(cs("cs-plain").display === "block", "default display computes to block (" + cs("cs-plain").display + ")");
+  assert(cs("cs-contents").display === "contents", "display: contents parses and computes to contents (" + cs("cs-contents").display + ")");
+  var dyn = document.getElementById("cs-plain");
+  dyn.style.display = "contents";
+  assert(cs("cs-plain").display === "contents", "inline style.display = 'contents' updates computed style (" + cs("cs-plain").display + ")");
+  dyn.style.display = "";
+  assert(cs("cs-plain").display === "block", "clearing inline style restores display: block (" + cs("cs-plain").display + ")");
+
+  // 2. Children of a display: contents wrapper become direct flex items
+  var fc1 = rect("fc1"), fc2 = rect("fc2");
+  assert(Math.abs(fc1.width - 100) <= 1, "contents child 1 is a flex item of 200px row, width 100 (" + fc1.width + ")");
+  assert(Math.abs(fc2.width - 100) <= 1, "contents child 2 is a flex item of 200px row, width 100 (" + fc2.width + ")");
+  assert(fc1.top === fc2.top, "both contents children share one flex line (tops equal: " + fc1.top + "/" + fc2.top + ")");
+  assert(Math.abs(rect("flex-c").height - 20) <= 1, "flex container height is one 20px line, wrapper adds no box (" + rect("flex-c").height + ")");
+
+  // control: a block wrapper is the single flex item and its children stack
+  var fb1 = rect("fb1"), fb2 = rect("fb2");
+  assert(fb1.top < fb2.top, "control: block wrapper's children are NOT flex items, they stack (" + fb1.top + " < " + fb2.top + ")");
+  assert(Math.abs(rect("flex-b").height - 40) <= 1, "control: block wrapper flex item is 40px tall (two stacked children, " + rect("flex-b").height + ")");
+
+  // 3. Children of a contents wrapper become direct grid items
+  var gc1 = rect("gc1"), gc2 = rect("gc2"), g = rect("grid-c");
+  assert(Math.abs((gc1.left - g.left)) <= 1, "grid child 1 sits in column 1 (left offset " + (gc1.left - g.left) + ")");
+  assert(Math.abs((gc2.left - g.left) - 100) <= 1, "grid child 2 sits in column 2 (left offset " + (gc2.left - g.left) + ")");
+  assert(gc1.top === gc2.top, "grid children share row 1 (tops equal)");
+  assert(Math.abs(gc1.width - 100) <= 1 && Math.abs(gc2.width - 100) <= 1,
+         "grid children fill their 100px tracks (" + gc1.width + ", " + gc2.width + ")");
+
+  // 4. Inherited styles pass through display: contents
+  assert(cs("inh-child").color === "rgb(255, 0, 0)", "color inherits through contents wrapper (" + cs("inh-child").color + ")");
+  assert(cs("inh-child").fontSize === "20px", "font-size inherits through contents wrapper (" + cs("inh-child").fontSize + ")");
+  assert(cs("inh-grand").color === "rgb(255, 0, 0)", "color inherits to grandchild through contents wrapper (" + cs("inh-grand").color + ")");
+  assert(cs("inh-grand").getPropertyValue("--brand") === "teal", "custom property --brand passes through contents wrapper (" + cs("inh-grand").getPropertyValue("--brand") + ")");
+
+  // 5. ::before/::after of a contents element participate in the parent context
+  var gp = rect("gen-parent"), mk = rect("marker-after-gen");
+  assert((mk.top - gp.top) >= 21, "::before(10px) + child(5px) + ::after(7px) boxes stack above the marker (" + (mk.top - gp.top) + ")");
+
+  // 6. Dynamic insertion into a display: contents wrapper
+  var fd3 = document.createElement("div");
+  fd3.id = "fd3";
+  fd3.className = "fitem";
+  document.getElementById("wrap-dyn").appendChild(fd3);
+  var d1 = rect("fd1"), d2 = rect("fd2"), d3 = rect("fd3");
+  assert(Math.abs(d1.width - 200 / 3) <= 2, "after appendChild, flex row splits 200px three ways (" + d1.width + ")");
+  assert(d1.top === d3.top && d2.top === d3.top, "inserted child joins the same flex line");
+  assert(cs("wrap-dyn").display === "contents", "wrapper still computes to display: contents after insertion (" + cs("wrap-dyn").display + ")");
+
+  // 7. Dynamic removal from a display: contents wrapper
+  document.getElementById("wrap-dyn").removeChild(document.getElementById("fd2"));
+  var e1 = rect("fd1"), e3 = rect("fd3");
+  assert(Math.abs(e1.width - 100) <= 1 && Math.abs(e3.width - 100) <= 1,
+         "after removeChild, remaining children re-split 100/100 (" + e1.width + ", " + e3.width + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>
