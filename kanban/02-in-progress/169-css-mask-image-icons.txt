@@ -2,8 +2,8 @@ ID: 169
 TITLE: Support CSS mask-image / -webkit-mask-image for modern monochrome UI icons (Wikipedia Vector 2022, MDN)
 PRIORITY: P1
 AREA: layout/style+layout/base
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-sites
 DEPENDS_ON: 168, 172
 BASE: nightly
 BRANCH: feat/169-css-mask-image-icons
