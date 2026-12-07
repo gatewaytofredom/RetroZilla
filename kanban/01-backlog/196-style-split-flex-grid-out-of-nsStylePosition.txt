@@ -1,0 +1,47 @@
+ID: 196
+TITLE: Move Flex and Grid style fields out of nsStylePosition into lazy nsRZFlexGridData
+PRIORITY: P2
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 193, 195
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Reclaim ~96 to 128 bytes per styled element on 128 MB Pentium II systems by moving inline Flex and Grid properties out of `nsStylePosition` (`layout/style/nsStyleStruct.h:659-710`) into a lazily-allocated `nsRZFlexGridData*` struct:
+
+1. Define `struct nsRZFlexGridData` holding Grid (`mGridTemplateColumns`, `mGridTemplateRows`, `mGridTemplateAreas`, `mGridColumn`, `mGridRow`, `mGridGap`, `mRowGap`, `mColumnGap`, `mGap`) and Flex (`mFlexDirection`, `mFlexWrap`, `mFlexGrow`, `mFlexShrink`, `mFlexBasis`, `mOrder`, `mJustifyContent`, `mAlignItems`, `mAlignSelf`, `mAlignContent`) fields, plus a shared immutable `GetDefaultFlexGridData()` singleton for elements that set none of these properties.
+2. Replace the inline Flex/Grid members on `nsStylePosition` with a single `nsRZFlexGridData* mFlexGrid` pointer (allocated from `nsPresContext` arena only when a rule sets a non-initial Flex/Grid property, and freed cleanly in `nsStylePosition::Destroy`).
+3. Update `nsStyleStruct.cpp`, `nsRuleNodeModern.cpp`, `nsFlexContainerFrame.cpp`, and `nsGridContainerFrame.cpp` to read via inline `nsStylePosition::FlexGrid()` accessor (returning `mFlexGrid ? mFlexGrid : &kDefaultFlexGridData`).
+
+CONTEXT / FILES:
+- layout/style/nsStyleStruct.h
+- layout/style/nsStyleStruct.cpp
+- layout/style/nsRuleNodeModern.cpp
+- layout/generic/nsFlexContainerFrame.cpp
+- layout/generic/nsGridContainerFrame.cpp
+
+OWNS:
+- layout/style/nsStyleStruct.h
+- layout/style/nsStyleStruct.cpp
+- layout/style/nsRuleNodeModern.cpp
+- layout/generic/nsFlexContainerFrame.cpp
+- layout/generic/nsGridContainerFrame.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; ensure `nsStylePosition` copy constructor properly clones `mFlexGrid` when non-null (deep copy on pres-context arena) and `Destroy(nsPresContext*)` frees it cleanly.
+- Do not use em-dashes (U+2014) anywhere.
+
+ACCEPTANCE CRITERIA:
+- [ ] `sizeof(nsStylePosition)` is reduced by at least 96 bytes compared to before this card
+- [ ] Plain HTML pages without Flex/Grid allocate zero `nsRZFlexGridData` structs
+- [ ] Copy/Destroy lifecycle produces zero leaks or UAFs under Valgrind/ASan or repeat page navigation
+- [ ] All Flex, Grid, and `getComputedStyle` tests plus `python3 scripts/run_reftests.py --suite css-flexbox-subset` pass
+- [ ] python3 scripts/gate.py --card 196 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Depends on Cards 193 (`nsRuleNodeModern.cpp`) and 195 (`nsFlexContainerFrame.cpp` / `nsGridContainerFrame.cpp`).
+- Wave 3 memory-efficiency card from architectural review (Pillar 1).

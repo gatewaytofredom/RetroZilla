@@ -1,0 +1,58 @@
+ID: 204
+TITLE: Graduate Shadow DOM style encapsulation and slot projection from JS shim to native C++98
+PRIORITY: P2
+AREA: dom+layout/style
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 192, 193, 202
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Graduate RetroZilla's largest remaining JS shim (`nsRZWebComponentsShim.cpp`, 12,058 bytes of JS string-rewriting `scopeCSS`) to true native Shadow DOM style encapsulation and `<slot>` projection without bloating `sizeof(nsGenericElement)`:
+
+1. Zero-bloat native ShadowRoot storage (`content/base/src/nsGenericElement.{h,cpp}`):
+   - Store a host element's `ShadowRoot` document fragment pointer in `nsIDocument::PropertyTable()` (or `nsGenericElement` property slot) gated by a single node flag bit (`NODE_HAS_SHADOW_ROOT`), adding 0 bytes to `sizeof(nsGenericElement)`.
+   - Expose native `Element.prototype.attachShadow({ mode })` and `element.shadowRoot` property (returning `null` for `closed` mode).
+2. Native scoped stylesheet matching (`layout/style/nsStyleSet.{h,cpp}`, `layout/style/nsCSSStyleSheet.cpp`):
+   - Associate `<style>` and `<link rel="stylesheet">` sheets inside a `ShadowRoot` with that shadow scope instead of the outer document sheet list.
+   - During selector matching, restrict shadow sheets to descendants of their owning shadow root, prevent outer document author rules from crossing into a shadow tree (except inherited properties and `:host` / `:host(...)` / `:host-context(...)` matching on the host element), and support `::slotted(...)` / `<slot>` assigned nodes cleanly.
+3. Thin out `dom/src/base/shims/nsRZWebComponentsShim.cpp`:
+   - Remove the 12 KB `scopeCSS` regex-rewriting shim; retain only the tiny lazy `customElements` registry wrapper (or graduate it alongside) under 1,800 bytes.
+4. Add `rzTests/rz-shadow-native-scoping.htm` proving true CSS isolation (outer `.btn { color: red }` does not leak into shadow tree, shadow `.btn { color: blue }` does not leak out, `:host(...)` and `<slot>` work dynamically).
+
+CONTEXT / FILES:
+- dom/src/base/shims/nsRZWebComponentsShim.cpp
+- content/base/src/nsGenericElement.h
+- content/base/src/nsGenericElement.cpp
+- layout/style/nsStyleSet.h
+- layout/style/nsStyleSet.cpp
+- layout/style/nsCSSStyleSheet.cpp
+
+OWNS:
+- dom/src/base/shims/nsRZWebComponentsShim.cpp
+- content/base/src/nsGenericElement.h
+- content/base/src/nsGenericElement.cpp
+- layout/style/nsStyleSet.h
+- layout/style/nsStyleSet.cpp
+- layout/style/nsCSSStyleSheet.cpp
+- rzTests/rz-shadow-native-scoping.htm (new)
+- rzTests/expectations/rz-shadow-native-scoping.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; do not increase `sizeof(nsGenericElement)` on 128 MB RAM systems.
+- Ensure shadow-root property entries are unlinked and freed cleanly when the host element is destroyed or moved across documents.
+- Do not use em-dashes (U+2014) anywhere.
+
+ACCEPTANCE CRITERIA:
+- [ ] `sizeof(nsGenericElement)` is unchanged (0-byte growth) and `ShadowRoot` cleans up cleanly on element destruction
+- [ ] Outer author rules do not leak into Shadow DOM trees and shadow `<style>` rules do not leak into the outer document
+- [ ] `:host`, `:host(...)`, `:host-context(...)`, `<slot>` projection, and Declarative Shadow DOM continue passing all existing Web Components tests (`rz-web-components-test.htm`, `rz-shadow-host-functional.htm`, `rz-html-template-inert.htm`)
+- [ ] `nsRZWebComponentsShim.cpp` drops the 12 KB `scopeCSS` JS payload
+- [ ] `rzTests/rz-shadow-native-scoping.htm` and `python3 scripts/gate.py --card 204` pass
+
+NOTES:
+- Depends on Cards 192 (lazy shim registry), 193 (CSS stylesheet cascade split), and 202 (DOM native graduation pattern).
+- Wave 4 native graduation card from architectural review (Pillar 2).

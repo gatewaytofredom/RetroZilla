@@ -1,0 +1,89 @@
+ID: 192
+TITLE: Make DOM JS shims lazy with shared precompiled bytecode, VC6 chunks, and split nsWindowSH
+PRIORITY: P0
+AREA: dom
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 175, 186
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Eliminate per-window / per-iframe eager parsing of 55,074 bytes (~53.8 KB) of JS shims, fix 9 active VC6 2,048-byte string literal limit violations, and split the highest-churn seams out of `dom/src/base/nsDOMClassInfo.cpp` (10,183 LOC):
+
+1. Fix VC6 string literal violations (C2026) and centralize scattered shim declarations:
+   - Split every JS shim literal > 1,800 bytes into `const char* const chunks[]` (currently broken in `nsRZWebComponentsShim.cpp` 12,058B, `nsDOMURL.cpp` 8,823B, `nsDOMFetchTypes.cpp` 6,877B, `nsDOMObservers.cpp` 5,380B, `nsDOMMutationObserver.cpp` 3,592B, `nsDOMBlob.cpp` 3,369B, `nsGenericHTMLElement.cpp` 2,499B, `nsRZConsoleShim.cpp` 2,080B, `nsDOMEvent.cpp` 2,058B).
+   - Remove the 8 duplicated manual `PRBool RZShimEvalOnWindow(...)` forward declarations across `content/` and `layout/` by using `nsRZShimRegistry.h`.
+2. Runtime-shared precompiled bytecode + lazy global resolve (`dom/src/base/shims/nsRZShimRegistry.{h,cpp}`):
+   - Wrap each shim body in `(function(window){ ... })`, compile once per `JSRuntime` via `JS_CompileFunction`, root the compiled `JSObject*` in `nsRZShimScriptCache` (released on XPCOM shutdown), and per-realm execute via `JS_CloneFunctionObject(cx, cachedFnObj, aGlobal)` under the window's active `nsIScriptContext` principal.
+   - Add a declarative `RZShimDescriptor` table (`id`, `globals[]`, `chunks[]`, `numChunks`, `flags`) and `RZResolveWindowShim(aWin, cx, aGlobal, aName)` hooked into `nsWindowSH::GlobalResolve` so pages that never access `WebComponents`, `URL`, `fetch`, `Blob`, `FormData`, `ResizeObserver`, `IntersectionObserver`, `MutationObserver`, or `performance` pay 0 bytes and 0 ms.
+   - Keep only tiny prototype patches (`dataset`, `insertAdjacentHTML`, lazy `attachShadow` trigger; total <= 1.5 KB precompiled) installed on `SetNewDocument`.
+3. Decompose `nsDOMClassInfo.cpp` (10,183 LOC) and `nsGlobalWindow.cpp` (8,552 LOC):
+   - Extract `nsWindowSH::GlobalResolve` / `NewResolve` into `dom/src/base/nsWindowSH.cpp`.
+   - Replace positional `sClassInfoData[]` and `nsDOMClassInfoID` enum sync with a single X-macro table `dom/src/base/nsDOMClassInfoTable.h` so index drift (commits `5b251f90`, `b509ca4b`) is impossible.
+   - Extract RetroZilla window-global lifecycle hooks (`SetNewDocument` shim install, `localStorage`, `devicePixelRatio`) into `dom/src/base/nsRZWindowHooks.cpp`.
+4. Add regression & perf test `rzTests/rz-dom-lazy-shims-perf.htm` verifying all shims still resolve on first access (including across iframes) while untouched APIs stay unloaded on `about:blank`.
+
+CONTEXT / FILES:
+- dom/src/base/shims/nsRZShimRegistry.h
+- dom/src/base/shims/nsRZShimRegistry.cpp
+- dom/src/base/shims/nsRZConsoleShim.cpp
+- dom/src/base/shims/nsRZDOMMiscShim.cpp
+- dom/src/base/shims/nsRZInnerTextShim.cpp
+- dom/src/base/shims/nsRZPerformanceShim.cpp
+- dom/src/base/shims/nsRZWebComponentsShim.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+- dom/src/base/nsGlobalWindow.cpp
+- dom/src/base/Makefile.in
+- dom/src/base/nsDOMURL.cpp
+- content/base/src/nsDOMBlob.cpp
+- content/base/src/nsDOMFormData.cpp
+- content/base/src/nsDOMFetchTypes.cpp
+- content/base/src/nsDOMMutationObserver.cpp
+- content/events/src/nsDOMEvent.cpp
+- content/html/content/src/nsGenericHTMLElement.cpp
+- layout/base/nsDOMObservers.cpp
+
+OWNS:
+- dom/src/base/shims/nsRZShimRegistry.h
+- dom/src/base/shims/nsRZShimRegistry.cpp
+- dom/src/base/shims/nsRZConsoleShim.cpp
+- dom/src/base/shims/nsRZDOMMiscShim.cpp
+- dom/src/base/shims/nsRZInnerTextShim.cpp
+- dom/src/base/shims/nsRZPerformanceShim.cpp
+- dom/src/base/shims/nsRZWebComponentsShim.cpp
+- dom/src/base/nsDOMClassInfo.cpp
+- dom/src/base/nsDOMClassInfoTable.h (new)
+- dom/src/base/nsWindowSH.cpp (new)
+- dom/src/base/nsGlobalWindow.cpp
+- dom/src/base/nsRZWindowHooks.cpp (new)
+- dom/src/base/Makefile.in
+- dom/src/base/nsDOMURL.cpp
+- content/base/src/nsDOMBlob.cpp
+- content/base/src/nsDOMFormData.cpp
+- content/base/src/nsDOMFetchTypes.cpp
+- content/base/src/nsDOMMutationObserver.cpp
+- content/events/src/nsDOMEvent.cpp
+- content/html/content/src/nsGenericHTMLElement.cpp
+- layout/base/nsDOMObservers.cpp
+- rzTests/rz-dom-lazy-shims-perf.htm (new)
+- rzTests/expectations/rz-dom-lazy-shims-perf.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Every string literal chunk must be <= 1,800 bytes (verified by Card 186's `check_vc6_compat.py`).
+- Root all cached `JSObject*` stencil functions with `JS_AddNamedRoot` and unroot before `JS_DestroyRuntime` to prevent GC UAF or shutdown leaks.
+- Explicitly cast `PRUnichar*` vs `jschar*` using `NS_REINTERPRET_CAST` for Win32 compatibility.
+- Do not clobber native `Promise`, `WebSocket`, `Map`, `Set`, `WeakMap`, `Symbol`, or `JSON`.
+
+ACCEPTANCE CRITERIA:
+- [ ] Zero JS shim string literals exceed 1,800 bytes anywhere in `dom/`, `content/`, or `layout/`
+- [ ] Each JS shim compiles at most once per process via `nsRZShimScriptCache` and installs lazily on first global resolve with valid document/chrome principals
+- [ ] `nsWindowSH.cpp`, `nsDOMClassInfoTable.h`, and `nsRZWindowHooks.cpp` are cleanly extracted and compile with zero warnings
+- [ ] `rzTests/rz-dom-lazy-shims-perf.htm` passes and verifies >= 50% reduction in `SetNewDocument` overhead on a 20-iframe page while all existing DOM/WebComponents/fetch/URL/observer tests remain green
+- [ ] python3 scripts/gate.py --card 192 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Depends on Card 175 (finishes `nsRZWebComponentsShim.cpp` selector updates) and Card 186 (enforces VC6 2,048B string literal check).
+- Wave 2 card from architectural review (Pillars 1 and 2). Blocks Cards 202 and 204.

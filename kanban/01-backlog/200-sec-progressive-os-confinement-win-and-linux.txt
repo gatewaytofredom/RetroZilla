@@ -1,0 +1,55 @@
+ID: 200
+TITLE: Add progressive single-process OS confinement for Vista+/XP SP3 and Linux (100% inert on Win95)
+PRIORITY: P1
+AREA: xpfe+security
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 190
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Harden RetroZilla's single-process browser footprint on modern Windows (XP SP3 / Vista / 7 / 10 / 11) and Linux via `rz_os_caps.h` without adding a single Win2K+ static import or any runtime cost on Windows 95 / 98 / ME / NT 4.0:
+
+1. Create `xpfe/bootstrap/nsRZConfinement.{h,cpp}` invoked early during startup in `xpfe/bootstrap/nsAppRunner.cpp` (before loading untrusted content):
+   - **Windows (gated exclusively via `rz_os_caps.h` dynamic `GetProcAddress` pointers):**
+     * Call `SetDllDirectoryA("")` (XP SP1+) to mitigate current-working-directory DLL hijacking.
+     * Call `SetProcessDEPPolicy(PROCESS_DEP_ENABLE)` (XP SP3 / Vista+) to enforce permanent hardware DEP/NX.
+     * Call `HeapSetInformation(NULL, HeapEnableTerminationOnCorruption, NULL, 0)` (Vista+) to fail fast on heap metadata corruption.
+     * Add pref-gated (`security.sandbox.win32.level`: `0` = off, `1` = DEP/Heap/DllDir default, `2` = Job Object + `CreateRestrictedToken` dropping admin privileges when elevated on Vista+).
+     * On Win95/98/ME/NT4/2000, the `RZ_OS_API_*` bits are 0 so the entire routine is a guaranteed no-op.
+   - **Linux (`#ifdef XP_LINUX`, gated via runtime kernel probe):**
+     * Call `prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)`.
+     * Enable Landlock ABI v1+ filesystem allowlist (pref-gated via `security.sandbox.linux.landlock`, default `true` when kernel supports ABI >= 1): read-write for user profile directory, downloads dir, and `/tmp`; read-only for `/usr`, `/lib`, `/lib64`, `/etc/ssl`, `/etc/fonts`, `/usr/share`, and the RetroZilla binary directory.
+     * Enable optional seccomp-bpf syscall deny-list (`security.sandbox.linux.seccomp`) blocking high-risk syscalls (`ptrace`, `kexec_load`, `mount`, `bpf`, `userfaultfd`, `init_module`).
+2. Add startup diagnostic logging (opt-in via `RZ_CONFINEMENT_LOG=1`) and CLI override (`--no-sandbox` / `RZ_DISABLE_CONFINEMENT=1`) for debugging/ASan runs.
+
+CONTEXT / FILES:
+- config/rz_os_caps.h
+- gfx/src/nsRZOsCaps.h
+- xpfe/bootstrap/nsAppRunner.cpp
+- xpfe/bootstrap/Makefile.in
+
+OWNS:
+- xpfe/bootstrap/nsRZConfinement.h (new)
+- xpfe/bootstrap/nsRZConfinement.cpp (new)
+- xpfe/bootstrap/nsAppRunner.cpp
+- xpfe/bootstrap/Makefile.in
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; guard all Linux headers (`<sys/prctl.h>`, `<linux/landlock.h>`, `<linux/seccomp.h>`) with `#ifdef XP_LINUX` and define Landlock syscall numbers locally if host headers predate Linux 5.13.
+- Zero static Win2K+/XP/Vista+ Win32 imports; must pass `scripts/check_win95_imports.py` and `scripts/check_no_sse.py`.
+- Do not use em-dashes (U+2014) anywhere.
+
+ACCEPTANCE CRITERIA:
+- [ ] On Linux kernels with Landlock support, startup enables `PR_SET_NO_NEW_PRIVS` and Landlock while browsing, profile writes, and `scripts/run_modern_tests.py` succeed cleanly
+- [ ] `--no-sandbox` / `RZ_DISABLE_CONFINEMENT=1` cleanly disables confinement for debugging and sanitizer runs
+- [ ] On Win32 builds, DEP/HeapTermination/SetDllDirectory/JobObject/RestrictedToken are resolved strictly via `rz_os_caps.h` with zero new static imports (`check_win95_imports.py` PASS)
+- [ ] Simulated Win95 `RZOsCaps` (`api_mask == 0`) executes zero post-Win95 calls
+- [ ] python3 scripts/gate.py --card 200 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Depends on Card 190 (`config/rz_os_caps.h` and `nsRZOsCaps`).
+- Wave 3 security card from architectural review (Pillar 6).

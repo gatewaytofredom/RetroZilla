@@ -1,0 +1,56 @@
+ID: 201
+TITLE: Add Linux ASan/UBSan build config, untrusted parser fuzz harnesses, and opt-in arena poisoning
+PRIORITY: P1
+AREA: security+build+fuzz
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 188, 193, 194
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Give RetroZilla automated memory-safety verification for its highest-risk untrusted C/C++ parsers without penalizing Win95 Pentium II release builds:
+
+1. Linux ASan + UBSan build configuration (`mozconfig-linux-asan.txt`):
+   - Configure `-fsanitize=address,undefined -fno-omit-frame-pointer -O1 -fno-sanitize-recover=undefined` with `obj-linux-asan` objdir, `ccache` support, and documented `ASAN_OPTIONS` / `UBSAN_OPTIONS` for running `xpcshell` and headless `seamonkey-bin`.
+2. Four standalone parser fuzz harnesses under `fuzz/` (buildable with either `clang -fsanitize=fuzzer,address` or a standalone corpus-replay `main()` under GCC ASan):
+   - `fuzz/fuzz_image_decoders.cpp`: exercises `libpng`, `libjpeg`, `GIF`, and `SVG` image decoders on arbitrary byte buffers.
+   - `fuzz/fuzz_htmlparser.cpp`: exercises `parser/htmlparser` (`CNavDTD` + `nsHTMLTokenizer`) on untrusted HTML5 fragments.
+   - `fuzz/fuzz_cssparser.cpp`: exercises `layout/style/nsCSSParser` (and extracted `nsCSSParser*.cpp` TUs) on untrusted stylesheets.
+   - `fuzz/fuzz_jsparse.c`: exercises SpiderMonkey `JS_CompileScript` + `jsregexp` on untrusted JS source in strict C89.
+   - Include a tiny seed corpus (`fuzz/seeds/`) and `fuzz/Makefile.in` / build recipe.
+3. Opt-in lightweight arena poisoning (`layout/base/nsPresArena.cpp`):
+   - Guard behind `#ifdef MOZ_POISON_ARENA` (enabled in `mozconfig-linux-asan.txt` and debug builds, zero overhead in Win95 release builds): poison freed `nsPresArena` frame slots with `0xE5` and validate poison pattern on reuse to turn frame use-after-frees into deterministic crashes.
+
+CONTEXT / FILES:
+- mozconfig-linux.txt
+- layout/base/nsPresArena.cpp
+- layout/style/nsCSSParserInternal.h
+- js/src/jsparse_internal.h
+
+OWNS:
+- mozconfig-linux-asan.txt (new)
+- fuzz/Makefile.in (new)
+- fuzz/fuzz_image_decoders.cpp (new)
+- fuzz/fuzz_htmlparser.cpp (new)
+- fuzz/fuzz_cssparser.cpp (new)
+- fuzz/fuzz_jsparse.c (new)
+- fuzz/README.md (new)
+- layout/base/nsPresArena.cpp
+
+VC6 / PORTABILITY NOTES:
+- `mozconfig-linux-asan.txt` and `fuzz/` are Linux-only developer/CI tools; `layout/base/nsPresArena.cpp` changes must remain strict VC6-safe C++98 and completely inert when `MOZ_POISON_ARENA` is undefined.
+- Do not use em-dashes (U+2014) anywhere.
+
+ACCEPTANCE CRITERIA:
+- [ ] `MOZCONFIG="$PWD/mozconfig-linux-asan.txt" make -f client.mk build` compiles cleanly (and restores `.mozconfig.mk`)
+- [ ] All four fuzz harnesses compile and run cleanly against seed corpora for >= 60 seconds each under ASan/UBSan with zero crashes (or any discovered crashes filed as separate triage cards)
+- [ ] `MOZ_POISON_ARENA` poisons freed `nsPresArena` slots with `0xE5` without affecting non-poison Win95/Linux release codegen
+- [ ] `fuzz/README.md` documents exact build, corpus-replay, and libFuzzer commands
+- [ ] python3 scripts/gate.py --card 201 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Depends on Cards 188 (`mozconfig-linux.txt` surface stripping), 193 (CSS parser split), and 194 (JS parser split).
+- Wave 3 security card from architectural review (Pillar 6).

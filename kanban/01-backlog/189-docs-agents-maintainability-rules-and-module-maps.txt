@@ -1,0 +1,57 @@
+ID: 189
+TITLE: Add AI-maintainability discipline to AGENTS.md and create subsystem MODULE_MAP.md guides
+PRIORITY: P1
+AREA: docs
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 186, 187
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Minimize AI agent context-window waste and merge-conflict entropy by codifying modularity rules in `AGENTS.md` and placing compact (<= 120 lines each) `MODULE_MAP.md` orientation indexes in the six highest-churn subsystems:
+
+1. Update `AGENTS.md` with Section 6 (AI Context Efficiency & Modularity Discipline):
+   - 200 to 600 LOC target for new feature translation units; seam-first rule when adding > 80 lines to files > 2,500 LOC.
+   - Zero ad-hoc `GetProcAddress` / `GetVersionEx` / `GlobalMemoryStatus` / inline `cpuid` outside `rz_cpu_caps.h` and `rz_os_caps.h`.
+   - Zero unchunked (> 1,800 B) or eager JS shims for optional APIs (register in `nsRZShimRegistry` as lazy precompiled descriptors).
+   - No unsynchronized positional parallel tables; keep `MODULE_MAP.md` updated when adding or splitting files.
+   - Document `python3 scripts/gate.py --fast` for inner loops vs full `python3 scripts/gate.py` for merge gating.
+2. Create concise (<= 120 lines) `MODULE_MAP.md` files listing key files, entry symbols, coupled files, and exact incremental build + targeted test commands for:
+   - `js/src/MODULE_MAP.md`
+   - `layout/style/MODULE_MAP.md`
+   - `layout/generic/MODULE_MAP.md`
+   - `dom/src/base/MODULE_MAP.md`
+   - `gfx/src/MODULE_MAP.md`
+   - `netwerk/protocol/http/src/MODULE_MAP.md`
+
+CONTEXT / FILES:
+- AGENTS.md
+- docs/cpu-platform-dispatch.md
+- scripts/gate.py
+- scripts/check_vc6_compat.py
+
+OWNS:
+- AGENTS.md
+- js/src/MODULE_MAP.md (new)
+- layout/style/MODULE_MAP.md (new)
+- layout/generic/MODULE_MAP.md (new)
+- dom/src/base/MODULE_MAP.md (new)
+- gfx/src/MODULE_MAP.md (new)
+- netwerk/protocol/http/src/MODULE_MAP.md (new)
+
+VC6 / PORTABILITY NOTES:
+- Documentation only; zero em-dashes (U+2014) anywhere.
+- Keep every `MODULE_MAP.md` at or under 120 lines so agents can load it in ~1K tokens.
+
+ACCEPTANCE CRITERIA:
+- [ ] AGENTS.md includes Section 6 with all modularity, platform-probe, shim, table-sync, and fast-gate rules
+- [ ] All six subsystem MODULE_MAP.md files exist, are <= 120 lines each, and reference only real verified paths, symbols, and commands
+- [ ] Zero em-dashes (U+2014) in AGENTS.md and all six MODULE_MAP.md files
+- [ ] python3 scripts/gate.py --card 189 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Depends on Cards 186 and 187 so AGENTS.md accurately documents the new check_vc6_compat.py and gate.py `--fast` behavior.
+- Wave 1 card from architectural review (Pillar 1).

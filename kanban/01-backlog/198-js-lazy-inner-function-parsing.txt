@@ -1,0 +1,66 @@
+ID: 198
+TITLE: Implement strict-C89 lazy inner-function parsing in SpiderMonkey 1.7
+PRIORITY: P1
+AREA: js/src
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 197
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Avoid eager AST/bytecode compilation of uncalled inner functions in 2 to 5 MB modern JS bundles, cutting initial parse latency by >= 50% and peak parse memory from ~8-12x source size down to ~1.5-2.5x on 128 MB / 366 MHz Pentium II systems:
+
+1. Zero-bloat `JSFunction` lazy representation (`js/src/jslazy.{h,c}`, `js/src/jsfun.h`):
+   - Add `#define JSFUN_LAZY 0x0200` in `js/src/jsfun.h` and store `JSLazyScript *lazy` in a union with `JSScript *script` inside `JSFunction.u.i` (0 bytes added to `sizeof(JSFunction)`).
+   - Add refcounted `JSScriptSource` shared across all lazy inner functions in one script compilation unit, storing deflated Latin-1 (`uint8*`) when all characters are <= 0xFF (halving source retention RAM) or `jschar*` otherwise; freed automatically when the last lazy function delazifies or is finalized.
+2. Fast brace-balanced pre-scanner (`js_SkipFunctionBody`):
+   - Invoked inside `FunctionDefEx` when `depth >= 1` (nested function), body length >= 128 chars, backed by `JSScriptSource`, and not immediately invoked (`!isIIFE` peek for `(` after `}` / `)`).
+   - Correctly skips comments, single/double-quoted strings, template literals (tracking `${...}` brace nesting), and regex literals vs division using `ts->flags` operand mode.
+   - Falls back to eager parse on `eval`, `with`, or outer-coupled `yield`/`await`; conservatively marks enclosing functions `TCF_FUN_HEAVYWEIGHT` when they own lazy inner functions so `js_GetCallObject` preserves captured outer scopes.
+   - Pref-gated via `javascript.options.lazy_parse` (default `true`) for easy A/B benchmarking and debugging.
+3. Delazification hooks (`js_DelazifyFunction(JSContext *cx, JSFunction *fun)`):
+   - Trigger on first execution in `js_Invoke` (`jsinterp.c:1195`) and `JSOP_CALL` fast path, plus `js_DecompileFunction` (`jsopcode.c`), `fun_toString` (`jsfun.c`), and `JS_GetFunctionScript` (`jsdbgapi.c`).
+   - Recompile body from `JSLazyScript` slice, install `fun->u.i.script`, clear `JSFUN_LAZY`, and release the `JSScriptSource` reference.
+4. Add `rzTests/rz-js-lazy-parse.js` testing nested closures, `toString()`, template literals/regexes inside skipped bodies, syntax error reporting, and parse-speed delta on a large synthetic bundle.
+
+CONTEXT / FILES:
+- js/src/jsfun.h
+- js/src/jsfun.c
+- js/src/jsparse.c
+- js/src/jsinterp.c
+- js/src/jsopcode.c
+- js/src/jsdbgapi.c
+- js/src/Makefile.in
+- js/src/js.mak
+
+OWNS:
+- js/src/jslazy.h (new)
+- js/src/jslazy.c (new)
+- js/src/jsfun.h
+- js/src/jsfun.c
+- js/src/jsparse.c
+- js/src/jsinterp.c
+- js/src/jsopcode.c
+- js/src/jsdbgapi.c
+- js/src/Makefile.in
+- js/src/js.mak
+- rzTests/rz-js-lazy-parse.js (new)
+- rzTests/expectations/rz-js-lazy-parse.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C89 in `jslazy.c` and all modified `.c` files; sync both `js/src/Makefile.in` and `js/src/js.mak`.
+- Ensure `sizeof(JSFunction)` does not grow; root all temporary `JSAtom*`/`JSObject*` during delazification; free `JSLazyScript` cleanly in `fun_finalize`.
+
+ACCEPTANCE CRITERIA:
+- [ ] `sizeof(JSFunction)` is unchanged and `JSScriptSource` frees cleanly once lazy functions are delazified or GC'd (zero leaks)
+- [ ] Brace-balanced `js_SkipFunctionBody` handles comments, quotes, nested template literals `${...}`, regexes vs division, and class fields accurately
+- [ ] `fun.toString()`, debugger script inspection, nested closure capture, and `javascript.options.lazy_parse=false` fallback all behave identically
+- [ ] Synthetic 2 MB JS bundle with 5% called functions parses >= 50% faster with >= 40% lower peak heap allocation
+- [ ] `rzTests/rz-js-lazy-parse.js`, `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 198` all exit 0
+
+NOTES:
+- Depends on Card 197 so `jsparse.c` / `jsopcode.c` edits are serialized and the pre-scanner supports class fields and `for-let`.
+- Wave 3 card from architectural review (Pillar 3).

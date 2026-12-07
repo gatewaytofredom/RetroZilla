@@ -1,0 +1,56 @@
+ID: 186
+TITLE: Harden check_vc6_compat.py with VC6 literal, C++98, coupled-file, and monolith checks
+PRIORITY: P0
+AREA: scripts
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Close the remaining mechanical lint gaps in scripts/check_vc6_compat.py so VC6 SP5, C89, Win95, coupled-file, and AI-maintainability regressions are caught immediately at pre-commit and in scripts/gate.py before compiling:
+
+1. VC6 / C89 / C++98 portability checks (ERROR on added lines):
+   - String literals exceeding VC6 SP5's 2,048-byte limit (C2026), including adjacent concatenated string literals in one declaration (9 JS shims currently violate this).
+   - Unspaced nested template closings (e.g. `nsTArray<nsRefPtr<Foo>>`) in C++ headers/sources.
+   - C99 `<math.h>` helpers (`round`, `fmax`, `fmin`, `cbrt`, `isnan`, `isinf`) and unguarded `snprintf` (VC6 lacks `snprintf` without `#ifdef _MSC_VER` fallback).
+   - Em-dash characters (U+2014) in added code comments, docs, and kanban card files.
+2. Coupled-file synchronization checks (ERROR):
+   - Adding a `.c` file to `js/src/Makefile.in` without updating `js/src/js.mak` (VC6 nmake).
+   - Adding a property in `layout/style/nsCSSPropList.h` without updating `layout/style/nsCSSProps.cpp` (or vice versa).
+   - Adding an `eDOMClassInfo_*_id` entry without a matching `sClassInfoData[]` / `nsDOMClassInfoTable.h` entry.
+3. Maintainability warnings (WARN, non-blocking):
+   - Sibling `for (Type i = ...)` declarations in the same C++ brace scope (VC6 loop-variable leak quirk).
+   - Raw `GetProcAddress` or `GetVersionEx` calls added outside centralized OS-caps modules (`nsRZOsCaps.cpp` / `rz_os_caps.h`).
+   - Monolith-growth warning when a diff adds more than 80 net lines to an existing C/C++ file already larger than 2,500 LOC.
+4. Add unit tests in `tests/test_check_vc6_compat.py` covering every new rule (both positive catches and false-positive regressions).
+
+CONTEXT / FILES:
+- scripts/check_vc6_compat.py
+- AGENTS.md
+- js/src/Makefile.in
+- js/src/js.mak
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+
+OWNS:
+- scripts/check_vc6_compat.py
+- tests/test_check_vc6_compat.py (new)
+
+VC6 / PORTABILITY NOTES:
+- Python 3 standard library only; must run in under 2 seconds on typical diffs.
+- Keep existing CLI flags (`--diff-range`, default `--cached`) and exit codes (0 pass, 1 error) unchanged.
+- Do not use em-dashes (U+2014) anywhere.
+
+ACCEPTANCE CRITERIA:
+- [ ] check_vc6_compat.py rejects string literals > 2,048 bytes, unspaced `>>` templates, C99 math/snprintf, and U+2014 em-dashes on added lines
+- [ ] check_vc6_compat.py flags coupled-file drift for js/src/js.mak, nsCSSPropList.h/nsCSSProps.cpp, and DOM ClassInfo tables
+- [ ] check_vc6_compat.py warns on VC6 duplicate `for`-loop decls, ad-hoc GetProcAddress/GetVersionEx, and >80-line growth in files >2,500 LOC
+- [ ] python3 tests/test_check_vc6_compat.py passes with 0 failures and check_vc6_compat.py produces zero false-positive errors on clean diffs
+- [ ] python3 scripts/gate.py --card 186 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Wave 1 foundation card from architectural review (Pillar 7). Blocks Cards 187, 189, 192, 193, 194, 199.

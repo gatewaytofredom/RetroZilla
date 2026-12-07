@@ -1,0 +1,68 @@
+ID: 203
+TITLE: Wire NSS ALPN and implement minimal single-connection HTTP/2 multiplexer in Necko
+PRIORITY: P2
+AREA: netwerk+security
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 199
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Cut 6+ parallel TLS 1.3 handshakes (~1.2 to 1.8s CPU on 366 MHz Pentium II) down to 1 multiplexed TLS connection per HTTPS origin by wiring NSS 3.42's existing ALPN support into a minimal, bounded-memory HTTP/2 client multiplexer in Necko:
+
+1. Expose ALPN in `security/manager/ssl/src/nsNSSIOLayer.cpp`:
+   - Advertise `"h2"` and `"http/1.1"` via `SSL_SetNextProtoNego` (already exported by `security/nss/lib/ssl/ssl.h:360`) when `network.http.spdy.enabled.http2` is true.
+   - Query `SSL_GetNextProto` upon handshake completion and expose the negotiated protocol string to `nsHttpConnection` via `nsISSLSocketControl`.
+2. Implement minimal RFC 9113 HTTP/2 multiplexer across 3 cohesive C++98 TUs (250 to 550 LOC each) on Necko's single socket thread behind `nsAHttpTransaction`:
+   - `netwerk/protocol/http/src/nsHttp2Frame.{h,cpp}`: 9-byte binary frame parser/serializer supporting `HEADERS`, `CONTINUATION`, `DATA`, `SETTINGS`, `WINDOW_UPDATE`, `PING`, `RST_STREAM`, and `GOAWAY`.
+   - `netwerk/protocol/http/src/nsHttp2Hpack.{h,cpp}`: RFC 7541 static table, Huffman decoder, and literal-without-indexing encoder. **Explicitly send `SETTINGS_HEADER_TABLE_SIZE = 0` and `SETTINGS_ENABLE_PUSH = 0`** so dynamic HPACK tables and Server Push are disabled (O(1) memory on 128 MB RAM, zero HPACK bomb exposure).
+   - `netwerk/protocol/http/src/nsHttp2Session.{h,cpp}`: manages concurrent `nsHttp2Stream` objects adapting HTTP/2 frames to/from existing `nsHttpTransaction` HTTP/1.1 request/response streams, enforces connection + per-stream flow control, and handles `GOAWAY` / `RST_STREAM` with automatic retry fallback to HTTP/1.1.
+3. Wire `nsHttpConnection` and `nsHttpConnectionMgr` (`netwerk/protocol/http/src/`):
+   - Route queued transactions for an origin onto its active `nsHttp2Session` (respecting `SETTINGS_MAX_CONCURRENT_STREAMS`) instead of opening 5+ extra TLS sockets.
+   - Gate behind pref `network.http.spdy.enabled.http2` (default `true` after verification, instant kill-switch to HTTP/1.1).
+4. Add loopback integration test `rzTests/rz-net-http2-mux.htm` verifying 30 concurrent subresources load over 1 TLS connection and cleanly fall back on `GOAWAY`.
+
+CONTEXT / FILES:
+- security/nss/lib/ssl/ssl.h
+- security/manager/ssl/src/nsNSSIOLayer.cpp
+- netwerk/protocol/http/src/nsHttpConnection.h
+- netwerk/protocol/http/src/nsHttpConnection.cpp
+- netwerk/protocol/http/src/nsHttpConnectionMgr.h
+- netwerk/protocol/http/src/nsHttpConnectionMgr.cpp
+- netwerk/protocol/http/src/nsHttpPipeline.cpp (reference nsAHttpTransaction multiplexer)
+- netwerk/protocol/http/src/Makefile.in
+
+OWNS:
+- security/manager/ssl/src/nsNSSIOLayer.cpp
+- netwerk/protocol/http/src/nsHttp2Frame.h (new)
+- netwerk/protocol/http/src/nsHttp2Frame.cpp (new)
+- netwerk/protocol/http/src/nsHttp2Hpack.h (new)
+- netwerk/protocol/http/src/nsHttp2Hpack.cpp (new)
+- netwerk/protocol/http/src/nsHttp2Session.h (new)
+- netwerk/protocol/http/src/nsHttp2Session.cpp (new)
+- netwerk/protocol/http/src/nsHttpConnection.h
+- netwerk/protocol/http/src/nsHttpConnection.cpp
+- netwerk/protocol/http/src/nsHttpConnectionMgr.h
+- netwerk/protocol/http/src/nsHttpConnectionMgr.cpp
+- netwerk/protocol/http/src/Makefile.in
+- rzTests/rz-net-http2-mux.htm (new)
+- rzTests/expectations/rz-net-http2-mux.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no C++11, no STL containers, no duplicate `for`-loop declarations.
+- Preserve non-blocking socket `NS_BASE_STREAM_WOULD_BLOCK` handling on Win95 Winsock and POSIX sockets.
+- Explicit non-goals: no HTTP/2 Server Push, no dynamic HPACK table, no priority tree, no HTTP/3 QUIC.
+
+ACCEPTANCE CRITERIA:
+- [ ] NSS negotiates ALPN `"h2"` with HTTP/2 servers and cleanly falls back to `"http/1.1"` otherwise
+- [ ] `nsHttp2Session` sends `SETTINGS_HEADER_TABLE_SIZE=0` and `SETTINGS_ENABLE_PUSH=0`, keeping per-session overhead < 32 KB
+- [ ] Local HTTPS/H2 loopback test verifies 30 concurrent subresource requests complete over a single TLS socket with zero stalls
+- [ ] `GOAWAY` and `RST_STREAM` responses gracefully retry unaffected transactions over HTTP/1.1; `network.http.spdy.enabled.http2=false` restores pure HTTP/1.1
+- [ ] `rzTests/rz-net-http2-mux.htm`, `rzTests/rz-net-many-assets-load.htm`, and `python3 scripts/gate.py --card 203` all pass
+
+NOTES:
+- Depends on Card 199 (TLS session tickets + hardened SSL configuration).
+- Wave 4 networking card from architectural review (Pillar 6).

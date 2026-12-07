@@ -1,0 +1,67 @@
+ID: 190
+TITLE: Centralize OS-API capability dispatch (rz_os_caps.h) and 4-tier adaptive resource profile
+PRIORITY: P0
+AREA: config+gfx+xpcom
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 185
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Mirror the Three-Axis CPU dispatch architecture (`config/rz_cpu_caps.h` from Card 185) for the OS-API axis and unify RetroZilla's scattered low-RAM / hardware tuning into one adaptive runtime resource profile spanning 128 MB Pentium II Win95 through 32 GB Windows 11 and modern Linux:
+
+1. Shared zero-dependency strict-C89 OS probe (`config/rz_os_caps.h`, exported via `config/Makefile.in` to `dist/include/rz_os_caps.h`):
+   - Define `RZ_OS_TIER_*` (`WIN95`, `WIN98_ME`, `WINNT4`, `WIN2K`, `WINXP`, `WINVISTA`, `WIN10_PLUS`, `LINUX`) and orthogonal `RZ_OS_API_*` capability flags (`GLOBAL_MEM_EX`, `IS_PROC_FEATURE`, `ALPHA_BLEND`, `LAYERED_WINDOW`, `MULTI_MONITOR`, `UXTHEME`, `WS_TRIM`, `DEP_POLICY`, `HEAP_CORRUPT_TERM`, `RESTRICTED_TOKEN`, `JOB_OBJECT`, `LINUX_LANDLOCK`, `LINUX_SECCOMP`).
+   - Implement `gfx/src/nsRZOsCaps.{h,cpp}` initializing one `RZOsCaps` + `RZOsProcTable` at startup:
+     * Resolve `ntdll!RtlGetVersion` via `GetProcAddress` with fallback to `GetVersionExA` so Win10/11 never misreports as Win8.
+     * Resolve `kernel32!GlobalMemoryStatusEx` via `GetProcAddress` with fallback to `GlobalMemoryStatus` (fixing the 2 GB / 4 GB cap bug in `gfx/src/nsHardwareCaps.cpp:143`).
+     * Centralize dynamic probes for `SetProcessWorkingSetSize`, `AlphaBlend`, `UpdateLayeredWindow`, `SetProcessDEPPolicy`, `HeapSetInformation`, `SetDllDirectoryA`, `CreateRestrictedToken`, and `CreateJobObjectA`.
+2. Unified 4-tier `RZResourceProfile` derived from `(phys_ram_mb, RZCpuProfile, display_bpp, os_tier)` and overridable via `browser.resource.profile` (`"auto"`, `"tiny"`, `"retro"`, `"standard"`, `"modern"`):
+   - `TINY` (<= 192 MB or P5/PII): 32 MB GC cap, 4 KB frame arena chunk, 4 MB memory cache, 0 bfcache viewers, idle WS trim (10s), JPEG `JDCT_IFAST`, 4 persistent HTTP conns/host.
+   - `RETRO` (193 to 512 MB): 96 MB GC cap, 8 KB arena, 16 MB mem cache, 2 bfcache viewers, idle WS trim (30s), `JDCT_ISLOW`, 6 conns/host.
+   - `STANDARD` (513 MB to 2 GB): 384 MB GC cap, 16 KB arena, 64 MB mem cache, 5 bfcache viewers, idle WS trim off.
+   - `MODERN` (> 2 GB & SSE2+): 1,536 MB (32-bit) / 4 GB (64-bit) GC cap, 32 KB arena, 192 MB mem cache, 8 bfcache viewers, idle WS trim off.
+   - Wire `nsHardwareCaps.cpp`, `nsCacheService.cpp`, and `nsPresShell.cpp` to consume `RZResourceProfile` while keeping all individual prefs overridable.
+3. Add standalone unit test `gfx/tests/test_os_caps.cpp` verifying synthetic profiles for 128 MB Win95 PII, 512 MB WinXP, 16 GB Win11, and 32 GB Linux.
+
+CONTEXT / FILES:
+- config/rz_cpu_caps.h
+- config/Makefile.in
+- gfx/src/nsHardwareCaps.h
+- gfx/src/nsHardwareCaps.cpp
+- gfx/src/Makefile.in
+- modules/libpref/src/init/all.js
+- netwerk/cache/src/nsCacheService.cpp
+- layout/base/nsPresShell.cpp
+
+OWNS:
+- config/rz_os_caps.h (new)
+- config/Makefile.in
+- gfx/src/nsRZOsCaps.h (new)
+- gfx/src/nsRZOsCaps.cpp (new)
+- gfx/src/nsHardwareCaps.h
+- gfx/src/nsHardwareCaps.cpp
+- gfx/src/Makefile.in
+- modules/libpref/src/init/all.js
+- netwerk/cache/src/nsCacheService.cpp
+- layout/base/nsPresShell.cpp
+- gfx/tests/test_os_caps.cpp (new)
+
+VC6 / PORTABILITY NOTES:
+- `config/rz_os_caps.h` must be strict C89 with zero external header dependencies.
+- Zero static Win2K+/XP/Vista+ Win32 imports; every post-Win95 API must be resolved dynamically via `GetProcAddress`.
+- Strict VC6-safe C++98 in `.cpp` files; no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] `config/rz_os_caps.h` exports at tier 0 to `dist/include/rz_os_caps.h` and compiles cleanly in strict C89 and C++98
+- [ ] `nsRZOsCaps` resolves `GlobalMemoryStatusEx` and `RtlGetVersion` dynamically with Win95-safe fallbacks, reporting >4 GB RAM accurately
+- [ ] `RZResourceProfile` auto-tunes `TINY`, `RETRO`, `STANDARD`, and `MODERN` budgets and honors `browser.resource.profile` plus per-subsystem pref overrides
+- [ ] Standalone `gfx/tests/test_os_caps.cpp` passes all synthetic profile cases with 0 failures
+- [ ] Win32 `check_win95_imports.py` shows zero new post-Win95 static imports and `python3 scripts/gate.py --card 190` exits 0
+
+NOTES:
+- Depends on Card 185 (shares `config/Makefile.in`, `gfx/src/Makefile.in`, `modules/libpref/src/init/all.js` and consumes `RZCpuProfile`).
+- Wave 2 foundation card from architectural review (Pillar 5). Blocks Cards 191, 195, 199, 200.

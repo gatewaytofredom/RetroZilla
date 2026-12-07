@@ -1,0 +1,58 @@
+ID: 193
+TITLE: Split CSS parser, stylesheet cascade, and rule node monoliths into cohesive modern TUs
+PRIORITY: P1
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 173, 186
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Decompose RetroZilla's highest-churn style monoliths (`nsCSSParser.cpp` 8,956 LOC / 25 commits, `nsRuleNode.cpp` 5,802 LOC / 10 commits, `nsCSSStyleSheet.cpp` 4,583 LOC / 7 commits) into cohesive 200 to 600 LOC translation units so parallel AI agents can edit modern CSS features in file-disjoint lanes with minimal context cost:
+
+1. Extract `CSSParserImpl` class declaration and shared inline scanner helpers from the top of `layout/style/nsCSSParser.cpp` into `layout/style/nsCSSParserInternal.h`.
+2. Split modern parser subsystems out of `nsCSSParser.cpp` (preserving Card 145's `nsCSSParserGrid.cpp`):
+   - `layout/style/nsCSSParserColor.cpp`: `ParseColor`, `ParseColorComponent`, `ParseColorOpacity`, CSS Color 4/5 (`rgb()`/`hsl()` space syntax, `hex8`, `color-mix()`, `light-dark()`).
+   - `layout/style/nsCSSParserAtRules.cpp`: `ParseMediaRule`, `ParseSupportsRule`, `ParseLayerRule`, `@container`, `@font-face`, and CSS nesting parsing.
+   - `layout/style/nsCSSParserValues.cpp`: `ParseTransformList`, `ParseTransformOrigin`, `ParseGradientValue`, and `calc()`/`min()`/`max()`/`clamp()` math functions.
+3. Split modern cascade and computation seams:
+   - `layout/style/nsCSSLayerCascade.cpp`: `@layer` ordering and nesting flattening extracted from `nsCSSStyleSheet.cpp`.
+   - `layout/style/nsRuleNodeModern.cpp`: `var()`, `calc()`, Flex/Grid/Transform/Gradient/mask-image resolution extracted from `nsRuleNode.cpp`.
+4. Register all new `.cpp` files in `layout/style/Makefile.in` (`CPPSRCS`).
+
+CONTEXT / FILES:
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSParserGrid.cpp
+- layout/style/nsCSSStyleSheet.cpp
+- layout/style/nsRuleNode.cpp
+- layout/style/Makefile.in
+
+OWNS:
+- layout/style/nsCSSParserInternal.h (new)
+- layout/style/nsCSSParser.cpp
+- layout/style/nsCSSParserColor.cpp (new)
+- layout/style/nsCSSParserAtRules.cpp (new)
+- layout/style/nsCSSParserValues.cpp (new)
+- layout/style/nsCSSStyleSheet.cpp
+- layout/style/nsCSSLayerCascade.cpp (new)
+- layout/style/nsRuleNode.cpp
+- layout/style/nsRuleNodeModern.cpp (new)
+- layout/style/Makefile.in
+
+VC6 / PORTABILITY NOTES:
+- Pure mechanical refactor with zero intended behavioral changes.
+- Strict VC6-safe C++98; avoid duplicate `for`-loop declarations and unspaced nested template closings.
+- Ensure exported/static helper linkage across split TUs does not trigger duplicate symbol errors on MinGW or VC6.
+
+ACCEPTANCE CRITERIA:
+- [ ] `nsCSSParser.cpp` is reduced below 5,500 LOC and each newly extracted TU is clean, cohesive, and <= 700 LOC
+- [ ] `layout/style/Makefile.in` builds all new TUs cleanly on Linux GCC 13 with zero new warnings
+- [ ] All CSS `rzTests` and `python3 scripts/run_reftests.py --fast` pass with identical results
+- [ ] python3 scripts/gate.py --card 193 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Depends on Card 173 (sink of the existing CSS Style Lane `166 -> 167 -> 145 -> 168 -> 169 -> 170 -> 173`) and Card 186.
+- Wave 2 modularity card from architectural review (Pillar 1). Blocks Cards 196, 201, 204.
