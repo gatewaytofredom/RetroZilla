@@ -2,7 +2,7 @@ ID: 169
 TITLE: Support CSS mask-image / -webkit-mask-image for modern monochrome UI icons (Wikipedia Vector 2022, MDN)
 PRIORITY: P1
 AREA: layout/style+layout/base
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-sites
 DEPENDS_ON: 168, 172
 BASE: nightly
@@ -45,3 +45,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Swarm CSS Style Lane step 6 (DEPENDS_ON 168 on layout/style + 172 for SVG data-URL icon images; must complete before Card 170).
+
+DONE-NOTES:
+- gate.py --card 169: PASS exit 0, 219.6s (build 73.1s, tests 53.7s, reftests 92.4s; win95 NOT RUN stale)
+- rz-css-mask-image.htm 21/21; fixed card 166 blocker (mBackGradient now paints); first attempt failed on eCSSProperty enum shift from mid-list insertion (fixed by appending at end)
