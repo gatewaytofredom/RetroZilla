@@ -55,6 +55,69 @@
 #include "nsReadableUtils.h"
 #include "nsUnicharUtils.h"
 
+/* RetroZilla (card 150): HTML5 foreign content support.  While the tokenizer
+   is inside an <svg> or <math> subtree it keeps a foreign-content depth in
+   the unused high bits of mFlags, so that self-closing tags (<path/>,
+   <use/>) and CDATA sections are handled per the HTML5 foreign-content
+   rules instead of the plain HTML rules. */
+#define RZ_FOREIGN_DEPTH_SHIFT 16
+#define RZ_FOREIGN_DEPTH_UNIT  (PRUint32(1) << RZ_FOREIGN_DEPTH_SHIFT)
+#define RZ_FOREIGN_DEPTH_MASK  (PRUint32(0x1F) << RZ_FOREIGN_DEPTH_SHIFT)
+#define RZ_FOREIGN_DEPTH_MAX   31
+
+static PRUint32 RZForeignDepth(PRUint32 aFlags)
+{
+  return (aFlags & RZ_FOREIGN_DEPTH_MASK) >> RZ_FOREIGN_DEPTH_SHIFT;
+}
+
+static PRBool RZInForeignContent(PRUint32 aFlags)
+{
+  return RZForeignDepth(aFlags) > 0;
+}
+
+/* <svg> is a known HTML tag; <math> is not, so match its (userdefined) name
+   case-insensitively. */
+static PRBool RZIsForeignRootTag(eHTMLTags aTag, const nsAString& aName)
+{
+  if (aTag == eHTMLTag_svg) {
+    return PR_TRUE;
+  }
+  if (aTag == eHTMLTag_userdefined) {
+    nsAutoString lower(aName);
+    ToLowerCase(lower);
+    return lower.EqualsLiteral("math");
+  }
+  return PR_FALSE;
+}
+
+/* RetroZilla (card 150): per the HTML5 spec, these HTML start tags "break
+   out" of foreign content: the tree builder pops all open <svg>/<math>
+   elements and reprocesses the token in HTML mode.  <font> is left out
+   because it only breaks out when it carries a color/face/size attribute. */
+static PRBool RZIsForeignBreakoutTag(eHTMLTags aTag)
+{
+  switch (aTag) {
+    case eHTMLTag_b:      case eHTMLTag_big:     case eHTMLTag_blockquote:
+    case eHTMLTag_body:   case eHTMLTag_br:      case eHTMLTag_center:
+    case eHTMLTag_code:   case eHTMLTag_dd:      case eHTMLTag_div:
+    case eHTMLTag_dl:     case eHTMLTag_dt:      case eHTMLTag_em:
+    case eHTMLTag_embed:  case eHTMLTag_h1:      case eHTMLTag_h2:
+    case eHTMLTag_h3:     case eHTMLTag_h4:      case eHTMLTag_h5:
+    case eHTMLTag_h6:     case eHTMLTag_head:    case eHTMLTag_hr:
+    case eHTMLTag_i:      case eHTMLTag_img:     case eHTMLTag_li:
+    case eHTMLTag_listing:case eHTMLTag_menu:    case eHTMLTag_meta:
+    case eHTMLTag_nobr:   case eHTMLTag_ol:      case eHTMLTag_p:
+    case eHTMLTag_pre:    case eHTMLTag_s:
+    case eHTMLTag_small:  case eHTMLTag_span:    case eHTMLTag_strong:
+    case eHTMLTag_strike: case eHTMLTag_sub:     case eHTMLTag_sup:
+    case eHTMLTag_table:  case eHTMLTag_tt:      case eHTMLTag_u:
+    case eHTMLTag_ul:     case eHTMLTag_var:
+      return PR_TRUE;
+    default:
+      return PR_FALSE;
+  }
+}
+
 /************************************************************************
   And now for the main class -- nsHTMLTokenizer...
  ************************************************************************/
@@ -703,6 +766,27 @@ nsresult nsHTMLTokenizer::ConsumeAttributes(PRUnichar aChar,
   nsTokenAllocator* theAllocator=this->GetTokenAllocator();
 
   while((!done) && (result==NS_OK)) {
+    /* RetroZilla (card 150): in foreign content (or for the <svg>/<math>
+       roots themselves) a '/' immediately followed by '>' marks the tag as
+       self-closing, per the HTML5 spec.  In plain HTML content the slash is
+       ignored, exactly as before. */
+    result = aScanner.Peek(aChar);
+    if (NS_SUCCEEDED(result) && kForwardSlash == aChar) {
+      aScanner.GetChar(aChar); // skip the '/'
+      result = aScanner.Peek(aChar);
+      if (NS_SUCCEEDED(result) && kGreaterThan == aChar) {
+        CToken* theOwner = aToken;
+        if (RZInForeignContent(mFlags) ||
+            RZIsForeignRootTag((eHTMLTags)theOwner->GetTypeID(),
+                               theOwner->GetStringValue())) {
+          aToken->SetEmpty(PR_TRUE);
+        }
+      }
+      else if (NS_FAILED(result) && !aScanner.IsIncremental()) {
+        result = NS_OK;
+      }
+    }
+
     CAttributeToken* theToken =
       NS_STATIC_CAST(CAttributeToken*,
                      theAllocator->CreateTokenOfType(eToken_attribute,
@@ -935,6 +1019,25 @@ nsresult nsHTMLTokenizer::ConsumeStartTag(PRUnichar aChar,
         }
       }
 
+      /* RetroZilla (card 150): track entry into / exit from HTML5 foreign
+         content.  A start tag for <svg> or <math> enters foreign content; an
+         HTML "breakout" tag while inside foreign content leaves it again,
+         matching the tree-construction rules of the HTML5 spec. */
+      if(NS_SUCCEEDED(result)) {
+        if(RZIsForeignRootTag(theTag,
+                              NS_STATIC_CAST(CStartToken*,aToken)->GetStringValue())) {
+          /* a self-closing root (<svg/>) never actually enters foreign
+             content, so don't count it */
+          if(!NS_STATIC_CAST(CStartToken*,aToken)->IsEmpty() &&
+             RZForeignDepth(mFlags) < RZ_FOREIGN_DEPTH_MAX) {
+            mFlags += RZ_FOREIGN_DEPTH_UNIT;
+          }
+        }
+        else if(RZInForeignContent(mFlags) && RZIsForeignBreakoutTag(theTag)) {
+          mFlags &= ~RZ_FOREIGN_DEPTH_MASK;
+        }
+      }
+
       // This code is confusing, so pay attention.
       // If you're here, it's because we were in the midst of consuming a start
       // tag but ran out of data (not in the stream, but in this *part* of the
@@ -983,6 +1086,15 @@ nsresult nsHTMLTokenizer::ConsumeEndTag(PRUnichar aChar,
       // added any of our tokens to the queue (AddToken only adds the token if
       // result is a success), so we don't need to fall through.
       return result;
+    }
+
+    /* RetroZilla (card 150): an end tag for <svg> or <math> leaves HTML5
+       foreign content (one nesting level). */
+    if(RZIsForeignRootTag((eHTMLTags)aToken->GetTypeID(),
+                          aToken->GetStringValue())) {
+      if(RZForeignDepth(mFlags) > 0) {
+        mFlags -= RZ_FOREIGN_DEPTH_UNIT;
+      }
     }
 
     result = aScanner.Peek(aChar);
@@ -1173,7 +1285,15 @@ nsresult nsHTMLTokenizer::ConsumeSpecialMarkup(PRUnichar aChar,
   ToUpperCase(theBufCopy);
   PRInt32 theIndex=theBufCopy.Find("DOCTYPE");
   nsTokenAllocator* theAllocator=this->GetTokenAllocator();
-  
+
+  /* RetroZilla (card 150): check the raw (case-sensitive) text for a real
+     CDATA section start; inside foreign content it becomes character data
+     instead of a bogus comment. */
+  nsAutoString theRawCopy;
+  aScanner.Peek(theRawCopy, 8);
+  PRBool theRealCDATA =
+    StringBeginsWith(theRawCopy, NS_LITERAL_STRING("[CDATA["));
+
   if(theIndex==kNotFound) {
     if('['==theBufCopy.CharAt(0)) {
       aToken = theAllocator->CreateTokenOfType(eToken_cdatasection,eHTMLTag_comment);  
@@ -1191,7 +1311,39 @@ nsresult nsHTMLTokenizer::ConsumeSpecialMarkup(PRUnichar aChar,
   
   if(aToken) {
     result=aToken->Consume(aChar,aScanner,mFlags);
-    AddToken(aToken,result,&mTokenDeque,theAllocator);
+    if (NS_SUCCEEDED(result) && theRealCDATA && RZInForeignContent(mFlags) &&
+        eToken_cdatasection == aToken->GetTokenType()) {
+      /* RetroZilla (card 150): per the HTML5 spec, a CDATA section inside
+         foreign content (<svg>/<math>) is character data, not a comment.
+         Emit a text token with the "[CDATA[" / "]]" markers stripped. */
+      const nsSubstring& cdata = aToken->GetStringValue();
+      PRUint32 theLen = cdata.Length();
+      PRUint32 theStart = 0;
+      PRUint32 theCount = theLen;
+      if (theLen >= 7 &&
+          StringBeginsWith(cdata, NS_LITERAL_STRING("[CDATA["))) {
+        theStart = 7;
+        theCount = theLen - 7;
+      }
+      if (theCount >= 2 && cdata.CharAt(theLen - 1) == PRUnichar(']') &&
+          cdata.CharAt(theLen - 2) == PRUnichar(']')) {
+        theCount -= 2;
+      }
+      if (theCount > 0) {
+        nsAutoString theText;
+        theText.Assign(Substring(cdata, theStart, theCount));
+        CToken* theTextToken =
+          theAllocator->CreateTokenOfType(eToken_text, eHTMLTag_text, theText);
+        if (theTextToken) {
+          theTextToken->SetNewlineCount(aToken->GetNewlineCount());
+          AddToken(theTextToken, NS_OK, &mTokenDeque, theAllocator);
+        }
+      }
+      IF_FREE(aToken, theAllocator);
+    }
+    else {
+      AddToken(aToken,result,&mTokenDeque,theAllocator);
+    }
   }
 
   if (result == kNotAComment) {

@@ -91,6 +91,65 @@ static const  char kInvalidTagStackPos[] = "Error: invalid tag stack position";
 
 #include "nsElementTable.h"
 
+/* RetroZilla (card 150): HTML5 foreign content helpers.  <svg> is a known
+   HTML tag; <math> parses as a userdefined tag, so match its name
+   case-insensitively. */
+static PRBool RZIsForeignRootTag(eHTMLTags aTag, nsCParserNode* aNode)
+{
+  if (aTag == eHTMLTag_svg) {
+    return PR_TRUE;
+  }
+  if (aTag == eHTMLTag_userdefined && aNode && aNode->mToken) {
+    nsAutoString lower(aNode->mToken->GetStringValue());
+    ToLowerCase(lower);
+    return lower.EqualsLiteral("math");
+  }
+  return PR_FALSE;
+}
+
+/* Is any open <svg>/<math> element on the context stack? */
+static PRBool RZInForeignContent(nsDTDContext* aContext)
+{
+  PRInt32 theCount = aContext->GetCount();
+  PRInt32 theIndex;
+  for (theIndex = theCount - 1; theIndex >= 0; --theIndex) {
+    eHTMLTags theTag = aContext->TagAt(theIndex);
+    if (theTag == eHTMLTag_svg ||
+        RZIsForeignRootTag(theTag, aContext->mStack.NodeAt(theIndex))) {
+      return PR_TRUE;
+    }
+  }
+  return PR_FALSE;
+}
+
+/* RetroZilla (card 150): per the HTML5 spec these HTML start tags "break
+   out" of foreign content: all open <svg>/<math> elements are popped and the
+   token is reprocessed in HTML mode.  <font> is left out because it only
+   breaks out when it carries a color/face/size attribute. */
+static PRBool RZIsForeignBreakoutTag(eHTMLTags aTag)
+{
+  switch (aTag) {
+    case eHTMLTag_b:      case eHTMLTag_big:     case eHTMLTag_blockquote:
+    case eHTMLTag_body:   case eHTMLTag_br:      case eHTMLTag_center:
+    case eHTMLTag_code:   case eHTMLTag_dd:      case eHTMLTag_div:
+    case eHTMLTag_dl:     case eHTMLTag_dt:      case eHTMLTag_em:
+    case eHTMLTag_embed:  case eHTMLTag_h1:      case eHTMLTag_h2:
+    case eHTMLTag_h3:     case eHTMLTag_h4:      case eHTMLTag_h5:
+    case eHTMLTag_h6:     case eHTMLTag_head:    case eHTMLTag_hr:
+    case eHTMLTag_i:      case eHTMLTag_img:     case eHTMLTag_li:
+    case eHTMLTag_listing:case eHTMLTag_menu:    case eHTMLTag_meta:
+    case eHTMLTag_nobr:   case eHTMLTag_ol:      case eHTMLTag_p:
+    case eHTMLTag_pre:    case eHTMLTag_s:
+    case eHTMLTag_small:  case eHTMLTag_span:    case eHTMLTag_strong:
+    case eHTMLTag_strike: case eHTMLTag_sub:     case eHTMLTag_sup:
+    case eHTMLTag_table:  case eHTMLTag_tt:      case eHTMLTag_u:
+    case eHTMLTag_ul:     case eHTMLTag_var:
+      return PR_TRUE;
+    default:
+      return PR_FALSE;
+  }
+}
+
 #ifdef MOZ_PERF_METRICS
 #  define START_TIMER()                    \
     if(mParser) MOZ_TIMER_START(mParser->mParseTime); \
@@ -1580,6 +1639,27 @@ nsresult CNavDTD::HandleStartToken(CToken* aToken) {
   PRInt16       attrCount=aToken->GetAttributeCount();
   eHTMLTags     theParent=mBodyContext->Last();
   nsresult      result=(0==attrCount) ? NS_OK : CollectAttributes(theNode,theChildTag,attrCount);
+
+  /* RetroZilla (card 150): HTML5 foreign content - an HTML "breakout" start
+     tag pops every open <svg>/<math> element (down to and including the
+     outermost foreign root); the tag itself is then handled as plain HTML. */
+  if (NS_OK==result && RZIsForeignBreakoutTag(theChildTag) &&
+      RZInForeignContent(mBodyContext)) {
+    PRInt32 theCount = mBodyContext->GetCount();
+    PRInt32 theRoot = kNotFound;
+    PRInt32 theIndex;
+    for (theIndex = 0; theIndex < theCount; ++theIndex) {
+      eHTMLTags theTag = mBodyContext->TagAt(theIndex);
+      if (theTag == eHTMLTag_svg ||
+          RZIsForeignRootTag(theTag, mBodyContext->mStack.NodeAt(theIndex))) {
+        theRoot = theIndex;
+        break;
+      }
+    }
+    if (theRoot != kNotFound) {
+      result = CloseContainersTo(theRoot, mBodyContext->TagAt(theRoot), PR_TRUE);
+    }
+  }
 
   if(NS_OK==result) {
     result=WillHandleStartTag(aToken,theChildTag,*theNode);
