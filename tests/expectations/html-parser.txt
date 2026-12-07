@@ -76,7 +76,7 @@ comments01.dat#11	FAIL
 comments01.dat#12	FAIL
 comments01.dat#13	FAIL
 comments01.dat#14	FAIL
-comments01.dat#15	FAIL
+comments01.dat#15	PASS
 comments01.dat#2	FAIL
 comments01.dat#3	FAIL
 comments01.dat#4	FAIL

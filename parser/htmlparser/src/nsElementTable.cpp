@@ -1787,10 +1787,13 @@ PRBool nsHTMLElement::ContainsSet(PRInt32 aSet) const{
 PRBool nsHTMLElement::IsBlockCloser(eHTMLTags aTag){
   PRBool result=PR_FALSE;
     
-  if((aTag>=eHTMLTag_unknown) & (aTag<=eHTMLTag_xmp)){
+  if((aTag>=eHTMLTag_unknown) & (aTag<=NS_HTML_TAG_MAX)){
 
-    result=(gHTMLElements[aTag].IsBlock() || 
-            gHTMLElements[aTag].IsBlockEntity() ||
+    /* RetroZilla (card 151): test mParentBits directly; the inline IsBlock()/
+       IsBlockEntity() helpers in nsElementTable.h are still range-limited to
+       eHTMLTag_xmp, which excludes the HTML5 tags appended after <xmp>. */
+    result=(TestBits(gHTMLElements[aTag].mParentBits,kBlock) ||
+            TestBits(gHTMLElements[aTag].mParentBits,kBlockEntity) ||
             (kHeading==gHTMLElements[aTag].mParentBits));
     if(!result) {
       // NOBR is a block closure   - Ref. Bug# 24462
@@ -1822,7 +1825,7 @@ PRBool nsHTMLElement::IsBlockCloser(eHTMLTags aTag){
  */
 PRBool nsHTMLElement::IsInlineEntity(eHTMLTags aTag){
   PRBool result=PR_FALSE;
-  if((aTag>=eHTMLTag_unknown) & (aTag<=eHTMLTag_xmp)){
+  if((aTag>=eHTMLTag_unknown) & (aTag<=NS_HTML_TAG_MAX)){
     result=TestBits(gHTMLElements[aTag].mParentBits,kInlineEntity);
   } 
   return result;
@@ -1837,7 +1840,7 @@ PRBool nsHTMLElement::IsInlineEntity(eHTMLTags aTag){
 PRBool nsHTMLElement::IsFlowEntity(eHTMLTags aTag){
   PRBool result=PR_FALSE;
 
-  if((aTag>=eHTMLTag_unknown) & (aTag<=eHTMLTag_xmp)){
+  if((aTag>=eHTMLTag_unknown) & (aTag<=NS_HTML_TAG_MAX)){
     result=TestBits(gHTMLElements[aTag].mParentBits,kFlowEntity);
   } 
   return result;
@@ -1851,7 +1854,7 @@ PRBool nsHTMLElement::IsFlowEntity(eHTMLTags aTag){
  */
 PRBool nsHTMLElement::IsBlockParent(eHTMLTags aTag){
   PRBool result=PR_FALSE;
-  if((aTag>=eHTMLTag_unknown) & (aTag<=eHTMLTag_xmp)){
+  if((aTag>=eHTMLTag_unknown) & (aTag<=NS_HTML_TAG_MAX)){
     result=TestBits(gHTMLElements[aTag].mInclusionBits,kBlockEntity);
   } 
   return result;
@@ -1865,7 +1868,7 @@ PRBool nsHTMLElement::IsBlockParent(eHTMLTags aTag){
  */
 PRBool nsHTMLElement::IsInlineParent(eHTMLTags aTag){
   PRBool result=PR_FALSE;
-  if((aTag>=eHTMLTag_unknown) & (aTag<=eHTMLTag_xmp)){
+  if((aTag>=eHTMLTag_unknown) & (aTag<=NS_HTML_TAG_MAX)){
     result=TestBits(gHTMLElements[aTag].mInclusionBits,kInlineEntity);
   } 
   return result;
@@ -1880,7 +1883,7 @@ PRBool nsHTMLElement::IsInlineParent(eHTMLTags aTag){
  */
 PRBool nsHTMLElement::IsFlowParent(eHTMLTags aTag){
   PRBool result=PR_FALSE;
-  if((aTag>=eHTMLTag_unknown) & (aTag<=eHTMLTag_xmp)){
+  if((aTag>=eHTMLTag_unknown) & (aTag<=NS_HTML_TAG_MAX)){
     result=TestBits(gHTMLElements[aTag].mInclusionBits,kFlowEntity);
   } 
   return result;
