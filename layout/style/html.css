@@ -79,6 +79,30 @@ summary {
   cursor: pointer;
 }
 
+/* RetroZilla (card 176): HTML5 <dialog> element. A closed <dialog>
+   (without the "open" attribute) is not rendered at all, so closed
+   modals never leak visible content onto the page. An open <dialog>
+   is displayed as a centered box (absolute positioning with auto
+   margins); the :not([open]) rule has higher specificity, so it wins
+   over the plain dialog rule while the dialog is closed. */
+dialog:not([open]) {
+  display: none;
+}
+
+dialog {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: -moz-fit-content;
+  height: -moz-fit-content;
+  margin: auto;
+  border: solid;
+  padding: 1em;
+  background: white;
+  color: black;
+}
+
 body {
   display: block;
   margin: 8px;

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Card 176: HTML5 &lt;dialog&gt; Element Test</title>
+</head>
+<body>
+  <dialog id="d-closed">
+    <p id="c-closed">secret modal content</p>
+  </dialog>
+  <dialog id="d-open" open>
+    <p id="c-open">visible modal content</p>
+  </dialog>
+  <dialog id="d-toggle">
+    <p id="c-toggle">toggle me</p>
+  </dialog>
+  <pre id="out">running...</pre>
+
+  <script type="text/javascript">
+  (function() {
+    var out = [];
+    function check(name, cond) {
+      out.push((cond ? "PASS: " : "FAIL: ") + name);
+    }
+    function cs(id) {
+      return getComputedStyle(document.getElementById(id), null);
+    }
+
+    try {
+      var dClosed = document.getElementById("d-closed");
+      var dOpen = document.getElementById("d-open");
+      var dToggle = document.getElementById("d-toggle");
+
+      // 1. UA stylesheet: a closed <dialog> (no "open" attribute) is hidden,
+      //    so closed modals never leak visible content onto the page.
+      check("closed dialog is display:none", cs("d-closed").display === "none");
+      check("closed dialog renders no box", dClosed.offsetWidth === 0 && dClosed.offsetHeight === 0);
+      check("open dialog is displayed", cs("d-open").display !== "none");
+      check("open dialog is a block box", cs("d-open").display === "block");
+      check("open dialog content is visible", cs("c-open").display !== "none");
+
+      // 2. The "open" attribute controls rendering (attribute selector).
+      check("closed dialog has no open attribute", dClosed.hasAttribute("open") === false);
+      check("open dialog has open attribute", dOpen.hasAttribute("open") === true);
+      dToggle.setAttribute("open", "");
+      check("setAttribute('open') shows the dialog", cs("d-toggle").display !== "none");
+      check("open attribute present after setAttribute", dToggle.hasAttribute("open") === true);
+      dToggle.removeAttribute("open");
+      check("removeAttribute('open') hides the dialog again", cs("d-toggle").display === "none");
+
+      // 3. Open dialogs use the UA modal box styling (absolute + auto margins).
+      check("open dialog is absolutely positioned", cs("d-open").position === "absolute");
+
+      // 4. createElement('dialog') produces a hidden dialog element.
+      var dyn = document.createElement("dialog");
+      check("createElement('dialog') tagName", dyn.tagName === "DIALOG");
+      check("created dialog starts hidden", getComputedStyle(dyn, null).display === "none");
+      dyn.setAttribute("open", "");
+      check("created dialog shown via open attribute", getComputedStyle(dyn, null).display !== "none");
+
+      // 5. All three parsed <dialog> elements are in the document.
+      check("parsed dialog elements present", document.getElementsByTagName("dialog").length === 3);
+    } catch (ex) {
+      check("unexpected exception: " + ex, false);
+    }
+
+    document.getElementById("out").textContent = out.join("\n");
+  })();
+  </script>
+</body>
+</html>
