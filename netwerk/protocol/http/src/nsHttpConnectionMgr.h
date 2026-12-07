@@ -46,6 +46,7 @@
 #include "prmon.h"
 
 #include "nsIEventTarget.h"
+#include "nsITimer.h"
 
 class nsHttpPipeline;
 
@@ -150,6 +151,7 @@ private:
     {
         nsConnectionEntry(nsHttpConnectionInfo *ci)
             : mConnInfo(ci)
+            , mPendingSince(0)
         {
             NS_ADDREF(mConnInfo);
         }
@@ -159,6 +161,9 @@ private:
         nsVoidArray           mPendingQ;    // pending transaction queue
         nsVoidArray           mActiveConns; // active connections
         nsVoidArray           mIdleConns;   // idle persistent connections
+        PRUint32              mPendingSince; // when the pending queue last
+                                              // became non-empty (seconds);
+                                              // 0 when the queue is empty
     };
 
     // nsConnectionHandle
@@ -204,13 +209,17 @@ private:
     //-------------------------------------------------------------------------
 
     static PRIntn PR_CALLBACK ProcessOneTransactionCB(nsHashKey *, void *, void *);
+    static PRIntn PR_CALLBACK ProcessAllPendingQCB(nsHashKey *, void *, void *);
     static PRIntn PR_CALLBACK PurgeOneIdleConnectionCB(nsHashKey *, void *, void *);
     static PRIntn PR_CALLBACK PruneDeadConnectionsCB(nsHashKey *, void *, void *);
     static PRIntn PR_CALLBACK ShutdownPassCB(nsHashKey *, void *, void *);
 
     PRBool   ProcessPendingQForEntry(nsConnectionEntry *);
     PRBool   AtActiveConnectionLimit(nsConnectionEntry *, PRUint8 caps);
+    PRBool   PersistentLimitDelayExpired(nsConnectionEntry *, PRUint8 caps);
     void     GetConnection(nsConnectionEntry *, PRUint8 caps, nsHttpConnection **);
+    void     EnsurePendingQTimer();
+    static void PR_CALLBACK ProcessPendingQTimerFire(nsITimer *, void *);
     nsresult DispatchTransaction(nsConnectionEntry *, nsAHttpTransaction *,
                                  PRUint8 caps, nsHttpConnection *);
     PRBool   BuildPipeline(nsConnectionEntry *, nsAHttpTransaction *, nsHttpPipeline **);
@@ -271,6 +280,7 @@ private:
     void OnMsgReschedTransaction   (PRInt32, void *);
     void OnMsgCancelTransaction    (PRInt32, void *);
     void OnMsgProcessPendingQ      (PRInt32, void *);
+    void OnMsgProcessAllPendingQ   (PRInt32, void *);
     void OnMsgPruneDeadConnections (PRInt32, void *);
     void OnMsgReclaimConnection    (PRInt32, void *);
     void OnMsgUpdateParam          (PRInt32, void *);
@@ -278,6 +288,11 @@ private:
     // counters
     PRUint16 mNumActiveConns;
     PRUint16 mNumIdleConns;
+
+    // repeating timer (created on the socket thread) that wakes the pending
+    // transaction queues so that the network.http.request.max-start-delay
+    // contract can be honored even when no connection is reclaimed.
+    nsCOMPtr<nsITimer> mPendingQTimer;
 
     //
     // the connection table

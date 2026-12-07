@@ -89,7 +89,12 @@ nsHttpConnectionMgr::nsHttpConnectionMgr()
 nsHttpConnectionMgr::~nsHttpConnectionMgr()
 {
     LOG(("Destroying nsHttpConnectionMgr @%x\n", this));
- 
+
+    if (mPendingQTimer) {
+        mPendingQTimer->Cancel();
+        mPendingQTimer = 0;
+    }
+
     if (mMonitor)
         nsAutoMonitor::DestroyMonitor(mMonitor);
 }
@@ -309,6 +314,21 @@ nsHttpConnectionMgr::ProcessOneTransactionCB(nsHashKey *key, void *data, void *c
 }
 
 PRIntn PR_CALLBACK
+nsHttpConnectionMgr::ProcessAllPendingQCB(nsHashKey *key, void *data, void *closure)
+{
+    nsHttpConnectionMgr *self = (nsHttpConnectionMgr *) closure;
+    nsConnectionEntry *ent = (nsConnectionEntry *) data;
+
+    if (ent->mPendingQ.Count() > 0) {
+        // dispatch as many pending transactions as the limits allow
+        while (self->ProcessPendingQForEntry(ent))
+            ;
+    }
+
+    return kHashEnumerateNext;
+}
+
+PRIntn PR_CALLBACK
 nsHttpConnectionMgr::PurgeOneIdleConnectionCB(nsHashKey *key, void *data, void *closure)
 {
     nsHttpConnectionMgr *self = (nsHttpConnectionMgr *) closure;
@@ -459,6 +479,11 @@ nsHttpConnectionMgr::ProcessPendingQForEntry(nsConnectionEntry *ent)
             return PR_TRUE;
         }
     }
+
+    // the pending queue is empty again; stop tracking the wait time
+    if (ent->mPendingQ.Count() == 0)
+        ent->mPendingSince = 0;
+
     return PR_FALSE;
 }
 
@@ -511,6 +536,50 @@ nsHttpConnectionMgr::AtActiveConnectionLimit(nsConnectionEntry *ent, PRUint8 cap
                                          (persistCount >= maxPersistConns) );
 }
 
+// Returns PR_TRUE when the only reason AtActiveConnectionLimit() blocks a new
+// connection is the soft persistent-connection limit, both hard limits
+// (max-connections and max-connections-per-server/proxy) have not been
+// reached, and the pending queue has already been suspended for at least
+// mMaxRequestDelay seconds (network.http.request.max-start-delay).
+PRBool
+nsHttpConnectionMgr::PersistentLimitDelayExpired(nsConnectionEntry *ent, PRUint8 caps)
+{
+    if (!(caps & NS_HTTP_ALLOW_KEEPALIVE))
+        return PR_FALSE;
+
+    // the hard global limit must not be reached
+    if (mNumActiveConns >= mMaxConns)
+        return PR_FALSE;
+
+    nsHttpConnectionInfo *ci = ent->mConnInfo;
+    PRBool usingProxy = ci->UsingHttpProxy() && !ci->UsingSSL();
+
+    // the hard per-host (or per-proxy) limit must not be reached
+    PRInt32 i, totalCount = ent->mActiveConns.Count();
+    PRUint16 maxConns = usingProxy ? mMaxConnsPerProxy : mMaxConnsPerHost;
+    if (totalCount >= maxConns)
+        return PR_FALSE;
+
+    // count the active persistent connections; the soft limit must be what
+    // is holding us back
+    PRInt32 persistCount = 0;
+    for (i=0; i<totalCount; ++i) {
+        nsHttpConnection *conn = (nsHttpConnection *) ent->mActiveConns[i];
+        if (conn->IsKeepAlive()) // XXX make sure this is thread-safe
+            persistCount++;
+    }
+    PRUint16 maxPersistConns = usingProxy ? mMaxPersistConnsPerProxy
+                                          : mMaxPersistConnsPerHost;
+    if (persistCount < maxPersistConns)
+        return PR_FALSE;
+
+    // the pending queue must have been waiting long enough
+    if (ent->mPendingQ.Count() == 0 || ent->mPendingSince == 0)
+        return PR_FALSE;
+
+    return (NowInSeconds() - ent->mPendingSince >= PRUint32(mMaxRequestDelay));
+}
+
 void
 nsHttpConnectionMgr::GetConnection(nsConnectionEntry *ent, PRUint8 caps,
                                    nsHttpConnection **result)
@@ -521,8 +590,21 @@ nsHttpConnectionMgr::GetConnection(nsConnectionEntry *ent, PRUint8 caps,
     *result = nsnull;
 
     if (AtActiveConnectionLimit(ent, caps)) {
-        LOG(("  at active connection limit!\n"));
-        return;
+        // The persistent-connection limit (network.http.max-persistent-
+        // connections-per-server) is a soft limit: per the contract of
+        // network.http.request.max-start-delay, pending requests are
+        // suspended for that many seconds before an additional connection
+        // is spawned, but never beyond the hard limits (max-connections and
+        // max-connections-per-server).  Without this, a couple of long
+        // transfers on keep-alive connections starve every other request
+        // to the same host (e.g. dozens of small stylesheets queued behind
+        // multi-megabyte script bundles on a cross-origin asset host).
+        if (!PersistentLimitDelayExpired(ent, caps)) {
+            LOG(("  at active connection limit!\n"));
+            return;
+        }
+        LOG(("  persistent-connection start delay expired; "
+             "opening an extra connection\n"));
     }
 
     nsHttpConnection *conn = nsnull;
@@ -723,9 +805,17 @@ nsHttpConnectionMgr::ProcessNewTransaction(nsHttpTransaction *trans)
     if (!conn) {
         LOG(("  adding transaction to pending queue [trans=%x pending-count=%u]\n",
             trans, ent->mPendingQ.Count()+1));
+        // remember when the pending queue became non-empty so that the
+        // network.http.request.max-start-delay contract can be honored
+        // (see PersistentLimitDelayExpired).
+        if (ent->mPendingQ.Count() == 0)
+            ent->mPendingSince = NowInSeconds();
         // put this transaction on the pending queue...
         InsertTransactionSorted(ent->mPendingQ, trans);
         NS_ADDREF(trans);
+        // make sure a timer wakes the queue up again even if no connection
+        // is reclaimed in the meantime
+        EnsurePendingQTimer();
         rv = NS_OK;
     }
     else {
@@ -742,6 +832,11 @@ void
 nsHttpConnectionMgr::OnMsgShutdown(PRInt32, void *)
 {
     LOG(("nsHttpConnectionMgr::OnMsgShutdown\n"));
+
+    if (mPendingQTimer) {
+        mPendingQTimer->Cancel();
+        mPendingQTimer = 0;
+    }
 
     mCT.Reset(ShutdownPassCB, this);
 
@@ -807,6 +902,8 @@ nsHttpConnectionMgr::OnMsgCancelTransaction(PRInt32 reason, void *param)
             PRInt32 index = ent->mPendingQ.IndexOf(trans);
             if (index >= 0) {
                 ent->mPendingQ.RemoveElementAt(index);
+                if (ent->mPendingQ.Count() == 0)
+                    ent->mPendingSince = 0;
                 nsHttpTransaction *temp = trans;
                 NS_RELEASE(temp); // b/c NS_RELEASE nulls its argument!
             }
@@ -833,6 +930,58 @@ nsHttpConnectionMgr::OnMsgProcessPendingQ(PRInt32, void *param)
     }
 
     NS_RELEASE(ci);
+}
+
+void
+nsHttpConnectionMgr::OnMsgProcessAllPendingQ(PRInt32, void *)
+{
+    LOG(("nsHttpConnectionMgr::OnMsgProcessAllPendingQ\n"));
+
+    // walk the connection table and give every non-empty pending queue a
+    // chance to dispatch (e.g. after the max-start-delay has expired).
+    mCT.Enumerate(ProcessAllPendingQCB, this);
+}
+
+//-----------------------------------------------------------------------------
+// pending-queue wake-up timer (network.http.request.max-start-delay)
+//
+// When all persistent connections to a host are busy, additional requests
+// are queued.  The documented contract of
+// network.http.request.max-start-delay is that a new connection may be
+// spawned once the pending requests have been suspended for that long.
+// Connection reclaims alone cannot guarantee that the queue is reexamined
+// (the busy connections may keep streaming for a long time), so a repeating
+// timer on the socket thread wakes the pending queues up periodically.
+
+void PR_CALLBACK
+nsHttpConnectionMgr::ProcessPendingQTimerFire(nsITimer *timer, void *closure)
+{
+    nsHttpConnectionMgr *self = (nsHttpConnectionMgr *) closure;
+    self->OnMsgProcessAllPendingQ(0, nsnull);
+}
+
+void
+nsHttpConnectionMgr::EnsurePendingQTimer()
+{
+    // called on the socket thread only
+    if (mPendingQTimer)
+        return;
+
+    mPendingQTimer = do_CreateInstance(NS_TIMER_CONTRACTID);
+    if (!mPendingQTimer)
+        return;
+
+    // the timer is created on the socket thread, so its callback is
+    // delivered on the socket thread's event queue, where it is safe to
+    // touch the connection table.
+    nsresult rv = mPendingQTimer->InitWithFuncCallback(ProcessPendingQTimerFire,
+                                                       this,
+                                                       1000, // every second
+                                                       nsITimer::TYPE_REPEATING_SLACK);
+    if (NS_FAILED(rv)) {
+        LOG(("  unable to start pending queue timer [rv=%x]\n", rv));
+        mPendingQTimer = 0;
+    }
 }
 
 void
