@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""RetroZilla screenshot-comparison reftest runner (kanban card 110).
+"""RetroZilla screenshot-comparison reftest runner (kanban cards 110, 180).
+
+Card 180: WPT suites resolve their roots from $RZ_WPT_DIR (populated by
+tools/import_wpt_reftests.py) first and fall back to ../pbrowser, so the
+gate's reftest stage works on a fresh public clone.
 
 Discovers WPT/Ladybird-style reftest pairs (`<link rel="match|mismatch">`),
 renders test AND reference pages through ONE browser process per batch (a
@@ -46,6 +50,25 @@ RETROZILLA = os.path.join(BIN, "retrozilla")
 RUN_MOZILLA = os.path.join(BIN, "run-mozilla.sh")
 PBROWSER = os.path.normpath(os.path.join(REPO, "..", "pbrowser"))
 DRIVER = os.path.join(REPO, "tools", "reftest", "driver.htm")
+
+# Top-level dirs of an upstream WPT checkout that reftests reference through
+# root-absolute URLs (/css/... /common/... /resources/... /fonts/...).
+WPT_SERVE_TOPDIRS = {"css", "common", "resources", "fonts", "images"}
+
+
+def wpt_dir():
+    """Public WPT checkout dir (kanban card 180): $RZ_WPT_DIR or the default
+    cache location populated by tools/import_wpt_reftests.py."""
+    env = os.environ.get("RZ_WPT_DIR")
+    if env:
+        return os.path.abspath(env)
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "retrozilla", "wpt")
+
+
+def expand_suite_path(p):
+    """Expand the ${RZ_WPT_DIR} placeholder in tests/suites.json root paths."""
+    return os.path.normpath(os.path.join(REPO, p.replace("${RZ_WPT_DIR}", wpt_dir())))
 
 VIEW_W, VIEW_H = 800, 600
 CHANNEL_TOLERANCE = 2
@@ -192,35 +215,82 @@ def discover(roots):
 
 SUITES_JSON = os.path.join(REPO, "tests", "suites.json")
 MANIFEST = os.path.normpath(os.path.join(REPO, "..", "pbrowser", "tests", "external", "MANIFEST.md"))
+WPT_PIN_MARKER = ".rz-wpt-pin"
+
+
+def verify_wpt_pin(want):
+    """Card 180: verify the public WPT checkout against the pinned commit.
+    Prefers `git rev-parse HEAD` when $RZ_WPT_DIR is a git checkout, then the
+    .rz-wpt-pin marker written by tools/import_wpt_reftests.py, and only then
+    the private ../pbrowser MANIFEST.md (never required when a public WPT
+    checkout is present). Returns True when the pin is verified."""
+    wpt = wpt_dir()
+    if os.path.isdir(os.path.join(wpt, ".git")):
+        try:
+            head = subprocess.check_output(
+                ["git", "-C", wpt, "rev-parse", "HEAD"], text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            head = None
+        return head == want
+    marker = os.path.join(wpt, WPT_PIN_MARKER)
+    if os.path.isfile(marker):
+        with open(marker) as fh:
+            return fh.read().strip() == want
+    return verify_manifest_pin(want)
+
+
+def verify_manifest_pin(want):
+    """Legacy pin check via ../pbrowser/tests/external/MANIFEST.md."""
+    try:
+        with open(MANIFEST) as fh:
+            manifest = fh.read()
+    except OSError:
+        return False
+    return want in manifest
 
 
 def load_suite(name):
-    """Resolve a suite from tests/suites.json. Returns (roots, limit, pin) or
-    raises SystemExit with NOT RUN when the corpus is missing/unpinned."""
+    """Resolve a suite from tests/suites.json. Returns (roots, limit, pin,
+    canonical_root) or raises SystemExit with NOT RUN when the corpus is
+    missing/unpinned. Roots listed with the ${RZ_WPT_DIR} placeholder are
+    tried in order and the first existing one wins; plain relative roots keep
+    the legacy all-must-exist behaviour."""
     with open(SUITES_JSON) as fh:
         cfg = json.load(fh)
     if name not in cfg["suites"]:
         print("NOT RUN  suite %r not defined in tests/suites.json" % name)
         raise SystemExit(2)
     spec = cfg["suites"][name]
-    roots = [os.path.normpath(os.path.join(REPO, r)) for r in spec["roots"]]
-    for r in roots:
-        if not os.path.isdir(r):
-            print("NOT RUN  suite %r corpus missing: %s" % (name, r))
+    raw_roots = spec["roots"]
+    roots = [expand_suite_path(r) for r in raw_roots]
+    if any("${RZ_WPT_DIR}" in r for r in raw_roots):
+        existing = [r for r in roots if os.path.isdir(r)]
+        if not existing:
+            print("NOT RUN  suite %r corpus missing: %s" % (name, roots[0]))
             raise SystemExit(2)
+        roots = [existing[0]]
+    else:
+        for r in roots:
+            if not os.path.isdir(r):
+                print("NOT RUN  suite %r corpus missing: %s" % (name, r))
+                raise SystemExit(2)
+    canonical = expand_suite_path(spec["canonical_root"]) if spec.get("canonical_root") else roots[0]
     pin = spec.get("pin")
     if pin:
         want = cfg["pins"][pin]
-        try:
-            with open(MANIFEST) as fh:
-                manifest = fh.read()
-        except OSError:
-            print("NOT RUN  suite %r pin cannot be checked: %s missing" % (name, MANIFEST))
-            raise SystemExit(2)
-        if want not in manifest:
-            print("NOT RUN  suite %r pinned commit %s not found in MANIFEST.md" % (name, want))
-            raise SystemExit(2)
-    return roots, spec.get("limit", 0), pin
+        if pin == "wpt":
+            ok = verify_wpt_pin(want)
+            if not ok:
+                print("NOT RUN  suite %r pinned WPT commit %s not verified "
+                      "(checked $RZ_WPT_DIR=%s git HEAD / %s, then %s)"
+                      % (name, want, wpt_dir(), WPT_PIN_MARKER, MANIFEST))
+                raise SystemExit(2)
+        else:
+            if not verify_manifest_pin(want):
+                print("NOT RUN  suite %r pin cannot be checked: %s missing or "
+                      "pinned commit %s not found in MANIFEST.md" % (name, MANIFEST, want))
+                raise SystemExit(2)
+    return roots, spec.get("limit", 0), pin, canonical
 
 
 def expectations_path(suite):
@@ -240,16 +310,18 @@ def load_expectations(path):
     return exp
 
 
-def ratchet(rows, suite, update=False):
+def ratchet(rows, suite, update=False, keymap=None):
     """Compare results against tests/expectations/<suite>.txt.
     Lost passes and unrecorded new passes both fail the run.
+    keymap (test path -> expectation key) keeps keys stable when the suite
+    root comes from $RZ_WPT_DIR instead of ../pbrowser (card 180).
     Returns list of violation strings."""
     path = expectations_path(suite)
     exp = load_expectations(path)
     violations = []
     new_exp = {}
     for tpath, status, detail, secs in rows:
-        key = os.path.relpath(tpath, REPO)
+        key = (keymap or {}).get(tpath) or os.path.relpath(tpath, REPO)
         new_exp[key] = status
         if update:
             continue
@@ -273,6 +345,7 @@ class State:
     lock = threading.Lock()
     tests = []
     roots = []
+    wpt_dir = None      # public WPT checkout ($RZ_WPT_DIR / cache dir), card 180
     queue = []          # list of url paths to shoot
     shots = {}          # queue index -> png path
     current = None
@@ -303,14 +376,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if os.path.isfile(cand):
                     full = cand
                     break
+            if full is None and STATE.wpt_dir:
+                # Card 180: serve root-absolute upstream WPT URLs
+                # (/css/... /common/... /resources/... etc.) from the public
+                # $RZ_WPT_DIR checkout.
+                top = path.lstrip("/").split("/", 1)[0]
+                if top in WPT_SERVE_TOPDIRS:
+                    cand = os.path.join(STATE.wpt_dir, path.lstrip("/"))
+                    if os.path.isfile(cand):
+                        full = cand
             if full is None and "/reference/" in path:
                 ref_name = os.path.basename(path)
-                for ref_dir in (
+                ref_dirs = []
+                if STATE.wpt_dir:
+                    ref_dirs += [
+                        os.path.join(STATE.wpt_dir, "css", "reference"),
+                        os.path.join(STATE.wpt_dir, "css", "CSS2", "reference"),
+                    ]
+                ref_dirs += [
                     os.path.join(PBROWSER, "tests", "external", "wpt-css-modern", "css", "reference"),
                     os.path.join(PBROWSER, "tests", "external", "ladybird", "expected", "wpt-import", "css", "reference"),
                     os.path.join(PBROWSER, "tests", "external", ".src", "wpt", "css", "reference"),
                     os.path.join(PBROWSER, "tests", "external", "wpt-css2", "css", "CSS2", "reference"),
-                ):
+                ]
+                for ref_dir in ref_dirs:
                     cand = os.path.join(ref_dir, ref_name)
                     if os.path.isfile(cand):
                         full = cand
@@ -325,6 +414,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 ctype = "text/html"
             elif full.endswith(".css"):
                 ctype = "text/css"
+            elif full.endswith(".js"):
+                ctype = "text/javascript"
             else:
                 ctype = "application/octet-stream"
         self.send_response(200)
@@ -451,8 +542,9 @@ def main():
     if args.self_test:
         return self_test()
 
+    canonical_root = None
     if args.suite:
-        roots, limit, _pin = load_suite(args.suite)
+        roots, limit, _pin, canonical_root = load_suite(args.suite)
         if args.suite == "css-flexbox-subset" and not args.fast:
             args.fast = True
         if limit:
@@ -460,6 +552,15 @@ def main():
     else:
         roots = args.root or [os.path.join(PBROWSER, "tests", "reftests")]
     tests = discover(roots)
+    # Card 180: expectation keys are stable across root locations: tests found
+    # under the active suite root are keyed by canonical_root + relative path,
+    # so $RZ_WPT_DIR runs ratchet against the same expectations file.
+    keymap = {}
+    if canonical_root:
+        canon_rel = os.path.relpath(canonical_root, REPO).replace(os.sep, "/")
+        for t in tests:
+            keymap[t["path"]] = canon_rel + "/" + \
+                os.path.relpath(t["path"], t["root"]).replace(os.sep, "/")
     if args.fast:
         tests = tests[:40]
     if args.max:
@@ -475,6 +576,7 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     STATE.tests = tests
     STATE.roots = sorted({t["root"] for t in tests})
+    STATE.wpt_dir = wpt_dir()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_address[1]
 
@@ -582,7 +684,8 @@ def main():
     hard = counts["ERROR"] + counts["TIMEOUT"] + counts["CRASH"]
     rc = 0 if hard == 0 else 1
     if args.suite:
-        violations = ratchet(rows, args.suite, update=args.update_expectations)
+        violations = ratchet(rows, args.suite, update=args.update_expectations,
+                             keymap=keymap)
         for v in violations:
             print("RATCHET FAIL: %s" % v)
         if violations:

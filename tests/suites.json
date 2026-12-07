@@ -1,5 +1,5 @@
 {
-  "comment": "RetroZilla reftest suites (kanban card 111). Roots are paths relative to the repo; corpora are the pinned imports under ../pbrowser/tests/external (see its MANIFEST.md for pinned commits and licenses). A suite whose root is missing reports NOT RUN, never success.",
+  "comment": "RetroZilla reftest suites (kanban cards 111, 180). WPT suites resolve their root from ${RZ_WPT_DIR} (default ${XDG_CACHE_HOME:-$HOME/.cache}/retrozilla/wpt, populated by tools/import_wpt_reftests.py) first and fall back to the pinned imports under ../pbrowser/tests/external when present (see its MANIFEST.md for pinned commits and licenses). canonical_root is the stable identity used for expectation keys so a suite run from either root ratchets against the same tests/expectations/<suite>.txt. A suite whose root is missing reports NOT RUN, never success.",
   "pins": {
     "wpt": "f779e426f86117581394b3e45e7fcbbbf9e6d795",
     "ladybird": "6ebf3daec8a1b029d4ba90552cfb35258e56fe0f",
@@ -8,17 +8,20 @@
   "order": ["css-flexbox-subset", "css-flexbox", "wpt-css2", "ladybird", "mozilla", "sites", "wikipedia", "js"],
   "suites": {
     "css-flexbox-subset": {
-      "roots": ["../pbrowser/tests/external/wpt-css-modern/css/css-flexbox"],
+      "roots": ["${RZ_WPT_DIR}/css/css-flexbox", "../pbrowser/tests/external/wpt-css-modern/css/css-flexbox"],
+      "canonical_root": "../pbrowser/tests/external/wpt-css-modern/css/css-flexbox",
       "limit": 50,
       "pin": "wpt",
       "note": "fast subset for the per-card gate (first 50 discovered flexbox tests)"
     },
     "css-flexbox": {
-      "roots": ["../pbrowser/tests/external/wpt-css-modern/css/css-flexbox"],
+      "roots": ["${RZ_WPT_DIR}/css/css-flexbox", "../pbrowser/tests/external/wpt-css-modern/css/css-flexbox"],
+      "canonical_root": "../pbrowser/tests/external/wpt-css-modern/css/css-flexbox",
       "pin": "wpt"
     },
     "wpt-css2": {
-      "roots": ["../pbrowser/tests/external/wpt-css2"],
+      "roots": ["${RZ_WPT_DIR}/css/CSS2", "../pbrowser/tests/external/wpt-css2/css/CSS2"],
+      "canonical_root": "../pbrowser/tests/external/wpt-css2/css/CSS2",
       "pin": "wpt"
     },
     "ladybird": {
