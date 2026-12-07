@@ -2,7 +2,7 @@ ID: 194
 TITLE: Split jsparse/jsemit/jsinterp ES6 seams, fix jsmap hashing/ephemeron GC, and add GC telemetry
 PRIORITY: P0
 AREA: js/src
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: none
 DEPENDS_ON: 164, 186
 BASE: nightly
@@ -69,3 +69,7 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Depends on Card 164 (ES6 stdlib) and Card 186 (`js.mak` sync check).
 - Wave 2 card from architectural review (Pillars 1, 2, and 3). Blocks Cards 197, 198, 201.
+
+DONE-NOTES:
+- gate.py --card 194: PASS exit 0, 244.7s (build 102.8s, tests 52.6s, reftests 89.0s; win95 NOT RUN stale)
+- test262 ratchet unchanged (206 PASS, 0 new crashes/lost); rz-js suite 44/44; jsparse.c 10012->8365 LOC
