@@ -42,135 +42,149 @@
    via setTimeout so the UI thread is not blocked). */
 
 #include "nsDOMBlob.h"
+#include "shims/nsRZShimRegistry.h"
 
 class nsGlobalWindow;
-PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
-                           const char* aScript, const char* aFileName);
 
-static const char kRZBlobShimsJS[] =
-  "(function(){"
-  "  var w = window;"
-  "  if (!w || w.__rzBlobShimsInstalled) return;"
-  "  w.__rzBlobShimsInstalled = true;"
 
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kRZBlobShimsJSChunks[] = {
+  "(function(){",
+  "  var w = window;",
+  "  if (!w || w.__rzBlobShimsInstalled) return;",
+  "  w.__rzBlobShimsInstalled = true;",
   /* Blob */
-  "  function RZBlob(parts, opts){"
-  "    this.__data = '';"
-  "    this.type = (opts && opts.type) ? String(opts.type) : '';"
-  "    if (parts){"
-  "      for (var i = 0; i < parts.length; i++){"
-  "        var p = parts[i];"
-  "        if (p == null) continue;"
-  "        if (p.__data !== undefined) this.__data += p.__data;"
-  "        else this.__data += String(p);"
-  "      }"
-  "    }"
-  "    this.size = this.__data.length;"
-  "  }"
-  "  RZBlob.prototype.slice = function(start, end, type){"
-  "    var s = this.__data;"
-  "    var len = s.length;"
-  "    var a = start === undefined ? 0 : start;"
-  "    var b = end === undefined ? len : end;"
-  "    if (a < 0) a = len + a;"
-  "    if (b < 0) b = len + b;"
-  "    if (a < 0) a = 0;"
-  "    if (b > len) b = len;"
-  "    if (b < a) b = a;"
-  "    return new RZBlob([s.substring(a, b)], { type: type || '' });"
-  "  };"
-  "  RZBlob.prototype.text = function(){ return this.__data; };"
-  "  w.Blob = RZBlob;"
-
+  "  function RZBlob(parts, opts){",
+  "    this.__data = '';",
+  "    this.type = (opts && opts.type) ? String(opts.type) : '';",
+  "    if (parts){",
+  "      for (var i = 0; i < parts.length; i++){",
+  "        var p = parts[i];",
+  "        if (p == null) continue;",
+  "        if (p.__data !== undefined) this.__data += p.__data;",
+  "        else this.__data += String(p);",
+  "      }",
+  "    }",
+  "    this.size = this.__data.length;",
+  "  }",
+  "  RZBlob.prototype.slice = function(start, end, type){",
+  "    var s = this.__data;",
+  "    var len = s.length;",
+  "    var a = start === undefined ? 0 : start;",
+  "    var b = end === undefined ? len : end;",
+  "    if (a < 0) a = len + a;",
+  "    if (b < 0) b = len + b;",
+  "    if (a < 0) a = 0;",
+  "    if (b > len) b = len;",
+  "    if (b < a) b = a;",
+  "    return new RZBlob([s.substring(a, b)], { type: type || '' });",
+  "  };",
+  "  RZBlob.prototype.text = function(){ return this.__data; };",
+  "  w.Blob = RZBlob;",
   /* FileReader (async via setTimeout) */
-  "  function RZFileReader(){"
-  "    this.result = null;"
-  "    this.error = null;"
-  "    this.onload = null;"
-  "    this.onerror = null;"
-  "    this.onloadend = null;"
-  "  }"
-  "  RZFileReader.prototype.__finish = function(result){"
-  "    var self = this;"
-  "    self.result = result;"
-  "    w.setTimeout(function(){"
-  "      if (self.onload) self.onload({ target: self });"
-  "      if (self.onloadend) self.onloadend({ target: self });"
-  "    }, 0);"
-  "  };"
-  "  RZFileReader.prototype.readAsText = function(blob){"
-  "    var data = (blob && blob.__data !== undefined) ? blob.__data : String(blob);"
-  "    this.__finish(data);"
-  "  };"
-  "  RZFileReader.prototype.readAsDataURL = function(blob){"
-  "    var data = (blob && blob.__data !== undefined) ? blob.__data : String(blob);"
-  "    var type = (blob && blob.type) ? blob.type : '';"
-  "    var url = 'data:' + type + ';base64,' + w.btoa(data);"
-  "    this.__finish(url);"
-  "  };"
-  "  w.FileReader = RZFileReader;"
-
+  "  function RZFileReader(){",
+  "    this.result = null;",
+  "    this.error = null;",
+  "    this.onload = null;",
+  "    this.onerror = null;",
+  "    this.onloadend = null;",
+  "  }",
+  "  RZFileReader.prototype.__finish = function(result){",
+  "    var self = this;",
+  "    self.result = result;",
+  "    w.setTimeout(function(){",
+  "      if (self.onload) self.onload({ target: self });",
+  "      if (self.onloadend) self.onloadend({ target: self });",
+  "    }, 0);",
+  "  };",
+  "  RZFileReader.prototype.readAsText = function(blob){",
+  "    var data = (blob && blob.__data !== undefined) ? blob.__data : String(blob);",
+  "    this.__finish(data);",
+  "  };",
+  "  RZFileReader.prototype.readAsDataURL = function(blob){",
+  "    var data = (blob && blob.__data !== undefined) ? blob.__data : String(blob);",
+  "    var type = (blob && blob.type) ? blob.type : '';",
+  "    var url = 'data:' + type + ';base64,' + w.btoa(data);",
+  "    this.__finish(url);",
+  "  };",
+  "  w.FileReader = RZFileReader;",
   /* AbortController / AbortSignal */
-  "  function RZAbortSignal(){"
-  "    this.aborted = false;"
-  "    this.onabort = null;"
-  "    this.__listeners = [];"
-  "  }"
-  "  RZAbortSignal.prototype.addEventListener = function(type, fn){"
-  "    if (type == 'abort') this.__listeners.push(fn);"
-  "  };"
-  "  RZAbortSignal.prototype.removeEventListener = function(type, fn){"
-  "    if (type != 'abort') return;"
-  "    for (var i = 0; i < this.__listeners.length; i++){"
-  "      if (this.__listeners[i] === fn) this.__listeners.splice(i, 1);"
-  "    }"
-  "  };"
-  "  RZAbortSignal.prototype.__fire = function(){"
-  "    var self = this;"
-  "    if (self.onabort) self.onabort({ target: self });"
-  "    for (var i = 0; i < self.__listeners.length; i++){"
-  "      self.__listeners[i].call(self, { target: self });"
-  "    }"
-  "    if (self.__xhrs){"
-  "      for (var j = 0; j < self.__xhrs.length; j++){"
-  "        try { self.__xhrs[j].abort(); } catch (ex) {}"
-  "      }"
-  "    }"
-  "  };"
-  "  function RZAbortController(){"
-  "    this.signal = new RZAbortSignal();"
-  "  }"
-  "  RZAbortController.prototype.abort = function(){"
-  "    if (!this.signal.aborted){"
-  "      this.signal.aborted = true;"
-  "      this.signal.__fire();"
-  "    }"
-  "  };"
-  "  w.AbortController = RZAbortController;"
-  "  w.AbortSignal = RZAbortSignal;"
-
+  "  function RZAbortSignal(){",
+  "    this.aborted = false;",
+  "    this.onabort = null;",
+  "    this.__listeners = [];",
+  "  }",
+  "  RZAbortSignal.prototype.addEventListener = function(type, fn){",
+  "    if (type == 'abort') this.__listeners.push(fn);",
+  "  };",
+  "  RZAbortSignal.prototype.removeEventListener = function(type, fn){",
+  "    if (type != 'abort') return;",
+  "    for (var i = 0; i < this.__listeners.length; i++){",
+  "      if (this.__listeners[i] === fn) this.__listeners.splice(i, 1);",
+  "    }",
+  "  };",
+  "  RZAbortSignal.prototype.__fire = function(){",
+  "    var self = this;",
+  "    if (self.onabort) self.onabort({ target: self });",
+  "    for (var i = 0; i < self.__listeners.length; i++){",
+  "      self.__listeners[i].call(self, { target: self });",
+  "    }",
+  "    if (self.__xhrs){",
+  "      for (var j = 0; j < self.__xhrs.length; j++){",
+  "        try { self.__xhrs[j].abort(); } catch (ex) {}",
+  "      }",
+  "    }",
+  "  };",
+  "  function RZAbortController(){",
+  "    this.signal = new RZAbortSignal();",
+  "  }",
+  "  RZAbortController.prototype.abort = function(){",
+  "    if (!this.signal.aborted){",
+  "      this.signal.aborted = true;",
+  "      this.signal.__fire();",
+  "    }",
+  "  };",
+  "  w.AbortController = RZAbortController;",
+  "  w.AbortSignal = RZAbortSignal;",
   /* wrap XMLHttpRequest so xhr.signal = signal cancels the request on abort */
-  "  if (w.XMLHttpRequest && !w.__rzXHRWrapped){"
-  "    w.__rzXHRWrapped = true;"
-  "    var RZXHR = w.XMLHttpRequest;"
-  "    w.XMLHttpRequest = function(){"
-  "      var x = new RZXHR();"
-  "      x.__defineSetter__('signal', function(sig){"
-  "        if (sig && sig.__xhrs) sig.__xhrs.push(x);"
-  "        x.__signal = sig;"
-  "      });"
-  "      x.__defineGetter__('signal', function(){ return x.__signal; });"
-  "      return x;"
-  "    };"
-  "    w.XMLHttpRequest.prototype = RZXHR.prototype;"
-  "  }"
-  "})();";
+  "  if (w.XMLHttpRequest && !w.__rzXHRWrapped){",
+  "    w.__rzXHRWrapped = true;",
+  "    var RZXHR = w.XMLHttpRequest;",
+  "    w.XMLHttpRequest = function(){",
+  "      var x = new RZXHR();",
+  "      x.__defineSetter__('signal', function(sig){",
+  "        if (sig && sig.__xhrs) sig.__xhrs.push(x);",
+  "        x.__signal = sig;",
+  "      });",
+  "      x.__defineGetter__('signal', function(){ return x.__signal; });",
+  "      return x;",
+  "    };",
+  "    w.XMLHttpRequest.prototype = RZXHR.prototype;",
+  "  }",
+  "})();",
+};
+
+static const char* const kRZBlobShimDGlobals[] = {
+  "Blob",
+  "FileReader",
+  "AbortController",
+  "AbortSignal",
+  nsnull
+};
+
+const RZShimDescriptor gRZBlobShimDescriptor = {
+  "rz-dom-blob-shims",
+  "rz-dom-blob-shims",
+  kRZBlobShimsJSChunks,
+  NS_ARRAY_LENGTH(kRZBlobShimsJSChunks),
+  kRZBlobShimDGlobals,
+  NS_ARRAY_LENGTH(kRZBlobShimDGlobals) - 1,
+  RZ_SHIM_FLAG_LAZY
+};
 
 PRBool
 RZInstallBlobShims(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aWin || !aGlobal) {
-    return PR_FALSE;
-  }
-  return RZShimEvalOnWindow(aWin, aGlobal, kRZBlobShimsJS, "rz-dom-blob-shims");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZBlobShimDescriptor);
 }

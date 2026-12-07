@@ -45,8 +45,10 @@
 // Local Includes
 #include "nsGlobalWindow.h"
 
-/* RetroZilla (card 098): defined in nsDOMClassInfo.cpp. */
-void RZInstallWindowShims(nsGlobalWindow* aWin);
+/* RetroZilla (card 192): shim registry + window hooks live in
+   dom/src/base/shims/nsRZShimRegistry.h and nsRZWindowHooks.cpp. */
+#include "shims/nsRZShimRegistry.h"
+void RZWindowHooksOnSetNewDocument(nsGlobalWindow* aWin);
 #include "nsScreen.h"
 #include "nsHistory.h"
 #include "nsBarProps.h"
@@ -1428,18 +1430,20 @@ nsGlobalWindow::SetNewDocument(nsIDOMDocument* aDocument,
   // Clear our mutation bitfield.
   mMutationBits = 0;
 
-  /* RetroZilla (card 098): install the window shim constructors
-     (Event, CustomEvent, URL, fetch, ...) on the current inner window
-     once its context and global are ready, before any page script runs.
-     Doing this here — on the window's own context with the document
-     principal — avoids evaluating script inside the resolve hook, which
-     ran without a subject principal and crashed the chrome window. */
+    /* RetroZilla (card 098/192): install the eager window shim patches on
+     the current inner window once its context and global are ready, before
+     any page script runs.  Doing this here, on the window's own context
+     with the document principal, avoids evaluating script inside the
+     resolve hook, which ran without a subject principal and crashed the
+     chrome window.  The constructor-style shims resolve lazily on first
+     access via nsWindowSH::GlobalResolve; the hook itself lives in
+     nsRZWindowHooks.cpp. */
   if (!IsOuterWindow() || GetCurrentInnerWindowInternal()) {
     nsGlobalWindow *rzWin = IsOuterWindow() ? GetCurrentInnerWindowInternal() : this;
     if (rzWin && rzWin->mJSObject) {
       nsIScriptContext *rzScx = rzWin->GetContextInternal();
       if (rzScx && rzScx->GetNativeContext()) {
-        RZInstallWindowShims(rzWin);
+        RZWindowHooksOnSetNewDocument(rzWin);
       }
     }
   }
@@ -2535,14 +2539,6 @@ MaybeSuppressDrag() {
       ds18->Suppress();
     }
   }
-}
-
-NS_IMETHODIMP
-nsGlobalWindow::GetDevicePixelRatio(float *aRet)
-{
-  /* RetroZilla (card 057): no HiDPI on the Win95/98 target; report 1. */
-  *aRet = 1.0f;
-  return NS_OK;
 }
 
 NS_IMETHODIMP
@@ -5848,33 +5844,6 @@ nsGlobalWindow::GetDocument(nsIDOMDocumentView ** aDocumentView)
 //*****************************************************************************
 
 NS_IMETHODIMP
-nsGlobalWindow::GetSessionStorage(nsIDOMStorage ** aSessionStorage)
-{
-  *aSessionStorage = nsnull;
-
-  FORWARD_TO_INNER(GetSessionStorage, (aSessionStorage), NS_ERROR_UNEXPECTED);
-
-  nsIPrincipal *principal = GetPrincipal();
-  nsIDocShell *docShell = GetDocShell();
-
-  if (!principal || !docShell) {
-    return NS_OK;
-  }
-
-  nsCOMPtr<nsIURI> codebase;
-  nsresult rv = principal->GetURI(getter_AddRefs(codebase));
-
-  if (NS_FAILED(rv) || !codebase) {
-    return NS_FAILED(rv) ? rv : NS_ERROR_DOM_NOT_SUPPORTED_ERR;
-  }
-
-  nsCOMPtr<nsIDocShell_MOZILLA_1_8_BRANCH> ds(do_QueryInterface(docShell));
-  NS_ENSURE_TRUE(ds, NS_ERROR_DOM_NOT_SUPPORTED_ERR);
-
-  return ds->GetSessionStorageForURI(codebase, aSessionStorage);
-}
-
-NS_IMETHODIMP
 nsGlobalWindow::GetGlobalStorage(nsIDOMStorageList ** aGlobalStorage)
 {
   NS_ENSURE_ARG_POINTER(aGlobalStorage);
@@ -5889,43 +5858,6 @@ nsGlobalWindow::GetGlobalStorage(nsIDOMStorageList ** aGlobalStorage)
   NS_IF_ADDREF(*aGlobalStorage);
 
   return NS_OK;
-#else
-  return NS_ERROR_DOM_NOT_SUPPORTED_ERR;
-#endif
-}
-
-NS_IMETHODIMP
-nsGlobalWindow::GetLocalStorage(nsIDOMStorage ** aLocalStorage)
-{
-  *aLocalStorage = nsnull;
-
-  FORWARD_TO_INNER(GetLocalStorage, (aLocalStorage), NS_ERROR_UNEXPECTED);
-
-#ifdef MOZ_STORAGE
-  nsIPrincipal *principal = GetPrincipal();
-  if (!principal) {
-    return NS_ERROR_DOM_SECURITY_ERR;
-  }
-
-  nsCOMPtr<nsIURI> codebase;
-  nsresult rv = principal->GetURI(getter_AddRefs(codebase));
-  if (NS_FAILED(rv) || !codebase) {
-    return NS_FAILED(rv) ? rv : NS_ERROR_DOM_SECURITY_ERR;
-  }
-
-  nsCAutoString origin;
-  rv = codebase->GetPrePath(origin);
-  if (NS_FAILED(rv) || origin.IsEmpty()) {
-    return NS_ERROR_DOM_SECURITY_ERR;
-  }
-
-  if (!gGlobalStorageList) {
-    rv = NS_NewDOMStorageList(getter_AddRefs(gGlobalStorageList));
-    NS_ENSURE_SUCCESS(rv, rv);
-  }
-
-  return gGlobalStorageList->GetStorageForOrigin(
-    codebase, NS_ConvertUTF8toUTF16(origin), aLocalStorage);
 #else
   return NS_ERROR_DOM_NOT_SUPPORTED_ERR;
 #endif

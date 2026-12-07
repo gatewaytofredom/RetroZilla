@@ -41,448 +41,441 @@
 #include "nsRZShimRegistry.h"
 
 /* RetroZilla (card 091): Custom Elements + Shadow DOM shims */
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kWebComponentsShimChunks[] = {
+  "(function(win) {\n",
+  "  if (win.__rzWebComponentsInstalled) return;\n",
+  "  win.__rzWebComponentsInstalled = true;\n",
+  "  var registry = {};\n",
+  "  var pending = {};\n",
+  "  var hostSeq = 0;\n",
+  "  var reserved = {\n",
+  "    'annotation-xml': 1, 'color-profile': 1, 'font-face': 1,\n",
+  "    'font-face-src': 1, 'font-face-uri': 1, 'font-face-format': 1,\n",
+  "    'font-face-name': 1, 'missing-glyph': 1\n",
+  "  };\n",
+  "  function isArr(v) {\n",
+  "    return Object.prototype.toString.call(v) === '[object Array]';\n",
+  "  }\n",
+  "  function trimStr(s) {\n",
+  "    return String(s).replace(/^\\s+|\\s+$/g, '');\n",
+  "  }\n",
+  "  function validateName(name) {\n",
+  "    if (typeof name !== 'string' || name.indexOf('-') <= 0 ||\n",
+  "        name.toLowerCase() !== name || reserved[name]) {\n",
+  "      throw new Error('Invalid custom element name: ' + name);\n",
+  "    }\n",
+  "  }\n",
+  "  function isNativeProto(obj) {\n",
+  "    if (!obj || obj === Object.prototype) return true;\n",
+  "    if (win.HTMLElement && obj === win.HTMLElement.prototype) return true;\n",
+  "    if (win.Element && obj === win.Element.prototype) return true;\n",
+  "    if (win.Node && obj === win.Node.prototype) return true;\n",
+  "    return Object.prototype.toString.call(obj) !== '[object Object]';\n",
+  "  }\n",
+  "  function copyProto(el, ctor) {\n",
+  "    var cur = ctor.prototype;\n",
+  "    while (cur && !isNativeProto(cur)) {\n",
+  "      for (var k in cur) {\n",
+  "        if (k === 'constructor') continue;\n",
+  "        if (!Object.prototype.hasOwnProperty.call(cur, k)) continue;\n",
+  "        try {\n",
+  "          if (Object.prototype.hasOwnProperty.call(el, k)) continue;\n",
+  "          var g = cur.__lookupGetter__ ? cur.__lookupGetter__(k) : null;\n",
+  "          var s = cur.__lookupSetter__ ? cur.__lookupSetter__(k) : null;\n",
+  "          if (g || s) {\n",
+  "            if (g && el.__defineGetter__) el.__defineGetter__(k, g);\n",
+  "            if (s && el.__defineSetter__) el.__defineSetter__(k, s);\n",
+  "          } else {\n",
+  "            el[k] = cur[k];\n",
+  "          }\n",
+  "        } catch (e) {}\n",
+  "      }\n",
+  "      cur = cur.__proto__;\n",
+  "    }\n",
+  "  }\n",
+  "  function hookAttrs(el) {\n",
+  "    if (el.__rzAttrWrapped) return;\n",
+  "    el.__rzAttrWrapped = true;\n",
+  "    if (typeof el.setAttribute === 'function') {\n",
+  "      var origSet = el.setAttribute;\n",
+  "      el.setAttribute = function(name, value) {\n",
+  "        var attrName = String(name).toLowerCase();\n",
+  "        var hadOld = this.hasAttribute ? this.hasAttribute(attrName) : false;\n",
+  "        var oldVal = (hadOld && this.getAttribute) ? this.getAttribute(attrName) : null;\n",
+  "        var newVal = String(value);\n",
+  "        this.__rzAttrNotified = false;\n",
+  "        var res = origSet.call(this, name, value);\n",
+  "        if (!this.__rzAttrNotified) {\n",
+  "          win.__rzLifecycle(this, 'attributeChanged', attrName, oldVal, newVal);\n",
+  "        }\n",
+  "        this.__rzAttrNotified = false;\n",
+  "        return res;\n",
+  "      };\n",
+  "    }\n",
+  "    if (typeof el.removeAttribute === 'function') {\n",
+  "      var origRem = el.removeAttribute;\n",
+  "      el.removeAttribute = function(name) {\n",
+  "        var attrName = String(name).toLowerCase();\n",
+  "        var hadOld = this.hasAttribute ? this.hasAttribute(attrName) : false;\n",
+  "        var oldVal = (hadOld && this.getAttribute) ? this.getAttribute(attrName) : null;\n",
+  "        this.__rzAttrNotified = false;\n",
+  "        var res = origRem.call(this, name);\n",
+  "        if (hadOld && !this.__rzAttrNotified) {\n",
+  "          win.__rzLifecycle(this, 'attributeChanged', attrName, oldVal, null);\n",
+  "        }\n",
+  "        this.__rzAttrNotified = false;\n",
+  "        return res;\n",
+  "      };\n",
+  "    }\n",
+  "  }\n",
+  "  function upgradeEl(el) {\n",
+  "    if (!el || el.__rzUpgraded || !el.tagName) return;\n",
+  "    var tag = String(el.tagName).toLowerCase();\n",
+  "    var entry = registry[tag];\n",
+  "    if (!entry) return;\n",
+  "    el.__rzUpgraded = true;\n",
+  "    el.__rzObserved = entry.observed;\n",
+  "    copyProto(el, entry.ctor);\n",
+  "    hookAttrs(el);\n",
+  "    try { entry.ctor.call(el); } catch (e) {}\n",
+  "    if (entry.observed && entry.observed.length && typeof el.attributeChangedCallback === 'function') {\n",
+  "      for (var i = 0; i < entry.observed.length; i++) {\n",
+  "        var attr = entry.observed[i];\n",
+  "        if (el.hasAttribute && el.hasAttribute(attr)) {\n",
+  "          el.attributeChangedCallback(attr, null, el.getAttribute(attr));\n",
+  "        }\n",
+  "      }\n",
+  "    }\n",
+  "  }\n",
+  "  function isInDoc(el) {\n",
+  "    var cur = el;\n",
+  "    while (cur) {\n",
+  "      if (cur === win.document) return true;\n",
+  "      cur = cur.parentNode;\n",
+  "    }\n",
+  "    return false;\n",
+  "  }\n",
+  "  function upgradeSubtree(root) {\n",
+  "    if (!root) return;\n",
+  "    if (root.tagName) {\n",
+  "      upgradeEl(root);\n",
+  "      if (root.__rzUpgraded && !root.__rzConnected && isInDoc(root)) {\n",
+  "        root.__rzConnected = true;\n",
+  "        if (typeof root.connectedCallback === 'function') root.connectedCallback();\n",
+  "      }\n",
+  "    }\n",
+  "    if (root.getElementsByTagName) {\n",
+  "      var all = root.getElementsByTagName('*');\n",
+  "      for (var i = 0; i < all.length; i++) {\n",
+  "        var node = all[i];\n",
+  "        upgradeEl(node);\n",
+  "        if (node.__rzUpgraded && !node.__rzConnected && isInDoc(node)) {\n",
+  "          node.__rzConnected = true;\n",
+  "          if (typeof node.connectedCallback === 'function') node.connectedCallback();\n",
+  "        }\n",
+  "      }\n",
+  "    }\n",
+  "  }\n",
+  "  win.__rzLifecycle = function(el, type, attrName, oldVal, newVal) {\n",
+  "    if (!el) return;\n",
+  "    if (type === 'connected') {\n",
+  "      upgradeEl(el);\n",
+  "      if (el.__rzUpgraded && !el.__rzConnected) {\n",
+  "        el.__rzConnected = true;\n",
+  "        if (typeof el.connectedCallback === 'function') el.connectedCallback();\n",
+  "      }\n",
+  "    } else if (type === 'disconnected') {\n",
+  "      if (el.__rzUpgraded && el.__rzConnected) {\n",
+  "        el.__rzConnected = false;\n",
+  "        if (typeof el.disconnectedCallback === 'function') el.disconnectedCallback();\n",
+  "      }\n",
+  "    } else if (type === 'attributeChanged') {\n",
+  "      el.__rzAttrNotified = true;\n",
+  "      if (el.__rzUpgraded && el.__rzObserved && el.__rzObserved.indexOf(attrName) !== -1) {\n",
+  "        if (typeof el.attributeChangedCallback === 'function') {\n",
+  "          el.attributeChangedCallback(attrName, oldVal, newVal);\n",
+  "        }\n",
+  "      }\n",
+  "    }\n",
+  "  };\n",
+  "  win.customElements = {\n",
+  "    define: function(name, ctor) {\n",
+  "      validateName(name);\n",
+  "      if (registry[name]) throw new Error('Already defined: ' + name);\n",
+  "      if (typeof ctor !== 'function') throw new TypeError('Constructor must be a function');\n",
+  "      var obs = isArr(ctor.observedAttributes) ? ctor.observedAttributes.slice() : [];\n",
+  "      registry[name] = { ctor: ctor, observed: obs };\n",
+  "      if (win.document) upgradeSubtree(win.document);\n",
+  "      if (pending[name]) {\n",
+  "        var list = pending[name];\n",
+  "        delete pending[name];\n",
+  "        for (var i = 0; i < list.length; i++) list[i](ctor);\n",
+  "      }\n",
+  "    },\n",
+  "    get: function(name) {\n",
+  "      return registry[name] ? registry[name].ctor : undefined;\n",
+  "    },\n",
+  "    whenDefined: function(name) {\n",
+  "      validateName(name);\n",
+  "      if (registry[name]) return win.Promise.resolve(registry[name].ctor);\n",
+  "      return new win.Promise(function(res) {\n",
+  "        if (!pending[name]) pending[name] = [];\n",
+  "        pending[name].push(res);\n",
+  "      });\n",
+  "    },\n",
+  "    upgrade: function(root) {\n",
+  "      upgradeSubtree(root);\n",
+  "    }\n",
+  "  };\n",
+  "  if (win.document && win.document.createElement) {\n",
+  "    var origCE = win.document.createElement;\n",
+  "    win.document.createElement = function(tag) {\n",
+  "      var el = origCE.call(this, tag);\n",
+  "      upgradeEl(el);\n",
+  "      return el;\n",
+  "    };\n",
+  "  }\n",
+  "  function splitTopLevel(s, sep) {\n",
+  "    var parts = [];\n",
+  "    var depth = 0;\n",
+  "    var cur = '';\n",
+  "    for (var i = 0; i < s.length; i++) {\n",
+  "      var ch = s.charAt(i);\n",
+  "      if (ch === '(') depth++;\n",
+  "      else if (ch === ')') { if (depth > 0) depth--; }\n",
+  "      if (ch === sep && depth === 0) { parts.push(cur); cur = ''; }\n",
+  "      else { cur += ch; }\n",
+  "    }\n",
+  "    parts.push(cur);\n",
+  "    return parts;\n",
+  "  }\n",
+  "  function rewriteHostPseudos(css, hostSel) {\n",
+  "    var out = '';\n",
+  "    var i = 0;\n",
+  "    var n = css.length;\n",
+  "    while (i < n) {\n",
+  "      if (css.charAt(i) === ':' && css.substr(i, 5) === ':host') {\n",
+  "        var j = i + 5;\n",
+  "        var isCtx = false;\n",
+  "        if (css.substr(j, 8) === '-context') { isCtx = true; j += 8; }\n",
+  "        while (j < n && (css.charAt(j) === ' ' || css.charAt(j) === '\\t' ||\n",
+  "                         css.charAt(j) === '\\n' || css.charAt(j) === '\\r')) j++;\n",
+  "        if (j < n && css.charAt(j) === '(') {\n",
+  "          var depth = 0;\n",
+  "          var k = j;\n",
+  "          var close = -1;\n",
+  "          while (k < n) {\n",
+  "            var c = css.charAt(k);\n",
+  "            if (c === '(') depth++;\n",
+  "            else if (c === ')') { depth--; if (depth === 0) { close = k; break; } }\n",
+  "            k++;\n",
+  "          }\n",
+  "          if (close >= 0) {\n",
+  "            var inner = css.substring(j + 1, close);\n",
+  "            if (isCtx) { out += inner + ' ' + hostSel; }\n",
+  "            else { out += hostSel + inner; }\n",
+  "            i = close + 1;\n",
+  "            continue;\n",
+  "          }\n",
+  "        }\n",
+  "        out += hostSel;\n",
+  "        i = j;\n",
+  "        continue;\n",
+  "      }\n",
+  "      out += css.charAt(i);\n",
+  "      i++;\n",
+  "    }\n",
+  "    return out;\n",
+  "  }\n",
+  "  function scopeCSS(css, hostSel) {\n",
+  "    var out = rewriteHostPseudos(String(css), hostSel);\n",
+  "    out = out.replace(/::slotted\\(([^)]+)\\)/g, hostSel + ' $1');\n",
+  "    return out.replace(/(^|\\})\\s*([^@{}]+?)\\s*\\{/g, function(m, p1, sel) {\n",
+  "      var parts = splitTopLevel(sel, ',').map(function(s) {\n",
+  "        s = trimStr(s);\n",
+  "        if (!s || s.indexOf(hostSel) !== -1) return s;\n",
+  "        return hostSel + ' ' + s;\n",
+  "      });\n",
+  "      return (p1 || '') + ' ' + parts.join(', ') + ' {';\n",
+  "    });\n",
+  "  }\n",
+  "  var linkCssCache = {};\n",
+  "  function fetchCssText(href) {\n",
+  "    if (linkCssCache[href] !== undefined) return linkCssCache[href];\n",
+  "    var txt = null;\n",
+  "    try {\n",
+  "      var xhr = new win.XMLHttpRequest();\n",
+  "      xhr.open('GET', href, false);\n",
+  "      xhr.send(null);\n",
+  "      if (xhr.status === 200 || xhr.status === 0) txt = xhr.responseText;\n",
+  "    } catch (e) {}\n",
+  "    linkCssCache[href] = txt;\n",
+  "    return txt;\n",
+  "  }\n",
+  "  function isStylesheetLink(el) {\n",
+  "    if (!el || !el.getAttribute) return false;\n",
+  "    var rel = String(el.getAttribute('rel') || '').toLowerCase();\n",
+  "    return rel.indexOf('stylesheet') !== -1 && !!el.getAttribute('href');\n",
+  "  }\n",
+  "  function scopeShadowLinks(root, hostSel, doc) {\n",
+  "    if (!root.getElementsByTagName) return;\n",
+  "    var all = root.getElementsByTagName('link');\n",
+  "    var links = [];\n",
+  "    for (var i = 0; i < all.length; i++) links.push(all[i]);\n",
+  "    for (var q = 0; q < links.length; q++) {\n",
+  "      var lk = links[q];\n",
+  "      if (!isStylesheetLink(lk)) continue;\n",
+  "      var txt = fetchCssText(lk.getAttribute('href'));\n",
+  "      if (txt !== null) {\n",
+  "        var st = doc.createElement('style');\n",
+  "        st.textContent = scopeCSS(txt, hostSel);\n",
+  "        if (lk.parentNode) lk.parentNode.replaceChild(st, lk);\n",
+  "      }\n",
+  "    }\n",
+  "  }\n",
+  "  function renderShadow(host, sr) {\n",
+  "    var doc = host.ownerDocument || win.document;\n",
+  "    var hid = host.getAttribute('data-rz-host');\n",
+  "    var hostSel = '[data-rz-host=\"' + hid + '\"]';\n",
+  "    while (host.firstChild) host.removeChild(host.firstChild);\n",
+  "    var frag = sr.__frag;\n",
+  "    for (var i = 0; i < frag.childNodes.length; i++) {\n",
+  "      var srcNode = frag.childNodes[i];\n",
+  "      var clone = srcNode.cloneNode(true);\n",
+  "      var ctag = clone.tagName ? String(clone.tagName).toLowerCase() : '';\n",
+  "      if (ctag === 'style') {\n",
+  "        clone.textContent = scopeCSS(clone.textContent, hostSel);\n",
+  "      } else if (ctag === 'link') {\n",
+  "        if (isStylesheetLink(clone)) {\n",
+  "          var ctext = fetchCssText(clone.getAttribute('href'));\n",
+  "          if (ctext !== null) {\n",
+  "            var cstyle = doc.createElement('style');\n",
+  "            cstyle.textContent = scopeCSS(ctext, hostSel);\n",
+  "            clone = cstyle;\n",
+  "          }\n",
+  "        }\n",
+  "      } else if (clone.getElementsByTagName) {\n",
+  "        var styles = clone.getElementsByTagName('style');\n",
+  "        for (var j = 0; j < styles.length; j++) {\n",
+  "          styles[j].textContent = scopeCSS(styles[j].textContent, hostSel);\n",
+  "        }\n",
+  "        scopeShadowLinks(clone, hostSel, doc);\n",
+  "      }\n",
+  "      host.appendChild(clone);\n",
+  "    }\n",
+  "    var slots = host.getElementsByTagName ? host.getElementsByTagName('slot') : [];\n",
+  "    var slotMap = {};\n",
+  "    var defaultSlot = null;\n",
+  "    for (var s = 0; s < slots.length; s++) {\n",
+  "      var sl = slots[s];\n",
+  "      var sname = sl.getAttribute('name') || '';\n",
+  "      sl.__rzAssigned = [];\n",
+  "      sl.assignedNodes = function() { return this.__rzAssigned.slice(); };\n",
+  "      sl.assignedElements = function() {\n",
+  "        return this.__rzAssigned.filter(function(n) { return n.nodeType === 1; });\n",
+  "      };\n",
+  "      if (sname) slotMap[sname] = sl;\n",
+  "      else if (!defaultSlot) defaultSlot = sl;\n",
+  "    }\n",
+  "    var lights = sr.__lightNodes;\n",
+  "    for (var l = 0; l < lights.length; l++) {\n",
+  "      var ln = lights[l];\n",
+  "      var targetName = (ln.nodeType === 1 && ln.getAttribute) ? (ln.getAttribute('slot') || '') : '';\n",
+  "      var targetSlot = targetName ? slotMap[targetName] : defaultSlot;\n",
+  "      if (targetSlot) {\n",
+  "        if (!targetSlot.__rzCleared) {\n",
+  "          while (targetSlot.firstChild) targetSlot.removeChild(targetSlot.firstChild);\n",
+  "          targetSlot.__rzCleared = true;\n",
+  "        }\n",
+  "        targetSlot.__rzAssigned.push(ln);\n",
+  "        targetSlot.appendChild(ln);\n",
+  "      }\n",
+  "    }\n",
+  "    upgradeSubtree(host);\n",
+  "  }\n",
+  "  function makeShadowRoot(host, mode, existing) {\n",
+  "    var doc = host.ownerDocument || win.document;\n",
+  "    var frag = doc.createDocumentFragment();\n",
+  "    var lightNodes = [];\n",
+  "    if (!existing) {\n",
+  "      while (host.firstChild) {\n",
+  "        lightNodes.push(host.removeChild(host.firstChild));\n",
+  "      }\n",
+  "    }\n",
+  "    var sr = {\n",
+  "      mode: mode,\n",
+  "      host: host,\n",
+  "      __frag: frag,\n",
+  "      __lightNodes: lightNodes,\n",
+  "      appendChild: function(n) {\n",
+  "        frag.appendChild(n);\n",
+  "        renderShadow(host, sr);\n",
+  "        return n;\n",
+  "      },\n",
+  "      querySelector: function(sel) {\n",
+  "        return host.querySelector ? host.querySelector(sel) : null;\n",
+  "      },\n",
+  "      querySelectorAll: function(sel) {\n",
+  "        return host.querySelectorAll ? host.querySelectorAll(sel) : [];\n",
+  "      },\n",
+  "      getElementById: function(id) {\n",
+  "        return host.querySelector ? host.querySelector('#' + id) : null;\n",
+  "      }\n",
+  "    };\n",
+  "    sr.__defineGetter__('innerHTML', function() { return host.innerHTML; });\n",
+  "    sr.__defineSetter__('innerHTML', function(html) {\n",
+  "      var tmp = doc.createElement('div');\n",
+  "      tmp.innerHTML = html;\n",
+  "      while (frag.firstChild) frag.removeChild(frag.firstChild);\n",
+  "      while (tmp.firstChild) frag.appendChild(tmp.firstChild);\n",
+  "      renderShadow(host, sr);\n",
+  "    });\n",
+  "    return sr;\n",
+  "  }\n",
+  "  if (win.Element && win.Element.prototype) {\n",
+  "    win.Element.prototype.attachShadow = function(init) {\n",
+  "      if (!init || (init.mode !== 'open' && init.mode !== 'closed')) {\n",
+  "        throw new TypeError('attachShadow requires { mode: \"open\" | \"closed\" }');\n",
+  "      }\n",
+  "      if (this.__rzShadowRoot) throw new Error('ShadowRoot already exists');\n",
+  "      hostSeq++;\n",
+  "      this.setAttribute('data-rz-host', String(hostSeq));\n",
+  "      var sr = makeShadowRoot(this, init.mode, false);\n",
+  "      this.__rzShadowRoot = sr;\n",
+  "      return sr;\n",
+  "    };\n",
+  "    win.Element.prototype.__defineGetter__('shadowRoot', function() {\n",
+  "      if (this.__rzShadowRoot) {\n",
+  "        return this.__rzShadowRoot.mode === 'open' ? this.__rzShadowRoot : null;\n",
+  "      }\n",
+  "      if (this.getAttribute && this.getAttribute('data-rz-dsd-mode') === 'open') {\n",
+  "        this.__rzShadowRoot = makeShadowRoot(this, 'open', true);\n",
+  "        return this.__rzShadowRoot;\n",
+  "      }\n",
+  "      return null;\n",
+  "    });\n",
+  "  }\n",
+  "})(this);\n",
+};
+
+static const char* const kRZWebComponentsShimGlobals[] = {
+  "customElements",
+  nsnull
+};
+
+const RZShimDescriptor gRZWebComponentsShimDescriptor = {
+  "web-components-shim",
+  "web-components-shim",
+  kWebComponentsShimChunks,
+  NS_ARRAY_LENGTH(kWebComponentsShimChunks),
+  kRZWebComponentsShimGlobals,
+  NS_ARRAY_LENGTH(kRZWebComponentsShimGlobals) - 1,
+  0
+};
+
 PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  static const char kWebComponentsShimPart1[] =
-    "(function(win) {\n"
-    "  if (win.__rzWebComponentsInstalled) return;\n"
-    "  win.__rzWebComponentsInstalled = true;\n"
-    "  var registry = {};\n"
-    "  var pending = {};\n"
-    "  var hostSeq = 0;\n"
-    "  var reserved = {\n"
-    "    'annotation-xml': 1, 'color-profile': 1, 'font-face': 1,\n"
-    "    'font-face-src': 1, 'font-face-uri': 1, 'font-face-format': 1,\n"
-    "    'font-face-name': 1, 'missing-glyph': 1\n"
-    "  };\n"
-    "  function isArr(v) {\n"
-    "    return Object.prototype.toString.call(v) === '[object Array]';\n"
-    "  }\n"
-    "  function trimStr(s) {\n"
-    "    return String(s).replace(/^\\s+|\\s+$/g, '');\n"
-    "  }\n"
-    "  function validateName(name) {\n"
-    "    if (typeof name !== 'string' || name.indexOf('-') <= 0 ||\n"
-    "        name.toLowerCase() !== name || reserved[name]) {\n"
-    "      throw new Error('Invalid custom element name: ' + name);\n"
-    "    }\n"
-    "  }\n"
-    "  function isNativeProto(obj) {\n"
-    "    if (!obj || obj === Object.prototype) return true;\n"
-    "    if (win.HTMLElement && obj === win.HTMLElement.prototype) return true;\n"
-    "    if (win.Element && obj === win.Element.prototype) return true;\n"
-    "    if (win.Node && obj === win.Node.prototype) return true;\n"
-    "    return Object.prototype.toString.call(obj) !== '[object Object]';\n"
-    "  }\n"
-    "  function copyProto(el, ctor) {\n"
-    "    var cur = ctor.prototype;\n"
-    "    while (cur && !isNativeProto(cur)) {\n"
-    "      for (var k in cur) {\n"
-    "        if (k === 'constructor') continue;\n"
-    "        if (!Object.prototype.hasOwnProperty.call(cur, k)) continue;\n"
-    "        try {\n"
-    "          if (Object.prototype.hasOwnProperty.call(el, k)) continue;\n"
-    "          var g = cur.__lookupGetter__ ? cur.__lookupGetter__(k) : null;\n"
-    "          var s = cur.__lookupSetter__ ? cur.__lookupSetter__(k) : null;\n"
-    "          if (g || s) {\n"
-    "            if (g && el.__defineGetter__) el.__defineGetter__(k, g);\n"
-    "            if (s && el.__defineSetter__) el.__defineSetter__(k, s);\n"
-    "          } else {\n"
-    "            el[k] = cur[k];\n"
-    "          }\n"
-    "        } catch (e) {}\n"
-    "      }\n"
-    "      cur = cur.__proto__;\n"
-    "    }\n"
-    "  }\n"
-    "  function hookAttrs(el) {\n"
-    "    if (el.__rzAttrWrapped) return;\n"
-    "    el.__rzAttrWrapped = true;\n";
-
-  static const char kWebComponentsShimPart2[] =
-    "    if (typeof el.setAttribute === 'function') {\n"
-    "      var origSet = el.setAttribute;\n"
-    "      el.setAttribute = function(name, value) {\n"
-    "        var attrName = String(name).toLowerCase();\n"
-    "        var hadOld = this.hasAttribute ? this.hasAttribute(attrName) : false;\n"
-    "        var oldVal = (hadOld && this.getAttribute) ? this.getAttribute(attrName) : null;\n"
-    "        var newVal = String(value);\n"
-    "        this.__rzAttrNotified = false;\n"
-    "        var res = origSet.call(this, name, value);\n"
-    "        if (!this.__rzAttrNotified) {\n"
-    "          win.__rzLifecycle(this, 'attributeChanged', attrName, oldVal, newVal);\n"
-    "        }\n"
-    "        this.__rzAttrNotified = false;\n"
-    "        return res;\n"
-    "      };\n"
-    "    }\n"
-    "    if (typeof el.removeAttribute === 'function') {\n"
-    "      var origRem = el.removeAttribute;\n"
-    "      el.removeAttribute = function(name) {\n"
-    "        var attrName = String(name).toLowerCase();\n"
-    "        var hadOld = this.hasAttribute ? this.hasAttribute(attrName) : false;\n"
-    "        var oldVal = (hadOld && this.getAttribute) ? this.getAttribute(attrName) : null;\n"
-    "        this.__rzAttrNotified = false;\n"
-    "        var res = origRem.call(this, name);\n"
-    "        if (hadOld && !this.__rzAttrNotified) {\n"
-    "          win.__rzLifecycle(this, 'attributeChanged', attrName, oldVal, null);\n"
-    "        }\n"
-    "        this.__rzAttrNotified = false;\n"
-    "        return res;\n"
-    "      };\n"
-    "    }\n"
-    "  }\n"
-    "  function upgradeEl(el) {\n"
-    "    if (!el || el.__rzUpgraded || !el.tagName) return;\n"
-    "    var tag = String(el.tagName).toLowerCase();\n"
-    "    var entry = registry[tag];\n"
-    "    if (!entry) return;\n"
-    "    el.__rzUpgraded = true;\n"
-    "    el.__rzObserved = entry.observed;\n"
-    "    copyProto(el, entry.ctor);\n"
-    "    hookAttrs(el);\n"
-    "    try { entry.ctor.call(el); } catch (e) {}\n"
-    "    if (entry.observed && entry.observed.length && typeof el.attributeChangedCallback === 'function') {\n"
-    "      for (var i = 0; i < entry.observed.length; i++) {\n"
-    "        var attr = entry.observed[i];\n"
-    "        if (el.hasAttribute && el.hasAttribute(attr)) {\n";
-
-  static const char kWebComponentsShimPart3[] =
-    "          el.attributeChangedCallback(attr, null, el.getAttribute(attr));\n"
-    "        }\n"
-    "      }\n"
-    "    }\n"
-    "  }\n"
-    "  function isInDoc(el) {\n"
-    "    var cur = el;\n"
-    "    while (cur) {\n"
-    "      if (cur === win.document) return true;\n"
-    "      cur = cur.parentNode;\n"
-    "    }\n"
-    "    return false;\n"
-    "  }\n"
-    "  function upgradeSubtree(root) {\n"
-    "    if (!root) return;\n"
-    "    if (root.tagName) {\n"
-    "      upgradeEl(root);\n"
-    "      if (root.__rzUpgraded && !root.__rzConnected && isInDoc(root)) {\n"
-    "        root.__rzConnected = true;\n"
-    "        if (typeof root.connectedCallback === 'function') root.connectedCallback();\n"
-    "      }\n"
-    "    }\n"
-    "    if (root.getElementsByTagName) {\n"
-    "      var all = root.getElementsByTagName('*');\n"
-    "      for (var i = 0; i < all.length; i++) {\n"
-    "        var node = all[i];\n"
-    "        upgradeEl(node);\n"
-    "        if (node.__rzUpgraded && !node.__rzConnected && isInDoc(node)) {\n"
-    "          node.__rzConnected = true;\n"
-    "          if (typeof node.connectedCallback === 'function') node.connectedCallback();\n"
-    "        }\n"
-    "      }\n"
-    "    }\n"
-    "  }\n"
-    "  win.__rzLifecycle = function(el, type, attrName, oldVal, newVal) {\n"
-    "    if (!el) return;\n"
-    "    if (type === 'connected') {\n"
-    "      upgradeEl(el);\n"
-    "      if (el.__rzUpgraded && !el.__rzConnected) {\n"
-    "        el.__rzConnected = true;\n"
-    "        if (typeof el.connectedCallback === 'function') el.connectedCallback();\n"
-    "      }\n"
-    "    } else if (type === 'disconnected') {\n"
-    "      if (el.__rzUpgraded && el.__rzConnected) {\n"
-    "        el.__rzConnected = false;\n"
-    "        if (typeof el.disconnectedCallback === 'function') el.disconnectedCallback();\n"
-    "      }\n"
-    "    } else if (type === 'attributeChanged') {\n"
-    "      el.__rzAttrNotified = true;\n"
-    "      if (el.__rzUpgraded && el.__rzObserved && el.__rzObserved.indexOf(attrName) !== -1) {\n"
-    "        if (typeof el.attributeChangedCallback === 'function') {\n"
-    "          el.attributeChangedCallback(attrName, oldVal, newVal);\n"
-    "        }\n"
-    "      }\n"
-    "    }\n"
-    "  };\n"
-    "  win.customElements = {\n"
-    "    define: function(name, ctor) {\n"
-    "      validateName(name);\n"
-    "      if (registry[name]) throw new Error('Already defined: ' + name);\n";
-
-  static const char kWebComponentsShimPart4[] =
-    "      if (typeof ctor !== 'function') throw new TypeError('Constructor must be a function');\n"
-    "      var obs = isArr(ctor.observedAttributes) ? ctor.observedAttributes.slice() : [];\n"
-    "      registry[name] = { ctor: ctor, observed: obs };\n"
-    "      if (win.document) upgradeSubtree(win.document);\n"
-    "      if (pending[name]) {\n"
-    "        var list = pending[name];\n"
-    "        delete pending[name];\n"
-    "        for (var i = 0; i < list.length; i++) list[i](ctor);\n"
-    "      }\n"
-    "    },\n"
-    "    get: function(name) {\n"
-    "      return registry[name] ? registry[name].ctor : undefined;\n"
-    "    },\n"
-    "    whenDefined: function(name) {\n"
-    "      validateName(name);\n"
-    "      if (registry[name]) return win.Promise.resolve(registry[name].ctor);\n"
-    "      return new win.Promise(function(res) {\n"
-    "        if (!pending[name]) pending[name] = [];\n"
-    "        pending[name].push(res);\n"
-    "      });\n"
-    "    },\n"
-    "    upgrade: function(root) {\n"
-    "      upgradeSubtree(root);\n"
-    "    }\n"
-    "  };\n"
-    "  if (win.document && win.document.createElement) {\n"
-    "    var origCE = win.document.createElement;\n"
-    "    win.document.createElement = function(tag) {\n"
-    "      var el = origCE.call(this, tag);\n"
-    "      upgradeEl(el);\n"
-    "      return el;\n"
-    "    };\n"
-    "  }\n"
-    "  function splitTopLevel(s, sep) {\n"
-    "    var parts = [];\n"
-    "    var depth = 0;\n"
-    "    var cur = '';\n"
-    "    for (var i = 0; i < s.length; i++) {\n"
-    "      var ch = s.charAt(i);\n"
-    "      if (ch === '(') depth++;\n"
-    "      else if (ch === ')') { if (depth > 0) depth--; }\n"
-    "      if (ch === sep && depth === 0) { parts.push(cur); cur = ''; }\n"
-    "      else { cur += ch; }\n"
-    "    }\n"
-    "    parts.push(cur);\n"
-    "    return parts;\n"
-    "  }\n"
-    "  function rewriteHostPseudos(css, hostSel) {\n"
-    "    var out = '';\n"
-    "    var i = 0;\n"
-    "    var n = css.length;\n"
-    "    while (i < n) {\n"
-    "      if (css.charAt(i) === ':' && css.substr(i, 5) === ':host') {\n"
-    "        var j = i + 5;\n"
-    "        var isCtx = false;\n"
-    "        if (css.substr(j, 8) === '-context') { isCtx = true; j += 8; }\n"
-    "        while (j < n && (css.charAt(j) === ' ' || css.charAt(j) === '\\t' ||\n"
-    "                         css.charAt(j) === '\\n' || css.charAt(j) === '\\r')) j++;\n";
-
-  static const char kWebComponentsShimPart5[] =
-    "        if (j < n && css.charAt(j) === '(') {\n"
-    "          var depth = 0;\n"
-    "          var k = j;\n"
-    "          var close = -1;\n"
-    "          while (k < n) {\n"
-    "            var c = css.charAt(k);\n"
-    "            if (c === '(') depth++;\n"
-    "            else if (c === ')') { depth--; if (depth === 0) { close = k; break; } }\n"
-    "            k++;\n"
-    "          }\n"
-    "          if (close >= 0) {\n"
-    "            var inner = css.substring(j + 1, close);\n"
-    "            if (isCtx) { out += inner + ' ' + hostSel; }\n"
-    "            else { out += hostSel + inner; }\n"
-    "            i = close + 1;\n"
-    "            continue;\n"
-    "          }\n"
-    "        }\n"
-    "        out += hostSel;\n"
-    "        i = j;\n"
-    "        continue;\n"
-    "      }\n"
-    "      out += css.charAt(i);\n"
-    "      i++;\n"
-    "    }\n"
-    "    return out;\n"
-    "  }\n"
-    "  function scopeCSS(css, hostSel) {\n"
-    "    var out = rewriteHostPseudos(String(css), hostSel);\n"
-    "    out = out.replace(/::slotted\\(([^)]+)\\)/g, hostSel + ' $1');\n"
-    "    return out.replace(/(^|\\})\\s*([^@{}]+?)\\s*\\{/g, function(m, p1, sel) {\n"
-    "      var parts = splitTopLevel(sel, ',').map(function(s) {\n"
-    "        s = trimStr(s);\n"
-    "        if (!s || s.indexOf(hostSel) !== -1) return s;\n"
-    "        return hostSel + ' ' + s;\n"
-    "      });\n"
-    "      return (p1 || '') + ' ' + parts.join(', ') + ' {';\n"
-    "    });\n"
-    "  }\n"
-    "  var linkCssCache = {};\n"
-    "  function fetchCssText(href) {\n"
-    "    if (linkCssCache[href] !== undefined) return linkCssCache[href];\n"
-    "    var txt = null;\n"
-    "    try {\n"
-    "      var xhr = new win.XMLHttpRequest();\n"
-    "      xhr.open('GET', href, false);\n"
-    "      xhr.send(null);\n"
-    "      if (xhr.status === 200 || xhr.status === 0) txt = xhr.responseText;\n"
-    "    } catch (e) {}\n"
-    "    linkCssCache[href] = txt;\n"
-    "    return txt;\n"
-    "  }\n"
-    "  function isStylesheetLink(el) {\n"
-    "    if (!el || !el.getAttribute) return false;\n"
-    "    var rel = String(el.getAttribute('rel') || '').toLowerCase();\n"
-    "    return rel.indexOf('stylesheet') !== -1 && !!el.getAttribute('href');\n"
-    "  }\n"
-    "  function scopeShadowLinks(root, hostSel, doc) {\n"
-    "    if (!root.getElementsByTagName) return;\n"
-    "    var all = root.getElementsByTagName('link');\n"
-    "    var links = [];\n";
-
-  static const char kWebComponentsShimPart6[] =
-    "    for (var i = 0; i < all.length; i++) links.push(all[i]);\n"
-    "    for (var q = 0; q < links.length; q++) {\n"
-    "      var lk = links[q];\n"
-    "      if (!isStylesheetLink(lk)) continue;\n"
-    "      var txt = fetchCssText(lk.getAttribute('href'));\n"
-    "      if (txt !== null) {\n"
-    "        var st = doc.createElement('style');\n"
-    "        st.textContent = scopeCSS(txt, hostSel);\n"
-    "        if (lk.parentNode) lk.parentNode.replaceChild(st, lk);\n"
-    "      }\n"
-    "    }\n"
-    "  }\n"
-    "  function renderShadow(host, sr) {\n"
-    "    var doc = host.ownerDocument || win.document;\n"
-    "    var hid = host.getAttribute('data-rz-host');\n"
-    "    var hostSel = '[data-rz-host=\"' + hid + '\"]';\n"
-    "    while (host.firstChild) host.removeChild(host.firstChild);\n"
-    "    var frag = sr.__frag;\n"
-    "    for (var i = 0; i < frag.childNodes.length; i++) {\n"
-    "      var srcNode = frag.childNodes[i];\n"
-    "      var clone = srcNode.cloneNode(true);\n"
-    "      var ctag = clone.tagName ? String(clone.tagName).toLowerCase() : '';\n"
-    "      if (ctag === 'style') {\n"
-    "        clone.textContent = scopeCSS(clone.textContent, hostSel);\n"
-    "      } else if (ctag === 'link') {\n"
-    "        if (isStylesheetLink(clone)) {\n"
-    "          var ctext = fetchCssText(clone.getAttribute('href'));\n"
-    "          if (ctext !== null) {\n"
-    "            var cstyle = doc.createElement('style');\n"
-    "            cstyle.textContent = scopeCSS(ctext, hostSel);\n"
-    "            clone = cstyle;\n"
-    "          }\n"
-    "        }\n"
-    "      } else if (clone.getElementsByTagName) {\n"
-    "        var styles = clone.getElementsByTagName('style');\n"
-    "        for (var j = 0; j < styles.length; j++) {\n"
-    "          styles[j].textContent = scopeCSS(styles[j].textContent, hostSel);\n"
-    "        }\n"
-    "        scopeShadowLinks(clone, hostSel, doc);\n"
-    "      }\n"
-    "      host.appendChild(clone);\n"
-    "    }\n"
-    "    var slots = host.getElementsByTagName ? host.getElementsByTagName('slot') : [];\n"
-    "    var slotMap = {};\n"
-    "    var defaultSlot = null;\n"
-    "    for (var s = 0; s < slots.length; s++) {\n"
-    "      var sl = slots[s];\n"
-    "      var sname = sl.getAttribute('name') || '';\n"
-    "      sl.__rzAssigned = [];\n";
-
-  static const char kWebComponentsShimPart7[] =
-    "      sl.assignedNodes = function() { return this.__rzAssigned.slice(); };\n"
-    "      sl.assignedElements = function() {\n"
-    "        return this.__rzAssigned.filter(function(n) { return n.nodeType === 1; });\n"
-    "      };\n"
-    "      if (sname) slotMap[sname] = sl;\n"
-    "      else if (!defaultSlot) defaultSlot = sl;\n"
-    "    }\n"
-    "    var lights = sr.__lightNodes;\n"
-    "    for (var l = 0; l < lights.length; l++) {\n"
-    "      var ln = lights[l];\n"
-    "      var targetName = (ln.nodeType === 1 && ln.getAttribute) ? (ln.getAttribute('slot') || '') : '';\n"
-    "      var targetSlot = targetName ? slotMap[targetName] : defaultSlot;\n"
-    "      if (targetSlot) {\n"
-    "        if (!targetSlot.__rzCleared) {\n"
-    "          while (targetSlot.firstChild) targetSlot.removeChild(targetSlot.firstChild);\n"
-    "          targetSlot.__rzCleared = true;\n"
-    "        }\n"
-    "        targetSlot.__rzAssigned.push(ln);\n"
-    "        targetSlot.appendChild(ln);\n"
-    "      }\n"
-    "    }\n"
-    "    upgradeSubtree(host);\n"
-    "  }\n"
-    "  function makeShadowRoot(host, mode, existing) {\n"
-    "    var doc = host.ownerDocument || win.document;\n"
-    "    var frag = doc.createDocumentFragment();\n"
-    "    var lightNodes = [];\n"
-    "    if (!existing) {\n"
-    "      while (host.firstChild) {\n"
-    "        lightNodes.push(host.removeChild(host.firstChild));\n"
-    "      }\n"
-    "    }\n"
-    "    var sr = {\n"
-    "      mode: mode,\n"
-    "      host: host,\n"
-    "      __frag: frag,\n"
-    "      __lightNodes: lightNodes,\n"
-    "      appendChild: function(n) {\n"
-    "        frag.appendChild(n);\n"
-    "        renderShadow(host, sr);\n"
-    "        return n;\n"
-    "      },\n"
-    "      querySelector: function(sel) {\n"
-    "        return host.querySelector ? host.querySelector(sel) : null;\n"
-    "      },\n"
-    "      querySelectorAll: function(sel) {\n"
-    "        return host.querySelectorAll ? host.querySelectorAll(sel) : [];\n"
-    "      },\n"
-    "      getElementById: function(id) {\n"
-    "        return host.querySelector ? host.querySelector('#' + id) : null;\n"
-    "      }\n"
-    "    };\n"
-    "    sr.__defineGetter__('innerHTML', function() { return host.innerHTML; });\n"
-    "    sr.__defineSetter__('innerHTML', function(html) {\n"
-    "      var tmp = doc.createElement('div');\n"
-    "      tmp.innerHTML = html;\n";
-
-  static const char kWebComponentsShimPart8[] =
-    "      while (frag.firstChild) frag.removeChild(frag.firstChild);\n"
-    "      while (tmp.firstChild) frag.appendChild(tmp.firstChild);\n"
-    "      renderShadow(host, sr);\n"
-    "    });\n"
-    "    return sr;\n"
-    "  }\n"
-    "  if (win.Element && win.Element.prototype) {\n"
-    "    win.Element.prototype.attachShadow = function(init) {\n"
-    "      if (!init || (init.mode !== 'open' && init.mode !== 'closed')) {\n"
-    "        throw new TypeError('attachShadow requires { mode: \"open\" | \"closed\" }');\n"
-    "      }\n"
-    "      if (this.__rzShadowRoot) throw new Error('ShadowRoot already exists');\n"
-    "      hostSeq++;\n"
-    "      this.setAttribute('data-rz-host', String(hostSeq));\n"
-    "      var sr = makeShadowRoot(this, init.mode, false);\n"
-    "      this.__rzShadowRoot = sr;\n"
-    "      return sr;\n"
-    "    };\n"
-    "    win.Element.prototype.__defineGetter__('shadowRoot', function() {\n"
-    "      if (this.__rzShadowRoot) {\n"
-    "        return this.__rzShadowRoot.mode === 'open' ? this.__rzShadowRoot : null;\n"
-    "      }\n"
-    "      if (this.getAttribute && this.getAttribute('data-rz-dsd-mode') === 'open') {\n"
-    "        this.__rzShadowRoot = makeShadowRoot(this, 'open', true);\n"
-    "        return this.__rzShadowRoot;\n"
-    "      }\n"
-    "      return null;\n"
-    "    });\n"
-    "  }\n"
-    "})(this);\n";
-
-  nsCAutoString script;
-  script.Append(kWebComponentsShimPart1);
-  script.Append(kWebComponentsShimPart2);
-  script.Append(kWebComponentsShimPart3);
-  script.Append(kWebComponentsShimPart4);
-  script.Append(kWebComponentsShimPart5);
-  script.Append(kWebComponentsShimPart6);
-  script.Append(kWebComponentsShimPart7);
-  script.Append(kWebComponentsShimPart8);
-
-  return RZShimEvalOnWindow(aWin, aGlobal, script.get(),
-                            "web-components-shim");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZWebComponentsShimDescriptor);
 }

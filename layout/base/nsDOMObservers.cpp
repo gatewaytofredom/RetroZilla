@@ -6,160 +6,176 @@
  * Strict C++98. */
 
 #include "nsDOMObservers.h"
+#include "../../dom/src/base/shims/nsRZShimRegistry.h"
 
 class nsGlobalWindow;
-PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
-                           const char* aScript, const char* aFileName);
 
-static const char kRZObserversShimJS[] =
-"(function(w){\n"
-"  if (w.IntersectionObserver && w.ResizeObserver) return;\n"
-"  var allObservers = [];\n"
-"  var timerId = null;\n"
-"  function startTimer(){\n"
-"    if (timerId !== null) return;\n"
-"    timerId = w.setInterval(pollAll, 200);\n"
-"  }\n"
-"  function stopTimer(){\n"
-"    if (allObservers.length === 0 && timerId !== null){\n"
-"      w.clearInterval(timerId);\n"
-"      timerId = null;\n"
-"    }\n"
-"  }\n"
-"  function pollAll(){\n"
-"    for (var i = 0; i < allObservers.length; i++){\n"
-"      try { allObservers[i].__poll(); } catch (e) {}\n"
-"    }\n"
-"  }\n"
-"  function viewportRect(){\n"
-"    var de = w.document.documentElement;\n"
-"    var w2 = w.innerWidth || (de ? de.clientWidth : 0) || 0;\n"
-"    var h2 = w.innerHeight || (de ? de.clientHeight : 0) || 0;\n"
-"    var sx = w.pageXOffset || (de ? de.scrollLeft : 0) || 0;\n"
-"    var sy = w.pageYOffset || (de ? de.scrollTop : 0) || 0;\n"
-"    return { x: sx, y: sy, width: w2, height: h2 };\n"
-"  }\n"
-"  function intersectRect(a, b){\n"
-"    var x1 = Math.max(a.x, b.x);\n"
-"    var y1 = Math.max(a.y, b.y);\n"
-"    var x2 = Math.min(a.x + a.width, b.x + b.width);\n"
-"    var y2 = Math.min(a.y + a.height, b.y + b.height);\n"
-"    if (x2 <= x1 || y2 <= y1) return { x: 0, y: 0, width: 0, height: 0 };\n"
-"    return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };\n"
-"  }\n"
-"  /* ---------- IntersectionObserver ---------- */\n"
-"  function RZIntersectionObserver(callback, options){\n"
-"    this.__callback = callback;\n"
-"    options = options || {};\n"
-"    this.root = options.root || null;\n"
-"    var th = options.threshold;\n"
-"    if (typeof th === 'number') th = [th];\n"
-"    this.thresholds = (th && th.length) ? th : [0];\n"
-"    this.__targets = [];\n"
-"    this.__last = [];\n"
-"    allObservers.push(this);\n"
-"    startTimer();\n"
-"  }\n"
-"  RZIntersectionObserver.prototype.observe = function(target){\n"
-"    if (!target) return;\n"
-"    for (var i = 0; i < this.__targets.length; i++)\n"
-"      if (this.__targets[i] === target) return;\n"
-"    this.__targets.push(target);\n"
-"    this.__last.push(null);\n"
-"  };\n"
-"  RZIntersectionObserver.prototype.unobserve = function(target){\n"
-"    for (var i = 0; i < this.__targets.length; i++)\n"
-"      if (this.__targets[i] === target){\n"
-"        this.__targets.splice(i, 1);\n"
-"        this.__last.splice(i, 1);\n"
-"        return;\n"
-"      }\n"
-"  };\n"
-"  RZIntersectionObserver.prototype.disconnect = function(){\n"
-"    this.__targets = [];\n"
-"    this.__last = [];\n"
-"    for (var i = 0; i < allObservers.length; i++)\n"
-"      if (allObservers[i] === this){ allObservers.splice(i, 1); break; }\n"
-"    stopTimer();\n"
-"  };\n"
-"  RZIntersectionObserver.prototype.takeRecords = function(){ return []; };\n"
-"  RZIntersectionObserver.prototype.__poll = function(){\n"
-"    if (!this.__targets.length) return;\n"
-"    var rootRect = this.root ? this.root.getBoundingClientRect() : viewportRect();\n"
-"    var entries = [];\n"
-"    for (var i = 0; i < this.__targets.length; i++){\n"
-"      var t = this.__targets[i];\n"
-"      var r = t.getBoundingClientRect();\n"
-"      var area = r.width * r.height;\n"
-"      var inter = intersectRect(r, rootRect);\n"
-"      var ratio = area > 0 ? (inter.width * inter.height) / area : 0;\n"
-"      var isIntersecting = ratio > 0;\n"
-"      var prev = this.__last[i];\n"
-"      var changed = !prev || prev.isIntersecting !== isIntersecting ||\n"
-"                    Math.abs(prev.intersectionRatio - ratio) > 0.001;\n"
-"      if (changed){\n"
-"        var entry = { target: t, time: (new Date()).getTime(),\n"
-"                      boundingClientRect: r, rootBounds: rootRect,\n"
-"                      intersectionRect: inter,\n"
-"                      intersectionRatio: ratio, isIntersecting: isIntersecting };\n"
-"        entries.push(entry);\n"
-"        this.__last[i] = { isIntersecting: isIntersecting, intersectionRatio: ratio };\n"
-"      }\n"
-"    }\n"
-"    if (entries.length) this.__callback(entries, this);\n"
-"  };\n"
-"  w.IntersectionObserver = RZIntersectionObserver;\n"
-"  /* ---------- ResizeObserver ---------- */\n"
-"  function RZResizeObserver(callback){\n"
-"    this.__callback = callback;\n"
-"    this.__targets = [];\n"
-"    this.__last = [];\n"
-"    allObservers.push(this);\n"
-"    startTimer();\n"
-"  }\n"
-"  RZResizeObserver.prototype.observe = function(target){\n"
-"    if (!target) return;\n"
-"    for (var i = 0; i < this.__targets.length; i++)\n"
-"      if (this.__targets[i] === target) return;\n"
-"    this.__targets.push(target);\n"
-"    this.__last.push(null);\n"
-"  };\n"
-"  RZResizeObserver.prototype.unobserve = function(target){\n"
-"    for (var i = 0; i < this.__targets.length; i++)\n"
-"      if (this.__targets[i] === target){\n"
-"        this.__targets.splice(i, 1);\n"
-"        this.__last.splice(i, 1);\n"
-"        return;\n"
-"      }\n"
-"  };\n"
-"  RZResizeObserver.prototype.disconnect = function(){\n"
-"    this.__targets = [];\n"
-"    this.__last = [];\n"
-"    for (var i = 0; i < allObservers.length; i++)\n"
-"      if (allObservers[i] === this){ allObservers.splice(i, 1); break; }\n"
-"    stopTimer();\n"
-"  };\n"
-"  RZResizeObserver.prototype.__poll = function(){\n"
-"    var entries = [];\n"
-"    for (var i = 0; i < this.__targets.length; i++){\n"
-"      var t = this.__targets[i];\n"
-"      var w2 = t.offsetWidth || 0, h2 = t.offsetHeight || 0;\n"
-"      var prev = this.__last[i];\n"
-"      if (!prev || prev.width !== w2 || prev.height !== h2){\n"
-"        entries.push({ target: t, contentRect: { x: 0, y: 0, width: w2, height: h2 } });\n"
-"        this.__last[i] = { width: w2, height: h2 };\n"
-"      }\n"
-"    }\n"
-"    if (entries.length) this.__callback(entries, this);\n"
-"  };\n"
-"  w.ResizeObserver = RZResizeObserver;\n"
-"})(this);";
+
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kRZObserversShimJSChunks[] = {
+  "(function(w){\n",
+  "  if (w.IntersectionObserver && w.ResizeObserver) return;\n",
+  "  var allObservers = [];\n",
+  "  var timerId = null;\n",
+  "  function startTimer(){\n",
+  "    if (timerId !== null) return;\n",
+  "    timerId = w.setInterval(pollAll, 200);\n",
+  "  }\n",
+  "  function stopTimer(){\n",
+  "    if (allObservers.length === 0 && timerId !== null){\n",
+  "      w.clearInterval(timerId);\n",
+  "      timerId = null;\n",
+  "    }\n",
+  "  }\n",
+  "  function pollAll(){\n",
+  "    for (var i = 0; i < allObservers.length; i++){\n",
+  "      try { allObservers[i].__poll(); } catch (e) {}\n",
+  "    }\n",
+  "  }\n",
+  "  function viewportRect(){\n",
+  "    var de = w.document.documentElement;\n",
+  "    var w2 = w.innerWidth || (de ? de.clientWidth : 0) || 0;\n",
+  "    var h2 = w.innerHeight || (de ? de.clientHeight : 0) || 0;\n",
+  "    var sx = w.pageXOffset || (de ? de.scrollLeft : 0) || 0;\n",
+  "    var sy = w.pageYOffset || (de ? de.scrollTop : 0) || 0;\n",
+  "    return { x: sx, y: sy, width: w2, height: h2 };\n",
+  "  }\n",
+  "  function intersectRect(a, b){\n",
+  "    var x1 = Math.max(a.x, b.x);\n",
+  "    var y1 = Math.max(a.y, b.y);\n",
+  "    var x2 = Math.min(a.x + a.width, b.x + b.width);\n",
+  "    var y2 = Math.min(a.y + a.height, b.y + b.height);\n",
+  "    if (x2 <= x1 || y2 <= y1) return { x: 0, y: 0, width: 0, height: 0 };\n",
+  "    return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };\n",
+  "  }\n",
+  "  /* ---------- IntersectionObserver ---------- */\n",
+  "  function RZIntersectionObserver(callback, options){\n",
+  "    this.__callback = callback;\n",
+  "    options = options || {};\n",
+  "    this.root = options.root || null;\n",
+  "    var th = options.threshold;\n",
+  "    if (typeof th === 'number') th = [th];\n",
+  "    this.thresholds = (th && th.length) ? th : [0];\n",
+  "    this.__targets = [];\n",
+  "    this.__last = [];\n",
+  "    allObservers.push(this);\n",
+  "    startTimer();\n",
+  "  }\n",
+  "  RZIntersectionObserver.prototype.observe = function(target){\n",
+  "    if (!target) return;\n",
+  "    for (var i = 0; i < this.__targets.length; i++)\n",
+  "      if (this.__targets[i] === target) return;\n",
+  "    this.__targets.push(target);\n",
+  "    this.__last.push(null);\n",
+  "  };\n",
+  "  RZIntersectionObserver.prototype.unobserve = function(target){\n",
+  "    for (var i = 0; i < this.__targets.length; i++)\n",
+  "      if (this.__targets[i] === target){\n",
+  "        this.__targets.splice(i, 1);\n",
+  "        this.__last.splice(i, 1);\n",
+  "        return;\n",
+  "      }\n",
+  "  };\n",
+  "  RZIntersectionObserver.prototype.disconnect = function(){\n",
+  "    this.__targets = [];\n",
+  "    this.__last = [];\n",
+  "    for (var i = 0; i < allObservers.length; i++)\n",
+  "      if (allObservers[i] === this){ allObservers.splice(i, 1); break; }\n",
+  "    stopTimer();\n",
+  "  };\n",
+  "  RZIntersectionObserver.prototype.takeRecords = function(){ return []; };\n",
+  "  RZIntersectionObserver.prototype.__poll = function(){\n",
+  "    if (!this.__targets.length) return;\n",
+  "    var rootRect = this.root ? this.root.getBoundingClientRect() : viewportRect();\n",
+  "    var entries = [];\n",
+  "    for (var i = 0; i < this.__targets.length; i++){\n",
+  "      var t = this.__targets[i];\n",
+  "      var r = t.getBoundingClientRect();\n",
+  "      var area = r.width * r.height;\n",
+  "      var inter = intersectRect(r, rootRect);\n",
+  "      var ratio = area > 0 ? (inter.width * inter.height) / area : 0;\n",
+  "      var isIntersecting = ratio > 0;\n",
+  "      var prev = this.__last[i];\n",
+  "      var changed = !prev || prev.isIntersecting !== isIntersecting ||\n",
+  "                    Math.abs(prev.intersectionRatio - ratio) > 0.001;\n",
+  "      if (changed){\n",
+  "        var entry = { target: t, time: (new Date()).getTime(),\n",
+  "                      boundingClientRect: r, rootBounds: rootRect,\n",
+  "                      intersectionRect: inter,\n",
+  "                      intersectionRatio: ratio, isIntersecting: isIntersecting };\n",
+  "        entries.push(entry);\n",
+  "        this.__last[i] = { isIntersecting: isIntersecting, intersectionRatio: ratio };\n",
+  "      }\n",
+  "    }\n",
+  "    if (entries.length) this.__callback(entries, this);\n",
+  "  };\n",
+  "  w.IntersectionObserver = RZIntersectionObserver;\n",
+  "  /* ---------- ResizeObserver ---------- */\n",
+  "  function RZResizeObserver(callback){\n",
+  "    this.__callback = callback;\n",
+  "    this.__targets = [];\n",
+  "    this.__last = [];\n",
+  "    allObservers.push(this);\n",
+  "    startTimer();\n",
+  "  }\n",
+  "  RZResizeObserver.prototype.observe = function(target){\n",
+  "    if (!target) return;\n",
+  "    for (var i = 0; i < this.__targets.length; i++)\n",
+  "      if (this.__targets[i] === target) return;\n",
+  "    this.__targets.push(target);\n",
+  "    this.__last.push(null);\n",
+  "  };\n",
+  "  RZResizeObserver.prototype.unobserve = function(target){\n",
+  "    for (var i = 0; i < this.__targets.length; i++)\n",
+  "      if (this.__targets[i] === target){\n",
+  "        this.__targets.splice(i, 1);\n",
+  "        this.__last.splice(i, 1);\n",
+  "        return;\n",
+  "      }\n",
+  "  };\n",
+  "  RZResizeObserver.prototype.disconnect = function(){\n",
+  "    this.__targets = [];\n",
+  "    this.__last = [];\n",
+  "    for (var i = 0; i < allObservers.length; i++)\n",
+  "      if (allObservers[i] === this){ allObservers.splice(i, 1); break; }\n",
+  "    stopTimer();\n",
+  "  };\n",
+  "  RZResizeObserver.prototype.__poll = function(){\n",
+  "    var entries = [];\n",
+  "    for (var i = 0; i < this.__targets.length; i++){\n",
+  "      var t = this.__targets[i];\n",
+  "      var w2 = t.offsetWidth || 0, h2 = t.offsetHeight || 0;\n",
+  "      var prev = this.__last[i];\n",
+  "      if (!prev || prev.width !== w2 || prev.height !== h2){\n",
+  "        entries.push({ target: t, contentRect: { x: 0, y: 0, width: w2, height: h2 } });\n",
+  "        this.__last[i] = { width: w2, height: h2 };\n",
+  "      }\n",
+  "    }\n",
+  "    if (entries.length) this.__callback(entries, this);\n",
+  "  };\n",
+  "  w.ResizeObserver = RZResizeObserver;\n",
+  "})(this);",
+};
+
+static const char* const kRZObserversShimDGlobals[] = {
+  "ResizeObserver",
+  "IntersectionObserver",
+  nsnull
+};
+
+const RZShimDescriptor gRZObserversShimDescriptor = {
+  "rz-dom-observers-shim",
+  "rz-dom-observers-shim",
+  kRZObserversShimJSChunks,
+  NS_ARRAY_LENGTH(kRZObserversShimJSChunks),
+  kRZObserversShimDGlobals,
+  NS_ARRAY_LENGTH(kRZObserversShimDGlobals) - 1,
+  RZ_SHIM_FLAG_LAZY
+};
 
 PRBool
 RZInstallObserversShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aWin || !aGlobal) {
-    return PR_FALSE;
-  }
-  return RZShimEvalOnWindow(aWin, aGlobal, kRZObserversShimJS, "rz-dom-observers-shim");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZObserversShimDescriptor);
 }

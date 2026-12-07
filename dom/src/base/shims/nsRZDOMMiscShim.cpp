@@ -46,199 +46,197 @@
    and the AbortSignal.timeout() static.
    Strict ES3 syntax for SpiderMonkey 1.7, and split across string literals
    strictly under VC6 SP5's 2,048-byte single string literal limit (C2026). */
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kMiscShimChunks[] = {
+  "(function(win) {\n",
+  "  if (!win) return;\n",
+  "  if (win.__rzDOMMiscInstalled) return;\n",
+  "  win.__rzDOMMiscInstalled = true;\n",
+  "  var doc = win.document;\n",
+  "  var hasOwn = Object.prototype.hasOwnProperty;\n",
+  "  function isArr(v) {\n",
+  "    return Object.prototype.toString.call(v) === '[object Array]';\n",
+  "  }\n",
+  "  function tagOf(v) {\n",
+  "    return Object.prototype.toString.call(v);\n",
+  "  }\n",
+  "  /* Spec-level matches(): test membership via querySelectorAll on the\n",
+  "     parent so detached elements work too (temporarily reparent into a\n",
+  "     scratch div, then restore).  Invalid selectors throw from qSA. */\n",
+  "  function rzMatches(el, selector) {\n",
+  "    var sel = String(selector);\n",
+  "    var parent = el.parentNode;\n",
+  "    var temp = null;\n",
+  "    if (!parent || (parent.nodeType !== 1 && parent.nodeType !== 9)) {\n",
+  "      temp = (el.ownerDocument || doc).createElement('div');\n",
+  "      temp.appendChild(el);\n",
+  "      parent = temp;\n",
+  "    }\n",
+  "    try {\n",
+  "      var list = parent.querySelectorAll(sel);\n",
+  "      for (var i = 0; i < list.length; i++) {\n",
+  "        if (list[i] === el) return true;\n",
+  "      }\n",
+  "      return false;\n",
+  "    } finally {\n",
+  "      if (temp) temp.removeChild(el);\n",
+  "    }\n",
+  "  }\n",
+  "  /* Live HTMLCollection-style view of the element children: rebuilt on\n",
+  "     every access so it always reflects the current childNodes. */\n",
+  "  function rzChildren(el) {\n",
+  "    var kids = [];\n",
+  "    var nodes = el.childNodes;\n",
+  "    var i;\n",
+  "    for (i = 0; i < nodes.length; i++) {\n",
+  "      if (nodes[i].nodeType === 1) kids.push(nodes[i]);\n",
+  "    }\n",
+  "    var col = {};\n",
+  "    col.length = kids.length;\n",
+  "    for (i = 0; i < kids.length; i++) col[i] = kids[i];\n",
+  "    col.item = function(idx) {\n",
+  "      return (idx >= 0 && idx < kids.length) ? kids[idx] : null;\n",
+  "    };\n",
+  "    return col;\n",
+  "  }\n",
+  "  if (win.Element && win.Element.prototype) {\n",
+  "    var ep = win.Element.prototype;\n",
+  "    if (typeof ep.matches !== 'function') {\n",
+  "      ep.matches = function(selector) { return rzMatches(this, selector); };\n",
+  "    }\n",
+  "    if (typeof ep.msMatchesSelector !== 'function') {\n",
+  "      ep.msMatchesSelector = ep.matches;\n",
+  "    }\n",
+  "    if (typeof ep.webkitMatchesSelector !== 'function') {\n",
+  "      ep.webkitMatchesSelector = ep.matches;\n",
+  "    }\n",
+  "    if (typeof ep.mozMatchesSelector !== 'function') {\n",
+  "      ep.mozMatchesSelector = ep.matches;\n",
+  "    }\n",
+  "    if (typeof ep.closest !== 'function') {\n",
+  "      ep.closest = function(selector) {\n",
+  "        var cur = this;\n",
+  "        while (cur && cur.nodeType === 1) {\n",
+  "          if (rzMatches(cur, selector)) return cur;\n",
+  "          cur = cur.parentNode;\n",
+  "        }\n",
+  "        return null;\n",
+  "      };\n",
+  "    }\n",
+  "    if (ep.__defineGetter__ &&\n",
+  "        (!ep.__lookupGetter__ || !ep.__lookupGetter__('children'))) {\n",
+  "      ep.__defineGetter__('children', function() { return rzChildren(this); });\n",
+  "    }\n",
+  "    if (typeof ep.toggleAttribute !== 'function') {\n",
+  "      ep.toggleAttribute = function(name, force) {\n",
+  "        var n = String(name);\n",
+  "        if (n === '') {\n",
+  "          throw new Error('InvalidCharacterError: empty attribute name');\n",
+  "        }\n",
+  "        var has = this.hasAttribute(n);\n",
+  "        if (typeof force === 'undefined') {\n",
+  "          if (has) this.removeAttribute(n);\n",
+  "          else this.setAttribute(n, '');\n",
+  "          return !has;\n",
+  "        }\n",
+  "        if (force) {\n",
+  "          if (!has) this.setAttribute(n, '');\n",
+  "          return true;\n",
+  "        }\n",
+  "        if (has) this.removeAttribute(n);\n",
+  "        return false;\n",
+  "      };\n",
+  "    }\n",
+  "  }\n",
+  "  /* queueMicrotask: no microtask queue in this engine, so fall back to a\n",
+  "     zero-delay macrotask; still strictly asynchronous. */\n",
+  "  if (typeof win.queueMicrotask !== 'function') {\n",
+  "    win.queueMicrotask = function(cb) {\n",
+  "      if (typeof cb !== 'function') {\n",
+  "        throw new Error('TypeError: queueMicrotask requires a function');\n",
+  "      }\n",
+  "      win.setTimeout(function() { cb.call(win); }, 0);\n",
+  "    };\n",
+  "  }\n",
+  "  /* structuredClone: deep clone of primitives, Date, RegExp, Array and\n",
+  "     plain objects; cycle-safe via a seen/clones memo pair.  Functions\n",
+  "     and DOM nodes throw a DataCloneError. */\n",
+  "  function rzClone(v, seen, clones) {\n",
+  "    if (v === null) return null;\n",
+  "    var t = tagOf(v);\n",
+  "    /* Old SpiderMonkey reports typeof regexp as 'function', so classify\n",
+  "       by Object.prototype.toString, not by typeof, before anything else. */\n",
+  "    if (typeof v !== 'object' && typeof v !== 'function') return v;\n",
+  "    if (t === '[object Function]' ||\n",
+  "        (typeof v === 'function' && t !== '[object RegExp]')) {\n",
+  "      throw new Error('DataCloneError: functions cannot be cloned');\n",
+  "    }\n",
+  "    var i;\n",
+  "    for (i = 0; i < seen.length; i++) {\n",
+  "      if (seen[i] === v) return clones[i];\n",
+  "    }\n",
+  "    if (t === '[object Date]') {\n",
+  "      var d = new win.Date(v.getTime());\n",
+  "      seen.push(v); clones.push(d);\n",
+  "      return d;\n",
+  "    }\n",
+  "    if (t === '[object RegExp]') {\n",
+  "      var flags = '';\n",
+  "      if (v.global) flags += 'g';\n",
+  "      if (v.ignoreCase) flags += 'i';\n",
+  "      if (v.multiline) flags += 'm';\n",
+  "      var r = new win.RegExp(v.source, flags);\n",
+  "      seen.push(v); clones.push(r);\n",
+  "      return r;\n",
+  "    }\n",
+  "    if (t === '[object Array]') {\n",
+  "      var a = [];\n",
+  "      seen.push(v); clones.push(a);\n",
+  "      for (i = 0; i < v.length; i++) a[i] = rzClone(v[i], seen, clones);\n",
+  "      return a;\n",
+  "    }\n",
+  "    if (t !== '[object Object]' || v.nodeType) {\n",
+  "      throw new Error('DataCloneError: host objects and DOM nodes cannot be cloned');\n",
+  "    }\n",
+  "    var o = {};\n",
+  "    seen.push(v); clones.push(o);\n",
+  "    for (var k in v) {\n",
+  "      if (hasOwn.call(v, k)) o[k] = rzClone(v[k], seen, clones);\n",
+  "    }\n",
+  "    return o;\n",
+  "  }\n",
+  "  if (typeof win.structuredClone !== 'function') {\n",
+  "    win.structuredClone = function(value) {\n",
+  "      return rzClone(value, [], []);\n",
+  "    };\n",
+  "  }\n",
+  "  /* AbortSignal.timeout(ms): static returning a signal that aborts after\n",
+  "     the given delay via the existing AbortController shim. */\n",
+  "  if (win.AbortSignal && win.AbortController &&\n",
+  "      typeof win.AbortSignal.timeout !== 'function') {\n",
+  "    win.AbortSignal.timeout = function(ms) {\n",
+  "      var controller = new win.AbortController();\n",
+  "      var delay = Number(ms);\n",
+  "      if (isNaN(delay) || delay < 0) delay = 0;\n",
+  "      win.setTimeout(function() { controller.abort(); }, delay);\n",
+  "      return controller.signal;\n",
+  "    };\n",
+  "  }\n",
+  "})(this);\n",
+};
+
+const RZShimDescriptor gRZDOMMiscShimDescriptor = {
+  "rz-dom-misc-shim",
+  "rz-dom-misc-shim",
+  kMiscShimChunks,
+  NS_ARRAY_LENGTH(kMiscShimChunks),
+  nsnull,
+  0,
+  0
+};
+
 PRBool RZInstallDOMMiscShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  static const char kMiscShimPart1[] =
-    "(function(win) {\n"
-    "  if (!win) return;\n"
-    "  if (win.__rzDOMMiscInstalled) return;\n"
-    "  win.__rzDOMMiscInstalled = true;\n"
-    "  var doc = win.document;\n"
-    "  var hasOwn = Object.prototype.hasOwnProperty;\n"
-    "  function isArr(v) {\n"
-    "    return Object.prototype.toString.call(v) === '[object Array]';\n"
-    "  }\n"
-    "  function tagOf(v) {\n"
-    "    return Object.prototype.toString.call(v);\n"
-    "  }\n"
-    "  /* Spec-level matches(): test membership via querySelectorAll on the\n"
-    "     parent so detached elements work too (temporarily reparent into a\n"
-    "     scratch div, then restore).  Invalid selectors throw from qSA. */\n"
-    "  function rzMatches(el, selector) {\n"
-    "    var sel = String(selector);\n"
-    "    var parent = el.parentNode;\n"
-    "    var temp = null;\n"
-    "    if (!parent || (parent.nodeType !== 1 && parent.nodeType !== 9)) {\n"
-    "      temp = (el.ownerDocument || doc).createElement('div');\n"
-    "      temp.appendChild(el);\n"
-    "      parent = temp;\n"
-    "    }\n"
-    "    try {\n"
-    "      var list = parent.querySelectorAll(sel);\n"
-    "      for (var i = 0; i < list.length; i++) {\n"
-    "        if (list[i] === el) return true;\n"
-    "      }\n"
-    "      return false;\n"
-    "    } finally {\n"
-    "      if (temp) temp.removeChild(el);\n"
-    "    }\n"
-    "  }\n";
-
-  static const char kMiscShimPart2[] =
-    "  /* Live HTMLCollection-style view of the element children: rebuilt on\n"
-    "     every access so it always reflects the current childNodes. */\n"
-    "  function rzChildren(el) {\n"
-    "    var kids = [];\n"
-    "    var nodes = el.childNodes;\n"
-    "    var i;\n"
-    "    for (i = 0; i < nodes.length; i++) {\n"
-    "      if (nodes[i].nodeType === 1) kids.push(nodes[i]);\n"
-    "    }\n"
-    "    var col = {};\n"
-    "    col.length = kids.length;\n"
-    "    for (i = 0; i < kids.length; i++) col[i] = kids[i];\n"
-    "    col.item = function(idx) {\n"
-    "      return (idx >= 0 && idx < kids.length) ? kids[idx] : null;\n"
-    "    };\n"
-    "    return col;\n"
-    "  }\n"
-    "  if (win.Element && win.Element.prototype) {\n"
-    "    var ep = win.Element.prototype;\n"
-    "    if (typeof ep.matches !== 'function') {\n"
-    "      ep.matches = function(selector) { return rzMatches(this, selector); };\n"
-    "    }\n"
-    "    if (typeof ep.msMatchesSelector !== 'function') {\n"
-    "      ep.msMatchesSelector = ep.matches;\n"
-    "    }\n"
-    "    if (typeof ep.webkitMatchesSelector !== 'function') {\n"
-    "      ep.webkitMatchesSelector = ep.matches;\n"
-    "    }\n"
-    "    if (typeof ep.mozMatchesSelector !== 'function') {\n"
-    "      ep.mozMatchesSelector = ep.matches;\n"
-    "    }\n"
-    "    if (typeof ep.closest !== 'function') {\n"
-    "      ep.closest = function(selector) {\n"
-    "        var cur = this;\n"
-    "        while (cur && cur.nodeType === 1) {\n"
-    "          if (rzMatches(cur, selector)) return cur;\n"
-    "          cur = cur.parentNode;\n"
-    "        }\n"
-    "        return null;\n"
-    "      };\n"
-    "    }\n";
-
-  static const char kMiscShimPart3[] =
-    "    if (ep.__defineGetter__ &&\n"
-    "        (!ep.__lookupGetter__ || !ep.__lookupGetter__('children'))) {\n"
-    "      ep.__defineGetter__('children', function() { return rzChildren(this); });\n"
-    "    }\n"
-    "    if (typeof ep.toggleAttribute !== 'function') {\n"
-    "      ep.toggleAttribute = function(name, force) {\n"
-    "        var n = String(name);\n"
-    "        if (n === '') {\n"
-    "          throw new Error('InvalidCharacterError: empty attribute name');\n"
-    "        }\n"
-    "        var has = this.hasAttribute(n);\n"
-    "        if (typeof force === 'undefined') {\n"
-    "          if (has) this.removeAttribute(n);\n"
-    "          else this.setAttribute(n, '');\n"
-    "          return !has;\n"
-    "        }\n"
-    "        if (force) {\n"
-    "          if (!has) this.setAttribute(n, '');\n"
-    "          return true;\n"
-    "        }\n"
-    "        if (has) this.removeAttribute(n);\n"
-    "        return false;\n"
-    "      };\n"
-    "    }\n"
-    "  }\n"
-    "  /* queueMicrotask: no microtask queue in this engine, so fall back to a\n"
-    "     zero-delay macrotask; still strictly asynchronous. */\n"
-    "  if (typeof win.queueMicrotask !== 'function') {\n"
-    "    win.queueMicrotask = function(cb) {\n"
-    "      if (typeof cb !== 'function') {\n"
-    "        throw new Error('TypeError: queueMicrotask requires a function');\n"
-    "      }\n"
-    "      win.setTimeout(function() { cb.call(win); }, 0);\n"
-    "    };\n"
-    "  }\n";
-
-  static const char kMiscShimPart4[] =
-    "  /* structuredClone: deep clone of primitives, Date, RegExp, Array and\n"
-    "     plain objects; cycle-safe via a seen/clones memo pair.  Functions\n"
-    "     and DOM nodes throw a DataCloneError. */\n"
-    "  function rzClone(v, seen, clones) {\n"
-    "    if (v === null) return null;\n"
-    "    var t = tagOf(v);\n"
-    "    /* Old SpiderMonkey reports typeof regexp as 'function', so classify\n"
-    "       by Object.prototype.toString, not by typeof, before anything else. */\n"
-    "    if (typeof v !== 'object' && typeof v !== 'function') return v;\n"
-    "    if (t === '[object Function]' ||\n"
-    "        (typeof v === 'function' && t !== '[object RegExp]')) {\n"
-    "      throw new Error('DataCloneError: functions cannot be cloned');\n"
-    "    }\n"
-    "    var i;\n"
-    "    for (i = 0; i < seen.length; i++) {\n"
-    "      if (seen[i] === v) return clones[i];\n"
-    "    }\n"
-    "    if (t === '[object Date]') {\n"
-    "      var d = new win.Date(v.getTime());\n"
-    "      seen.push(v); clones.push(d);\n"
-    "      return d;\n"
-    "    }\n"
-    "    if (t === '[object RegExp]') {\n"
-    "      var flags = '';\n"
-    "      if (v.global) flags += 'g';\n"
-    "      if (v.ignoreCase) flags += 'i';\n"
-    "      if (v.multiline) flags += 'm';\n"
-    "      var r = new win.RegExp(v.source, flags);\n"
-    "      seen.push(v); clones.push(r);\n"
-    "      return r;\n"
-    "    }\n"
-    "    if (t === '[object Array]') {\n"
-    "      var a = [];\n"
-    "      seen.push(v); clones.push(a);\n"
-    "      for (i = 0; i < v.length; i++) a[i] = rzClone(v[i], seen, clones);\n"
-    "      return a;\n"
-    "    }\n"
-    "    if (t !== '[object Object]' || v.nodeType) {\n"
-    "      throw new Error('DataCloneError: host objects and DOM nodes cannot be cloned');\n"
-    "    }\n"
-    "    var o = {};\n"
-    "    seen.push(v); clones.push(o);\n"
-    "    for (var k in v) {\n"
-    "      if (hasOwn.call(v, k)) o[k] = rzClone(v[k], seen, clones);\n"
-    "    }\n"
-    "    return o;\n"
-    "  }\n"
-    "  if (typeof win.structuredClone !== 'function') {\n"
-    "    win.structuredClone = function(value) {\n"
-    "      return rzClone(value, [], []);\n"
-    "    };\n"
-    "  }\n";
-
-  static const char kMiscShimPart5[] =
-    "  /* AbortSignal.timeout(ms): static returning a signal that aborts after\n"
-    "     the given delay via the existing AbortController shim. */\n"
-    "  if (win.AbortSignal && win.AbortController &&\n"
-    "      typeof win.AbortSignal.timeout !== 'function') {\n"
-    "    win.AbortSignal.timeout = function(ms) {\n"
-    "      var controller = new win.AbortController();\n"
-    "      var delay = Number(ms);\n"
-    "      if (isNaN(delay) || delay < 0) delay = 0;\n"
-    "      win.setTimeout(function() { controller.abort(); }, delay);\n"
-    "      return controller.signal;\n"
-    "    };\n"
-    "  }\n"
-    "})(this);\n";
-
-  nsCAutoString script;
-  script.Append(kMiscShimPart1);
-  script.Append(kMiscShimPart2);
-  script.Append(kMiscShimPart3);
-  script.Append(kMiscShimPart4);
-  script.Append(kMiscShimPart5);
-
-  return RZShimEvalOnWindow(aWin, aGlobal, script.get(), "rz-dom-misc-shim");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZDOMMiscShimDescriptor);
 }

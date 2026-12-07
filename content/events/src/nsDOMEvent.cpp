@@ -38,6 +38,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsCOMPtr.h"
+#include "shims/nsRZShimRegistry.h"
 #include "nsDOMEvent.h"
 #include "nsEventStateManager.h"
 #include "nsIFrame.h"
@@ -57,8 +58,6 @@
 #include "nsIScriptError.h"
 
 class nsGlobalWindow;
-PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
-                           const char* aScript, const char* aFileName);
 
 static const char* const sEventNames[] = {
   "mousedown", "mouseup", "click", "dblclick", "mouseover",
@@ -1403,76 +1402,91 @@ nsDOMCustomEvent::Create(nsIDOMCustomEvent** aResult)
    return it from the constructor (a returned object overrides |this|);
    CustomEvent additionally carries a |detail| expando.  addEventListener
    is wrapped to accept an options object ({capture, once, passive}). */
-static const char kRZEventBuiltinsJS[] =
-  "(function(){"
-  "  var w = window;"
-  "  if (!w || w.__rzEventsInstalled) return;"
-  "  w.__rzEventsInstalled = true;"
-  "  var doc = w.document;"
-  "  if (!doc || !doc.createEvent) return;"
-  "  function RZEvent(type, opts){"
-  "    var e = doc.createEvent('Events');"
-  "    var b = false, c = false;"
-  "    if (opts) { b = !!opts.bubbles; c = !!opts.cancelable; }"
-  "    e.initEvent(String(type), b, c);"
-  "    return e;"
-  "  }"
-  "  function RZCustomEvent(type, opts){"
-  "    var e = doc.createEvent('Events');"
-  "    var b = false, c = false, d = null;"
-  "    if (opts) { b = !!opts.bubbles; c = !!opts.cancelable; d = opts.detail; }"
-  "    e.initEvent(String(type), b, c);"
-  "    try { e.detail = d; } catch (ex) {}"
-  "    return e;"
-  "  }"
-  "  w.Event = RZEvent;"
-  "  w.CustomEvent = RZCustomEvent;"
-  /* Gecko 1.8's nsIDOMEventTarget.addEventListener requires the capture
-     argument and dispatchEvent rejects re-dispatching the same event
-     object; wrap EventTarget.prototype so every target (window, elements)
-     gets the DOM-standard optional capture / {once} and re-dispatch. */
-  "  var proto = (w.EventTarget && w.EventTarget.prototype) ? w.EventTarget.prototype : w;"
-  "  if (proto.addEventListener && !proto.__rzAddEL){"
-  "    proto.__rzAddEL = proto.addEventListener;"
-  "    proto.__rzRemoveEL = proto.removeEventListener;"
-  "    proto.addEventListener = function(type, fn, opts){"
-  "      var capture = false, once = false;"
-  "      if (typeof opts === 'boolean') { capture = opts; }"
-  "      else if (opts) { capture = !!opts.capture; once = !!opts.once; }"
-  "      if (once && fn){"
-  "        var self = this;"
-  "        var wrapped = function(ev){"
-  "          proto.__rzRemoveEL.call(self, type, wrapped, capture);"
-  "          return fn.call(self, ev);"
-  "        };"
-  "        return proto.__rzAddEL.call(this, type, wrapped, capture);"
-  "      }"
-  "      return proto.__rzAddEL.call(this, type, fn, capture);"
-  "    };"
-  "  }"
-  "  if (proto.dispatchEvent && !proto.__rzDispatch){"
-  "    proto.__rzDispatch = proto.dispatchEvent;"
-  "    proto.dispatchEvent = function(evt){"
-  "      try {"
-  "        return proto.__rzDispatch.call(this, evt);"
-  "      } catch (ex) {"
-  "        var msg = String(ex);"
-  "        if (msg.indexOf('ILLEGAL_VALUE') < 0 && msg.indexOf('0x80070057') < 0) throw ex;"
-  "        var c = doc.createEvent('Events');"
-  "        c.initEvent(String(evt.type), !!evt.bubbles, !!evt.cancelable);"
-  "        try { c.detail = evt.detail; } catch (x) {}"
-  "        return proto.__rzDispatch.call(this, c);"
-  "      }"
-  "    };"
-  "  }"
-  "})();";
+
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kRZEventBuiltinsJSChunks[] = {
+  "(function(){",
+  "  var w = window;",
+  "  if (!w || w.__rzEventsInstalled) return;",
+  "  w.__rzEventsInstalled = true;",
+  "  var doc = w.document;",
+  "  if (!doc || !doc.createEvent) return;",
+  "  function RZEvent(type, opts){",
+  "    var e = doc.createEvent('Events');",
+  "    var b = false, c = false;",
+  "    if (opts) { b = !!opts.bubbles; c = !!opts.cancelable; }",
+  "    e.initEvent(String(type), b, c);",
+  "    return e;",
+  "  }",
+  "  function RZCustomEvent(type, opts){",
+  "    var e = doc.createEvent('Events');",
+  "    var b = false, c = false, d = null;",
+  "    if (opts) { b = !!opts.bubbles; c = !!opts.cancelable; d = opts.detail; }",
+  "    e.initEvent(String(type), b, c);",
+  "    try { e.detail = d; } catch (ex) {}",
+  "    return e;",
+  "  }",
+  "  w.Event = RZEvent;",
+  "  w.CustomEvent = RZCustomEvent;",
+  /* Gecko 1.8's nsIDOMEventTarget.addEventListener requires the capture,
+  argument and dispatchEvent rejects re-dispatching the same event,
+  object; wrap EventTarget.prototype so every target (window, elements),
+  gets the DOM-standard optional capture / {once} and re-dispatch. */
+  "  var proto = (w.EventTarget && w.EventTarget.prototype) ? w.EventTarget.prototype : w;",
+  "  if (proto.addEventListener && !proto.__rzAddEL){",
+  "    proto.__rzAddEL = proto.addEventListener;",
+  "    proto.__rzRemoveEL = proto.removeEventListener;",
+  "    proto.addEventListener = function(type, fn, opts){",
+  "      var capture = false, once = false;",
+  "      if (typeof opts === 'boolean') { capture = opts; }",
+  "      else if (opts) { capture = !!opts.capture; once = !!opts.once; }",
+  "      if (once && fn){",
+  "        var self = this;",
+  "        var wrapped = function(ev){",
+  "          proto.__rzRemoveEL.call(self, type, wrapped, capture);",
+  "          return fn.call(self, ev);",
+  "        };",
+  "        return proto.__rzAddEL.call(this, type, wrapped, capture);",
+  "      }",
+  "      return proto.__rzAddEL.call(this, type, fn, capture);",
+  "    };",
+  "  }",
+  "  if (proto.dispatchEvent && !proto.__rzDispatch){",
+  "    proto.__rzDispatch = proto.dispatchEvent;",
+  "    proto.dispatchEvent = function(evt){",
+  "      try {",
+  "        return proto.__rzDispatch.call(this, evt);",
+  "      } catch (ex) {",
+  "        var msg = String(ex);",
+  "        if (msg.indexOf('ILLEGAL_VALUE') < 0 && msg.indexOf('0x80070057') < 0) throw ex;",
+  "        var c = doc.createEvent('Events');",
+  "        c.initEvent(String(evt.type), !!evt.bubbles, !!evt.cancelable);",
+  "        try { c.detail = evt.detail; } catch (x) {}",
+  "        return proto.__rzDispatch.call(this, c);",
+  "      }",
+  "    };",
+  "  }",
+  "})();",
+};
+
+static const char* const kRZEventBuiltinsShimDGlobals[] = {
+  "CustomEvent",
+  nsnull
+};
+
+const RZShimDescriptor gRZEventBuiltinsShimDescriptor = {
+  "rz-dom-event-builtins",
+  "rz-dom-event-builtins",
+  kRZEventBuiltinsJSChunks,
+  NS_ARRAY_LENGTH(kRZEventBuiltinsJSChunks),
+  kRZEventBuiltinsShimDGlobals,
+  NS_ARRAY_LENGTH(kRZEventBuiltinsShimDGlobals) - 1,
+  RZ_SHIM_FLAG_LAZY
+};
 
 PRBool
 nsDOMCustomEvent::InstallEventConstructors(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aWin || !aGlobal) {
-    return PR_FALSE;
-  }
-  return RZShimEvalOnWindow(aWin, aGlobal, kRZEventBuiltinsJS,
-                            "rz-dom-events");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZEventBuiltinsShimDescriptor);
 }

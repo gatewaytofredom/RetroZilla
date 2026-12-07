@@ -41,56 +41,71 @@
    __rzFormData marker and calls these. */
 
 #include "nsDOMFormData.h"
+#include "shims/nsRZShimRegistry.h"
 
 class nsGlobalWindow;
-PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
-                           const char* aScript, const char* aFileName);
 
-static const char kRZFormDataShimJS[] =
-  "(function(){"
-  "  var w = window;"
-  "  if (!w || w.__rzFormDataInstalled) return;"
-  "  w.__rzFormDataInstalled = true;"
-  "  function RZFormData(form){"
-  "    this.__rzFormData = true;"
-  "    this.__entries = [];"
-  "    this.__boundary = '----RetroZillaFormBoundary' + Math.floor(Math.random() * 1000000000);"
-  "  }"
-  "  RZFormData.prototype.append = function(name, value, filename){"
-  "    this.__entries.push({ name: String(name), value: value, filename: filename });"
-  "  };"
-  "  RZFormData.prototype.get = function(name){"
-  "    for (var i = 0; i < this.__entries.length; i++){"
-  "      if (this.__entries[i].name == name) return this.__entries[i].value;"
-  "    }"
-  "    return null;"
-  "  };"
-  "  RZFormData.prototype.__body = function(){"
-  "    var b = this.__boundary;"
-  "    var body = '';"
-  "    for (var i = 0; i < this.__entries.length; i++){"
-  "      var e = this.__entries[i];"
-  "      var v = (e.value && e.value.__data !== undefined) ? e.value.__data : String(e.value);"
-  "      body += '--' + b + '\\r\\n';"
-  "      body += 'Content-Disposition: form-data; name=\"' + e.name + '\"';"
-  "      if (e.filename) body += '; filename=\"' + e.filename + '\"';"
-  "      body += '\\r\\n\\r\\n';"
-  "      body += v + '\\r\\n';"
-  "    }"
-  "    body += '--' + b + '--\\r\\n';"
-  "    return body;"
-  "  };"
-  "  RZFormData.prototype.__contentType = function(){"
-  "    return 'multipart/form-data; boundary=' + this.__boundary;"
-  "  };"
-  "  w.FormData = RZFormData;"
-  "})();";
+
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kRZFormDataShimJSChunks[] = {
+  "(function(){",
+  "  var w = window;",
+  "  if (!w || w.__rzFormDataInstalled) return;",
+  "  w.__rzFormDataInstalled = true;",
+  "  function RZFormData(form){",
+  "    this.__rzFormData = true;",
+  "    this.__entries = [];",
+  "    this.__boundary = '----RetroZillaFormBoundary' + Math.floor(Math.random() * 1000000000);",
+  "  }",
+  "  RZFormData.prototype.append = function(name, value, filename){",
+  "    this.__entries.push({ name: String(name), value: value, filename: filename });",
+  "  };",
+  "  RZFormData.prototype.get = function(name){",
+  "    for (var i = 0; i < this.__entries.length; i++){",
+  "      if (this.__entries[i].name == name) return this.__entries[i].value;",
+  "    }",
+  "    return null;",
+  "  };",
+  "  RZFormData.prototype.__body = function(){",
+  "    var b = this.__boundary;",
+  "    var body = '';",
+  "    for (var i = 0; i < this.__entries.length; i++){",
+  "      var e = this.__entries[i];",
+  "      var v = (e.value && e.value.__data !== undefined) ? e.value.__data : String(e.value);",
+  "      body += '--' + b + '\\r\\n';",
+  "      body += 'Content-Disposition: form-data; name=\"' + e.name + '\"';",
+  "      if (e.filename) body += '; filename=\"' + e.filename + '\"';",
+  "      body += '\\r\\n\\r\\n';",
+  "      body += v + '\\r\\n';",
+  "    }",
+  "    body += '--' + b + '--\\r\\n';",
+  "    return body;",
+  "  };",
+  "  RZFormData.prototype.__contentType = function(){",
+  "    return 'multipart/form-data; boundary=' + this.__boundary;",
+  "  };",
+  "  w.FormData = RZFormData;",
+  "})();",
+};
+
+static const char* const kRZFormDataShimDGlobals[] = {
+  "FormData",
+  nsnull
+};
+
+const RZShimDescriptor gRZFormDataShimDescriptor = {
+  "rz-dom-formdata-shim",
+  "rz-dom-formdata-shim",
+  kRZFormDataShimJSChunks,
+  NS_ARRAY_LENGTH(kRZFormDataShimJSChunks),
+  kRZFormDataShimDGlobals,
+  NS_ARRAY_LENGTH(kRZFormDataShimDGlobals) - 1,
+  RZ_SHIM_FLAG_LAZY
+};
 
 PRBool
 RZInstallFormDataShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aWin || !aGlobal) {
-    return PR_FALSE;
-  }
-  return RZShimEvalOnWindow(aWin, aGlobal, kRZFormDataShimJS, "rz-dom-formdata-shim");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZFormDataShimDescriptor);
 }

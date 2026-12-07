@@ -44,6 +44,31 @@
 
 class nsGlobalWindow;
 
+/* RetroZilla (card 192): a declarative description of one window shim.
+   The JS body is stored as an array of small string chunks (each chunk is
+   strictly under VC6's 2,048-byte single-literal limit, target <= 1,800
+   bytes) so the source can live in one place without C2026 violations.
+   The shim body is wrapped in (function(window){ ... }) by the script
+   cache and compiled at most once per JSRuntime; per window it is only
+   cloned and executed lazily, on first access of one of its globals. */
+#define RZ_SHIM_FLAG_LAZY 0x1  /* resolve lazily via nsWindowSH::GlobalResolve */
+
+/* This tree predates NS_ARRAY_LENGTH in nscore.h; provide a C++98-safe
+   fallback for the descriptor tables. */
+#ifndef NS_ARRAY_LENGTH
+#define NS_ARRAY_LENGTH(a) (sizeof(a) / sizeof((a)[0]))
+#endif
+
+typedef struct RZShimDescriptor {
+  const char* id;               /* unique shim id, also the JS function name */
+  const char* fileName;         /* filename reported to the JS engine */
+  const char* const* chunks;    /* JS source chunks, concatenated in order */
+  PRUint32 numChunks;
+  const char* const* globals;   /* window globals this shim installs */
+  PRUint32 numGlobals;
+  PRUint32 flags;
+} RZShimDescriptor;
+
 /* RetroZilla (card 098): evaluate a shim script on a window global using
    the window's own script context and principal.  Plain JS_EvaluateScript
    from inside the resolve hook runs without principals and is rejected
@@ -51,10 +76,33 @@ class nsGlobalWindow;
 PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
                           const char* aScript, const char* aFileName);
 
-/* RetroZilla (card 098): install every window shim on a freshly loaded
-   inner window.  Called from nsGlobalWindow::SetNewDocument, i.e. on the
-   window's own context with the document principal, before any page
-   script runs. */
+/* RetroZilla (card 192): run one shim from its descriptor.  The chunks are
+   compiled once per JSRuntime into nsRZShimScriptCache (a rooted
+   JSObject*), then cloned into aGlobal's realm with JS_CloneFunctionObject
+   and executed under the window's active nsIScriptContext.  Idempotent:
+   the shim bodies guard themselves with per-window flags. */
+PRBool RZRunShimDescriptor(nsGlobalWindow* aWin, JSObject* aGlobal,
+                           const RZShimDescriptor* aDesc);
+
+/* RetroZilla (card 192): lazy resolve hook called from
+   nsWindowSH::GlobalResolve.  If aName is a global provided by a lazy shim
+   that has not run on this window yet, the shim is executed now and
+   PR_TRUE is returned.  Pages that never touch the name pay 0 bytes and
+   0 ms for that shim. */
+PRBool RZResolveWindowShim(nsGlobalWindow* aWin, JSContext* aCx,
+                           JSObject* aGlobal, const char* aName);
+
+/* RetroZilla (card 192): drop all cached shim function roots.  Called on
+   XPCOM shutdown before the JS runtime is destroyed. */
+void RZShimShutdown(void);
+
+/* RetroZilla (card 098): install the eager window shims on a freshly
+   loaded inner window.  Called from nsGlobalWindow::SetNewDocument, i.e.
+   on the window's own context with the document principal, before any
+   page script runs.  Card 192: only the tiny prototype patches (dataset,
+   insertAdjacentHTML, the lazy attachShadow trigger, innerText and the
+   other Element/DocumentFragment prototype helpers) are installed here;
+   every constructor-style shim resolves lazily on first access. */
 void RZInstallWindowShims(nsGlobalWindow* aWin);
 
 /* RetroZilla (card 155): defined in dom/src/base/shims/nsRZConsoleShim.cpp */
@@ -93,5 +141,18 @@ PRBool RZInstallFetchShims(nsGlobalWindow* aWin, JSObject* aGlobal);
 
 /* RetroZilla (card 098): defined in content/base/src/nsRZDataset.cpp */
 nsresult RZDefineDatasetFactory(JSContext* aCx, JSObject* aGlobal);
+
+/* RetroZilla (card 192): one row of the lazy-resolve table kept in
+   nsRZShimRegistry.cpp.  Each shim file owns its full RZShimDescriptor
+   (with the chunked JS source) and exposes the thin RZInstall* wrapper
+   below; the table maps trigger global names to that wrapper, so no
+   cross-DSO data symbols are referenced (the shim descriptors live in
+   content/, layout/ and dom/ DSOs with hidden visibility). */
+typedef struct RZShimResolveEntry {
+  const char* id;
+  const char* const* globals;   /* window globals that trigger this shim */
+  PRUint32 numGlobals;
+  PRBool (*install)(nsGlobalWindow* aWin, JSObject* aGlobal);
+} RZShimResolveEntry;
 
 #endif /* nsRZShimRegistry_h___ */

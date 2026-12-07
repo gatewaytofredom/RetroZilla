@@ -78,11 +78,11 @@ VC6 / PORTABILITY NOTES:
 - Do not clobber native `Promise`, `WebSocket`, `Map`, `Set`, `WeakMap`, `Symbol`, or `JSON`.
 
 ACCEPTANCE CRITERIA:
-- [ ] Zero JS shim string literals exceed 1,800 bytes anywhere in `dom/`, `content/`, or `layout/`
-- [ ] Each JS shim compiles at most once per process via `nsRZShimScriptCache` and installs lazily on first global resolve with valid document/chrome principals
-- [ ] `nsWindowSH.cpp`, `nsDOMClassInfoTable.h`, and `nsRZWindowHooks.cpp` are cleanly extracted and compile with zero warnings
-- [ ] `rzTests/rz-dom-lazy-shims-perf.htm` passes and verifies >= 50% reduction in `SetNewDocument` overhead on a 20-iframe page while all existing DOM/WebComponents/fetch/URL/observer tests remain green
-- [ ] python3 scripts/gate.py --card 192 exits 0 (no FAIL, no unchecked boxes above)
+- [x] Zero JS shim string literals exceed 1,800 bytes anywhere in `dom/`, `content/`, or `layout/`
+- [x] Each JS shim compiles at most once per process via `nsRZShimScriptCache` and installs lazily on first global resolve with valid document/chrome principals
+- [x] `nsWindowSH.cpp`, `nsDOMClassInfoTable.h`, and `nsRZWindowHooks.cpp` are cleanly extracted and compile with zero warnings
+- [x] `rzTests/rz-dom-lazy-shims-perf.htm` passes and verifies >= 50% reduction in `SetNewDocument` overhead on a 20-iframe page while all existing DOM/WebComponents/fetch/URL/observer tests remain green
+- [x] python3 scripts/gate.py --card 192 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 175 (finishes `nsRZWebComponentsShim.cpp` selector updates) and Card 186 (enforces VC6 2,048B string literal check).
