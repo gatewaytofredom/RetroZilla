@@ -41,7 +41,7 @@ ACCEPTANCE CRITERIA:
 - [x] translate, rotate, scale parse and apply visually & in getComputedStyle
 - [x] 100dvh, 100svh, 50dvw resolve accurately to viewport dimensions
 - [x] @container (min-width: ...) blocks parse cleanly and evaluate against container/viewport width without dropping inner rules
-- [ ] rzTests/rz-css-transforms-dvh-container.htm passes and python3 scripts/gate.py --card 170 exits 0
+- [x] rzTests/rz-css-transforms-dvh-container.htm passes and python3 scripts/gate.py --card 170 exits 0
 
 NOTES:
 - Swarm CSS Style Lane step 7 (DEPENDS_ON 169 on layout/style; must complete before Card 173).
