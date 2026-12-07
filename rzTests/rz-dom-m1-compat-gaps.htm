@@ -38,7 +38,8 @@
       check('typeof Element.prototype.matches === function',
             typeof Element.prototype.matches === 'function');
       check('matches(.item) true on inner', inner.matches('.item') === true);
-      check('matches(div .box) false on inner', inner.matches('div .box') === false);
+      check('matches(div .box) true on inner (descendant combinator)',
+            inner.matches('div .box') === true);
       check('matches(#bold) true on bold', bold.matches('#bold') === true);
       check('matches(.nope) false', inner.matches('.nope') === false);
       check('msMatchesSelector fallback works',
@@ -59,7 +60,12 @@
       check('typeof Element.prototype.closest === function',
             typeof Element.prototype.closest === 'function');
       check('closest finds self', bold.closest('#bold') === bold);
-      check('closest finds ancestor', bold.closest('.box') === outer);
+      check('closest returns nearest matching ancestor',
+            bold.closest('.box') === inner);
+      check('closest matches self against complex selector',
+            inner.closest('div .box') === inner);
+      check('closest skips non-matching ancestors',
+            bold.closest('#outer') === outer);
       check('closest returns null when no match', bold.closest('table') === null);
       check('closest works on detached element',
             detached.closest('.solo') === detached);
