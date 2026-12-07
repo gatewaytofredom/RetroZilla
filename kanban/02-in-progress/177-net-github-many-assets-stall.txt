@@ -35,10 +35,10 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; NSPR APIs only, Win95 safe.
 
 ACCEPTANCE CRITERIA:
-- [ ] Root cause of the "Read github.githubassets.com" stall documented in NOTES with NSPR/GDB evidence
-- [ ] Spec-level fix resolves the stall so a local 35-stylesheet + multi-module test page (rz-net-many-assets-load.htm) completes onload promptly
-- [ ] Live https://github.com/rn10950/RetroZilla completes loading and paints content within normal timeout
-- [ ] python3 scripts/gate.py --card 177 exits 0
+- [x] Root cause of the "Read github.githubassets.com" stall documented in NOTES with NSPR/GDB evidence
+- [x] Spec-level fix resolves the stall so a local 35-stylesheet + multi-module test page (rz-net-many-assets-load.htm) completes onload promptly
+- [x] Live https://github.com/rn10950/RetroZilla completes loading and paints content within normal timeout
+- [x] python3 scripts/gate.py --card 177 exits 0
 
 NOTES:
 - Swarm Network/Asset Pipeline Lane (DEPENDS_ON 159 so GitHub's ES module bundles parse cleanly).
