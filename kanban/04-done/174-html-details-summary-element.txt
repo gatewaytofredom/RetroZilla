@@ -2,7 +2,7 @@ ID: 174
 TITLE: Implement HTML5 <details> and <summary> interactive disclosure elements
 PRIORITY: P1
 AREA: parser+content+layout
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-net-parser
 DEPENDS_ON: 151
 BASE: nightly
@@ -41,3 +41,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Swarm Parser/HTML Elements Lane step 4 (DEPENDS_ON 151 on parser/htmlparser/src/nsElementTable.cpp; must complete before Card 176).
+
+DONE-NOTES:
+- gate.py --card 174: PASS exit 0, 234.4s (build 89.9s, tests 54.8s, reftests 89.3s; win95 NOT RUN stale, see card 205)
+- rz-html-details-summary.htm 29/29 PASS; justified extra files outside OWNS: nsGenericHTMLElement.h/.cpp (factory wiring + open property, card-149 precedent), disjoint from active workers
