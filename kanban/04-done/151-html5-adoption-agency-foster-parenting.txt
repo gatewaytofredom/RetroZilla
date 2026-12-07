@@ -2,7 +2,7 @@ ID: 151
 TITLE: HTML5 adoption agency and table foster parenting (html5lib ratchet)
 PRIORITY: P1
 AREA: parser/htmlparser
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-net-parser
 DEPENDS_ON: 150
 BASE: nightly
@@ -36,3 +36,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave D (M3) card from master execution plan.
+
+DONE-NOTES:
+- gate.py --card 151: PASS exit 0, 193.9s (build 57.8s, tests 54.9s, reftests 81.0s; win95 NOT RUN stale, see card 205)
+- html5lib --max 150: 3 PASS / 147 FAIL, 0 regressions (comments01#15 newly passes); rz-html5-adoption-foster.htm 20/20
