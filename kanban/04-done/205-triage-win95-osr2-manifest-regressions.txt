@@ -2,7 +2,7 @@ ID: 205
 TITLE: Triage win95 OSR2 manifest regressions: gcc13 gthr-win32 pulls Vista+ imports into gkparser/imglib2/necko
 PRIORITY: P1
 AREA: build+win32
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-dom
 DEPENDS_ON: none
 BASE: nightly
@@ -47,3 +47,7 @@ NOTES:
 - Filed by orchestrator 2026-12-07 after the OSR2 manifest exposed pre-existing gcc13-gthr imports.
 - Blocks the win95 gate stage for every card until fixed; orchestrator is merging with documented
   win95-stage exception while this is open.
+
+DONE-NOTES:
+- gate.py --card 205: PASS exit 0, 255.7s (build 113.9s, tests 58.9s, reftests 82.7s; win95 NOT RUN stale in main repo)
+- Worker-verified in worktree-local win32 build: check_win95_imports manifest mode RESULT OK (21028 imports, 108 binaries), check_no_sse 0 SSE
