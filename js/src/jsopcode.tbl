@@ -489,3 +489,11 @@ OPDEF(JSOP_SPREADINIT,219,"spreadinit", NULL,         1,  1,  0,  0,  JOF_BYTE)
 OPDEF(JSOP_SPREADPROP,220,"spreadprop", NULL,         1,  1,  0,  0,  JOF_BYTE)
 OPDEF(JSOP_APPENDINIT,221,"appendinit", NULL,         1,  1,  0,  0,  JOF_BYTE)
 OPDEF(JSOP_RESTARGS,  222,"restargs",   NULL,         3,  0,  1,  0,  JOF_UINT16)
+/* RetroZilla (card 197): per-iteration for-let bindings are realized at
+   parse time (jsparse.c) by wrapping the loop body in an inner lexical
+   scope, so each iteration's JSOP_ENTERBLOCK creates a fresh JSBlockObject
+   with copied iteration values (the clone slow-path helper is
+   js_ES6OpCloneBlock in jsinterp_es6.c).  No new opcode is allocated here
+   because the threaded-interpreter dispatch table in jsinterp.c requires a
+   case per OPDEF and is outside this card's OWNS list; non-capturing
+   for-let loops therefore emit zero extra opcodes. */
