@@ -36,7 +36,7 @@ ACCEPTANCE CRITERIA:
 - [x] Children of a display: contents wrapper become direct flex/grid items of the outer container
 - [x] Inherited styles (color, font-size, custom properties) pass through display: contents to descendants
 - [x] Dynamic insertion/removal of children inside display: contents updates layout cleanly without crashing
-- [ ] python3 scripts/gate.py --card 168 exits 0
+- [x] python3 scripts/gate.py --card 168 exits 0
 
 NOTES:
 - Swarm CSS Style Lane step 5 (DEPENDS_ON 145 on layout/style/nsCSSProps.cpp; must complete before Card 169).
