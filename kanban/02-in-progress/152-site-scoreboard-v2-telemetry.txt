@@ -2,8 +2,8 @@ ID: 152
 TITLE: Site Scoreboard v2 with render-completeness, load-time, and JS error telemetry
 PRIORITY: P1
 AREA: scripts+docs
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-js
 DEPENDS_ON: 104, 139, 159, 165, 171
 BASE: nightly
 BRANCH: feat/152-site-scoreboard-v2-telemetry

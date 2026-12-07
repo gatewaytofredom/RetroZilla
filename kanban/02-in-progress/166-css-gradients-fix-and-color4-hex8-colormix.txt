@@ -2,8 +2,8 @@ ID: 166
 TITLE: Fix ParseGradientValue multi-stop bug (+8-9 flex reftests) and support #RGBA/#RRGGBBAA, color-mix(), oklch()
 PRIORITY: P1
 AREA: layout/style
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-sites
 DEPENDS_ON: 165, 148
 BASE: nightly
 BRANCH: feat/166-css-gradients-fix-and-color4-hex8-colormix
