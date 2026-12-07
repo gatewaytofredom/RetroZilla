@@ -2,8 +2,8 @@ ID: 205
 TITLE: Triage win95 OSR2 manifest regressions: gcc13 gthr-win32 pulls Vista+ imports into gkparser/imglib2/necko
 PRIORITY: P1
 AREA: build+win32
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-dom
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: feat/205-triage-win95-osr2

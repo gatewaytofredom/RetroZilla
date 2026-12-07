@@ -2,8 +2,8 @@ ID: 145
 TITLE: Support CSS Grid minmax(), grid-template-areas, grid-area, and grid-template shorthand
 PRIORITY: P1
 AREA: layout/style+layout/generic
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-sites
 DEPENDS_ON: 144, 146, 167, 171
 BASE: nightly
 BRANCH: feat/145-css-grid-minmax-areas-template
