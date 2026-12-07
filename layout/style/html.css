@@ -63,6 +63,22 @@ mark, time {
   display: inline;
 }
 
+/* RetroZilla (card 174): HTML5 <details>/<summary> disclosure widget.
+   A closed <details> (no "open" attribute) hides every direct child;
+   its <summary> child stays visible (the second rule has higher
+   specificity, so it wins over the hide rule). */
+details:not([open]) > * {
+  display: none;
+}
+
+details:not([open]) > summary {
+  display: block;
+}
+
+summary {
+  cursor: pointer;
+}
+
 body {
   display: block;
   margin: 8px;

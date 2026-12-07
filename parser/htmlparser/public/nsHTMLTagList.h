@@ -173,7 +173,10 @@ HTML_TAG(wbr, Shared)
 HTML_TAG(xmp, Span)
 HTML_TAG(article, Div)
 HTML_TAG(aside, Div)
-HTML_TAG(details, Div)
+/* RetroZilla (card 174): <details> has its own element class
+   (nsHTMLDetailsElement) for the open attribute, <summary> click
+   toggling and the toggle event */
+HTML_TAG(details, Details)
 HTML_TAG(figcaption, Div)
 HTML_TAG(figure, Div)
 HTML_TAG(footer, Div)

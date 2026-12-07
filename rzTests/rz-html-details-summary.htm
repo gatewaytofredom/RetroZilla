@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Card 174: HTML5 &lt;details&gt;/&lt;summary&gt; Disclosure Test</title>
+</head>
+<body>
+  <details id="d-closed">
+    <summary id="s-closed">Closed summary</summary>
+    <div id="c-closed">secret content</div>
+  </details>
+  <details id="d-open" open>
+    <summary id="s-open">Open summary</summary>
+    <div id="c-open">visible content</div>
+  </details>
+  <details id="d-click">
+    <summary id="s-click">Click <span id="s-click-inner">inner</span></summary>
+    <p id="c-click">click content</p>
+  </details>
+  <details id="d-nosummary">
+    <div id="c-nosummary">no summary content</div>
+  </details>
+  <pre id="out">running...</pre>
+
+  <script type="text/javascript">
+  (function() {
+    var out = [];
+    function check(name, cond) {
+      out.push((cond ? "PASS: " : "FAIL: ") + name);
+    }
+    function cs(id) {
+      return getComputedStyle(document.getElementById(id), null);
+    }
+    function click(el) {
+      var evt = document.createEvent("MouseEvents");
+      evt.initMouseEvent("click", true, true, window, 0, 0, 0, 0, 0,
+                         false, false, false, false, 0, null);
+      el.dispatchEvent(evt);
+    }
+
+    try {
+      var dClosed = document.getElementById("d-closed");
+      var dOpen = document.getElementById("d-open");
+      var dClick = document.getElementById("d-click");
+
+      // 1. UA stylesheet: closed <details> hides non-<summary> children
+      check("closed details hides non-summary child", cs("c-closed").display === "none");
+      check("summary stays visible when closed", cs("s-closed").display !== "none");
+      check("open details shows non-summary child", cs("c-open").display !== "none");
+      check("closed details without summary hides all children", cs("c-nosummary").display === "none");
+
+      // 2. details.open reflects the open boolean attribute
+      check("open getter false when closed", dClosed.open === false);
+      check("open getter true when open", dOpen.open === true);
+      check("closed details has no open attribute", dClosed.hasAttribute("open") === false);
+
+      // 3. details.open setter adds/removes the attribute and restyles
+      dClosed.open = true;
+      check("open setter sets attribute", dClosed.hasAttribute("open") === true);
+      check("open getter true after setter", dClosed.open === true);
+      check("getAttribute('open') is empty string", dClosed.getAttribute("open") === "");
+      check("content shown after open=true", cs("c-closed").display !== "none");
+      dClosed.open = false;
+      check("open setter false removes attribute", dClosed.hasAttribute("open") === false);
+      check("open getter false after setter", dClosed.open === false);
+      check("content hidden again after open=false", cs("c-closed").display === "none");
+
+      // 4. Clicking <summary> toggles open, restyles, and fires "toggle"
+      var toggleCount = 0;
+      dClick.addEventListener("toggle", function() { toggleCount++; }, false);
+      check("d-click starts closed", dClick.open === false);
+      click(document.getElementById("s-click"));
+      check("click on summary adds open attribute", dClick.hasAttribute("open") === true);
+      check("toggle event fired on click", toggleCount === 1);
+      check("content shown after summary click", cs("c-click").display !== "none");
+      check("open getter true after click", dClick.open === true);
+      click(document.getElementById("s-click"));
+      check("second click removes open attribute", dClick.hasAttribute("open") === false);
+      check("toggle event fired again", toggleCount === 2);
+      check("content hidden after second click", cs("c-click").display === "none");
+
+      // 5. Click inside the summary (descendant target) also toggles
+      click(document.getElementById("s-click-inner"));
+      check("click on summary descendant toggles open", dClick.hasAttribute("open") === true);
+      check("toggle count 3 after descendant click", toggleCount === 3);
+
+      // 6. Click on non-summary content must not toggle
+      click(document.getElementById("c-click"));
+      check("click on non-summary child does not toggle", dClick.hasAttribute("open") === true && toggleCount === 3);
+
+      // 7. createElement('details') gets the same behavior
+      var dyn = document.createElement("details");
+      check("createElement('details') tagName", dyn.tagName === "DETAILS");
+      check("created details starts closed", dyn.open === false);
+      dyn.open = true;
+      check("created details.open setter works", dyn.hasAttribute("open") === true && dyn.open === true);
+
+      // 8. All four parsed <details> elements exist in the document
+      check("parsed details elements present", document.getElementsByTagName("details").length === 4);
+    } catch (ex) {
+      check("unexpected exception: " + ex, false);
+    }
+
+    document.getElementById("out").textContent = out.join("\n");
+  })();
+  </script>
+</body>
+</html>
