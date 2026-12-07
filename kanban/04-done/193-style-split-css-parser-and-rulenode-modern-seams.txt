@@ -2,7 +2,7 @@ ID: 193
 TITLE: Split CSS parser, stylesheet cascade, and rule node monoliths into cohesive modern TUs
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: none
 DEPENDS_ON: 173, 186
 BASE: nightly
@@ -56,3 +56,7 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Depends on Card 173 (sink of the existing CSS Style Lane `166 -> 167 -> 145 -> 168 -> 169 -> 170 -> 173`) and Card 186.
 - Wave 2 modularity card from architectural review (Pillar 1). Blocks Cards 196, 201, 204.
+
+DONE-NOTES:
+- gate.py --card 193: PASS exit 0, 216.0s (build 79.1s, tests 54.0s, reftests 82.4s; win95 NOT RUN stale)
+- full suite 115 PASS / 0 FAIL BASELINE OK; nsCSSParser.cpp 9959->5429 LOC
