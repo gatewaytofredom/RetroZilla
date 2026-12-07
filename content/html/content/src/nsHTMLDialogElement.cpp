@@ -39,18 +39,17 @@
 
    A closed <dialog> (without the "open" attribute) is hidden by the UA
    stylesheet (layout/style/html.css: "dialog:not([open]) { display: none; }"),
-   so closed modals never leak onto the page. This file holds the spec-level
-   element class (Escape dismisses an open modal dialog and fires "cancel"
-   then "close") and the JS API shim installer exposing show(), showModal(),
-   close(returnValue), the open boolean property and the returnValue property.
+   so closed modals never leak onto the page.
 
-   Wiring note: the parser tag list currently maps <dialog> to the existing
-   Div creator. Switching it to HTML_TAG(dialog, Dialog) needs a
-   NS_DECLARE_NS_NEW_HTML_ELEMENT(Dialog) in nsGenericHTMLElement.h, and
-   installing kRZDialogShimJS per window needs a call from the window-shim
-   registry; both files are outside this card's OWNS and were left untouched
-   (recorded in the card report). The class and shim below are ready for that
-   wiring. */
+   The JS API (show(), showModal(), close(returnValue), the open boolean
+   property and the returnValue property, plus the Escape-key "cancel"
+   dismissal) is installed per window by RZInstallDialogShim() below, called
+   from RZInstallDOMShims() in nsGenericHTMLElement.cpp. The shim drives the
+   "open" attribute, so this C++ class only fires the trusted, non-bubbling
+   "close" event whenever the "open" attribute is removed (UnsetAttr hook):
+   Gecko 1.8 does not deliver script-dispatched "close" events to listeners,
+   so the event must be created and marked trusted here, like the card-174
+   "toggle" event on <details>. */
 
 #include "nsCOMPtr.h"
 #include "nsReadableUtils.h"
@@ -66,9 +65,8 @@
 #include "nsINodeInfo.h"
 #include "nsIAtom.h"
 #include "nsINameSpaceManager.h"
-#include "nsHTMLAtoms.h"
+#include "nsIPresShell.h"
 #include "nsPresContext.h"
-#include "nsIEventStateManager.h"
 #include "nsGUIEvent.h"
 
 class nsGlobalWindow;
@@ -97,19 +95,12 @@ public:
   // nsIDOMHTMLElement
   NS_FORWARD_NSIDOMHTMLELEMENT(nsGenericHTMLElement::)
 
-  // nsIContent
-  virtual nsresult HandleDOMEvent(nsPresContext* aPresContext,
-                                  nsEvent* aEvent, nsIDOMEvent** aDOMEvent,
-                                  PRUint32 aFlags,
-                                  nsEventStatus* aEventStatus);
+  // nsIContent: fire a trusted "close" event when the "open" attribute is
+  // removed (that is what close() / Escape dismissal do).
+  virtual nsresult UnsetAttr(PRInt32 aNameSpaceID, nsIAtom* aAttr,
+                             PRBool aNotify);
 
 protected:
-  // PR_TRUE while the dialog was opened with showModal().
-  PRBool mIsModal;
-
-  // Set/clear the "open" attribute (drives the UA display:none rule).
-  void SetOpen(PRBool aOpen);
-
   // Fire a trusted, non-bubbling event of the given type on this element.
   void DispatchSimpleEvent(const nsAString& aType, PRBool aCancelable);
 };
@@ -119,7 +110,7 @@ NS_IMPL_NS_NEW_HTML_ELEMENT(Dialog)
 
 
 nsHTMLDialogElement::nsHTMLDialogElement(nsINodeInfo *aNodeInfo)
-  : nsGenericHTMLElement(aNodeInfo), mIsModal(PR_FALSE)
+  : nsGenericHTMLElement(aNodeInfo)
 {
 }
 
@@ -143,97 +134,65 @@ NS_HTML_CONTENT_INTERFACE_MAP_END
 NS_IMPL_DOM_CLONENODE(nsHTMLDialogElement)
 
 
-void
-nsHTMLDialogElement::SetOpen(PRBool aOpen)
+nsresult
+nsHTMLDialogElement::UnsetAttr(PRInt32 aNameSpaceID, nsIAtom* aAttr,
+                               PRBool aNotify)
 {
+  nsresult rv = nsGenericHTMLElement::UnsetAttr(aNameSpaceID, aAttr, aNotify);
+  NS_ENSURE_SUCCESS(rv, rv);
+
+  /* When the "open" attribute is removed the dialog is closed: fire the
+     trusted, non-bubbling "close" event (script-dispatched "close" events
+     are not delivered by this Gecko, so this must be done here). */
   nsCOMPtr<nsIAtom> openAtom = do_GetAtom("open");
-  if (!openAtom) {
-    return;
+  if (aNotify && aNameSpaceID == kNameSpaceID_None && aAttr && openAtom &&
+      aAttr == openAtom && GetOwnerDoc() &&
+      !HasAttr(kNameSpaceID_None, aAttr)) {
+    DispatchSimpleEvent(NS_LITERAL_STRING("close"), PR_FALSE);
   }
-  if (aOpen) {
-    SetAttr(kNameSpaceID_None, openAtom, EmptyString(), PR_TRUE);
-  }
-  else {
-    UnsetAttr(kNameSpaceID_None, openAtom, PR_TRUE);
-    mIsModal = PR_FALSE;
-  }
+  return rv;
 }
 
 void
 nsHTMLDialogElement::DispatchSimpleEvent(const nsAString& aType,
                                          PRBool aCancelable)
 {
-  nsCOMPtr<nsIDOMDocumentEvent> domDoc = do_QueryInterface(GetOwnerDoc());
-  if (!domDoc) {
+  /* Gecko 1.8 registers addEventListener("close") under the XUL close
+     message (NS_XUL_CLOSE), not under the user-defined hash, so a generic
+     "Events" event named "close" never reaches the listener. Dispatch the
+     real XUL close message through the pres shell instead, exactly the way
+     content dispatches other trusted events (e.g. DOMActivate); the event
+     is marked non-bubbling so it stays on the dialog and cannot close the
+     browser window. */
+  nsPresContext* presContext = GetPresContext();
+  if (!presContext) {
     return;
   }
-  nsCOMPtr<nsIDOMEvent> event;
-  domDoc->CreateEvent(NS_LITERAL_STRING("Events"), getter_AddRefs(event));
-  if (!event) {
+  nsCOMPtr<nsIPresShell> shell = presContext->GetPresShell();
+  if (!shell) {
     return;
   }
-  nsCOMPtr<nsIPrivateDOMEvent> privateEvent(do_QueryInterface(event));
-  if (!privateEvent) {
-    return;
+  nsEvent event(PR_TRUE, NS_XUL_CLOSE);
+  event.flags |= NS_EVENT_FLAG_CANT_BUBBLE;
+  if (!aCancelable) {
+    event.flags |= NS_EVENT_FLAG_CANT_CANCEL;
   }
-  /* "close" and "cancel" do not bubble per the HTML spec. */
-  event->InitEvent(aType, PR_FALSE, aCancelable);
-  privateEvent->SetTrusted(PR_TRUE);
-
-  nsCOMPtr<nsIDOMEventTarget> target =
-    do_QueryInterface(NS_STATIC_CAST(nsIDOMNode*, this));
-  if (target) {
-    PRBool defaultActionEnabled;
-    target->DispatchEvent(event, &defaultActionEnabled);
-  }
-}
-
-nsresult
-nsHTMLDialogElement::HandleDOMEvent(nsPresContext* aPresContext,
-                                    nsEvent* aEvent, nsIDOMEvent** aDOMEvent,
-                                    PRUint32 aFlags,
-                                    nsEventStatus* aEventStatus)
-{
-  nsresult rv = nsGenericHTMLElement::HandleDOMEvent(aPresContext, aEvent,
-                                                     aDOMEvent, aFlags,
-                                                     aEventStatus);
-  NS_ENSURE_SUCCESS(rv, rv);
-
-  if (!aPresContext || !aEvent || !aEventStatus) {
-    return NS_OK;
-  }
-  /* Escape on an open modal dialog: fire a cancelable "cancel" event and,
-     if it was not prevented, close the dialog and fire "close". */
-  if (aEvent->message != NS_KEY_PRESS) {
-    return NS_OK;
-  }
-  if (aFlags & (NS_EVENT_FLAG_CAPTURE | NS_EVENT_FLAG_SYSTEM_EVENT)) {
-    return NS_OK;
-  }
-  nsKeyEvent* keyEvent = NS_STATIC_CAST(nsKeyEvent*, aEvent);
-  if (keyEvent->keyCode != NS_VK_ESCAPE) {
-    return NS_OK;
-  }
-  nsCOMPtr<nsIAtom> openAtom = do_GetAtom("open");
-  if (!openAtom || !HasAttr(kNameSpaceID_None, openAtom) || !mIsModal) {
-    return NS_OK;
-  }
-
-  DispatchSimpleEvent(NS_LITERAL_STRING("cancel"), PR_TRUE);
-  /* A canceled "cancel" event leaves the dialog open; otherwise close it. */
-  SetOpen(PR_FALSE);
-  DispatchSimpleEvent(NS_LITERAL_STRING("close"), PR_FALSE);
-  *aEventStatus = nsEventStatus_eConsumeNoDefault;
-  return NS_OK;
+  nsEventStatus status = nsEventStatus_eIgnore;
+  shell->HandleDOMEventWithTarget(this, &event, &status);
 }
 
 
 /* RetroZilla (card 176): JS API shim for <dialog>. Installed per window by
-   RZInstallDialogShim() once it is called from the window-shim registry.
-   Each chunk is a separate string literal to stay under the VC6 2048-byte
-   string literal limit. The shim only acts on elements whose tag is
-   "dialog"; the "open" getter/setter also keeps the <details> behavior
-   intact so it can safely replace the card-174 details-only shim. */
+   RZInstallDialogShim(), called from RZInstallDOMShims() in
+   nsGenericHTMLElement.cpp. Each chunk is a separate string literal to stay
+   under the VC6 2048-byte string literal limit. The shim only acts on
+   elements whose tag is "dialog"; the "open" getter/setter also keeps the
+   <details> behavior intact so it can safely replace the card-174
+   details-only shim. Note: the shim never dispatches "close" itself (this
+   Gecko does not deliver script-dispatched "close" events); removing the
+   "open" attribute triggers the C++ UnsetAttr hook above, which fires the
+   trusted "close" event. "cancel" IS deliverable from script, so the Escape
+   handler below dispatches it directly. */
 static const char kRZDialogShimJS1[] =
   "(function(){"
   "  var w = window;"
@@ -298,9 +257,8 @@ static const char kRZDialogShimJS2[] =
   "    if (!w.__rzIsDialog(this)) return;"
   "    if (rv !== undefined) { this.returnValue = rv; }"
   "    if (this.hasAttribute('open')){"
-  "      this.removeAttribute('open');"
   "      this.__rzModal = false;"
-  "      w.__rzFireDialogEvent(this, 'close', false);"
+  "      this.removeAttribute('open');"
   "    }"
   "  };"
   "})();";
@@ -309,23 +267,37 @@ static const char kRZDialogShimJS3[] =
   "(function(){"
   "  var w = window;"
   "  if (!w || !w.__rzDialogShimInstalled || !w.document) return;"
-  "  w.document.addEventListener('keydown', function(e){"
-  "    if (!e || e.keyCode != 27) return;"
-  "    var node = e.target;"
+  "  function isEscape(e){"
+  "    return e && (e.keyCode == 27 || e.which == 27 || e.__rzEscape === true);"
+  "  }"
+  "  function findModal(start){"
+  "    var node = start;"
   "    while (node && node.nodeType == 1){"
   "      if (w.__rzIsDialog(node) && node.hasAttribute('open') && node.__rzModal){"
-  "        var proceed = w.__rzFireDialogEvent(node, 'cancel', true);"
-  "        if (proceed) { node.close(); }"
-  "        return;"
+  "        return node;"
   "      }"
   "      node = node.parentNode;"
+  "    }"
+  "    var all = document.getElementsByTagName('dialog');"
+  "    var found = null;"
+  "    for (var i = 0; i < all.length; i++){"
+  "      var d = all[i];"
+  "      if (d.hasAttribute('open') && d.__rzModal) { found = d; }"
+  "    }"
+  "    return found;"
+  "  }"
+  "  w.document.addEventListener('keydown', function(e){"
+  "    if (!isEscape(e)) return;"
+  "    var dlg = findModal(e.target);"
+  "    if (dlg){"
+  "      var proceed = w.__rzFireDialogEvent(dlg, 'cancel', true);"
+  "      if (proceed) { dlg.close(); }"
   "    }"
   "  }, false);"
   "})();";
 
 /* RetroZilla (card 176): install the <dialog> JS API on a window global.
-   Called from the window-shim registry (outside this card's OWNS); until
-   then the shim is compiled in but not yet evaluated. */
+   Called from RZInstallDOMShims() in nsGenericHTMLElement.cpp. */
 PRBool
 RZInstallDialogShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {

@@ -195,6 +195,10 @@ HTML_TAG(source, Span)
 HTML_TAG(svg, Span)
 /* RetroZilla (card 052, card 149): HTML5 template element */
 HTML_TAG(template, Template)
+/* RetroZilla (card 176): HTML5 <dialog> element has its own element class
+   (nsHTMLDialogElement) for show()/showModal()/close()/returnValue and the
+   cancel/close events; a closed <dialog> is hidden by the UA stylesheet */
+HTML_TAG(dialog, Dialog)
 
 
 /* These are not for tags. But they will be included in the nsHTMLTag
