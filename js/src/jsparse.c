@@ -3552,18 +3552,22 @@ BindLet(JSContext *cx, BindData *data, JSAtom *atom, JSTreeContext *tc)
 {
     JSObject *blockObj;
     JSScopeProperty *sprop;
-    JSAtomListElement *ale;
 
     blockObj = data->obj;
     sprop = SCOPE_GET_PROPERTY(OBJ_SCOPE(blockObj), ATOM_TO_JSID(atom));
-    ATOM_LIST_SEARCH(ale, &tc->decls, atom);
-    if (sprop || (ale && ALE_JSOP(ale) == JSOP_DEFCONST)) {
+    /*
+     * RetroZilla (card 162): only a redeclaration in the *same* block object
+     * is an error here.  A const recorded in tc->decls lives on the var
+     * object of an outer scope (script/function top level or a for header),
+     * and ES6 block scoping lets an inner block shadow it, so we must not
+     * reject it.  Same-block duplicate let/const declarations are still
+     * caught via sprop above.
+     */
+    if (sprop) {
         const char *name;
 
-        if (sprop) {
-            JS_ASSERT(sprop->flags & SPROP_HAS_SHORTID);
-            JS_ASSERT((uint16)sprop->shortid < data->u.let.index);
-        }
+        JS_ASSERT(sprop->flags & SPROP_HAS_SHORTID);
+        JS_ASSERT((uint16)sprop->shortid < data->u.let.index);
 
         name = js_AtomToPrintableString(cx, atom);
         if (name) {
@@ -3571,9 +3575,7 @@ BindLet(JSContext *cx, BindData *data, JSAtom *atom, JSTreeContext *tc)
                                         BIND_DATA_REPORT_ARGS(data,
                                                               JSREPORT_ERROR),
                                         JSMSG_REDECLARED_VAR,
-                                        (ale && ALE_JSOP(ale) == JSOP_DEFCONST)
-                                        ? js_const_str
-                                        : "variable",
+                                        "variable",
                                         name);
         }
         return JS_FALSE;
@@ -5621,13 +5623,32 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
         return pn;
 
       case TOK_VAR:
-        pn = Variables(cx, ts, tc);
-        if (!pn)
-            return NULL;
+#if JS_HAS_BLOCK_SCOPE
+        /*
+         * RetroZilla (card 162): ES6 block-scoped const.  Inside a block
+         * (i.e. not at the top level of a script or function body), a const
+         * declaration binds in the block's own lexical scope, exactly like
+         * a let declaration.  This lets sibling blocks and nested blocks
+         * each declare their own const without a "redeclaration of const"
+         * error, while same-block duplicates are still rejected safely by
+         * the binder.  At the top level we keep the classic var-object const
+         * binding.
+         */
+        if (CURRENT_TOKEN(ts).t_op == JSOP_DEFCONST && !AT_TOP_LEVEL(tc)) {
+            CURRENT_TOKEN(ts).type = TOK_LET;
+            CURRENT_TOKEN(ts).t_op = JSOP_NOP;
+            /* FALL THROUGH into the let declaration path below. */
+        } else
+#endif
+        {
+            pn = Variables(cx, ts, tc);
+            if (!pn)
+                return NULL;
 
-        /* Tell js_EmitTree to generate a final POP. */
-        pn->pn_extra |= PNX_POPVAR;
-        break;
+            /* Tell js_EmitTree to generate a final POP. */
+            pn->pn_extra |= PNX_POPVAR;
+            break;
+        }
 
 #if JS_HAS_BLOCK_SCOPE
       case TOK_LET:
@@ -5988,16 +6009,34 @@ Variables(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
         tt = js_GetToken(cx, ts);
 #if JS_HAS_DESTRUCTURING
         if (tt == TOK_LB || tt == TOK_LC) {
+            JSTokenType ptt;
+            JSBool isForOf;
+
             pn2 = PrimaryExpr(cx, ts, tc, tt, JS_FALSE);
             if (!pn2)
                 return NULL;
 
-            if ((tc->flags & TCF_IN_FOR_INIT) &&
-                js_PeekToken(cx, ts) == TOK_IN) {
-                if (!CheckDestructuring(cx, &data, pn2, NULL, tc))
-                    return NULL;
-                PN_APPEND(pn, pn2);
-                continue;
+            /*
+             * RetroZilla (card 162): in a for-loop head, a destructuring
+             * pattern may be followed by 'in' (for-in) or by the 'of' name
+             * (for-of), in which case it has no initializer here; the loop
+             * assigns each enumerated/iterated value to the pattern.
+             */
+            isForOf = JS_FALSE;
+            if (tc->flags & TCF_IN_FOR_INIT) {
+                ptt = js_PeekToken(cx, ts);
+                if (ptt == TOK_NAME) {
+                    (void) js_GetToken(cx, ts);
+                    if (CURRENT_TOKEN(ts).t_atom == js_Atomize(cx, "of", 2, 0))
+                        isForOf = JS_TRUE;
+                    js_UngetToken(ts);
+                }
+                if (ptt == TOK_IN || isForOf) {
+                    if (!CheckDestructuring(cx, &data, pn2, NULL, tc))
+                        return NULL;
+                    PN_APPEND(pn, pn2);
+                    continue;
+                }
             }
 
             MUST_MATCH_TOKEN(TOK_ASSIGN, JSMSG_BAD_DESTRUCT_DECL);
