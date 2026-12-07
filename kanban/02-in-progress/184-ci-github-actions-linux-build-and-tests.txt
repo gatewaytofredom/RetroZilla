@@ -38,11 +38,11 @@ VC6 / PORTABILITY NOTES:
 - Concurrency group cancels superseded PR runs cleanly.
 
 ACCEPTANCE CRITERIA:
-- [ ] .github/workflows/ci.yml is valid YAML (verified with python3 YAML/syntax check) and triggers on pull_request (to nightly), push (to nightly), and workflow_dispatch
-- [ ] Fast vc6-compat job runs scripts/check_vc6_compat.py on the commit/PR diff range
-- [ ] linux-build-and-test job installs all required dependencies, enables ccache caching, builds with mozconfig-linux.txt, and runs scripts/run_modern_tests.py
-- [ ] Includes an on-demand (workflow_dispatch) Win32 Pentium II cross-build + zero-SSE + Win95 import check job
-- [ ] python3 scripts/gate.py --card 184 exits 0 (no FAIL, no unchecked boxes above)
+- [x] .github/workflows/ci.yml is valid YAML (verified with python3 YAML/syntax check) and triggers on pull_request (to nightly), push (to nightly), and workflow_dispatch
+- [x] Fast vc6-compat job runs scripts/check_vc6_compat.py on the commit/PR diff range
+- [x] linux-build-and-test job installs all required dependencies, enables ccache caching, builds with mozconfig-linux.txt, and runs scripts/run_modern_tests.py
+- [x] Includes an on-demand (workflow_dispatch) Win32 Pentium II cross-build + zero-SSE + Win95 import check job
+- [x] python3 scripts/gate.py --card 184 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Proves end-to-end build and test reproducibility on a clean cloud runner independent of local workstation setup.
