@@ -214,9 +214,13 @@ nsresult nsSVGDecoder::DecodeIfComplete(PRBool aForce)
     return NS_ERROR_OUT_OF_MEMORY;
   }
 
-  format = gfxIFormats::RGBA;
+  /* Use an 8-bit alpha channel format with a separate alpha plane
+   * (RGB_A8, or BGR_A8 on little-endian Windows-like platforms), exactly
+   * like the PNG decoder.  Packed RGBA/BGRA frames are not understood by
+   * the pre-thebes canvas drawImage path in this tree. */
+  mImage->GetPreferredAlphaChannelFormat(&format);
 #if defined(XP_WIN) || defined(XP_OS2) || defined(XP_BEOS) || defined(MOZ_WIDGET_PHOTON)
-  format += 1; /* BGRA on little-endian Windows-like platforms */
+  format += 1; /* RGB_A8 -> BGR_A8 */
 #endif
 
   rv = mFrame->Init(0, 0, width, height, format, 24);
@@ -233,22 +237,55 @@ nsresult nsSVGDecoder::DecodeIfComplete(PRBool aForce)
     mObserver->OnStartFrame(nsnull, mFrame);
 
   mFrame->GetImageBytesPerRow(&bpr);
-
-#if defined(XP_WIN) || defined(XP_OS2) || defined(XP_BEOS) || defined(MOZ_WIDGET_PHOTON)
-  /* swap R and B channels: our buffer is RGBA, the frame wants BGRA */
   {
-    PRUint32 total = bpr * (PRUint32)height;
-    PRUint32 i;
-    for (i = 0; i + 3 < total; i += 4) {
-      PRUint8 t = pixels[i];
-      pixels[i] = pixels[i + 2];
-      pixels[i + 2] = t;
-    }
-  }
-#endif
+    PRUint32 abpr = 0;
+    PRUint8 *colorBits = nsnull;
+    PRUint8 *alphaBits = nsnull;
 
-  mFrame->SetImageData(pixels, bpr * (PRUint32)height, 0);
-  nsMemory::Free(pixels);
+    mFrame->GetAlphaBytesPerRow(&abpr);
+
+    colorBits = (PRUint8 *)nsMemory::Alloc(bpr * (PRUint32)height);
+    alphaBits = (PRUint8 *)nsMemory::Alloc(abpr * (PRUint32)height);
+    if (!colorBits || !alphaBits) {
+      if (colorBits) nsMemory::Free(colorBits);
+      if (alphaBits) nsMemory::Free(alphaBits);
+      nsMemory::Free(pixels);
+      mError = PR_TRUE;
+      if (mObserver) mObserver->OnStopDecode(nsnull, NS_ERROR_OUT_OF_MEMORY, nsnull);
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+
+    /* split the packed RGBA buffer into color and alpha planes, honoring
+     * the frame's row strides (which may be padded) */
+    {
+      PRInt32 x, y;
+      for (y = 0; y < height; y++) {
+        const PRUint8 *srcRow = pixels + (size_t)y * (size_t)width * 4;
+        PRUint8 *dstRow = colorBits + (size_t)y * bpr;
+        PRUint8 *aRow = alphaBits + (size_t)y * abpr;
+        for (x = 0; x < width; x++) {
+          const PRUint8 *src = srcRow + (size_t)x * 4;
+          PRUint8 *dst = dstRow + (size_t)x * 3;
+#if defined(XP_WIN) || defined(XP_OS2) || defined(XP_BEOS) || defined(MOZ_WIDGET_PHOTON)
+          dst[0] = src[2]; /* B */
+          dst[1] = src[1]; /* G */
+          dst[2] = src[0]; /* R */
+#else
+          dst[0] = src[0]; /* R */
+          dst[1] = src[1]; /* G */
+          dst[2] = src[2]; /* B */
+#endif
+          aRow[x] = src[3];
+        }
+      }
+    }
+    nsMemory::Free(pixels);
+
+    mFrame->SetAlphaData(alphaBits, abpr * (PRUint32)height, 0);
+    mFrame->SetImageData(colorBits, bpr * (PRUint32)height, 0);
+    nsMemory::Free(alphaBits);
+    nsMemory::Free(colorBits);
+  }
 
   if (mObserver) {
     nsIntRect r(0, 0, width, height);

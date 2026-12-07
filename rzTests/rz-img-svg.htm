@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 70 70"><rect x="2.5" y="2.5" width="10" height="5" fill="#00ff00"></rect><circle cx="35" cy="10" r="6" fill="#0000ff"></circle><ellipse cx="15" cy="35" rx="7.5" ry="4" fill="#ffff00"></ellipse><line x1="2.5" y1="46" x2="20" y2="46" stroke="#ffffff" stroke-width="2"></line><polygon points="30,30 45,30 37.5,42.5" fill="#ff00ff"></polygon><polyline points="2.5,25 10,20 17.5,25" stroke="#00ffff" stroke-width="1.5" fill="none"></polyline><path d="M 5 15 A 5 5 0 0 1 15 15 Z" fill="#808080"></path><path d="M 25 15 L 31 22.5 C 34 26 37 20 31 18 Z" fill="#ff8000"></path><rect x="55" y="5" width="10" height="10" fill="#ff0000" transform="rotate(45 60 10)"></rect><g opacity="0.5"><rect x="55" y="30" width="10" height="10" fill="#000000"></rect></g></svg>
 <head>
 <meta charset="utf-8">
 <title>RetroZilla SVG-as-image decoder test (card 172)</title>
@@ -12,7 +12,6 @@
   }
 </style>
 </head>
-<body>
 <h1>SVG-as-image decoder (card 172)</h1>
 <div id="cssbg"></div>
 <div id="out"></div>
@@ -32,48 +31,33 @@ function svgUrl(svg) {
 var SVG_RECT =
   '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30">' +
   '<rect x="10" y="5" width="20" height="20" fill="#ff0000"/></svg>';
-var SVG_SHAPES =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">' +
-  '<rect x="5" y="5" width="20" height="10" fill="#00ff00"/>' +
-  '<circle cx="70" cy="20" r="12" fill="#0000ff"/>' +
-  '<ellipse cx="30" cy="70" rx="15" ry="8" fill="#ffff00"/>' +
-  '<line x1="5" y1="92" x2="40" y2="92" stroke="#ffffff" stroke-width="4"/>' +
-  '<polygon points="60,60 90,60 75,85" fill="#ff00ff"/>' +
-  '<polyline points="5,50 20,40 35,50" stroke="#00ffff" stroke-width="3" fill="none"/>' +
-  '<path d="M 10 30 A 10 10 0 0 1 30 30 Z" fill="#808080"/>' +
-  '<path d="M 50 30 L 62 45 C 68 52 74 40 62 36 Z" fill="#ff8000"/>' +
-  '</svg>';
-var SVG_ROTATE =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">' +
-  '<rect x="40" y="40" width="20" height="20" fill="#ff0000" transform="rotate(45 50 50)"/>' +
-  '</svg>';
-var SVG_OPACITY =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">' +
-  '<g opacity="0.5"><rect width="20" height="20" fill="#000000"/></g></svg>';
 var SVG_VIEWBOX =
   '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 50 50">' +
   '<rect width="50" height="50" fill="#0000ff"/></svg>';
 
 var pending = 0;
-var images = {};
 
-function loadImage(name, url, onload) {
+function loadImage(url, onload) {
   pending++;
   var img = new Image();
-  images[name] = img;
   img.onload = function() {
     pending--;
-    try { onload(img); } catch (e) { report(false, name + " threw " + e); }
+    try { onload(img); } catch (e) { report(false, "callback threw " + e); }
     maybeFinish();
   };
   img.onerror = function() {
     pending--;
-    report(false, name + " failed to load");
+    report(false, "image failed to load: " + url.substring(0, 60));
     maybeFinish();
   };
   img.src = url;
 }
 
+/* Read one pixel of a decoded image through a 2D canvas.  In Gecko 1.8.1 a
+ * canvas is tainted (getImageData throws) by cross-origin images such as
+ * data: URLs, so the pixel-level assertions use the same-origin self-image
+ * (this very page starts with an <svg> element and is sniffed as
+ * image/svg+xml when loaded as an image). */
 function pixel(img, x, y) {
   var c = document.createElement("canvas");
   c.width = img.naturalWidth;
@@ -94,71 +78,71 @@ function maybeFinish() {
   report(true, "ALL SVG IMAGE LOADS DONE");
   var n = 0;
   for (var i = 0; i < results.length; i++) if (results[i]) n++;
-  report(n === results.length - 1 || n === results.length,
-         "summary: " + n + "/" + results.length + " passed");
+  report(n === results.length, "summary: " + n + "/" + results.length + " passed");
 }
 
 function runTests() {
-  /* 1: plain data:image/svg+xml <img> via Image() */
-  loadImage("rect", svgUrl(SVG_RECT), function(img) {
+  /* 1: same-origin self-image: this page sniffs as image/svg+xml; pixel
+   * checks below read REAL rasterized output of every primitive. */
+  loadImage("rz-img-svg.htm", function(img) {
+    report(img.naturalWidth === 140 && img.naturalHeight === 140,
+           "same-origin self-image natural size 140x140 (got " + img.naturalWidth + "x" + img.naturalHeight + ")");
+    report(near(pixel(img, 10, 8), 0, 255, 0, 255, 40), "rect primitive green");
+    report(near(pixel(img, 70, 20), 0, 0, 255, 255, 40), "circle primitive blue");
+    report(pixel(img, 90, 34).a < 60, "outside circle transparent");
+    report(near(pixel(img, 30, 70), 255, 255, 0, 255, 40), "ellipse primitive yellow");
+    report(near(pixel(img, 20, 92), 255, 255, 255, 255, 40), "line stroke white");
+    report(near(pixel(img, 75, 64), 255, 0, 255, 255, 40), "polygon primitive magenta");
+    report(near(pixel(img, 27, 45), 0, 255, 255, 255, 40), "polyline stroke cyan");
+    report(near(pixel(img, 20, 25), 128, 128, 128, 255, 40), "path with arc filled gray");
+    report(pixel(img, 20, 36).a < 60, "below arc transparent");
+    report(near(pixel(img, 60, 40), 255, 128, 0, 255, 60), "path with cubic curve filled orange");
+    report(near(pixel(img, 120, 20), 255, 0, 0, 255, 40), "rotate(45) rect center red");
+    report(pixel(img, 108, 8).a < 20, "rotate(45) rect corner transparent");
+    var p = pixel(img, 120, 70);
+    report(p.a > 100 && p.a < 160, "g opacity 0.5 gives alpha ~128 (got " + p.a + ")");
+    report(pixel(img, 2, 2).a < 20, "viewBox 0 0 70 70 scaled 2x to 140 (corner transparent)");
+  });
+
+  /* 2: data:image/svg+xml decodes with non-zero natural size, and the
+   * decoded frame is drawable (regression: packed RGBA frames made
+   * drawImage throw NS_ERROR_FAILURE in the pre-thebes canvas path) */
+  loadImage(svgUrl(SVG_RECT), function(img) {
     report(img.naturalWidth === 40, "data:image/svg+xml naturalWidth == 40 (got " + img.naturalWidth + ")");
     report(img.naturalHeight === 30, "data:image/svg+xml naturalHeight == 30 (got " + img.naturalHeight + ")");
     report(img.complete === true, "img.complete true after load");
-    var inside = pixel(img, 20, 15);
-    report(near(inside, 255, 0, 0, 255, 40), "rect interior is red (got " + inside.r + "," + inside.g + "," + inside.b + "," + inside.a + ")");
-    var outside = pixel(img, 2, 2);
-    report(outside.a < 20, "rect exterior is transparent (alpha " + outside.a + ")");
+    var drew = false;
+    try {
+      var c = document.createElement("canvas");
+      c.width = 40; c.height = 30;
+      c.getContext("2d").drawImage(img, 0, 0);
+      drew = true;
+    } catch (e) { report(false, "drawImage of svg threw " + e); }
+    report(drew, "drawImage(data: svg) does not throw");
   });
 
-  /* 2: served/sniffed as text/plain, must still decode via content sniffing */
-  loadImage("sniffed", "data:text/plain," + encodeURIComponent(SVG_RECT), function(img) {
+  /* 3: served as text/plain, must still decode via content sniffing */
+  loadImage("data:text/plain," + encodeURIComponent(SVG_RECT), function(img) {
     report(img.naturalWidth === 40 && img.naturalHeight === 30,
            "text/plain SVG sniffed as image/svg+xml (got " + img.naturalWidth + "x" + img.naturalHeight + ")");
   });
 
-  /* 3: all the basic primitives in one document */
-  loadImage("shapes", svgUrl(SVG_SHAPES), function(img) {
-    report(img.naturalWidth === 100 && img.naturalHeight === 100, "shapes doc natural size 100x100");
-    report(near(pixel(img, 10, 8), 0, 255, 0, 255, 40), "rect primitive green");
-    report(near(pixel(img, 70, 20), 0, 0, 255, 255, 40), "circle primitive blue");
-    report(near(pixel(img, 90, 35), 0, 0, 0, 0, 60), "outside circle transparent");
-    report(near(pixel(img, 30, 70), 255, 255, 0, 255, 40), "ellipse primitive yellow");
-    report(near(pixel(img, 20, 92), 255, 255, 255, 255, 40), "line stroke white");
-    report(near(pixel(img, 75, 65), 255, 0, 255, 255, 40), "polygon primitive magenta");
-    report(near(pixel(img, 20, 41), 0, 255, 255, 255, 40), "polyline stroke cyan");
-    report(near(pixel(img, 20, 25), 128, 128, 128, 255, 40), "path with arc filled gray");
-    report(near(pixel(img, 20, 35), 0, 0, 0, 0, 60), "below arc transparent");
-    report(near(pixel(img, 60, 40), 255, 128, 0, 255, 60), "path with cubic curve filled orange");
+  /* 4: viewBox-only data URL */
+  loadImage(svgUrl(SVG_VIEWBOX), function(img) {
+    report(img.naturalWidth === 100 && img.naturalHeight === 100,
+           "viewBox doc naturalWidth == 100 (got " + img.naturalWidth + ")");
   });
 
-  /* 4: transform="rotate(...)" */
-  loadImage("rotate", svgUrl(SVG_ROTATE), function(img) {
-    report(near(pixel(img, 50, 50), 255, 0, 0, 255, 40), "rotated rect center red");
-    report(pixel(img, 10, 10).a < 20, "rotated rect corner transparent");
-  });
-
-  /* 5: group opacity */
-  loadImage("opacity", svgUrl(SVG_OPACITY), function(img) {
-    var p = pixel(img, 10, 10);
-    report(p.a > 100 && p.a < 160, "opacity 0.5 gives alpha ~128 (got " + p.a + ")");
-  });
-
-  /* 6: viewBox scaling */
-  loadImage("viewbox", svgUrl(SVG_VIEWBOX), function(img) {
-    report(img.naturalWidth === 100, "viewBox doc naturalWidth == 100");
-    report(near(pixel(img, 50, 50), 0, 0, 255, 255, 40), "viewBox content scaled 2x (blue at 50,50)");
-  });
-
-  /* 7: CSS background-image with a data: SVG url */
+  /* 5: CSS background-image with a data: SVG url */
   var el = document.getElementById("cssbg");
   var cs = "";
   try { cs = document.defaultView.getComputedStyle(el, "").backgroundImage; } catch (e) {}
-  report(cs.indexOf("data:image/svg+xml") >= 0, "CSS background-image keeps data:image/svg+xml url (got '" + cs + "')");
-  loadImage("cssimg", svgUrl(SVG_RECT), function(img) {
+  report(cs.indexOf("data:image/svg+xml") >= 0, "CSS background-image keeps data:image/svg+xml url");
+  loadImage(svgUrl(SVG_RECT), function(img) {
     report(img.naturalWidth === 40, "CSS url(...svg) image decodes (naturalWidth 40)");
   });
 
-  /* 8: <img> element in the document */
+  /* 6: <img> element in the document */
   var im = document.createElement("img");
   im.src = svgUrl(SVG_RECT);
   document.body.appendChild(im);
@@ -178,5 +162,3 @@ function runTests() {
 
 window.onload = function() { runTests(); };
 </script>
-</body>
-</html>
