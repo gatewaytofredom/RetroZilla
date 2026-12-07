@@ -29,11 +29,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; no C++11 features or sibling for-loop variable redeclarations.
 
 ACCEPTANCE CRITERIA:
-- [ ] Inline <svg> children get SVG namespace and proper camelCase tag/attribute names
-- [ ] Self-closing <path/>, <rect/>, <circle/>, <use/> close immediately without nesting siblings
-- [ ] rz-html5-inline-svg.htm and rz-svg-abs-in-flex.htm remain green
-- [ ] scripts/run_html_tests.py --max 150 has zero regressions
-- [ ] python3 scripts/gate.py --card 150 exits 0
+- [x] Inline <svg> children get SVG namespace and proper camelCase tag/attribute names
+- [x] Self-closing <path/>, <rect/>, <circle/>, <use/> close immediately without nesting siblings
+- [x] rz-html5-inline-svg.htm and rz-svg-abs-in-flex.htm remain green
+- [x] scripts/run_html_tests.py --max 150 has zero regressions
+- [x] python3 scripts/gate.py --card 150 exits 0
 
 NOTES:
 - Wave C (M3) card from master execution plan.

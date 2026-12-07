@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla HTML5 SVG/MathML Foreign Content Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla HTML5 Foreign Content Test Page</h1>
+	<svg id="icon" viewBox="0 0 24 24" width="48" height="48">
+		<circle id="dot" cx="12" cy="12" r="10" fill="red"></circle>
+		<path id="tri" d="M2 2 L22 2 L12 22 Z" fill="blue"/>
+		<rect id="box" x="2" y="2" width="20" height="20" preserveAspectRatio="xMidYMid" />
+		<use id="mirror"/>
+		<defs>
+			<linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
+				<stop offset="0%" stop-color="white"></stop>
+			</linearGradient>
+		</defs>
+		<g id="cap"><![CDATA[hello <world>]]></g>
+		<g id="g2">a<rect id="r2" width="4" height="4"/>b</g>
+	</svg>
+	<p id="after">content after svg</p>
+
+	<svg id="empty-svg"/>
+	<span id="after-root">after self-closing svg root</span>
+
+	<math id="eq"><mrow id="row"><mi id="mi1"/><mo id="plus">+</mo></mrow><mrow id="mt"><![CDATA[a<b]]></mrow></math>
+
+	<svg id="bo"><div id="breakout">break</div></svg>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			var SVGNS = 'http://www.w3.org/2000/svg';
+			var XHTMLNS = 'http://www.w3.org/1999/xhtml';
+			var svg = document.getElementById('icon');
+			check('svg element exists', !!svg);
+			check('svg in SVG namespace', svg && svg.namespaceURI == SVGNS);
+			var dot = document.getElementById('dot');
+			check('circle parsed as SVG child', !!dot && dot.namespaceURI == SVGNS && dot.parentNode == svg);
+			check('viewBox case fixup', svg && svg.getAttribute('viewBox') == '0 0 24 24');
+			var tri = document.getElementById('tri');
+			check('self-closing path has no children', !!tri && tri.childNodes.length == 0);
+			var box = document.getElementById('box');
+			check('rect after <path/> is a sibling, not a child', !!box && box.parentNode == svg);
+			check('preserveAspectRatio fixup', !!box && box.getAttribute('preserveAspectRatio') == 'xMidYMid');
+			var mirror = document.getElementById('mirror');
+			var grad = document.getElementById('grad');
+			check('self-closing <use/> does not swallow <defs>', !!mirror && !!grad && grad.parentNode.parentNode == svg);
+			check('linearGradient camelCase tag', !!grad && grad.tagName.toLowerCase() == 'lineargradient');
+			var cap = document.getElementById('cap');
+			check('CDATA in svg becomes text', !!cap && cap.firstChild && cap.firstChild.nodeType == 3 && cap.firstChild.nodeValue == 'hello <world>');
+			var g2 = document.getElementById('g2');
+			check('text around self-closing rect kept', !!g2 && g2.childNodes.length == 3 && document.getElementById('r2').parentNode == g2);
+			check('content after svg intact', !!document.getElementById('after') && document.getElementById('after').parentNode == document.body);
+			var s2 = document.getElementById('empty-svg');
+			check('self-closing svg root has no children', !!s2 && s2.childNodes.length == 0);
+			check('span after <svg/> is not inside it', !!document.getElementById('after-root') && document.getElementById('after-root').parentNode == document.body);
+			var eq = document.getElementById('eq');
+			var row = document.getElementById('row');
+			var mi1 = document.getElementById('mi1');
+			var plus = document.getElementById('plus');
+			check('math element exists', !!eq);
+			check('self-closing <mi/> does not swallow <mo>', !!row && !!mi1 && !!plus && mi1.parentNode == row && plus.parentNode == row);
+			var mt = document.getElementById('mt');
+			check('CDATA in math becomes text', !!mt && mt.firstChild && mt.firstChild.nodeType == 3 && mt.firstChild.nodeValue == 'a<b');
+			var bd = document.getElementById('breakout');
+			var bo = document.getElementById('bo');
+			check('HTML breakout tag leaves svg (not SVG ns, body child)', !!bd && !!bo && bd.parentNode == document.body && bo.childNodes.length == 0 && bd.namespaceURI != SVGNS);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>
