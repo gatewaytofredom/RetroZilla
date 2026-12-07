@@ -2421,6 +2421,208 @@ str_padEnd(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
     return str_pad_helper(cx, obj, argc, argv, rval, JS_FALSE);
 }
 
+/* RetroZilla (card 164): String.prototype.{trim,trimStart,trimEnd,at,
+   replaceAll}. Strict C89. */
+
+/* ECMAScript WhiteSpace + LineTerminator set for trim. */
+static JSBool
+rz_is_trim_space(jschar c)
+{
+    if (c >= 0x0009 && c <= 0x000D)
+        return JS_TRUE;
+    if (c == 0x0020 || c == 0x00A0 || c == 0x1680 || c == 0x180E)
+        return JS_TRUE;
+    if (c >= 0x2000 && c <= 0x200A)
+        return JS_TRUE;
+    if (c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F ||
+        c == 0x3000 || c == 0xFEFF)
+        return JS_TRUE;
+    return JS_FALSE;
+}
+
+/* mode: 0 = trim, 1 = trimStart (left), 2 = trimEnd (right) */
+static JSBool
+str_trim_helper(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+                jsval *rval, int mode)
+{
+    JSString *str, *result;
+    const jschar *chars;
+    jsint len, start, end;
+
+    str = js_ValueToString(cx, OBJECT_TO_JSVAL(obj));
+    if (!str)
+        return JS_FALSE;
+    argv[-1] = STRING_TO_JSVAL(str);
+    len = (jsint)JSSTRING_LENGTH(str);
+    chars = JS_GetStringChars(str);
+    start = 0;
+    end = len;
+    if (mode != 2) {
+        while (start < end && rz_is_trim_space(chars[start]))
+            start++;
+    }
+    if (mode != 1) {
+        while (end > start && rz_is_trim_space(chars[end - 1]))
+            end--;
+    }
+    result = js_NewStringCopyN(cx, chars + start, (size_t)(end - start), 0);
+    if (!result)
+        return JS_FALSE;
+    *rval = STRING_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
+static JSBool
+str_trim(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    return str_trim_helper(cx, obj, argc, argv, rval, 0);
+}
+
+static JSBool
+str_trimStart(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+              jsval *rval)
+{
+    return str_trim_helper(cx, obj, argc, argv, rval, 1);
+}
+
+static JSBool
+str_trimEnd(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+            jsval *rval)
+{
+    return str_trim_helper(cx, obj, argc, argv, rval, 2);
+}
+
+static JSBool
+str_at(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    JSString *str;
+    const jschar *chars;
+    jsdouble d;
+    jsint len, idx;
+
+    str = js_ValueToString(cx, OBJECT_TO_JSVAL(obj));
+    if (!str)
+        return JS_FALSE;
+    argv[-1] = STRING_TO_JSVAL(str);
+    len = (jsint)JSSTRING_LENGTH(str);
+    idx = 0;
+    if (argc > 0 && !JSVAL_IS_VOID(argv[0])) {
+        if (!js_ValueToNumber(cx, argv[0], &d))
+            return JS_FALSE;
+        idx = js_DoubleToInteger(d);
+        if (idx < 0)
+            idx += len;
+    }
+    if (idx < 0 || idx >= len) {
+        *rval = STRING_TO_JSVAL(js_NewStringCopyN(cx, (const jschar *)"", 0, 0));
+        return JS_TRUE;
+    }
+    chars = JS_GetStringChars(str);
+    {
+        JSString *one = js_NewStringCopyN(cx, chars + idx, 1, 0);
+        if (!one)
+            return JS_FALSE;
+        *rval = STRING_TO_JSVAL(one);
+    }
+    return JS_TRUE;
+}
+
+static JSBool
+str_replaceAll(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
+               jsval *rval)
+{
+    JSString *str, *search, *rep, *result;
+    const jschar *chars, *schars, *rchars;
+    jsint len, slen, rlen, i, j, count, outlen, out;
+    jschar *buf;
+
+    str = js_ValueToString(cx, OBJECT_TO_JSVAL(obj));
+    if (!str)
+        return JS_FALSE;
+    argv[-1] = STRING_TO_JSVAL(str);
+    search = js_ValueToString(cx, argc > 0 ? argv[0] : JSVAL_VOID);
+    if (!search)
+        return JS_FALSE;
+    rep = js_ValueToString(cx, argc > 1 ? argv[1] : JSVAL_VOID);
+    if (!rep)
+        return JS_FALSE;
+    len = (jsint)JSSTRING_LENGTH(str);
+    slen = (jsint)JSSTRING_LENGTH(search);
+    rlen = (jsint)JSSTRING_LENGTH(rep);
+    chars = JS_GetStringChars(str);
+    schars = JS_GetStringChars(search);
+    rchars = JS_GetStringChars(rep);
+    if (slen == 0) {
+        /* Empty search string: replacement is inserted at every position. */
+        count = len + 1;
+        outlen = len + count * rlen;
+    } else {
+        count = 0;
+        for (i = 0; i + slen <= len; i++) {
+            JSBool match = JS_TRUE;
+            for (j = 0; j < slen; j++) {
+                if (chars[i + j] != schars[j]) {
+                    match = JS_FALSE;
+                    break;
+                }
+            }
+            if (match) {
+                count++;
+                i += slen - 1;
+            }
+        }
+        outlen = len + count * (rlen - slen);
+    }
+    if (outlen < 0)
+        outlen = 0;
+    buf = (jschar *)JS_malloc(cx, (size_t)(outlen > 0 ? outlen : 1) *
+                              sizeof(jschar));
+    if (!buf)
+        return JS_FALSE;
+    out = 0;
+    if (slen == 0) {
+        for (i = 0; i < len; i++) {
+            for (j = 0; j < rlen; j++)
+                buf[out++] = rchars[j];
+            buf[out++] = chars[i];
+        }
+        for (j = 0; j < rlen; j++)
+            buf[out++] = rchars[j];
+    } else if (count > 0) {
+        i = 0;
+        while (i + slen <= len) {
+            JSBool match = JS_TRUE;
+            for (j = 0; j < slen; j++) {
+                if (chars[i + j] != schars[j]) {
+                    match = JS_FALSE;
+                    break;
+                }
+            }
+            if (match) {
+                for (j = 0; j < rlen; j++)
+                    buf[out++] = rchars[j];
+                i += slen;
+            } else {
+                buf[out++] = chars[i];
+                i++;
+            }
+        }
+        while (i < len)
+            buf[out++] = chars[i++];
+    } else {
+        for (i = 0; i < len; i++)
+            buf[out++] = chars[i];
+    }
+    /* JS_NewUCString takes ownership of buf on success. */
+    result = JS_NewUCString(cx, buf, (size_t)out);
+    if (!result) {
+        JS_free(cx, buf);
+        return JS_FALSE;
+    }
+    *rval = STRING_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
 static JSFunctionSpec string_methods[] = {
 #if JS_HAS_TOSOURCE
     {"quote",               str_quote,              0,JSFUN_GENERIC_NATIVE|
@@ -2447,6 +2649,17 @@ static JSFunctionSpec string_methods[] = {
     {"padStart",            str_padStart,           1,JSFUN_GENERIC_NATIVE|
                                                       JSFUN_THISP_PRIMITIVE,0},
     {"padEnd",              str_padEnd,             1,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    /* RetroZilla (card 164): ES2019+ string methods */
+    {"trim",                str_trim,               0,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"trimStart",           str_trimStart,          0,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"trimEnd",             str_trimEnd,            0,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"at",                  str_at,                 1,JSFUN_GENERIC_NATIVE|
+                                                      JSFUN_THISP_PRIMITIVE,0},
+    {"replaceAll",          str_replaceAll,         2,JSFUN_GENERIC_NATIVE|
                                                       JSFUN_THISP_PRIMITIVE,0},
     {"toUpperCase",         str_toUpperCase,        0,JSFUN_GENERIC_NATIVE|
                                                       JSFUN_THISP_PRIMITIVE,0},

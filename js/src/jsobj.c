@@ -2271,6 +2271,8 @@ static JSBool obj_keys(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, js
 static JSBool obj_values(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 static JSBool obj_entries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 static JSBool obj_fromEntries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_hasOwn(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
+static JSBool obj_is(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 static JSBool obj_defineProperty(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 static JSBool obj_defineProperties(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
 static JSBool obj_create(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval);
@@ -2291,6 +2293,9 @@ static JSFunctionSpec object_static_methods[] = {
     {"values",                   obj_values,                   1,0,0},
     {"entries",                  obj_entries,                  1,0,0},
     {"fromEntries",              obj_fromEntries,              1,0,0},
+    /* RetroZilla (card 164): Object.hasOwn / Object.is */
+    {"hasOwn",                   obj_hasOwn,                   2,0,0},
+    {"is",                       obj_is,                       2,0,0},
     {"defineProperty",           obj_defineProperty,           3,0,0},
     {"defineProperties",         obj_defineProperties,         2,0,0},
     {"create",                   obj_create,                   1,0,0},
@@ -2518,6 +2523,60 @@ obj_fromEntries(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     }
     JS_POP_TEMP_ROOT(cx, &tvr);
     *rval = OBJECT_TO_JSVAL(result);
+    return JS_TRUE;
+}
+
+/* RetroZilla (card 164): Object.hasOwn / Object.is. Strict C89. */
+
+static JSBool
+obj_hasOwn(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    JSObject *target, *obj2;
+    JSProperty *prop;
+    jsid id;
+
+    target = js_ValueToNonNullObject(cx, argc > 0 ? argv[0] : JSVAL_VOID);
+    if (!target)
+        return JS_FALSE;
+    if (!JS_ValueToId(cx, argc > 1 ? argv[1] : JSVAL_VOID, &id))
+        return JS_FALSE;
+    if (!target->map->ops->lookupProperty(cx, target, id, &obj2, &prop))
+        return JS_FALSE;
+    *rval = BOOLEAN_TO_JSVAL(prop != NULL && obj2 == target);
+    return JS_TRUE;
+}
+
+/* SameValue (ECMA-262 7.2.10): like ===, but NaN equals NaN and +0/-0
+   are distinguished. */
+static JSBool
+rz_same_value(jsval a, jsval b)
+{
+    jsdouble da, db;
+
+    if (JSVAL_IS_NUMBER(a) && JSVAL_IS_NUMBER(b)) {
+        da = JSVAL_IS_INT(a) ? (jsdouble)JSVAL_TO_INT(a) : *JSVAL_TO_DOUBLE(a);
+        db = JSVAL_IS_INT(b) ? (jsdouble)JSVAL_TO_INT(b) : *JSVAL_TO_DOUBLE(b);
+        if (da != da && db != db) /* NaN === NaN */
+            return JS_TRUE;
+        if (da != db)
+            return JS_FALSE;
+        if (da == 0) /* distinguish +0 and -0 */
+            return 1.0 / da == 1.0 / db;
+        return JS_TRUE;
+    }
+    if (JSVAL_IS_STRING(a) && JSVAL_IS_STRING(b))
+        return js_EqualStrings(JSVAL_TO_STRING(a), JSVAL_TO_STRING(b));
+    return a == b;
+}
+
+static JSBool
+obj_is(JSContext *cx, JSObject *obj, uintN argc, jsval *argv, jsval *rval)
+{
+    jsval a, b;
+
+    a = argc > 0 ? argv[0] : JSVAL_VOID;
+    b = argc > 1 ? argv[1] : JSVAL_VOID;
+    *rval = BOOLEAN_TO_JSVAL(rz_same_value(a, b));
     return JS_TRUE;
 }
 

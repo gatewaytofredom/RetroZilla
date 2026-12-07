@@ -1,7 +1,7 @@
 # Test262 JS conformance expectations (card 114)
 # upstream: https://github.com/tc39/test262.git
 # upstream pin: b0f0d0972a66d8d35665c16edba725889faef15b (BSD-3-Clause)
-# counts: PASS=195 FAIL=198 CRASH=5 TIMEOUT=1 total=399
+# counts: PASS=206 FAIL=191 CRASH=2 TIMEOUT=0 total=399
 built-ins/JSON/15.12-0-1.js	PASS
 built-ins/JSON/parse/15.12.1.1-0-1.js	PASS
 built-ins/JSON/parse/15.12.1.1-0-6.js	PASS
@@ -47,14 +47,14 @@ built-ins/Map/undefined-newtarget.js	FAIL
 built-ins/Object/assign/ObjectOverride-sameproperty.js	PASS
 built-ins/Object/assign/Override-notstringtarget.js	FAIL
 built-ins/Object/assign/Source-Number-Boolen-Symbol.js	PASS
-built-ins/Object/assign/Target-Boolean.js	FAIL
+built-ins/Object/assign/Target-Boolean.js	PASS
 built-ins/Object/assign/Target-Object.js	PASS
 built-ins/Object/assign/Target-Symbol.js	PASS
 built-ins/Object/assign/invoked-as-ctor.js	FAIL
 built-ins/Object/assign/source-non-enum.js	PASS
 built-ins/Object/assign/target-is-frozen-accessor-property-set-succeeds.js	FAIL
-built-ins/Object/assign/target-is-non-extensible-existing-data-property.js	FAIL
-built-ins/Object/assign/target-is-sealed-existing-data-property.js	FAIL
+built-ins/Object/assign/target-is-non-extensible-existing-data-property.js	PASS
+built-ins/Object/assign/target-is-sealed-existing-data-property.js	PASS
 built-ins/Object/assign/target-set-user-error.js	PASS
 built-ins/Object/create/15.2.3.5-0-1.js	PASS
 built-ins/Object/create/15.2.3.5-4-118.js	PASS
@@ -91,9 +91,9 @@ built-ins/Object/entries/getter-adding-key.js	FAIL
 built-ins/Object/entries/getter-making-future-key-nonenumerable.js	FAIL
 built-ins/Object/entries/inherited-properties-omitted.js	FAIL
 built-ins/Object/entries/order-after-define-property-with-function.js	PASS
-built-ins/Object/entries/primitive-booleans.js	FAIL
+built-ins/Object/entries/primitive-booleans.js	PASS
 built-ins/Object/entries/primitive-numbers.js	PASS
-built-ins/Object/entries/primitive-symbols.js	FAIL
+built-ins/Object/entries/primitive-symbols.js	PASS
 built-ins/Object/entries/symbols-omitted.js	FAIL
 built-ins/Object/entries/tamper-with-object-keys.js	PASS
 built-ins/Object/freeze/15.2.3.9-0-1.js	PASS
@@ -133,9 +133,9 @@ built-ins/Object/values/exception-not-object-coercible.js	PASS
 built-ins/Object/values/getter-making-future-key-nonenumerable.js	FAIL
 built-ins/Object/values/getter-removing-future-key.js	FAIL
 built-ins/Object/values/order-after-define-property.js	FAIL
-built-ins/Object/values/primitive-booleans.js	FAIL
+built-ins/Object/values/primitive-booleans.js	PASS
 built-ins/Object/values/primitive-strings.js	FAIL
-built-ins/Object/values/primitive-symbols.js	FAIL
+built-ins/Object/values/primitive-symbols.js	PASS
 built-ins/Object/values/tamper-with-global-object.js	PASS
 built-ins/Object/values/tamper-with-object-keys.js	PASS
 built-ins/Promise/all/S25.4.4.1_A1.1_T1.js	PASS
@@ -146,7 +146,7 @@ built-ins/Promise/all/resolve-from-same-thenable.js	FAIL
 built-ins/Promise/allSettled/ctx-non-ctor.js	FAIL
 built-ins/Promise/allSettled/iter-arg-is-false-reject.js	FAIL
 built-ins/Promise/allSettled/iter-returns-string-reject.js	FAIL
-built-ins/Promise/allSettled/resolve-element-function-nonconstructor.js	FAIL
+built-ins/Promise/allSettled/resolve-element-function-nonconstructor.js	PASS
 built-ins/Promise/allSettled/resolved-sequence.js	PASS
 built-ins/Promise/any/invoke-resolve-get-once-multiple-calls.js	FAIL
 built-ins/Promise/any/iter-arg-is-string-resolve.js	FAIL
@@ -256,11 +256,11 @@ language/expressions/await/await-awaits-thenables-that-throw.js	FAIL
 language/expressions/await/await-in-global.js	PASS
 language/expressions/await/await-non-promise-thenable.js	FAIL
 language/expressions/await/syntax-await-has-UnaryExpression-with-MultiplicativeExpression.js	FAIL
-language/expressions/call/eval-spread-empty-leading.js	CRASH
-language/expressions/call/eval-spread-empty-trailing.js	CRASH
+language/expressions/call/eval-spread-empty-leading.js	FAIL
+language/expressions/call/eval-spread-empty-trailing.js	FAIL
 language/expressions/call/eval-spread-empty.js	FAIL
 language/expressions/call/eval-spread.js	FAIL
-language/expressions/class/accessor-name-inst-computed-in.js	CRASH
+language/expressions/class/accessor-name-inst-computed-in.js	PASS
 language/expressions/class/class-name-ident-yield.js	FAIL
 language/expressions/class/params-dflt-meth-static-args-unmapped.js	PASS
 language/expressions/class/scope-setter-paramsbody-var-open.js	FAIL
@@ -276,7 +276,7 @@ language/expressions/coalesce/follows-null.js	PASS
 language/expressions/coalesce/short-circuit-number-0.js	PASS
 language/expressions/coalesce/short-circuit-number-42.js	PASS
 language/expressions/coalesce/short-circuit-number-empty-string.js	PASS
-language/expressions/coalesce/short-circuit-number-object.js	FAIL
+language/expressions/coalesce/short-circuit-number-object.js	PASS
 language/expressions/coalesce/short-circuit-number-string.js	PASS
 language/expressions/coalesce/short-circuit-number-true.js	PASS
 language/expressions/coalesce/short-circuit-prevents-evaluation.js	PASS
@@ -284,15 +284,15 @@ language/expressions/optional-chaining/call-expression-super-no-base.js	FAIL
 language/expressions/optional-chaining/early-errors-tail-position-null-op-template-string-esi.js	PASS
 language/expressions/optional-chaining/early-errors-tail-position-null-optchain-template-string-esi.js	FAIL
 language/expressions/optional-chaining/early-errors-tail-position-op-template-string.js	PASS
-language/expressions/optional-chaining/early-errors-tail-position-optchain-template-string.js	PASS
+language/expressions/optional-chaining/early-errors-tail-position-optchain-template-string.js	FAIL
 language/expressions/optional-chaining/iteration-statement-do.js	PASS
 language/expressions/optional-chaining/iteration-statement-for-in.js	FAIL
 language/expressions/optional-chaining/iteration-statement-for.js	PASS
 language/expressions/optional-chaining/member-expression-async-identifier.js	FAIL
 language/expressions/optional-chaining/member-expression.js	FAIL
-language/expressions/optional-chaining/optional-call-preserves-this.js	FAIL
+language/expressions/optional-chaining/optional-call-preserves-this.js	PASS
 language/expressions/optional-chaining/optional-chain-async-square-brackets.js	FAIL
-language/expressions/optional-chaining/optional-chain-prod-arguments.js	TIMEOUT
+language/expressions/optional-chaining/optional-chain-prod-arguments.js	FAIL
 language/expressions/optional-chaining/optional-chain-prod-identifiername.js	FAIL
 language/expressions/optional-chaining/optional-expression.js	PASS
 language/expressions/optional-chaining/short-circuiting.js	PASS
@@ -325,7 +325,7 @@ language/rest-parameters/position-invalid.js	FAIL
 language/rest-parameters/rest-index.js	PASS
 language/rest-parameters/rest-parameters-apply.js	PASS
 language/rest-parameters/rest-parameters-call.js	PASS
-language/rest-parameters/rest-parameters-produce-an-array.js	FAIL
+language/rest-parameters/rest-parameters-produce-an-array.js	PASS
 language/rest-parameters/with-new-target.js	FAIL
 language/statements/async-function/declaration-returns-promise.js	PASS
 language/statements/async-function/early-errors-declaration-await-in-formals.js	FAIL
@@ -364,7 +364,7 @@ language/statements/const/global-use-before-initialization-in-declaration-statem
 language/statements/const/syntax/block-scope-syntax-const-declarations-mixed-with-without-initialiser.js	FAIL
 language/statements/const/syntax/block-scope-syntax-const-declarations-without-initialiser.js	FAIL
 language/statements/const/syntax/const-invalid-assignment-statement-body-for-in.js	FAIL
-language/statements/const/syntax/const.js	FAIL
+language/statements/const/syntax/const.js	PASS
 language/statements/const/syntax/with-initializer-do-statement-while-expression.js	FAIL
 language/statements/const/syntax/with-initializer-if-expression-statement-else-statement.js	FAIL
 language/statements/const/syntax/with-initializer-while-expression-statement.js	FAIL
@@ -378,7 +378,7 @@ language/statements/for-of/continue-label-from-finally.js	PASS
 language/statements/for-of/decl-cls.js	FAIL
 language/statements/for-of/dstr/var-obj-ptrn-init-err.js	FAIL
 language/statements/for-of/head-const-bound-names-fordecl-tdz.js	FAIL
-language/statements/for-of/head-let-bound-names-dup.js	PASS
+language/statements/for-of/head-let-bound-names-dup.js	FAIL
 language/statements/for-of/head-lhs-async-parens.js	PASS
 language/statements/for-of/head-var-bound-names-let.js	FAIL
 language/statements/for-of/iterator-close-via-continue.js	FAIL
