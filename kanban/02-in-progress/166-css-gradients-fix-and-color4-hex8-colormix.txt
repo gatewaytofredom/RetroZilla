@@ -30,11 +30,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; use <math.h> C89 functions (pow, sin, cos, floor) — do NOT use C99 cbrt()/fmax()/round().
 
 ACCEPTANCE CRITERIA:
-- [ ] Multi-stop linear-gradient(to bottom, ...) and repeating-linear-gradient() parse and paint accurately
-- [ ] css-flexbox-subset rises by +7 or more PASSes (reaching >=32/40) with 0 LOST PASS (expectations ratcheted)
-- [ ] #0f08 and #000000F2 parse to accurate RGBA values
-- [ ] color-mix(in srgb, ...) and oklch(...) parse and compute valid sRGB colors
-- [ ] python3 scripts/gate.py --card 166 exits 0
+- [x] Multi-stop linear-gradient(to bottom, ...) and repeating-linear-gradient() parse and paint accurately
+- [x] css-flexbox-subset rises by +7 or more PASSes (reaching >=32/40) with 0 LOST PASS (expectations ratcheted)
+- [x] #0f08 and #000000F2 parse to accurate RGBA values
+- [x] color-mix(in srgb, ...) and oklch(...) parse and compute valid sRGB colors
+- [x] python3 scripts/gate.py --card 166 exits 0
 
 NOTES:
 - Swarm CSS Style Lane step 2 (DEPENDS_ON 165 on nsCSSParser.cpp and 148 on tests/expectations/css-flexbox-subset.txt; must complete before Card 167).
