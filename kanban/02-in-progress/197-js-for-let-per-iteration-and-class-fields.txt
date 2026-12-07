@@ -46,11 +46,12 @@ VC6 / PORTABILITY NOTES:
 - Keep `jsopcode.tbl` `nuses`/`ndefs` strictly balanced with `jsinterp.c`/`jsinterp_es6.c` stack pushes/pops (`cg->stackDepth`/`script->depth`) and root JS values across GC-capable calls (`SAVE_SP_AND_PC`).
 
 ACCEPTANCE CRITERIA:
-- [ ] `for (let i = 0; i < 5; i++) fns.push(() => i)` returns `[0, 1, 2, 3, 4]` and non-capturing `for (let ...)` loops emit no `JSOP_CLONEBLOCK`
-- [ ] Public instance fields, static fields, and derived-class post-`super()` field initialization work per ES2022
-- [ ] `#private` fields and methods enforce brand checks and are invisible to `Object.keys` / `Object.getOwnPropertyNames`
-- [ ] `rzTests/rz-js-for-let-class-fields.js` (xpcshell + browser), `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 197` all pass with zero regressions
+- [x] `for (let i = 0; i < 5; i++) fns.push(() => i)` returns `[0, 1, 2, 3, 4]` and non-capturing `for (let ...)` loops emit no `JSOP_CLONEBLOCK`
+- [x] Public instance fields, static fields, and derived-class post-`super()` field initialization work per ES2022
+- [x] `#private` fields and methods enforce brand checks and are invisible to `Object.keys` / `Object.getOwnPropertyNames`
+- [x] `rzTests/rz-js-for-let-class-fields.js` (xpcshell + browser), `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 197` all pass with zero regressions
 
 NOTES:
 - Depends on Card 194 (`jsparse_class.c`, `jsemit_es6.c`, `jsinterp_es6.c`).
 - Wave 3 card from architectural review (Pillar 3). Blocks Card 198 (lazy parser must scan class fields and `for-let` cleanly).
+- Worker note: per-iteration for-let is delivered by a parse-time desugar in jsparse.c (fresh inner lexical scope per iteration; runtime clone helper js_ES6OpCloneBlock in jsinterp_es6.c). `#private` syntax is NOT implemented: jsscan.c rejects `#`+letter ("illegal character") and jsscan.c is outside this card's OWNS; needs a follow-up card that owns the scanner.

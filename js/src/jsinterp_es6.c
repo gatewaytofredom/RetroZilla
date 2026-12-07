@@ -80,6 +80,35 @@
 
 extern JSBool js_SpreadIntoArray(JSContext *cx, JSObject *target, jsval src);
 extern JSBool js_SpreadIntoObject(JSContext *cx, JSObject *target, jsval src);
+extern JSObject *js_CloneBlockObject(JSContext *cx, JSObject *proto,
+                                     JSObject *parent, JSStackFrame *fp);
+extern JSBool js_PutBlockObject(JSContext *cx, JSObject *obj);
+
+/*
+ * JSOP_CLONEBLOCK (card 197): per-iteration for-let bindings.  Clone the
+ * innermost JSBlockObject on fp->blockChain, copying the current iteration
+ * values into the clone's own slots (js_PutBlockObject), and make the clone
+ * the active block.  Closures created later in this iteration capture the
+ * clone, so each iteration gets a fresh binding.  No stack effect, so sp is
+ * left alone (nuses == ndefs == 0 in jsopcode.tbl).
+ */
+JSBool
+js_ES6OpCloneBlock(JSContext *cx, JSStackFrame *fp, jsbytecode *pc, jsval **spp)
+{
+    JSObject *blockObj, *clone;
+
+    blockObj = fp->blockChain;
+    if (blockObj && OBJ_GET_CLASS(cx, blockObj) == &js_BlockClass) {
+        clone = js_CloneBlockObject(cx, blockObj,
+                                    OBJ_GET_PARENT(cx, blockObj), fp);
+        if (!clone)
+            return JS_FALSE;
+        if (!js_PutBlockObject(cx, clone))
+            return JS_FALSE;
+        fp->blockChain = clone;
+    }
+    return JS_TRUE;
+}
 
 /* JSOP_NULLISH (card 048): a ?? b -- keep b only when a is null/undefined. */
 JSBool

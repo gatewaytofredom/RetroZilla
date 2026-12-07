@@ -787,6 +787,86 @@ ParseMethodFunction(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
 JSParseNode *
 MakeStringNode(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc, JSAtom *atom);
 
+/* RetroZilla (card 197): build a `void 0` expression node, used as the
+   initializer of a field declared without one (class C { x; }). */
+static JSParseNode *
+ClassVoid0Node(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
+{
+    JSParseNode *num, *voidN;
+
+    num = NewParseNode(cx, ts, PN_NULLARY, tc);
+    voidN = NewParseNode(cx, ts, PN_UNARY, tc);
+    if (!num || !voidN)
+        return NULL;
+    num->pn_type = TOK_NUMBER;
+    num->pn_dval = 0;
+    voidN->pn_type = TOK_UNARYOP;
+    voidN->pn_op = JSOP_VOID;
+    voidN->pn_kid = num;
+    return voidN;
+}
+
+/* RetroZilla (card 197): splice the node chain head..tail (count nodes)
+   into list after pos, or at the head of list when pos is NULL. */
+static void
+ClassSpliceList(JSParseNode *list, JSParseNode *pos,
+                JSParseNode *head, JSParseNode *tail, uint32 count)
+{
+    JSParseNode *next;
+
+    if (pos) {
+        next = pos->pn_next;
+        pos->pn_next = head;
+        tail->pn_next = next;
+        if (list->pn_tail == &pos->pn_next)
+            list->pn_tail = &tail->pn_next;
+    } else {
+        tail->pn_next = list->pn_head;
+        list->pn_head = head;
+        if (list->pn_tail == &list->pn_head)
+            list->pn_tail = &tail->pn_next;
+    }
+    list->pn_count += count;
+}
+
+/* RetroZilla (card 197): build a `this.<key> = init;` (or `this[key] =
+   init;` for a computed key) statement node for one instance field whose
+   recorded form is a TOK_ASSIGN node with the key in pn_left and the
+   initializer (or NULL) in pn_right. */
+static JSParseNode *
+ClassInstanceFieldSemi(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
+                       JSParseNode *field)
+{
+    JSParseNode *thisN, *lhs, *rhs, *assign, *semi;
+
+    thisN = ClassThisNode(cx, ts, tc);
+    if (!thisN)
+        return NULL;
+    if (field->pn_op == JSOP_SETELEM) {
+        lhs = NewBinary(cx, TOK_LB, JSOP_SETELEM, thisN, field->pn_left, tc);
+        if (!lhs)
+            return NULL;
+    } else {
+        lhs = ClassDotNode(cx, ts, tc, thisN, field->pn_left->pn_atom);
+        if (!lhs)
+            return NULL;
+        lhs->pn_op = JSOP_SETPROP;
+    }
+    rhs = field->pn_right;
+    if (!rhs) {
+        rhs = ClassVoid0Node(cx, ts, tc);
+        if (!rhs)
+            return NULL;
+    }
+    assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rhs, tc);
+    semi = NewParseNode(cx, ts, PN_UNARY, tc);
+    if (!assign || !semi)
+        return NULL;
+    semi->pn_type = TOK_SEMI;
+    semi->pn_kid = assign;
+    return semi;
+}
+
 JSParseNode *
 ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
            JSBool exprContext)
@@ -795,6 +875,7 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     JSAtom *protoAtom, *callAtom, *applyAtom, *argumentsAtom, *nameAtom;
     JSAtom *getAtom, *setAtom, *defGetterAtom, *defSetterAtom;
     JSParseNode *superExpr, *members, *block, *ctorFn, *pn, *k;
+    JSParseNode *instFields, *staticFields;
     JSTokenType tt;
     JSBool isStatic, isCtor;
     PRInt32 accKind;
@@ -857,6 +938,8 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     members->pn_type = TOK_LC;
     PN_INIT_LIST(members);
     ctorFn = NULL;
+    instFields = NULL;
+    staticFields = NULL;
 
     for (;;) {
         JSAtom *methodAtom;
@@ -927,6 +1010,54 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
                     return NULL;
                 }
                 methodAtom = CURRENT_TOKEN(ts).t_atom;
+            }
+        }
+        /*
+         * RetroZilla (card 197): ES2022 class field -- a member name that
+         * is not followed by '(' is a field declaration, not a method:
+         *     x = 1;  x;  static y = 2;  [key] = 3;
+         * The initializer is recorded and desugared later: instance fields
+         * become constructor prologue assignments (immediately after
+         * super() for derived classes), static fields become assignments
+         * on the class object after the class definition.
+         */
+        {
+            JSTokenType ftt = (accKind == 0) ? js_PeekToken(cx, ts) : TOK_ERROR;
+            if (ftt == TOK_ASSIGN || ftt == TOK_SEMI || ftt == TOK_RC) {
+            JSParseNode *init, *field, **listp;
+
+            if (js_MatchToken(cx, ts, TOK_ASSIGN)) {
+                init = AssignExpr(cx, ts, tc);
+                if (!init)
+                    return NULL;
+            } else {
+                init = NULL;
+            }
+            (void) js_MatchToken(cx, ts, TOK_SEMI);
+
+            field = NewParseNode(cx, ts, PN_BINARY, tc);
+            if (!field)
+                return NULL;
+            field->pn_type = TOK_ASSIGN;
+            /* JSOP_SETELEM marks a computed key ([expr] = v); JSOP_NOP
+               marks a plain name key. */
+            field->pn_op = nameExpr ? JSOP_SETELEM : JSOP_NOP;
+            field->pn_left = nameExpr ? nameExpr
+                          : ClassNameNode(cx, ts, tc, methodAtom, JSOP_NAME);
+            if (!field->pn_left)
+                return NULL;
+            field->pn_right = init;
+
+            listp = isStatic ? &staticFields : &instFields;
+            if (!*listp) {
+                *listp = NewParseNode(cx, ts, PN_LIST, tc);
+                if (!*listp)
+                    return NULL;
+                (*listp)->pn_type = TOK_LC;
+                PN_INIT_LIST(*listp);
+            }
+            PN_APPEND(*listp, field);
+            continue;
             }
         }
         isCtor = (!isStatic && !accKind && !nameExpr && methodAtom == ctorAtom);
@@ -1065,6 +1196,52 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         ctorFn->pn_tryCount = 0;
     }
 
+    /*
+     * RetroZilla (card 197): ES2022 public instance fields.  Desugar each
+     * field initializer into a constructor assignment `this.x = <init>;`.
+     * For derived classes the assignments are inserted immediately after
+     * the (desugared) super(...) call statement; otherwise they are
+     * prepended to the constructor body.
+     */
+    if (instFields && instFields->pn_head) {
+        JSParseNode *body, *bodyList, *f, *semis, *semi, *pos, *stmt, *last;
+        uint32 nSemis;
+
+        semis = NewParseNode(cx, ts, PN_LIST, tc);
+        if (!semis)
+            return NULL;
+        semis->pn_type = TOK_LC;
+        PN_INIT_LIST(semis);
+        nSemis = 0;
+        last = NULL;
+        for (f = instFields->pn_head; f; f = f->pn_next) {
+            semi = ClassInstanceFieldSemi(cx, ts, tc, f);
+            if (!semi)
+                return NULL;
+            PN_APPEND(semis, semi);
+            last = semi;
+            nSemis++;
+        }
+
+        body = ctorFn->pn_body;
+        bodyList = (body->pn_arity == PN_NAME) ? body->pn_expr : body;
+        pos = NULL;
+        if (superExpr) {
+            /* Find the rewritten super(...) call: a TOK_SEMI whose kid is
+               the TOK_HOOK ternary produced by RewriteSuperTree. */
+            for (stmt = bodyList->pn_head; stmt; stmt = stmt->pn_next) {
+                if (stmt->pn_type == TOK_SEMI && stmt->pn_kid &&
+                    stmt->pn_kid->pn_type == TOK_HOOK &&
+                    stmt->pn_kid->pn_kid2 &&
+                    stmt->pn_kid->pn_kid2->pn_type == TOK_LP) {
+                    pos = stmt;
+                    break;
+                }
+            }
+        }
+        ClassSpliceList(bodyList, pos, semis->pn_head, last, nSemis);
+    }
+
     /* var Name = <constructor>; (proper var binding via BindVarOrConst) */
     {
         BindData data;
@@ -1201,6 +1378,46 @@ ParseClass(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         *block->pn_tail = members->pn_head;
         block->pn_tail = members->pn_tail;
         block->pn_count += members->pn_count;
+    }
+
+    /*
+     * RetroZilla (card 197): ES2022 public static fields.  Desugar each
+     * static field initializer into an assignment on the class object,
+     * `Name.y = <init>;`, evaluated right after the class definition in
+     * declaration order.
+     */
+    if (staticFields && staticFields->pn_head) {
+        JSParseNode *f, *nameNode, *lhs, *rhs, *assign, *semi;
+
+        for (f = staticFields->pn_head; f; f = f->pn_next) {
+            nameNode = ClassNameNode(cx, ts, tc, nameAtom, JSOP_NAME);
+            if (!nameNode)
+                return NULL;
+            if (f->pn_op == JSOP_SETELEM) {
+                lhs = NewBinary(cx, TOK_LB, JSOP_SETELEM, nameNode,
+                                f->pn_left, tc);
+                if (!lhs)
+                    return NULL;
+            } else {
+                lhs = ClassDotNode(cx, ts, tc, nameNode, f->pn_left->pn_atom);
+                if (!lhs)
+                    return NULL;
+                lhs->pn_op = JSOP_SETPROP;
+            }
+            rhs = f->pn_right;
+            if (!rhs) {
+                rhs = ClassVoid0Node(cx, ts, tc);
+                if (!rhs)
+                    return NULL;
+            }
+            assign = NewBinary(cx, TOK_ASSIGN, JSOP_NOP, lhs, rhs, tc);
+            semi = NewParseNode(cx, ts, PN_UNARY, tc);
+            if (!assign || !semi)
+                return NULL;
+            semi->pn_type = TOK_SEMI;
+            semi->pn_kid = assign;
+            PN_APPEND(block, semi);
+        }
     }
 
     if (!exprContext)
