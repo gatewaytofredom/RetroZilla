@@ -4639,6 +4639,34 @@ static const char kRZDOMShimsJS[] =
   "  }"
   "})();";
 
+/* RetroZilla (card 174): details.open getter/setter reflects the boolean
+   "open" attribute of HTML5 <details> elements.  Kept in its own chunk so
+   kRZDOMShimsJS stays under the VC6 2048-byte string literal limit. */
+static const char kRZDOMShimsDetailsJS[] =
+  "(function(){"
+  "  var w = window;"
+  "  if (!w || w.__rzDOMShimsDetailsInstalled) return;"
+  "  w.__rzDOMShimsDetailsInstalled = true;"
+  "  if (w.HTMLElement && w.HTMLElement.prototype &&"
+  "      !w.HTMLElement.prototype.__rzDetailsOpen){"
+  "    w.HTMLElement.prototype.__rzDetailsOpen = true;"
+  "    w.HTMLElement.prototype.__defineGetter__('open', function(){\n"
+  "      var tn = this.tagName;"
+  "      if (tn && tn.toLowerCase() == 'details'){"
+  "        return this.hasAttribute('open');"
+  "      }"
+  "      return undefined;"
+  "    });\n"
+  "    w.HTMLElement.prototype.__defineSetter__('open', function(v){\n"
+  "      var tn = this.tagName;"
+  "      if (tn && tn.toLowerCase() == 'details'){"
+  "        if (v) { this.setAttribute('open', ''); }"
+  "        else { this.removeAttribute('open'); }"
+  "      }"
+  "    });\n"
+  "  }"
+  "})();";
+
 PRBool
 RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
@@ -4662,5 +4690,9 @@ RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal)
     JS_DefineFunction(cx, aGlobal, "__rzFragQuerySelectorAll",
                       RZFragQuerySelectorAll, 2, 0);
   }
-  return RZShimEvalOnWindow(aWin, aGlobal, kRZDOMShimsJS, "rz-dom-shims");
+  if (!RZShimEvalOnWindow(aWin, aGlobal, kRZDOMShimsJS, "rz-dom-shims")) {
+    return PR_FALSE;
+  }
+  return RZShimEvalOnWindow(aWin, aGlobal, kRZDOMShimsDetailsJS,
+                            "rz-dom-shims-details");
 }
