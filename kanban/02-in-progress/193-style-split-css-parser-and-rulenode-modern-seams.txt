@@ -48,10 +48,10 @@ VC6 / PORTABILITY NOTES:
 - Ensure exported/static helper linkage across split TUs does not trigger duplicate symbol errors on MinGW or VC6.
 
 ACCEPTANCE CRITERIA:
-- [ ] `nsCSSParser.cpp` is reduced below 5,500 LOC and each newly extracted TU is clean, cohesive, and <= 700 LOC
-- [ ] `layout/style/Makefile.in` builds all new TUs cleanly on Linux GCC 13 with zero new warnings
-- [ ] All CSS `rzTests` and `python3 scripts/run_reftests.py --fast` pass with identical results
-- [ ] python3 scripts/gate.py --card 193 exits 0 (no FAIL, no unchecked boxes above)
+- [x] `nsCSSParser.cpp` is reduced below 5,500 LOC and each newly extracted TU is clean, cohesive, and <= 700 LOC
+- [x] `layout/style/Makefile.in` builds all new TUs cleanly on Linux GCC 13 with zero new warnings
+- [x] All CSS `rzTests` and `python3 scripts/run_reftests.py --fast` pass with identical results
+- [x] python3 scripts/gate.py --card 193 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 173 (sink of the existing CSS Style Lane `166 -> 167 -> 145 -> 168 -> 169 -> 170 -> 173`) and Card 186.
