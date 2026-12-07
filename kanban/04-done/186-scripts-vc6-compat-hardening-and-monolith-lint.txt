@@ -2,7 +2,7 @@ ID: 186
 TITLE: Harden check_vc6_compat.py with VC6 literal, C++98, coupled-file, and monolith checks
 PRIORITY: P0
 AREA: scripts
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
