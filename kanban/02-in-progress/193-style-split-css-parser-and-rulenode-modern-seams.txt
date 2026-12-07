@@ -2,7 +2,7 @@ ID: 193
 TITLE: Split CSS parser, stylesheet cascade, and rule node monoliths into cohesive modern TUs
 PRIORITY: P1
 AREA: layout/style
-STATUS: backlog
+STATUS: in-progress
 CLAIMED_BY: none
 DEPENDS_ON: 173, 186
 BASE: nightly
