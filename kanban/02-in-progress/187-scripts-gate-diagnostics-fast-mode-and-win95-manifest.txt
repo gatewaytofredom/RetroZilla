@@ -39,11 +39,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] gate.py prints a 40-line failure tail and writes `/tmp/rz-gate-<stage>.log` whenever a stage fails
-- [ ] gate.py includes `no_sse` stage and flags stale Win32 build trees as `NOT RUN (stale)` rather than `PASS`
-- [ ] gate.py `--fast` incrementally rebuilds touched subdirs and runs targeted tests with a clear non-merge-gate notice
-- [ ] check_win95_imports.py validates Win32 imports against `scripts/data/win95_osr2_exports.json` by default and catches known post-Win95 exports (including ws2_32/user32/advapi32/msimg32)
-- [ ] python3 scripts/gate.py --card 187 exits 0 (no FAIL, no unchecked boxes above)
+- [x] gate.py prints a 40-line failure tail and writes `/tmp/rz-gate-<stage>.log` whenever a stage fails
+- [x] gate.py includes `no_sse` stage and flags stale Win32 build trees as `NOT RUN (stale)` rather than `PASS`
+- [x] gate.py `--fast` incrementally rebuilds touched subdirs and runs targeted tests with a clear non-merge-gate notice
+- [x] check_win95_imports.py validates Win32 imports against `scripts/data/win95_osr2_exports.json` by default and catches known post-Win95 exports (including ws2_32/user32/advapi32/msimg32)
+- [x] python3 scripts/gate.py --card 187 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 185 (gated-kernel support in scripts/check_no_sse.py) and Card 186 (hardened check_vc6_compat.py).

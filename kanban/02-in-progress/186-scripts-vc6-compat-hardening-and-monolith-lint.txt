@@ -46,11 +46,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] check_vc6_compat.py rejects string literals > 2,048 bytes, unspaced `>>` templates, C99 math/snprintf, and U+2014 em-dashes on added lines
-- [ ] check_vc6_compat.py flags coupled-file drift for js/src/js.mak, nsCSSPropList.h/nsCSSProps.cpp, and DOM ClassInfo tables
-- [ ] check_vc6_compat.py warns on VC6 duplicate `for`-loop decls, ad-hoc GetProcAddress/GetVersionEx, and >80-line growth in files >2,500 LOC
-- [ ] python3 tests/test_check_vc6_compat.py passes with 0 failures and check_vc6_compat.py produces zero false-positive errors on clean diffs
-- [ ] python3 scripts/gate.py --card 186 exits 0 (no FAIL, no unchecked boxes above)
+- [x] check_vc6_compat.py rejects string literals > 2,048 bytes, unspaced `>>` templates, C99 math/snprintf, and U+2014 em-dashes on added lines
+- [x] check_vc6_compat.py flags coupled-file drift for js/src/js.mak, nsCSSPropList.h/nsCSSProps.cpp, and DOM ClassInfo tables
+- [x] check_vc6_compat.py warns on VC6 duplicate `for`-loop decls, ad-hoc GetProcAddress/GetVersionEx, and >80-line growth in files >2,500 LOC
+- [x] python3 tests/test_check_vc6_compat.py passes with 0 failures and check_vc6_compat.py produces zero false-positive errors on clean diffs
+- [x] python3 scripts/gate.py --card 186 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Wave 1 foundation card from architectural review (Pillar 7). Blocks Cards 187, 189, 192, 193, 194, 199.

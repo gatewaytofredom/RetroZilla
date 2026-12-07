@@ -47,10 +47,10 @@ VC6 / PORTABILITY NOTES:
 - Keep every `MODULE_MAP.md` at or under 120 lines so agents can load it in ~1K tokens.
 
 ACCEPTANCE CRITERIA:
-- [ ] AGENTS.md includes Section 6 with all modularity, platform-probe, shim, table-sync, and fast-gate rules
-- [ ] All six subsystem MODULE_MAP.md files exist, are <= 120 lines each, and reference only real verified paths, symbols, and commands
-- [ ] Zero em-dashes (U+2014) in AGENTS.md and all six MODULE_MAP.md files
-- [ ] python3 scripts/gate.py --card 189 exits 0 (no FAIL, no unchecked boxes above)
+- [x] AGENTS.md includes Section 6 with all modularity, platform-probe, shim, table-sync, and fast-gate rules
+- [x] All six subsystem MODULE_MAP.md files exist, are <= 120 lines each, and reference only real verified paths, symbols, and commands
+- [x] Zero em-dashes (U+2014) in AGENTS.md and all six MODULE_MAP.md files
+- [x] python3 scripts/gate.py --card 189 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Cards 186 and 187 so AGENTS.md accurately documents the new check_vc6_compat.py and gate.py `--fast` behavior.
