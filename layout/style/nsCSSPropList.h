@@ -468,6 +468,18 @@ CSS_PROP_POSITION(grid-template-rows, grid_template_rows, GridTemplateRows, Posi
 CSS_PROP_POSITION(grid-column, grid_column, GridColumn, Position, mGridColumn, eCSSType_Value, nsnull)
 CSS_PROP_POSITION(grid-row, grid_row, GridRow, Position, mGridRow, eCSSType_Value, nsnull)
 CSS_PROP_POSITION(grid-gap, grid_gap, GridGap, Position, mGridGap, eCSSType_Value, nsnull)
+/* RetroZilla (card 145): CSS Grid named areas + grid-area placement +
+   grid-template shorthand.  Values are stored as nsCSSValue (String for a
+   named area, Array of row strings for grid-template-areas, Array for
+   grid-area line lists) so the grid frame can consume them.  These have no
+   nsIDOMCSS2Properties accessors, so they are excluded from the CSS2
+   tearoff expansion (still parsed, cascaded, and reachable via
+   getPropertyValue()/setProperty()). */
+#ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
+CSS_PROP_POSITION(grid-template-areas, grid_template_areas, GridTemplateAreas, Position, mGridTemplateAreas, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(grid-area, grid_area, GridArea, Position, mGridArea, eCSSType_Value, nsnull)
+CSS_PROP_SHORTHAND(grid-template, grid_template, GridTemplate)
+#endif /* !defined(CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 CSS_PROP_POSITION(gap, gap, Gap, Position, mGap, eCSSType_Value, nsnull)
 CSS_PROP_POSITION(row-gap, row_gap, RowGap, Position, mRowGap, eCSSType_Value, nsnull)
 CSS_PROP_POSITION(column-gap, column_gap, ColumnGap, Position, mColumnGap, eCSSType_Value, nsnull)

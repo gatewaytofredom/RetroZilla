@@ -365,6 +365,9 @@ struct nsCSSPosition : public nsCSSStruct  {
   nsCSSValue  mGridColumn;
   nsCSSValue  mGridRow;
   nsCSSValue  mGridGap;
+  /* RetroZilla (card 145): named areas + grid-area placement */
+  nsCSSValue  mGridTemplateAreas;
+  nsCSSValue  mGridArea;
   nsCSSValue  mGap;
   nsCSSValue  mRowGap;
   nsCSSValue  mColumnGap;
