@@ -2,7 +2,7 @@ ID: 166
 TITLE: Fix ParseGradientValue multi-stop bug (+8-9 flex reftests) and support #RGBA/#RRGGBBAA, color-mix(), oklch()
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-sites
 DEPENDS_ON: 165, 148
 BASE: nightly
@@ -38,3 +38,8 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Swarm CSS Style Lane step 2 (DEPENDS_ON 165 on nsCSSParser.cpp and 148 on tests/expectations/css-flexbox-subset.txt; must complete before Card 167).
+
+DONE-NOTES:
+- gate.py --card 166: all 5 stages PASS, exit 0, 155.8s (build 25.3s, tests 49.3s, reftests 80.7s)
+- rz-css-gradients-color4.htm 20/20 PASS; multi-stop gradients parse; #0f08/#000000F2/color-mix/oklch verified via CSSOM
+- KNOWN FOLLOW-UP: gradient PAINT still blocked by nsCSSRendering.cpp:3130 early-return on null mBackgroundImage (mBackGradient branch unreachable) — outside this card OWNS; needs a future card owning layout/base/nsCSSRendering.cpp to lift the 8-9 gradient flex reftests (25/40 -> ~33/40)
