@@ -2,8 +2,8 @@ ID: 167
 TITLE: Support CSS Logical Properties (margin/padding/border-inline/block, inset, inline/block-size) and place-items/content/self shorthands
 PRIORITY: P1
 AREA: layout/style
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-sites
 DEPENDS_ON: 166
 BASE: nightly
 BRANCH: feat/167-css-logical-properties-and-place-shorthands

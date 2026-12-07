@@ -2,8 +2,8 @@ ID: 151
 TITLE: HTML5 adoption agency and table foster parenting (html5lib ratchet)
 PRIORITY: P1
 AREA: parser/htmlparser
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-net-parser
 DEPENDS_ON: 150
 BASE: nightly
 BRANCH: feat/151-html5-adoption-agency-foster-parenting
