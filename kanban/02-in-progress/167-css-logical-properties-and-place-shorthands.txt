@@ -36,10 +36,10 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; keep nsCSSPropList.h and nsCSSProps.cpp synchronized (shorthands listed in eCSSProperty_* cleanly).
 
 ACCEPTANCE CRITERIA:
-- [ ] margin-inline/block, padding-inline/block, inset/inset-inline/block, inline-size/block-size parse and expand to physical properties
-- [ ] place-items, place-content, place-self expand to align-* and justify-* cleanly (1-value and 2-value forms)
-- [ ] rzTests/rz-css-logical-place.htm passes all assertions
-- [ ] python3 scripts/gate.py --card 167 exits 0
+- [x] margin-inline/block, padding-inline/block, inset/inset-inline/block, inline-size/block-size parse and expand to physical properties
+- [x] place-items, place-content, place-self expand to align-* and justify-* cleanly (1-value and 2-value forms)
+- [x] rzTests/rz-css-logical-place.htm passes all assertions
+- [x] python3 scripts/gate.py --card 167 exits 0
 
 NOTES:
 - Swarm CSS Style Lane step 3 (DEPENDS_ON 166 on nsCSSParser.cpp; must complete before Card 145).
