@@ -1505,3 +1505,185 @@ CSSNameSpaceRuleImpl::GetParentRule(nsIDOMCSSRule** aParentRule)
   return NS_OK;
 }
 
+
+// -------------------------------------------
+// FontFaceRule (RetroZilla card 173)
+//
+class CSSFontFaceRuleImpl : public nsCSSRule,
+                           public nsICSSRule,
+                           public nsIDOMCSSRule
+{
+public:
+  CSSFontFaceRuleImpl(const nsAString& aFamily, const nsAString& aSrc,
+                      const nsAString& aWeight, const nsAString& aStyle);
+  CSSFontFaceRuleImpl(const CSSFontFaceRuleImpl& aCopy);
+  virtual ~CSSFontFaceRuleImpl(void);
+
+  NS_DECL_ISUPPORTS_INHERITED
+
+  DECL_STYLE_RULE_INHERIT
+
+  // nsIStyleRule methods
+#ifdef DEBUG
+  NS_IMETHOD List(FILE* out = stdout, PRInt32 aIndent = 0) const;
+#endif
+
+  // nsICSSRule methods
+  NS_IMETHOD GetType(PRInt32& aType) const;
+  NS_IMETHOD Clone(nsICSSRule*& aClone) const;
+
+  // nsIDOMCSSRule interface
+  NS_DECL_NSIDOMCSSRULE
+
+  // RetroZilla accessors used by the parser/gfx bridge
+  void GetFamily(nsAString& aFamily) const { aFamily = mFamily; }
+  void GetSrc(nsAString& aSrc) const { aSrc = mSrc; }
+
+protected:
+  nsString mFamily;
+  nsString mSrc;
+  nsString mWeight;
+  nsString mStyle;
+};
+
+CSSFontFaceRuleImpl::CSSFontFaceRuleImpl(const nsAString& aFamily,
+                                         const nsAString& aSrc,
+                                         const nsAString& aWeight,
+                                         const nsAString& aStyle)
+  : nsCSSRule(),
+    mFamily(aFamily),
+    mSrc(aSrc),
+    mWeight(aWeight),
+    mStyle(aStyle)
+{
+}
+
+CSSFontFaceRuleImpl::CSSFontFaceRuleImpl(const CSSFontFaceRuleImpl& aCopy)
+  : nsCSSRule(aCopy),
+    mFamily(aCopy.mFamily),
+    mSrc(aCopy.mSrc),
+    mWeight(aCopy.mWeight),
+    mStyle(aCopy.mStyle)
+{
+}
+
+CSSFontFaceRuleImpl::~CSSFontFaceRuleImpl(void)
+{
+}
+
+NS_IMPL_ADDREF_INHERITED(CSSFontFaceRuleImpl, nsCSSRule)
+NS_IMPL_RELEASE_INHERITED(CSSFontFaceRuleImpl, nsCSSRule)
+
+// QueryInterface implementation for CSSFontFaceRuleImpl
+NS_INTERFACE_MAP_BEGIN(CSSFontFaceRuleImpl)
+  NS_INTERFACE_MAP_ENTRY(nsICSSRule)
+  NS_INTERFACE_MAP_ENTRY(nsIStyleRule)
+  NS_INTERFACE_MAP_ENTRY(nsIDOMCSSRule)
+  NS_INTERFACE_MAP_ENTRY_AMBIGUOUS(nsISupports, nsICSSRule)
+  /* Reuse the existing plain nsIDOMCSSRule classinfo (registered under the
+     CSSNameSpaceRule name in nsDOMClassInfo.cpp) so JS sees type/cssText. */
+  NS_INTERFACE_MAP_ENTRY_CONTENT_CLASSINFO(CSSNameSpaceRule)
+NS_INTERFACE_MAP_END
+
+IMPL_STYLE_RULE_INHERIT(CSSFontFaceRuleImpl, nsCSSRule)
+
+#ifdef DEBUG
+NS_IMETHODIMP
+CSSFontFaceRuleImpl::List(FILE* out, PRInt32 aIndent) const
+{
+  // Indent
+  for (PRInt32 indent = aIndent; --indent >= 0; ) fputs("  ", out);
+
+  fputs("@font-face { font-family: ", out);
+  fputs(NS_LossyConvertUCS2toASCII(mFamily).get(), out);
+  fputs("; src: url(", out);
+  fputs(NS_LossyConvertUCS2toASCII(mSrc).get(), out);
+  fputs("); }\n", out);
+
+  return NS_OK;
+}
+#endif
+
+NS_IMETHODIMP
+CSSFontFaceRuleImpl::GetType(PRInt32& aType) const
+{
+  aType = nsICSSRule::FONT_FACE_RULE;
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+CSSFontFaceRuleImpl::Clone(nsICSSRule*& aClone) const
+{
+  CSSFontFaceRuleImpl* clone = new CSSFontFaceRuleImpl(*this);
+  if (clone) {
+    return CallQueryInterface(clone, &aClone);
+  }
+  aClone = nsnull;
+  return NS_ERROR_OUT_OF_MEMORY;
+}
+
+NS_IMETHODIMP
+CSSFontFaceRuleImpl::GetType(PRUint16* aType)
+{
+  *aType = nsIDOMCSSRule::FONT_FACE_RULE;
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+CSSFontFaceRuleImpl::GetCssText(nsAString& aCssText)
+{
+  aCssText.AssignLiteral("@font-face { font-family: ");
+  aCssText.Append(mFamily);
+  aCssText.AppendLiteral("; src: url(");
+  aCssText.Append(mSrc);
+  aCssText.AppendLiteral("); }");
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+CSSFontFaceRuleImpl::SetCssText(const nsAString& aCssText)
+{
+  return NS_ERROR_NOT_IMPLEMENTED;
+}
+
+NS_IMETHODIMP
+CSSFontFaceRuleImpl::GetParentStyleSheet(nsIDOMCSSStyleSheet** aSheet)
+{
+  NS_ENSURE_ARG_POINTER(aSheet);
+
+  if (mSheet) {
+    return CallQueryInterface(mSheet, aSheet);
+  }
+  *aSheet = nsnull;
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+CSSFontFaceRuleImpl::GetParentRule(nsIDOMCSSRule** aParentRule)
+{
+  if (mParentRule) {
+    return mParentRule->GetDOMRule(aParentRule);
+  }
+  *aParentRule = nsnull;
+  return NS_OK;
+}
+
+nsresult
+NS_NewCSSFontFaceRule(nsICSSRule** aInstancePtrResult,
+                      const nsAString& aFamily,
+                      const nsAString& aSrc,
+                      const nsAString& aWeight,
+                      const nsAString& aStyle)
+{
+  if (! aInstancePtrResult) {
+    return NS_ERROR_NULL_POINTER;
+  }
+
+  CSSFontFaceRuleImpl* it = new CSSFontFaceRuleImpl(aFamily, aSrc, aWeight, aStyle);
+
+  if (! it) {
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
+
+  return CallQueryInterface(it, aInstancePtrResult);
+}
