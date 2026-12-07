@@ -38,10 +38,10 @@ CONTEXT / FILES:
 - docs/win95-cross-audit.md (card 179 analysis, branch deleted; see kanban/05-blocked/179 card NOTES)
 
 ACCEPTANCE CRITERIA:
-- [ ] check_win95_imports.py on a fresh obj-win32-pentium2 build exits 0 in manifest mode
-- [ ] check_no_sse.py exits 0
-- [ ] No new DLL imports introduced (libgcc_s_dw2-1.dll / libstdc++-6.dll must stay absent or shimmed)
-- [ ] python3 scripts/gate.py --card 205 exits 0
+- [x] check_win95_imports.py on a fresh obj-win32-pentium2 build exits 0 in manifest mode
+- [x] check_no_sse.py exits 0
+- [x] No new DLL imports introduced (libgcc_s_dw2-1.dll / libstdc++-6.dll must stay absent or shimmed)
+- [x] python3 scripts/gate.py --card 205 exits 0
 
 NOTES:
 - Filed by orchestrator 2026-12-07 after the OSR2 manifest exposed pre-existing gcc13-gthr imports.
