@@ -31,11 +31,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; keep each static const char literal in nsRZWebComponentsShim.cpp under VC6's 2,048-byte limit!
 
 ACCEPTANCE CRITERIA:
-- [ ] :host(.active), :host([open]), and :host(:not([loaded], :focus-within)) match accurately in both DSD and attachShadow()
-- [ ] :host-context(.dark) matches when an ancestor has class="dark"
-- [ ] Nested parentheses inside :host(:not(...)) are parsed with balanced parenthesis matching (not naive [^)]+ regex)
-- [ ] rz-web-components-test.htm (15/15) and rz-html-template-inert.htm (32/32) remain green
-- [ ] rzTests/rz-shadow-host-functional.htm passes and python3 scripts/gate.py --card 175 exits 0
+- [x] :host(.active), :host([open]), and :host(:not([loaded], :focus-within)) match accurately in both DSD and attachShadow()
+- [x] :host-context(.dark) matches when an ancestor has class="dark"
+- [x] Nested parentheses inside :host(:not(...)) are parsed with balanced parenthesis matching (not naive [^)]+ regex)
+- [x] rz-web-components-test.htm (15/15) and rz-html-template-inert.htm (32/32) remain green
+- [x] rzTests/rz-shadow-host-functional.htm passes and python3 scripts/gate.py --card 175 exits 0
 
 NOTES:
 - Swarm DOM/Shadow Lane step 3 (DEPENDS_ON 104 [done], 154 [DOM shims], and 165 [:not(a, b) selector lists]).

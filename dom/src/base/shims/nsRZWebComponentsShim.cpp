@@ -36,11 +36,14 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsRZShimRegistry.h"
+#include "nsString.h"
+
+#include "nsRZShimRegistry.h"
 
 /* RetroZilla (card 091): Custom Elements + Shadow DOM shims */
 PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  static const char kWebComponentsShim[] =
+  static const char kWebComponentsShimPart1[] =
     "(function(win) {\n"
     "  if (win.__rzWebComponentsInstalled) return;\n"
     "  win.__rzWebComponentsInstalled = true;\n"
@@ -94,7 +97,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "  }\n"
     "  function hookAttrs(el) {\n"
     "    if (el.__rzAttrWrapped) return;\n"
-    "    el.__rzAttrWrapped = true;\n"
+    "    el.__rzAttrWrapped = true;\n";
+
+  static const char kWebComponentsShimPart2[] =
     "    if (typeof el.setAttribute === 'function') {\n"
     "      var origSet = el.setAttribute;\n"
     "      el.setAttribute = function(name, value) {\n"
@@ -140,7 +145,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "    if (entry.observed && entry.observed.length && typeof el.attributeChangedCallback === 'function') {\n"
     "      for (var i = 0; i < entry.observed.length; i++) {\n"
     "        var attr = entry.observed[i];\n"
-    "        if (el.hasAttribute && el.hasAttribute(attr)) {\n"
+    "        if (el.hasAttribute && el.hasAttribute(attr)) {\n";
+
+  static const char kWebComponentsShimPart3[] =
     "          el.attributeChangedCallback(attr, null, el.getAttribute(attr));\n"
     "        }\n"
     "      }\n"
@@ -200,7 +207,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "  win.customElements = {\n"
     "    define: function(name, ctor) {\n"
     "      validateName(name);\n"
-    "      if (registry[name]) throw new Error('Already defined: ' + name);\n"
+    "      if (registry[name]) throw new Error('Already defined: ' + name);\n";
+
+  static const char kWebComponentsShimPart4[] =
     "      if (typeof ctor !== 'function') throw new TypeError('Constructor must be a function');\n"
     "      var obs = isArr(ctor.observedAttributes) ? ctor.observedAttributes.slice() : [];\n"
     "      registry[name] = { ctor: ctor, observed: obs };\n"
@@ -234,17 +243,107 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "      return el;\n"
     "    };\n"
     "  }\n"
+    "  function splitTopLevel(s, sep) {\n"
+    "    var parts = [];\n"
+    "    var depth = 0;\n"
+    "    var cur = '';\n"
+    "    for (var i = 0; i < s.length; i++) {\n"
+    "      var ch = s.charAt(i);\n"
+    "      if (ch === '(') depth++;\n"
+    "      else if (ch === ')') { if (depth > 0) depth--; }\n"
+    "      if (ch === sep && depth === 0) { parts.push(cur); cur = ''; }\n"
+    "      else { cur += ch; }\n"
+    "    }\n"
+    "    parts.push(cur);\n"
+    "    return parts;\n"
+    "  }\n"
+    "  function rewriteHostPseudos(css, hostSel) {\n"
+    "    var out = '';\n"
+    "    var i = 0;\n"
+    "    var n = css.length;\n"
+    "    while (i < n) {\n"
+    "      if (css.charAt(i) === ':' && css.substr(i, 5) === ':host') {\n"
+    "        var j = i + 5;\n"
+    "        var isCtx = false;\n"
+    "        if (css.substr(j, 8) === '-context') { isCtx = true; j += 8; }\n"
+    "        while (j < n && (css.charAt(j) === ' ' || css.charAt(j) === '\\t' ||\n"
+    "                         css.charAt(j) === '\\n' || css.charAt(j) === '\\r')) j++;\n";
+
+  static const char kWebComponentsShimPart5[] =
+    "        if (j < n && css.charAt(j) === '(') {\n"
+    "          var depth = 0;\n"
+    "          var k = j;\n"
+    "          var close = -1;\n"
+    "          while (k < n) {\n"
+    "            var c = css.charAt(k);\n"
+    "            if (c === '(') depth++;\n"
+    "            else if (c === ')') { depth--; if (depth === 0) { close = k; break; } }\n"
+    "            k++;\n"
+    "          }\n"
+    "          if (close >= 0) {\n"
+    "            var inner = css.substring(j + 1, close);\n"
+    "            if (isCtx) { out += inner + ' ' + hostSel; }\n"
+    "            else { out += hostSel + inner; }\n"
+    "            i = close + 1;\n"
+    "            continue;\n"
+    "          }\n"
+    "        }\n"
+    "        out += hostSel;\n"
+    "        i = j;\n"
+    "        continue;\n"
+    "      }\n"
+    "      out += css.charAt(i);\n"
+    "      i++;\n"
+    "    }\n"
+    "    return out;\n"
+    "  }\n"
     "  function scopeCSS(css, hostSel) {\n"
-    "    var out = String(css).replace(/:host\\b/g, hostSel);\n"
+    "    var out = rewriteHostPseudos(String(css), hostSel);\n"
     "    out = out.replace(/::slotted\\(([^)]+)\\)/g, hostSel + ' $1');\n"
     "    return out.replace(/(^|\\})\\s*([^@{}]+?)\\s*\\{/g, function(m, p1, sel) {\n"
-    "      var parts = sel.split(',').map(function(s) {\n"
+    "      var parts = splitTopLevel(sel, ',').map(function(s) {\n"
     "        s = trimStr(s);\n"
-    "        if (!s || s.indexOf(hostSel) === 0) return s;\n"
+    "        if (!s || s.indexOf(hostSel) !== -1) return s;\n"
     "        return hostSel + ' ' + s;\n"
     "      });\n"
     "      return (p1 || '') + ' ' + parts.join(', ') + ' {';\n"
     "    });\n"
+    "  }\n"
+    "  var linkCssCache = {};\n"
+    "  function fetchCssText(href) {\n"
+    "    if (linkCssCache[href] !== undefined) return linkCssCache[href];\n"
+    "    var txt = null;\n"
+    "    try {\n"
+    "      var xhr = new win.XMLHttpRequest();\n"
+    "      xhr.open('GET', href, false);\n"
+    "      xhr.send(null);\n"
+    "      if (xhr.status === 200 || xhr.status === 0) txt = xhr.responseText;\n"
+    "    } catch (e) {}\n"
+    "    linkCssCache[href] = txt;\n"
+    "    return txt;\n"
+    "  }\n"
+    "  function isStylesheetLink(el) {\n"
+    "    if (!el || !el.getAttribute) return false;\n"
+    "    var rel = String(el.getAttribute('rel') || '').toLowerCase();\n"
+    "    return rel.indexOf('stylesheet') !== -1 && !!el.getAttribute('href');\n"
+    "  }\n"
+    "  function scopeShadowLinks(root, hostSel, doc) {\n"
+    "    if (!root.getElementsByTagName) return;\n"
+    "    var all = root.getElementsByTagName('link');\n"
+    "    var links = [];\n";
+
+  static const char kWebComponentsShimPart6[] =
+    "    for (var i = 0; i < all.length; i++) links.push(all[i]);\n"
+    "    for (var q = 0; q < links.length; q++) {\n"
+    "      var lk = links[q];\n"
+    "      if (!isStylesheetLink(lk)) continue;\n"
+    "      var txt = fetchCssText(lk.getAttribute('href'));\n"
+    "      if (txt !== null) {\n"
+    "        var st = doc.createElement('style');\n"
+    "        st.textContent = scopeCSS(txt, hostSel);\n"
+    "        if (lk.parentNode) lk.parentNode.replaceChild(st, lk);\n"
+    "      }\n"
+    "    }\n"
     "  }\n"
     "  function renderShadow(host, sr) {\n"
     "    var doc = host.ownerDocument || win.document;\n"
@@ -253,14 +352,26 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "    while (host.firstChild) host.removeChild(host.firstChild);\n"
     "    var frag = sr.__frag;\n"
     "    for (var i = 0; i < frag.childNodes.length; i++) {\n"
-    "      var clone = frag.childNodes[i].cloneNode(true);\n"
-    "      if (clone.tagName && String(clone.tagName).toLowerCase() === 'style') {\n"
+    "      var srcNode = frag.childNodes[i];\n"
+    "      var clone = srcNode.cloneNode(true);\n"
+    "      var ctag = clone.tagName ? String(clone.tagName).toLowerCase() : '';\n"
+    "      if (ctag === 'style') {\n"
     "        clone.textContent = scopeCSS(clone.textContent, hostSel);\n"
+    "      } else if (ctag === 'link') {\n"
+    "        if (isStylesheetLink(clone)) {\n"
+    "          var ctext = fetchCssText(clone.getAttribute('href'));\n"
+    "          if (ctext !== null) {\n"
+    "            var cstyle = doc.createElement('style');\n"
+    "            cstyle.textContent = scopeCSS(ctext, hostSel);\n"
+    "            clone = cstyle;\n"
+    "          }\n"
+    "        }\n"
     "      } else if (clone.getElementsByTagName) {\n"
     "        var styles = clone.getElementsByTagName('style');\n"
     "        for (var j = 0; j < styles.length; j++) {\n"
     "          styles[j].textContent = scopeCSS(styles[j].textContent, hostSel);\n"
     "        }\n"
+    "        scopeShadowLinks(clone, hostSel, doc);\n"
     "      }\n"
     "      host.appendChild(clone);\n"
     "    }\n"
@@ -270,7 +381,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "    for (var s = 0; s < slots.length; s++) {\n"
     "      var sl = slots[s];\n"
     "      var sname = sl.getAttribute('name') || '';\n"
-    "      sl.__rzAssigned = [];\n"
+    "      sl.__rzAssigned = [];\n";
+
+  static const char kWebComponentsShimPart7[] =
     "      sl.assignedNodes = function() { return this.__rzAssigned.slice(); };\n"
     "      sl.assignedElements = function() {\n"
     "        return this.__rzAssigned.filter(function(n) { return n.nodeType === 1; });\n"
@@ -326,7 +439,9 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "    sr.__defineGetter__('innerHTML', function() { return host.innerHTML; });\n"
     "    sr.__defineSetter__('innerHTML', function(html) {\n"
     "      var tmp = doc.createElement('div');\n"
-    "      tmp.innerHTML = html;\n"
+    "      tmp.innerHTML = html;\n";
+
+  static const char kWebComponentsShimPart8[] =
     "      while (frag.firstChild) frag.removeChild(frag.firstChild);\n"
     "      while (tmp.firstChild) frag.appendChild(tmp.firstChild);\n"
     "      renderShadow(host, sr);\n"
@@ -358,6 +473,16 @@ PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal)
     "  }\n"
     "})(this);\n";
 
-  return RZShimEvalOnWindow(aWin, aGlobal, kWebComponentsShim,
+  nsCAutoString script;
+  script.Append(kWebComponentsShimPart1);
+  script.Append(kWebComponentsShimPart2);
+  script.Append(kWebComponentsShimPart3);
+  script.Append(kWebComponentsShimPart4);
+  script.Append(kWebComponentsShimPart5);
+  script.Append(kWebComponentsShimPart6);
+  script.Append(kWebComponentsShimPart7);
+  script.Append(kWebComponentsShimPart8);
+
+  return RZShimEvalOnWindow(aWin, aGlobal, script.get(),
                             "web-components-shim");
 }

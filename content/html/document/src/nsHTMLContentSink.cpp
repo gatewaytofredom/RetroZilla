@@ -1367,6 +1367,82 @@ SinkContext::OpenContainer(const nsIParserNode& aNode)
   return NS_OK;
 }
 
+/* RetroZilla (card 175): rewrite :host / :host(...) / :host-context(...)
+   pseudos with balanced-parenthesis scanning (a naive Find(":host") turns
+   ":host(.active)" into "[sel](.active)"). Bare :host becomes the host
+   selector; :host(<compound>) becomes "<hostSel><compound>"; :host-context
+   (<sel>) becomes "<sel> <hostSel>" so it matches when an ancestor matches. */
+static void
+RZRewriteHostPseudos(const nsAString& aCss, const nsAString& aHostSelector,
+                    nsAString& aOut)
+{
+  /* work on a mutable copy: only nsAutoString exposes CharAt/Mid in this
+     string API (const nsAString& is a read-only nsTSubstring) */
+  nsAutoString css(aCss);
+  PRInt32 len = css.Length();
+  PRInt32 i = 0;
+  while (i < len) {
+    PRUnichar ch = css.CharAt(i);
+    if (ch == PRUnichar(':') &&
+        (i + 5) <= len &&
+        Substring(css, i, 5).EqualsLiteral(":host")) {
+      PRInt32 j = i + 5;
+      PRBool isContext = PR_FALSE;
+      if ((j + 8) <= len &&
+          Substring(css, j, 8).EqualsLiteral("-context")) {
+        isContext = PR_TRUE;
+        j += 8;
+      }
+      while (j < len) {
+        PRUnichar w = css.CharAt(j);
+        if (w == PRUnichar(' ') || w == PRUnichar('\t') ||
+            w == PRUnichar('\n') || w == PRUnichar('\r')) {
+          j++;
+        } else {
+          break;
+        }
+      }
+      if (j < len && css.CharAt(j) == PRUnichar('(')) {
+        PRInt32 depth = 0;
+        PRInt32 k = j;
+        PRInt32 close = -1;
+        while (k < len) {
+          PRUnichar c2 = css.CharAt(k);
+          if (c2 == PRUnichar('(')) {
+            depth++;
+          } else if (c2 == PRUnichar(')')) {
+            depth--;
+            if (depth == 0) {
+              close = k;
+              break;
+            }
+          }
+          k++;
+        }
+        if (close >= 0) {
+          nsAutoString inner;
+          css.Mid(inner, j + 1, close - j - 1);
+          if (isContext) {
+            aOut.Append(inner);
+            aOut.Append(PRUnichar(' '));
+            aOut.Append(aHostSelector);
+          } else {
+            aOut.Append(aHostSelector);
+            aOut.Append(inner);
+          }
+          i = close + 1;
+          continue;
+        }
+      }
+      aOut.Append(aHostSelector);
+      i = j;
+      continue;
+    }
+    aOut.Append(ch);
+    i++;
+  }
+}
+
 static void
 RZRewriteDsdStyleHost(nsIContent* aRoot, const nsAString& aHostSelector)
 {
@@ -1381,12 +1457,9 @@ RZRewriteDsdStyleHost(nsIContent* aRoot, const nsAString& aHostSelector)
       if (cdata) {
         nsAutoString cssText;
         cdata->GetData(cssText);
-        PRInt32 pos = 0;
-        while ((pos = cssText.Find(NS_LITERAL_STRING(":host"), PR_FALSE, pos)) >= 0) {
-          cssText.Replace(pos, 5, aHostSelector);
-          pos += aHostSelector.Length();
-        }
-        cdata->SetData(cssText);
+        nsAutoString rewritten;
+        RZRewriteHostPseudos(cssText, aHostSelector, rewritten);
+        cdata->SetData(rewritten);
       }
     }
     return;
@@ -1394,6 +1467,36 @@ RZRewriteDsdStyleHost(nsIContent* aRoot, const nsAString& aHostSelector)
   PRUint32 n = aRoot->GetChildCount();
   for (PRUint32 j = 0; j < n; j++) {
     RZRewriteDsdStyleHost(aRoot->GetChildAt(j), aHostSelector);
+  }
+}
+
+/* RetroZilla (card 175): a <link rel="stylesheet"> parsed inside a DSD
+   <template> was created inert (card 149 template inertness, because
+   mTemplateDepth > 0 at parse time). Once the template children are
+   reparented into the live host, activate the link so the component
+   stylesheet loads and applies to the host subtree. */
+static void
+RZActivateDsdStyleLinks(nsIContent* aRoot)
+{
+  if (!aRoot) {
+    return;
+  }
+  if (aRoot->Tag() == nsHTMLAtoms::link) {
+    nsCOMPtr<nsIStyleSheetLinkingElement> ssle(do_QueryInterface(aRoot));
+    if (ssle) {
+      nsAutoString relVal;
+      aRoot->GetAttr(kNameSpaceID_None, nsHTMLAtoms::rel, relVal);
+      nsStringArray linkTypes;
+      nsStyleLinkElement::ParseLinkTypes(relVal, linkTypes);
+      if (linkTypes.IndexOf(NS_LITERAL_STRING("stylesheet")) != -1) {
+        ssle->SetEnableUpdates(PR_TRUE);
+        ssle->UpdateStyleSheet(nsnull, nsnull);
+      }
+    }
+  }
+  PRUint32 n = aRoot->GetChildCount();
+  for (PRUint32 j = 0; j < n; j++) {
+    RZActivateDsdStyleLinks(aRoot->GetChildAt(j));
   }
 }
 
@@ -1611,6 +1714,7 @@ SinkContext::CloseContainer(const nsHTMLTag aTag)
             if (kid) {
               RZRewriteDsdStyleHost(kid, hostSel);
               host->AppendChildTo(kid, PR_TRUE);
+              RZActivateDsdStyleLinks(kid);
             }
           }
           mStack[mStackPos - 1].mNumFlushed = host->GetChildCount();
