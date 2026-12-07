@@ -1,79 +1,97 @@
 # RetroZilla
 
-An actively maintained fork of **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** aimed at making the modern web usable again on vintage PCs: **Windows 95, 98, ME, NT 3.51, NT 4.0, and 2000** (down to a **Pentium II with no SSE**), as well as **Linux**.
+A modern web browser engine for vintage PCs: **Windows 95 through XP** (down to a **Pentium II with no SSE**) and **Linux**.
 
-Built on Gecko 1.8.1 (the SeaMonkey / Firefox 2 era engine), this continuation keeps the tiny memory footprint and vintage OS compatibility while steadily teaching it to render today's websites instead of crashing or showing blank pages.
+Forked from **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** (Gecko 1.8.1 / SeaMonkey), this continuation keeps the tiny memory footprint and 1990s OS compatibility while bringing **2020s CSS, ES6+ JavaScript, and HTML5** directly to old hardware.
 
-- **Active branch:** `nightly` (upstream `rn10950/RetroZilla` mirror is kept on `master`)
+- **Active branch:** `nightly` (`master` tracks upstream `rn10950/RetroZilla`)
 - **License:** MPL 1.1 / GPL 2.0 / LGPL 2.1
 
 ---
 
-## What Works Today
+## Feature Support Matrix
 
-Compared to classic RetroZilla and Firefox 2, the `nightly` branch brings major improvements to modern site compatibility:
+### Layout & Styling
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| **CSS Grid** (`minmax`, named areas, `fr`, `gap`) | Yes | Full modern page grids |
+| **Flexbox** (multi-line, wrapping, `order`, alignment) | Yes | Tested against WPT Flexbox subset |
+| **Themes & Variables** (`--*` / `var()`, `light-dark()`) | Yes | Live dark/light mode switching |
+| **Modern Cascade** (`@layer`, CSS Nesting `&`, `:where()` / `:is()`) | Yes | Includes 2022-2024 CSS specs |
+| **Modern Colors & Gradients** (`oklch`, `oklab`, `color-mix`, multi-stop) | Yes | Plus `#RGBA` / `#RRGGBBAA` |
+| **Sizing & Flow** (`min/max/clamp`, `aspect-ratio`, `position: sticky`, `display: contents`) | Yes | Responsive layouts & sticky headers |
+| **Visuals** (`border-radius`, 2D `transform`, `mask-image`) | Yes | Rounded cards, transforms, and SVG mask icons |
+| **Web Fonts** (`@font-face` WOFF / TTF) | Partial | Parsing in place; live font loading in progress |
+| **3D Transforms & CSS Animations / Transitions** | Planned | Not yet implemented |
 
-- **Modern layouts & themes:** Multi-column pages, sidebars, sticky headers, dark themes, and responsive layouts render much more cleanly instead of collapsing into unstyled walls of text.
-- **Modern JavaScript & interactive pages:** Pages that rely on modern scripts, live updates, saved site settings, and web components are far less likely to break or show up blank.
-- **Real sites that render well today:** Wikipedia, Python Docs (including dark mode), Hacker News, Lobsters, DuckDuckGo Lite, Google Search, Example.com, and many blogs, wikis, and documentation sites.
-- **Built for real vintage hardware:** Win32 Pentium II builds avoid SSE instructions completely and include MMX-accelerated image/graphics paths for older CPUs.
+### JavaScript & Web APIs
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| **ES6+ Syntax** (`class`, arrows, templates, destructuring, spread, `?.`, `??`) | Yes | Runs natively in C89 SpiderMonkey |
+| **Async & Iteration** (`Promise`, `async/await`, generators, `Symbol`, `for..of`) | Yes | Tested against Test262 subset |
+| **Collections & JSON** (`Map`, `Set`, `WeakMap`, `WeakSet`, native `JSON`) | Yes | Ephemeron-aware GC for `WeakMap` |
+| **Networking** (`fetch`, CORS, `WebSocket` `ws:`/`wss:`, modern TLS) | Yes | Direct connections, no proxy needed |
+| **DOM & Observers** (`querySelector`, `Mutation`/`Intersection`/`ResizeObserver`, `URL`) | Yes | Plus `localStorage` and `crypto.getRandomValues` |
+| **Heavy Web Apps** (full GitHub UI, YouTube, Discord, big React/Next.js SPAs) | Partial | Still in progress; see [site scoreboard](docs/site-scoreboard-m4.md) |
 
-## What's Still Being Worked On
+### HTML5, Graphics & Media
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| **HTML5 Parser & Controls** (`<dialog>`, `<details>`, `<template>`, `<picture>`) | Yes | Tested against HTML5lib suite |
+| **SVG** (inline `<svg>` and SVG inside `<img>` / CSS masks) | Yes | Crisp vector icons and graphics |
+| **Canvas 2D** (`roundRect`, `ellipse`, dashed lines, `Path2D`) | Yes | Modern 2D drawing APIs |
+| **JPEG / PNG / GIF** | Yes | With CPUID-gated MMX fast paths |
+| **WebP & HTML5 `<video>` Streaming** | Planned | Not yet implemented |
 
-This is an active work in progress, and not every corner of the modern web works yet:
-
-- **Heavy modern web apps** like GitHub, MDN, YouTube, BBC, and Ars Technica are still being brought up (several render partially or remain unhydrated; see [docs/live-site-audit-2026-12-06.md](docs/live-site-audit-2026-12-06.md) for current site-by-site progress).
-- **Some modern media & image formats** aren't supported yet, including WebP images, SVG images inside `<img>` tags, custom web fonts, and modern HTML5 video streaming.
-- **Windows 95 real-hardware testing:** The Windows Pentium II cross-build compiles cleanly and passes automated Windows 95 API checks, but static runtime packaging and real-hardware Windows 95 boot testing are still being finalized (see [docs/win95-cross-audit.md](docs/win95-cross-audit.md)).
-
-If you try a site or test a build on real vintage hardware, please open an **Issue**. Bug reports and hardware screenshots are hugely helpful!
+### Platforms & Hardware
+| Target | Status | Notes |
+| :--- | :---: | :--- |
+| **Linux (x86 / x86_64, GCC 13+)** | Yes | Primary build & CI target |
+| **Windows 95 OSR2 - XP (Pentium II, zero SSE)** | Partial | Cross-builds pass automated Win95 API & zero-SSE checks; final static packaging & real-hardware Win95 boot testing in progress ([audit](docs/win95-cross-audit.md)) |
+| **Native Windows Build (VC6 SP5)** | Yes | Enforced automatically on every change |
 
 ---
 
-## Supported Systems
+## Good to Know
 
-- **Windows:** Windows 95, 98, ME, NT 3.51, NT 4.0, 2000 (and XP/2003)
-- **Linux:** x86 / x86_64 (GCC 13+)
-- **CPU target:** Pentium II (MMX, zero SSE)
+- **What actually works (visually audited, low-JS / content sites):** [example.com](https://example.com/), [Hacker News](https://news.ycombinator.com/), [Python Docs](https://docs.python.org/3/), [Wikipedia](https://en.wikipedia.org/), [Lobsters](https://lobste.rs/), [DuckDuckGo Lite](https://lite.duckduckgo.com/lite/), [NPR Text](https://text.npr.org/), and similar documentation sites, wikis, blogs, and self-hosted tools.
+- **What does not work reliably yet:** Sites behind modern JS anti-bot / challenge walls (Google Search results, Cloudflare-gated Stack Overflow, logged-out Reddit) and heavy SPA web apps (GitHub, YouTube, MDN, BBC, Ars Technica) are either blocked by anti-bot JS or still being brought up. See [docs/live-site-audit-2026-12-06.md](docs/live-site-audit-2026-12-06.md) for the last site-by-site visual audit.
+- **Security note:** Single-process Gecko 1.8.1 on vintage Windows has no modern OS sandbox. Use it behind a home router for browsing, docs, forums, and retro computing, not for banking or sensitive accounts.
 
 ---
 
-## Building From Source
+## Quick Build
 
-### Linux (GCC 13+)
+Check your environment first (full Linux, MinGW, and VC6 instructions live in [docs/building.md](docs/building.md)):
 
 ```bash
-MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build
-./obj-linux-release/dist/bin/retrozilla https://www.wikipedia.org/
+python3 scripts/check_env.py
 ```
 
-### Windows (Pentium II Cross-Build from Linux via MinGW-w64)
+**Linux:**
+```bash
+MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build
+./obj-linux-release/dist/bin/retrozilla https://en.wikipedia.org/
+```
 
+**Windows 95 / Pentium II (cross-compiled from Linux):**
 ```bash
 MOZCONFIG="$PWD/mozconfig-win32-pentium2.txt" make -f client.mk build
 # Output: obj-win32-pentium2/dist/bin/retrozilla.exe
 ```
 
-### Native Windows (Visual C++ 6.0 SP5 + MozillaBuild 1.2)
-
-Upstream RetroZilla's classic Windows 2000 SP4 / XP / 2003 build method is still supported:
-
-1. Install Visual Studio 6.0, [MozillaBuild 1.2](https://ftp.mozilla.org/pub/mozilla/libraries/win32/MozillaBuildSetup-1.2.exe), [VC6 SP5](https://github.com/rn10950/RetroZillaWeb/releases/download/0/vs6sp5.exe) (not SP6), and [VC6 Processor Pack](https://github.com/rn10950/RetroZillaWeb/releases/download/0/vcpp5.exe). *(On 64-bit XP/2003, use [MozillaBuild 1.5](https://ftp.mozilla.org/pub/mozilla/libraries/win32/MozillaBuildSetup-1.5.exe) from a 32-bit `C:\WINDOWS\SysWOW64\cmd.exe` prompt.)*
-2. Place the source in a path without spaces (for example `C:\projects\RetroZilla`).
-3. Launch `start-msvc6.bat` in `C:\mozilla-build\`.
-4. Copy `mozconfig-suite.txt` to `mozconfig` and set `MOZ_OBJDIR` to your build folder.
-5. Run `make -f client.mk configure build` (and `make installer` inside `<OBJDIR>/xpinstall` to build an installer).
+**Run the full verification gate:**
+```bash
+python3 scripts/gate.py
+```
 
 ---
 
-## Contributing
+## Contributing & Credits
 
-Bug reports, vintage hardware test reports, and pull requests against **`nightly`** are welcome!
+Bug reports, vintage hardware screenshots, and pull requests against `nightly` are welcome.
+- **Build guide:** [docs/building.md](docs/building.md)
+- **Portability & engineering rules:** [AGENTS.md](AGENTS.md) and [contributing.md](contributing.md)
+- **Open roadmap:** [kanban/01-backlog/](kanban/01-backlog/)
 
-- **Roadmap & open tasks:** Browse [kanban/01-backlog/](kanban/01-backlog/) and [docs/live-site-audit-2026-12-06.md](docs/live-site-audit-2026-12-06.md).
-- **Developer & portability rules:** See [AGENTS.md](AGENTS.md) and [contributing.md](contributing.md) for VC6 / Windows 95 portability requirements and how to run the automated test gate (`python3 scripts/gate.py`).
-
-## Credits
-
-- Original Mozilla / SeaMonkey / Gecko 1.8.1 contributors
-- Upstream RetroZilla by [rn10950](https://github.com/rn10950/RetroZilla) ([original RetroZilla website](https://rn10950.github.io/RetroZillaWeb/))
+Built on the work of the original Mozilla / SeaMonkey / Gecko 1.8.1 contributors and upstream RetroZilla by [rn10950](https://github.com/rn10950/RetroZilla) ([website](https://rn10950.github.io/RetroZillaWeb/)).
