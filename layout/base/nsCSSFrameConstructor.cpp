@@ -7972,7 +7972,86 @@ nsCSSFrameConstructor::ConstructFrameInternal( nsFrameConstructorState& aState,
     aState.mFrameManager->SetUndisplayedContent(aContent, styleContext);
     return NS_OK;
   }
-  
+
+  // RetroZilla (card 168): display: contents - the element generates no box
+  // of its own.  Register its style context under the undisplayed map so
+  // that style inheritance, computed-style lookup, and dynamic updates can
+  // flow through it, then construct its children (and ::before/::after
+  // pseudo-elements) directly into the parent frame's item list, exactly as
+  // if the contents element were not there.
+  if (NS_STYLE_DISPLAY_CONTENTS == display->mDisplay) {
+    aState.mFrameManager->SetUndisplayedContent(aContent, styleContext);
+
+    // RetroZilla (card 168): probe ::before/::after against the real parent
+    // frame's style context: the pseudo-elements participate in the parent's
+    // formatting context, and the CSS2.1 9.7 pseudo fixup in the rule node
+    // would otherwise force them to inline because a display: contents
+    // element is not block-level.
+    nsStyleContext* parentStyleContext =
+      nsFrame::CorrectStyleParentFrame(aParentFrame, nsnull)->GetStyleContext();
+
+    // ::before generated content participates in the parent's context
+    nsIFrame* generatedFrame;
+    if (CreateGeneratedContentFrame(aState, aParentFrame, aContent,
+                                    parentStyleContext,
+                                    nsCSSPseudoElements::before,
+                                    &generatedFrame)) {
+      aFrameItems.AddChild(generatedFrame);
+    }
+
+    // save the incoming pseudo frame state
+    nsPseudoFrames priorPseudoFrames;
+    aState.mPseudoFrames.Reset(&priorPseudoFrames);
+
+    nsresult rv = NS_OK;
+    ChildIterator iter, last;
+    for (ChildIterator::Init(aContent, &iter, &last);
+         iter != last;
+         ++iter) {
+      nsCOMPtr<nsIContent> child = *iter;
+      // never create frames for comments or PIs
+      if (child->IsContentOfType(nsIContent::eCOMMENT) ||
+          child->IsContentOfType(nsIContent::ePROCESSING_INSTRUCTION))
+        continue;
+      // don't create a whitespace frame if the parent doesn't want it
+      if (!NeedFrameFor(aParentFrame, child))
+        continue;
+      // Style must inherit through the display: contents element, so resolve
+      // the child against the contents element's own style context rather
+      // than the parent frame's.
+      nsRefPtr<nsStyleContext> childStyle;
+      if (child->IsContentOfType(nsIContent::eELEMENT)) {
+        childStyle = mPresShell->StyleSet()->ResolveStyleFor(child,
+                                                             styleContext);
+      } else {
+        childStyle = mPresShell->StyleSet()->ResolveStyleForNonElement(styleContext);
+      }
+      rv = ConstructFrameInternal(aState, child, aParentFrame,
+                                  child->Tag(), child->GetNameSpaceID(),
+                                  childStyle, aFrameItems, PR_FALSE);
+      if (NS_FAILED(rv))
+        return rv;
+    }
+
+    // process the current pseudo frame state
+    if (!aState.mPseudoFrames.IsEmpty()) {
+      ProcessPseudoFrames(aState, aFrameItems);
+    }
+
+    // restore the incoming pseudo frame state
+    aState.mPseudoFrames = priorPseudoFrames;
+
+    // ::after generated content participates in the parent's context
+    if (CreateGeneratedContentFrame(aState, aParentFrame, aContent,
+                                    parentStyleContext,
+                                    nsCSSPseudoElements::after,
+                                    &generatedFrame)) {
+      aFrameItems.AddChild(generatedFrame);
+    }
+
+    return NS_OK;
+  }
+
   nsIFrame* adjParentFrame = aParentFrame;
   nsFrameItems* frameItems = &aFrameItems;
   PRBool pseudoParent = PR_FALSE;
@@ -8797,8 +8876,26 @@ nsCSSFrameConstructor::ContentAppended(nsIContent*     aContainer,
 
   // Get the frame associated with the content
   nsIFrame* parentFrame = GetFrameFor(aContainer);
-  if (! parentFrame)
+  if (! parentFrame) {
+    // RetroZilla (card 168): a display: contents container generates no
+    // frame of its own; rebuild the nearest ancestor that has one so the
+    // appended child is constructed (with style inherited through the
+    // contents element) in the right place.
+    nsStyleContext* containerStyle =
+      mPresShell->FrameManager()->GetUndisplayedContent(aContainer);
+    if (aContainer && containerStyle &&
+        containerStyle->GetStyleDisplay()->mDisplay ==
+          NS_STYLE_DISPLAY_CONTENTS) {
+      nsIContent* ancestor = aContainer->GetParent();
+      while (ancestor) {
+        nsIFrame* ancestorFrame = GetFrameFor(ancestor);
+        if (ancestorFrame)
+          return RecreateFramesForContent(ancestorFrame->GetContent());
+        ancestor = ancestor->GetParent();
+      }
+    }
     return NS_OK;
+  }
 
   // See if we have an XBL insertion point. If so, then that's our
   // real parent frame; if not, then the frame hasn't been built yet
@@ -9506,9 +9603,28 @@ nsCSSFrameConstructor::ContentInserted(nsIContent*            aContainer,
   nsIFrame* parentFrame = aContainerFrame;
   if (!parentFrame) {
     parentFrame = GetFrameFor(aContainer);
-    if (! parentFrame)
+    if (! parentFrame) {
+      // RetroZilla (card 168): a display: contents container generates no
+      // frame of its own, so there is no insertion frame to update here.
+      // Rebuild the nearest ancestor that does have a frame; its
+      // reconstruction constructs the new child (with style inherited
+      // through the contents element) in the right place.
+      nsStyleContext* containerStyle =
+        mPresShell->FrameManager()->GetUndisplayedContent(aContainer);
+      if (containerStyle &&
+          containerStyle->GetStyleDisplay()->mDisplay ==
+            NS_STYLE_DISPLAY_CONTENTS) {
+        nsIContent* ancestor = aContainer->GetParent();
+        while (ancestor) {
+          nsIFrame* ancestorFrame = GetFrameFor(ancestor);
+          if (ancestorFrame)
+            return RecreateFramesForContent(ancestorFrame->GetContent());
+          ancestor = ancestor->GetParent();
+        }
+      }
       return NS_OK; // XXXwaterson will this break selects? (See ``Here
-    // we have been notified...'' below.)
+      // we have been notified...'' below.)
+    }
   }
 
   // See if we have an XBL insertion point. If so, then that's our

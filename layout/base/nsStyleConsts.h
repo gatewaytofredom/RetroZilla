@@ -348,6 +348,9 @@
 #define NS_STYLE_DISPLAY_GROUPBOX               28
 #define NS_STYLE_DISPLAY_FLEX                   29
 #define NS_STYLE_DISPLAY_INLINE_FLEX            30
+/* RetroZilla (card 168): CSS Display 3 display: contents - the element
+   generates no principal box; children render as if lifted into the parent */
+#define NS_STYLE_DISPLAY_CONTENTS               31
 
 /* RetroZilla (card 086): CSS Flexbox constants */
 #define NS_STYLE_FLEX_DIRECTION_ROW             0
