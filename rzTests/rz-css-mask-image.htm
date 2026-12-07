@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 169: CSS mask-image / -webkit-mask-image</title>
+<style>
+  body { margin: 0; font: 14px/1.2 sans-serif; }
+  /* Wikipedia-style monochrome icon: color + SVG data-URL mask */
+  #icon-svg {
+    width: 20px; height: 20px;
+    background-color: #333;
+    mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAxNiAxNic+PHBhdGggZD0nTTYgMmE0IDQgMCAxIDAgMi41IDcuMWwzLjIgMy4yIDEuNC0xLjQtMy4yLTMuMkE0IDQgMCAwIDAgNiAyem0wIDJhMiAyIDAgMSAxIDAgNCAyIDIgMCAwIDEgMC00eicgZmlsbD0nYmxhY2snLz48L3N2Zz4=");
+    -webkit-mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAxNiAxNic+PHBhdGggZD0nTTYgMmE0IDQgMCAxIDAgMi41IDcuMWwzLjIgMy4yIDEuNC0xLjQtMy4yLTMuMkE0IDQgMCAwIDAgNiAyem0wIDJhMiAyIDAgMSAxIDAgNCAyIDIgMCAwIDEgMC00eicgZmlsbD0nYmxhY2snLz48L3N2Zz4=");
+    mask-size: contain;
+    mask-repeat: no-repeat;
+    mask-position: center;
+  }
+  #icon-png {
+    width: 20px; height: 20px;
+    background-color: currentColor;
+    color: #06c;
+    mask-image: url("data:image/png;base64,iVBORw0KGgpmYWtl");
+  }
+  #icon-short {
+    width: 24px; height: 24px;
+    background-color: red;
+    mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnLz4=") no-repeat center / 50% 50%;
+  }
+</style>
+</head>
+<body>
+<div id="icon-svg"></div>
+<div id="icon-png"></div>
+<div id="icon-short"></div>
+<div id="dyn"></div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+  var SVG = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnLz4=";
+  var PNG = "data:image/png;base64,iVBORw0KGgpmYWtl";
+  var dyn = document.getElementById("dyn");
+
+  /* 1. mask-image url(...) parses (SVG data URL) */
+  dyn.style.setProperty("mask-image", 'url("' + SVG + '")', "");
+  var mi = dyn.style.getPropertyValue("mask-image");
+  assert(mi.indexOf("url(") != -1 && mi.indexOf("data:image/svg+xml") != -1,
+         "mask-image url(svg data url) parses (" + mi + ")");
+
+  /* 2. PNG data URL parses */
+  dyn.style.setProperty("mask-image", 'url("' + PNG + '")', "");
+  mi = dyn.style.getPropertyValue("mask-image");
+  assert(mi.indexOf("data:image/png") != -1,
+         "mask-image url(png data url) parses (" + mi + ")");
+
+  /* 3. -webkit-mask-image alias maps to mask-image */
+  dyn.style.setProperty("-webkit-mask-image", 'url("' + SVG + '")', "");
+  mi = dyn.style.getPropertyValue("mask-image");
+  assert(mi.indexOf("data:image/svg+xml") != -1,
+         "-webkit-mask-image aliases to mask-image (" + mi + ")");
+  var wmi = dyn.style.getPropertyValue("-webkit-mask-image");
+  assert(wmi.indexOf("data:image/svg+xml") != -1,
+         "-webkit-mask-image reads back (" + wmi + ")");
+
+  /* 4. mask-image: none */
+  dyn.style.setProperty("mask-image", "none", "");
+  assert(dyn.style.getPropertyValue("mask-image") === "none",
+         "mask-image none (" + dyn.style.getPropertyValue("mask-image") + ")");
+
+  /* 5. invalid mask-image value rejected */
+  dyn.style.setProperty("mask-image", 'url("' + SVG + '")', "");
+  dyn.style.setProperty("mask-image", "12px", "");
+  assert(dyn.style.getPropertyValue("mask-image").indexOf("data:image/svg+xml") != -1,
+         "invalid mask-image 12px rejected, previous kept (" + dyn.style.getPropertyValue("mask-image") + ")");
+
+  /* 6. mask-repeat */
+  dyn.style.setProperty("mask-repeat", "no-repeat", "");
+  assert(dyn.style.getPropertyValue("mask-repeat") === "no-repeat",
+         "mask-repeat no-repeat (" + dyn.style.getPropertyValue("mask-repeat") + ")");
+  dyn.style.setProperty("mask-repeat", "repeat-x", "");
+  assert(dyn.style.getPropertyValue("mask-repeat") === "repeat-x",
+         "mask-repeat repeat-x (" + dyn.style.getPropertyValue("mask-repeat") + ")");
+
+  /* 7. mask-size: two values, cover, auto */
+  dyn.style.setProperty("mask-size", "50% 60%", "");
+  var ms = dyn.style.getPropertyValue("mask-size");
+  assert(ms.indexOf("50%") != -1 && ms.indexOf("60%") != -1,
+         "mask-size 50% 60% (" + ms + ")");
+  dyn.style.setProperty("mask-size", "cover", "");
+  assert(dyn.style.getPropertyValue("mask-size").indexOf("cover") != -1,
+         "mask-size cover (" + dyn.style.getPropertyValue("mask-size") + ")");
+  dyn.style.setProperty("mask-size", "auto", "");
+  assert(dyn.style.getPropertyValue("mask-size") === "auto",
+         "mask-size auto (" + dyn.style.getPropertyValue("mask-size") + ")");
+
+  /* 8. mask-position: keywords and lengths */
+  dyn.style.setProperty("mask-position", "left top", "");
+  var mp = dyn.style.getPropertyValue("mask-position");
+  assert(mp.indexOf("left") != -1 && mp.indexOf("top") != -1,
+         "mask-position left top (" + mp + ")");
+  dyn.style.setProperty("mask-position", "10px 20%", "");
+  mp = dyn.style.getPropertyValue("mask-position");
+  assert(mp.indexOf("10px") != -1 && mp.indexOf("20%") != -1,
+         "mask-position 10px 20% (" + mp + ")");
+
+  /* 9. mask shorthand: image + repeat + position / size */
+  dyn.style.setProperty("mask", 'url("' + SVG + '") no-repeat center / contain', "");
+  assert(dyn.style.getPropertyValue("mask-image").indexOf("data:image/svg+xml") != -1,
+         "mask shorthand sets mask-image (" + dyn.style.getPropertyValue("mask-image") + ")");
+  assert(dyn.style.getPropertyValue("mask-repeat") === "no-repeat",
+         "mask shorthand sets mask-repeat (" + dyn.style.getPropertyValue("mask-repeat") + ")");
+  assert(dyn.style.getPropertyValue("mask-position").indexOf("center") != -1,
+         "mask shorthand sets mask-position (" + dyn.style.getPropertyValue("mask-position") + ")");
+  assert(dyn.style.getPropertyValue("mask-size").indexOf("contain") != -1,
+         "mask shorthand sets mask-size (" + dyn.style.getPropertyValue("mask-size") + ")");
+
+  /* 10. -webkit-mask shorthand alias */
+  dyn.style.setProperty("-webkit-mask", 'url("' + PNG + '") repeat-x', "");
+  assert(dyn.style.getPropertyValue("mask-image").indexOf("data:image/png") != -1 &&
+         dyn.style.getPropertyValue("mask-repeat") === "repeat-x",
+         "-webkit-mask shorthand alias (" + dyn.style.getPropertyValue("mask-image") + " / " +
+         dyn.style.getPropertyValue("mask-repeat") + ")");
+
+  /* 11. stylesheet rules parsed (smoke): icon divs keep their background-color
+         and do not crash the engine */
+  var icon = document.getElementById("icon-svg");
+  var ics = getComputedStyle(icon, null);
+  assert(ics.getPropertyValue("background-color").length > 0,
+         "icon-svg background-color still computes (" + ics.getPropertyValue("background-color") + ")");
+  assert(icon.offsetWidth === 20 && icon.offsetHeight === 20,
+         "icon-svg box is 20x20 (" + icon.offsetWidth + "x" + icon.offsetHeight + ")");
+  var short_ = document.getElementById("icon-short");
+  assert(short_.offsetWidth === 24, "icon-short box is 24 wide (" + short_.offsetWidth + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

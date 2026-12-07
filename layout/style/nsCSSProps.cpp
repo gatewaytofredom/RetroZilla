@@ -120,7 +120,13 @@ static const CSSPropertyAlias gAliases[] = {
   /* RetroZilla (card 167): justify-items / justify-self have no separate
      storage slot in this engine; alias them to justify-content. */
   { "justify-items", eCSSProperty_justify_content },
-  { "justify-self", eCSSProperty_justify_content }
+  { "justify-self", eCSSProperty_justify_content },
+  /* RetroZilla (card 169): -webkit-mask* aliases for mask-image et al. */
+  { "-webkit-mask", eCSSProperty_mask },
+  { "-webkit-mask-image", eCSSProperty_mask_image },
+  { "-webkit-mask-size", eCSSProperty_mask_size },
+  { "-webkit-mask-repeat", eCSSProperty_mask_repeat },
+  { "-webkit-mask-position", eCSSProperty_mask_position }
   // Don't forget to update the sizeof in CSSPropertyAlias above with the
   // longest string when you add stuff here.
 };
@@ -313,6 +319,27 @@ const PRInt32 nsCSSProps::kBackgroundRepeatKTable[] = {
   eCSSKeyword_repeat,     NS_STYLE_BG_REPEAT_XY,
   eCSSKeyword_repeat_x,   NS_STYLE_BG_REPEAT_X,
   eCSSKeyword_repeat_y,   NS_STYLE_BG_REPEAT_Y,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+/* RetroZilla (card 169): mask-position keyword table.  mask-position values
+   are stored as the keyword enum itself, so the pairs are identity mappings;
+   the table exists so LookupPropertyValue can serialize them.  (File-local:
+   only the kwtable slot of the nsCSSPropList.h entry references it.) */
+static const PRInt32 kMaskPositionKTable[] = {
+  eCSSKeyword_left,   eCSSKeyword_left,
+  eCSSKeyword_right,  eCSSKeyword_right,
+  eCSSKeyword_top,    eCSSKeyword_top,
+  eCSSKeyword_bottom, eCSSKeyword_bottom,
+  eCSSKeyword_center, eCSSKeyword_center,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+/* RetroZilla (card 169): mask-size keyword table (auto is a real keyword;
+   cover/contain are stored as String markers).  Identity mapping so
+   LookupPropertyValue can serialize the auto enum. */
+static const PRInt32 kMaskSizeKTable[] = {
+  eCSSKeyword_auto,   eCSSKeyword_auto,
   eCSSKeyword_UNKNOWN,-1
 };
 
@@ -1295,6 +1322,15 @@ static const nsCSSProperty gBackgroundSubpropTable[] = {
 static const nsCSSProperty gBackgroundPositionSubpropTable[] = {
   eCSSProperty_background_x_position,
   eCSSProperty_background_y_position,
+  eCSSProperty_UNKNOWN
+};
+
+/* RetroZilla (card 169): mask shorthand subproperties */
+static const nsCSSProperty gMaskSubpropTable[] = {
+  eCSSProperty_mask_image,
+  eCSSProperty_mask_position,
+  eCSSProperty_mask_size,
+  eCSSProperty_mask_repeat,
   eCSSProperty_UNKNOWN
 };
 

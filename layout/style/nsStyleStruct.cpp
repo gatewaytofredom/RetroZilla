@@ -1119,7 +1119,9 @@ nsStyleBackground::nsStyleBackground(nsPresContext* aPresContext)
     mBackgroundClip(NS_STYLE_BG_CLIP_BORDER),
     mBackgroundInlinePolicy(NS_STYLE_BG_INLINE_POLICY_CONTINUOUS),
     mBackgroundOrigin(NS_STYLE_BG_ORIGIN_PADDING),
-    mBackgroundRepeat(NS_STYLE_BG_REPEAT_XY)
+    mBackgroundRepeat(NS_STYLE_BG_REPEAT_XY),
+    /* RetroZilla (card 169) */
+    mMaskRepeat(NS_STYLE_BG_REPEAT_XY)
 {
   mBackgroundColor = aPresContext->DefaultBackgroundColor();
 }
@@ -1137,7 +1139,12 @@ nsStyleBackground::nsStyleBackground(const nsStyleBackground& aSource)
     mBackgroundImage(aSource.mBackgroundImage),
     /* RetroZilla (card 036) */
     mBackGradient(aSource.mBackGradient),
-    mBackSize(aSource.mBackSize)
+    mBackSize(aSource.mBackSize),
+    /* RetroZilla (card 169) */
+    mMaskRepeat(aSource.mMaskRepeat),
+    mMaskImage(aSource.mMaskImage),
+    mMaskSize(aSource.mMaskSize),
+    mMaskPosition(aSource.mMaskPosition)
 {
 }
 
@@ -1165,6 +1172,11 @@ nsChangeHint nsStyleBackground::CalcDifference(const nsStyleBackground& aOther) 
       EqualImages(mBackgroundImage, aOther.mBackgroundImage) &&
       (mBackGradient == aOther.mBackGradient) &&
       (mBackSize == aOther.mBackSize) &&
+      /* RetroZilla (card 169) */
+      (mMaskRepeat == aOther.mMaskRepeat) &&
+      EqualImages(mMaskImage, aOther.mMaskImage) &&
+      (mMaskSize == aOther.mMaskSize) &&
+      (mMaskPosition == aOther.mMaskPosition) &&
       ((!(mBackgroundFlags & NS_STYLE_BG_X_POSITION_PERCENT) ||
        (mBackgroundXPosition.mFloat == aOther.mBackgroundXPosition.mFloat)) &&
        (!(mBackgroundFlags & NS_STYLE_BG_X_POSITION_LENGTH) ||

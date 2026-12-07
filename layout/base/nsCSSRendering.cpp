@@ -3069,6 +3069,310 @@ nsCSSRendering::PaintBackground(nsPresContext* aPresContext,
                         aBorder, aPadding, aUsePrintSettings, aBGClipRect);
 }
 
+/* RetroZilla (card 169): alpha of one mask-image pixel.  Uses the image's
+   alpha plane when present (RGB_A8/BGR_A8 8-bit, RGB_A1/BGR_A1 1-bit MSB
+   first); otherwise falls back to RGB luminance so opaque mask images
+   (e.g. plain PNG glyphs) still mask. */
+static PRUint8
+RZMaskAlphaAt(gfx_format aFmt, const PRUint8* aImg, PRUint32 aBpr,
+              const PRUint8* aAlpha, PRUint32 aAlphaBpr,
+              PRInt32 aX, PRInt32 aY)
+{
+  if (aAlpha) {
+    if (aFmt == gfxIFormats::RGB_A8 || aFmt == gfxIFormats::BGR_A8) {
+      return aAlpha[aY * aAlphaBpr + aX];
+    }
+    /* RGB_A1 / BGR_A1 */
+    {
+      PRUint8 byte = aAlpha[aY * aAlphaBpr + (aX >> 3)];
+      return (byte & (0x80 >> (aX & 7))) ? 255 : 0;
+    }
+  }
+  {
+    const PRUint8* px = aImg + aY * aBpr + aX * 3;
+    PRUint8 r, g, b;
+    if (aFmt == gfxIFormats::BGR || aFmt == gfxIFormats::BGR_A8 ||
+        aFmt == gfxIFormats::BGR_A1) {
+      b = px[0]; g = px[1]; r = px[2];
+    }
+    else {
+      r = px[0]; g = px[1]; b = px[2];
+    }
+    return (PRUint8)((r * 299 + g * 587 + b * 114) / 1000);
+  }
+}
+
+/* RetroZilla (card 169): resolve one mask-position component to a pixel
+   offset of the mask tile origin from the paint-area origin. */
+static PRInt32
+RZResolveMaskPosPx(const nsCSSValue& aValue, nscoord aAreaTwips,
+                   nscoord aTileTwips, float aT2P)
+{
+  float pct = 0.0f;
+  nscoord len = 0;
+  PRBool isPct = PR_FALSE;
+  /* keywords were already resolved to percents by nsRuleNode */
+  if (eCSSUnit_Percent == aValue.GetUnit()) {
+    pct = aValue.GetPercentValue();
+    isPct = PR_TRUE;
+  }
+  else if (aValue.IsLengthUnit()) {
+    len = aValue.GetLengthTwips();
+  }
+  else if (eCSSUnit_Pixel == aValue.GetUnit()) {
+    /* aT2P is twips->pixels, so twips = pixels / aT2P */
+    len = (nscoord)(aValue.GetFloatValue() / aT2P);
+  }
+  else {
+    return 0;
+  }
+  if (isPct) {
+    nscoord span = aAreaTwips - aTileTwips;
+    if (span < 0) span = 0;
+    return (PRInt32)((float)span * pct * aT2P);
+  }
+  return (PRInt32)(len * aT2P);
+}
+
+/* RetroZilla (card 169): paint the background color of aColor over
+   aDirtyRect, with per-pixel alpha taken from the mask image
+   (mask-image/mask-size/mask-repeat/mask-position).  Only SetColor and
+   FillRect are used, so this works on both the GTK/Cairo and the Win32 GDI
+   backends; partial alpha is passed via NS_RGBA (blended by Cairo, drawn
+   opaque by GDI). */
+static void
+RZPaintMaskedBackground(nsPresContext* aPresContext,
+                        nsIRenderingContext& aRC,
+                        nsIFrame* aForFrame,
+                        const nsRect& aClipArea,
+                        const nsRect& aDirtyRect,
+                        const nsStyleBackground& aColor,
+                        PRBool aCanPaintColor)
+{
+  if (aColor.mBackgroundFlags & NS_STYLE_BG_COLOR_TRANSPARENT) {
+    return; // nothing to modulate
+  }
+
+  nscolor base = aCanPaintColor ? aColor.mBackgroundColor : NS_RGB(255, 255, 255);
+  PRUint8 cr = NS_GET_R(base), cg = NS_GET_G(base), cb = NS_GET_B(base);
+
+  imgIRequest* req = aPresContext->LoadImage(aColor.mMaskImage, aForFrame);
+  PRUint32 status = imgIRequest::STATUS_ERROR;
+  if (req) {
+    req->GetImageStatus(&status);
+  }
+  if (!req || !(status & imgIRequest::STATUS_FRAME_COMPLETE) ||
+      !(status & imgIRequest::STATUS_SIZE_AVAILABLE)) {
+    // mask image not loaded: fall back to the plain background color
+    aRC.SetColor(base);
+    aRC.FillRect(aDirtyRect);
+    return;
+  }
+
+  nsCOMPtr<imgIContainer> image;
+  req->GetImage(getter_AddRefs(image));
+  req = nsnull;
+  if (!image) {
+    aRC.SetColor(base);
+    aRC.FillRect(aDirtyRect);
+    return;
+  }
+  nsCOMPtr<gfxIImageFrame> frame;
+  image->GetCurrentFrame(getter_AddRefs(frame));
+  if (!frame) {
+    aRC.SetColor(base);
+    aRC.FillRect(aDirtyRect);
+    return;
+  }
+
+  PRInt32 maskW = 0, maskH = 0;
+  image->GetWidth(&maskW);
+  image->GetHeight(&maskH);
+  if (maskW <= 0 || maskH <= 0) {
+    aRC.SetColor(base);
+    aRC.FillRect(aDirtyRect);
+    return;
+  }
+
+  gfx_format fmt = gfxIFormats::RGB;
+  frame->GetFormat(&fmt);
+  PRUint32 bpr = 0, alphaBpr = 0, imgLen = 0, alphaLen = 0;
+  frame->GetImageBytesPerRow(&bpr);
+  PRUint8* imgData = nsnull;
+  frame->GetImageData(&imgData, &imgLen);
+  PRUint8* alphaData = nsnull;
+  if (fmt == gfxIFormats::RGB_A8 || fmt == gfxIFormats::BGR_A8 ||
+      fmt == gfxIFormats::RGB_A1 || fmt == gfxIFormats::BGR_A1) {
+    frame->GetAlphaBytesPerRow(&alphaBpr);
+    frame->GetAlphaData(&alphaData, &alphaLen);
+  }
+  if (!imgData || bpr < (PRUint32)maskW * 3) {
+    aRC.SetColor(base);
+    aRC.FillRect(aDirtyRect);
+    return;
+  }
+
+  float p2t = aPresContext->ScaledPixelsToTwips();
+  float t2p = aPresContext->TwipsToPixels();
+
+  // paint area in device pixels
+  PRInt32 areaX = (PRInt32)(aDirtyRect.x * t2p);
+  PRInt32 areaY = (PRInt32)(aDirtyRect.y * t2p);
+  PRInt32 areaW = (PRInt32)(aDirtyRect.width * t2p);
+  PRInt32 areaH = (PRInt32)(aDirtyRect.height * t2p);
+  if (areaW <= 0 || areaH <= 0) {
+    return;
+  }
+
+  // mask tile size (mask-size, default: intrinsic image size)
+  nscoord imgW = NSIntPixelsToTwips(maskW, p2t);
+  nscoord imgH = NSIntPixelsToTwips(maskH, p2t);
+  nscoord tileW = imgW, tileH = imgH;
+  if (eCSSUnit_Null != aColor.mMaskSize.GetUnit()) {
+    const nsCSSValue& ms = aColor.mMaskSize;
+    PRBool haveMS = PR_TRUE;
+    nscoord wantW = imgW, wantH = imgH;
+    if (eCSSUnit_Array == ms.GetUnit()) {
+      nsCSSValue::Array* msa = ms.GetArrayValue();
+      if (msa && msa->Count() >= 1) {
+        wantW = RZResolveBgSize(msa->Item(0), aDirtyRect.width, imgW, p2t);
+        if (msa->Count() >= 2) {
+          wantH = RZResolveBgSize(msa->Item(1), aDirtyRect.height, imgH, p2t);
+        }
+        else if (eCSSUnit_Enumerated != msa->Item(0).GetUnit()) {
+          if (imgW > 0) {
+            wantH = (nscoord)((float)imgH * wantW / imgW);
+          }
+        }
+        else {
+          wantH = imgH;
+        }
+      }
+      else {
+        haveMS = PR_FALSE;
+      }
+    }
+    else if (eCSSUnit_String == ms.GetUnit()) {
+      nsAutoString mss;
+      ms.GetStringValue(mss);
+      if (mss.EqualsLiteral("cover") || mss.EqualsLiteral("contain")) {
+        float sx = aDirtyRect.width > 0 && imgW > 0 ?
+                   (float)aDirtyRect.width / imgW : 1.0f;
+        float sy = aDirtyRect.height > 0 && imgH > 0 ?
+                   (float)aDirtyRect.height / imgH : 1.0f;
+        float s = mss.EqualsLiteral("cover") ?
+                  (sx > sy ? sx : sy) : (sx < sy ? sx : sy);
+        wantW = (nscoord)(imgW * s);
+        wantH = (nscoord)(imgH * s);
+      }
+      else {
+        haveMS = PR_FALSE;
+      }
+    }
+    else if (eCSSUnit_Enumerated == ms.GetUnit()) {
+      haveMS = PR_FALSE; // auto: intrinsic size
+    }
+    if (haveMS && wantW > 0 && wantH > 0) {
+      tileW = wantW;
+      tileH = wantH;
+    }
+  }
+  PRInt32 tileWpx = (PRInt32)(tileW * t2p);
+  PRInt32 tileHpx = (PRInt32)(tileH * t2p);
+  if (tileWpx < 1) tileWpx = 1;
+  if (tileHpx < 1) tileHpx = 1;
+
+  // mask tile origin offset within the paint area (mask-position)
+  PRInt32 posX = 0, posY = 0;
+  if (eCSSUnit_Null != aColor.mMaskPosition.GetUnit()) {
+    const nsCSSValue& mp = aColor.mMaskPosition;
+    nsCSSValue xv, yv;
+    if (eCSSUnit_Array == mp.GetUnit()) {
+      nsCSSValue::Array* mpa = mp.GetArrayValue();
+      if (mpa && mpa->Count() >= 1) {
+        xv = mpa->Item(0);
+      }
+      if (mpa && mpa->Count() >= 2) {
+        yv = mpa->Item(1);
+      }
+      else {
+        yv = xv;
+      }
+    }
+    else {
+      xv = mp;
+      yv = mp;
+    }
+    posX = RZResolveMaskPosPx(xv, aDirtyRect.width, tileW, t2p);
+    posY = RZResolveMaskPosPx(yv, aDirtyRect.height, tileH, t2p);
+  }
+
+  PRBool repX = (aColor.mMaskRepeat & NS_STYLE_BG_REPEAT_X) != 0;
+  PRBool repY = (aColor.mMaskRepeat & NS_STYLE_BG_REPEAT_Y) != 0;
+
+  // per-scanline runs of equal alpha; opaque runs are one FillRect,
+  // partial runs are plotted pixel by pixel with NS_RGBA
+  PRInt32 py, px;
+  for (py = 0; py < areaH; py++) {
+    PRInt32 runStart = 0;
+    PRUint8 runAlpha = 0;
+    // compute alpha of first pixel
+    {
+      PRInt32 sx = 0 - posX;
+      PRInt32 sy = py - posY;
+      if (repX) { sx %= tileWpx; if (sx < 0) sx += tileWpx; }
+      if (repY) { sy %= tileHpx; if (sy < 0) sy += tileHpx; }
+      if ((repX || (sx >= 0 && sx < tileWpx)) &&
+          (repY || (sy >= 0 && sy < tileHpx)) &&
+          sx >= 0 && sy >= 0 && sx < tileWpx && sy < tileHpx) {
+        PRInt32 mx = sx * maskW / tileWpx;
+        PRInt32 my = sy * maskH / tileHpx;
+        runAlpha = RZMaskAlphaAt(fmt, imgData, bpr, alphaData, alphaBpr, mx, my);
+      }
+    }
+    for (px = 1; px <= areaW; px++) {
+      PRUint8 a = 0;
+      if (px < areaW) {
+        PRInt32 sx = px - posX;
+        PRInt32 sy = py - posY;
+        if (repX) { sx %= tileWpx; if (sx < 0) sx += tileWpx; }
+        if (repY) { sy %= tileHpx; if (sy < 0) sy += tileHpx; }
+        if ((repX || (sx >= 0 && sx < tileWpx)) &&
+            (repY || (sy >= 0 && sy < tileHpx)) &&
+            sx >= 0 && sy >= 0 && sx < tileWpx && sy < tileHpx) {
+          PRInt32 mx = sx * maskW / tileWpx;
+          PRInt32 my = sy * maskH / tileHpx;
+          a = RZMaskAlphaAt(fmt, imgData, bpr, alphaData, alphaBpr, mx, my);
+        }
+      }
+      if (px == areaW || a != runAlpha) {
+        // flush run [runStart, px)
+        if (runAlpha > 0) {
+          if (runAlpha == 255) {
+            aRC.SetColor(base);
+            aRC.FillRect(nsRect(NSIntPixelsToTwips(areaX + runStart, p2t),
+                                NSIntPixelsToTwips(areaY + py, p2t),
+                                NSIntPixelsToTwips(px - runStart, p2t),
+                                NSIntPixelsToTwips(1, p2t)));
+          }
+          else {
+            PRInt32 rx;
+            aRC.SetColor(NS_RGBA(cr, cg, cb, runAlpha));
+            for (rx = runStart; rx < px; rx++) {
+              aRC.FillRect(nsRect(NSIntPixelsToTwips(areaX + rx, p2t),
+                                  NSIntPixelsToTwips(areaY + py, p2t),
+                                  NSIntPixelsToTwips(1, p2t),
+                                  NSIntPixelsToTwips(1, p2t)));
+            }
+          }
+        }
+        runStart = px;
+        runAlpha = a;
+      }
+    }
+  }
+}
+
 void
 nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
                                       nsIRenderingContext& aRenderingContext,
@@ -3126,15 +3430,22 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
     return;
   }
 
-  // if there is no background image or background images are turned off, try a color.
-  if (!aColor.mBackgroundImage || !canDrawBackgroundImage) {
-    PaintBackgroundColor(aPresContext, aRenderingContext, aForFrame, bgClipArea,
-                         aColor, aBorder, aPadding, canDrawBackgroundColor);
+  /* RetroZilla (card 169): mask-image modulates the background alpha by the
+     mask image (Wikipedia/MDN monochrome icon pattern:
+     "background-color: currentColor; mask-image: url(...)").  The mask
+     replaces the normal background painting for this frame. */
+  if (aColor.mMaskImage && canDrawBackgroundImage) {
+    RZPaintMaskedBackground(aPresContext, aRenderingContext, aForFrame,
+                            bgClipArea, dirtyRect, aColor,
+                            canDrawBackgroundColor);
     return;
   }
 
-  // RetroZilla (card 036): CSS gradient background-image
-  if (eCSSUnit_Array == aColor.mBackGradient.GetUnit()) {
+  /* RetroZilla (card 166 fix, folded into card 169): the gradient
+     paint-dispatch used to sit AFTER the null-mBackgroundImage early return,
+     so gradient background-image values never painted.  Check it first. */
+  if (canDrawBackgroundImage &&
+      eCSSUnit_Array == aColor.mBackGradient.GetUnit()) {
     if (!(aColor.mBackgroundFlags & NS_STYLE_BG_COLOR_TRANSPARENT)) {
       PaintBackgroundColor(aPresContext, aRenderingContext, aForFrame,
                            bgClipArea, aColor, aBorder, aPadding,
@@ -3142,6 +3453,13 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
     }
     RZPaintGradient(aPresContext, aRenderingContext, bgClipArea,
                     aColor.mBackGradient);
+    return;
+  }
+
+  // if there is no background image or background images are turned off, try a color.
+  if (!aColor.mBackgroundImage || !canDrawBackgroundImage) {
+    PaintBackgroundColor(aPresContext, aRenderingContext, aForFrame, bgClipArea,
+                         aColor, aBorder, aPadding, canDrawBackgroundColor);
     return;
   }
 
