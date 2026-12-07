@@ -86,6 +86,7 @@ CSRCS		= \
 		jsinterp.c \
 		jsinterp_es6.c \
 		jsiter.c \
+		jslazy.c \
 		jslock.c \
 		jslog2.c \
 		jslong.c \
@@ -135,6 +136,7 @@ EXPORTS		= \
 		jshash.h \
 		jsinterp.h \
 		jsiter.h \
+		jslazy.h \
 		jslock.h \
 		jslong.h \
 		jsmath.h \

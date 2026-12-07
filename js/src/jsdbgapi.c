@@ -53,6 +53,7 @@
 #include "jsfun.h"
 #include "jsgc.h"
 #include "jsinterp.h"
+#include "jslazy.h"
 #include "jslock.h"
 #include "jsobj.h"
 #include "jsopcode.h"
@@ -744,6 +745,9 @@ JS_LineNumberToPC(JSContext *cx, JSScript *script, uintN lineno)
 JS_PUBLIC_API(JSScript *)
 JS_GetFunctionScript(JSContext *cx, JSFunction *fun)
 {
+    /* RetroZilla (card 198): debugger script inspection delazifies first. */
+    if (FUN_INTERPRETED(fun) && (fun->flags & JSFUN_LAZY))
+        js_DelazifyFunction(cx, fun);
     return FUN_SCRIPT(fun);
 }
 

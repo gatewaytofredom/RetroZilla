@@ -47,6 +47,9 @@
 
 JS_BEGIN_EXTERN_C
 
+/* RetroZilla (card 198): forward declaration for lazy inner functions. */
+typedef struct JSLazyScript JSLazyScript;
+
 struct JSFunction {
     JSObject     *object;       /* back-pointer to GC'ed object header */
     uint16       nargs;         /* minimum number of actual arguments */
@@ -60,7 +63,15 @@ struct JSFunction {
         struct {
             uint16   nvars;     /* number of local variables */
             uint16   nregexps;  /* number of regular expressions literals */
-            JSScript *script;   /* interpreted bytecode descriptor or null */
+            /*
+             * Interpreted bytecode descriptor or null.  RetroZilla (card
+             * 198): when JSFUN_LAZY is set before emission, this same pointer
+             * slot conceptually aliases a JSLazyScript* (union semantics via
+             * the flag), so sizeof(JSFunction) does not grow; after emission
+             * the slot holds the placeholder script and the authoritative
+             * fun -> JSLazyScript mapping lives in jslazy.c.
+             */
+            JSScript *script;
         } i;
     } u;
     JSAtom       *atom;         /* name for diagnostics and decompiling */
@@ -69,6 +80,7 @@ struct JSFunction {
 
 #define JSFUN_INTERPRETED    0x8000 /* use u.i if set, u.n if unset */
 #define JSFUN_ARROW          0x0400 /* ES6 arrow function (non-constructible) */
+#define JSFUN_LAZY           0x0200 /* RetroZilla (card 198): body not yet parsed */
 
 #define FUN_INTERPRETED(fun) ((fun)->flags & JSFUN_INTERPRETED)
 #define FUN_NATIVE(fun)      (FUN_INTERPRETED(fun) ? NULL : (fun)->u.n.native)

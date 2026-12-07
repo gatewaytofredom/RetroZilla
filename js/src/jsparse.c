@@ -77,6 +77,14 @@
 #include "jsscript.h"
 #include "jsstr.h"
 #include "jsparse_internal.h"
+#include "jslazy.h"
+
+/* RetroZilla (card 198): set while parsing a for-let head/body, so lazy
+   inner functions (whose bodies are skipped and cannot be tree-renamed by
+   the card 197 per-iteration desugar) fall back to eager parsing there. */
+#ifndef RZ_TCF_IN_FOR_LET
+#define RZ_TCF_IN_FOR_LET 0x8000
+#endif
 
 #if JS_HAS_XML_SUPPORT
 #include "jsxml.h"
@@ -423,6 +431,12 @@ js_ParseTokenStream(JSContext *cx, JSObject *chain, JSTokenStream *ts)
      *   protected from the GC by a root or a stack frame reference.
      */
     JS_KEEP_ATOMS(cx->runtime);
+    /* RetroZilla (card 198): register the source for lazy inner functions. */
+    if (!jslazy_BeginCompile(cx, ts)) {
+        JS_UNKEEP_ATOMS(cx->runtime);
+        cx->fp = fp;
+        return NULL;
+    }
     TREE_CONTEXT_INIT(&tc);
     pn = Statements(cx, ts, &tc);
     if (pn) {
@@ -438,6 +452,7 @@ js_ParseTokenStream(JSContext *cx, JSObject *chain, JSTokenStream *ts)
     }
 
     TREE_CONTEXT_FINISH(&tc);
+    jslazy_EndCompile(cx, ts);
     JS_UNKEEP_ATOMS(cx->runtime);
     cx->fp = fp;
     return pn;
@@ -473,6 +488,14 @@ js_CompileTokenStream(JSContext *cx, JSObject *chain, JSTokenStream *ts,
 
     /* Prevent GC activation while compiling. */
     JS_KEEP_ATOMS(cx->runtime);
+
+    /* RetroZilla (card 198): register the source for lazy inner functions. */
+    if (!jslazy_BeginCompile(cx, ts)) {
+        JS_UNKEEP_ATOMS(cx->runtime);
+        cx->fp->flags = flags;
+        cx->fp = fp;
+        return JS_FALSE;
+    }
 
     pn = Statements(cx, ts, &cg->treeContext);
     if (!pn) {
@@ -512,6 +535,7 @@ js_CompileTokenStream(JSContext *cx, JSObject *chain, JSTokenStream *ts,
 #ifdef JS_ARENAMETER
     JS_DumpArenaStats(stdout);
 #endif
+    jslazy_EndCompile(cx, ts);
     JS_UNKEEP_ATOMS(cx->runtime);
     cx->fp->flags = flags;
     cx->fp = fp;
@@ -1048,6 +1072,9 @@ FunctionDefEx(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     JSProperty *prop;
     JSFunction *fun;
     JSTreeContext funtc;
+    /* RetroZilla (card 198): lazy inner-function parsing state. */
+    JSBool lazySkip = JS_FALSE;
+    JSLazyScript *lazyScript = NULL;
 #if JS_HAS_GENERATORS
     JSBool isGenerator = JS_FALSE;
 #endif
@@ -1492,20 +1519,55 @@ FunctionDefEx(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
     pn->pn_pos.begin = CURRENT_TOKEN(ts).pos.begin;
 
     /*
-     * Temporarily transfer the owneship of the recycle list to funtc.
-     * See bug 313967.
-     */ 
-    funtc.nodeList = tc->nodeList;
-    tc->nodeList = NULL;
-    body = FunctionBody(cx, ts, fun, &funtc);
-    tc->nodeList = funtc.nodeList;
-    funtc.nodeList = NULL;
-    
+     * RetroZilla (card 198): for nested functions with a sufficiently large
+     * body, skip the body with the brace-balanced pre-scanner and record a
+     * JSLazyScript instead of parsing it now.  On success jslazy_SkipFunctionBody
+     * repositions ts so the next scanned token is the closing '}'.
+     */
+    if (jslazy_CanSkip(cx, ts, (tc->flags & TCF_IN_FUNCTION) != 0,
+                       (tc->flags & RZ_TCF_IN_FOR_LET) != 0,
+                       (uint16) (funtc.flags &
+                                 (TCF_FUN_IS_GENERATOR | TCF_FUN_IS_ASYNC)))) {
+        lazyScript = jslazy_SkipFunctionBody(cx, ts, cx->options);
+        if (lazyScript)
+            lazySkip = JS_TRUE;
+    }
+
+    if (lazySkip) {
+        /* Placeholder empty body; the real body is compiled on first call. */
+        body = NewParseNode(cx, ts, PN_LIST, tc);
+        if (body) {
+            body->pn_type = TOK_LC;
+            body->pn_pos = pn->pn_pos;
+            PN_INIT_LIST(body);
+        }
+    } else {
+        /*
+         * Temporarily transfer the owneship of the recycle list to funtc.
+         * See bug 313967.
+         */
+        funtc.nodeList = tc->nodeList;
+        tc->nodeList = NULL;
+        body = FunctionBody(cx, ts, fun, &funtc);
+        tc->nodeList = funtc.nodeList;
+        funtc.nodeList = NULL;
+    }
+
     if (!body)
         return NULL;
 
     MUST_MATCH_TOKEN(TOK_RC, JSMSG_CURLY_AFTER_BODY);
     pn->pn_pos.end = CURRENT_TOKEN(ts).pos.end;
+
+    if (lazySkip) {
+        /*
+         * RetroZilla (card 198): mark this function lazy and heavyweight, and
+         * make the enclosing function heavyweight too (below), so
+         * js_GetCallObject preserves captured outer scopes for the closure.
+         */
+        funtc.flags |= TCF_FUN_HEAVYWEIGHT;
+        fun->flags |= JSFUN_INTERPRETED | JSFUN_LAZY;
+    }
 
 #if JS_HAS_DESTRUCTURING
     /*
@@ -1558,6 +1620,10 @@ FunctionDefEx(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc,
         fun->flags |= JSFUN_HEAVYWEIGHT;
         tc->flags |= TCF_FUN_HEAVYWEIGHT;
     }
+
+    /* RetroZilla (card 198): record the lazy body on the JSFunction. */
+    if (lazySkip && !jslazy_RegisterFunction(cx, fun, lazyScript))
+        return NULL;
 
     if (isAsync) {
         JSParseNode *genFnNode;
@@ -3631,6 +3697,8 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
                     pnlet = PushLexicalScope(cx, ts, tc, &blockInfo);
                     if (!pnlet)
                         return NULL;
+                    /* RetroZilla (card 198): no lazy bodies under for-let. */
+                    tc->flags |= RZ_TCF_IN_FOR_LET;
                     pn1 = Variables(cx, ts, tc);
                 }
 #endif
@@ -3661,6 +3729,7 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
                     js_PopStatement(tc);
                     pnlet->pn_expr = pn2;
                     pn2 = pnlet;
+                    tc->flags &= ~RZ_TCF_IN_FOR_LET;
                 }
 #endif
                 js_PopStatement(tc);
@@ -3841,6 +3910,7 @@ Statement(JSContext *cx, JSTokenStream *ts, JSTreeContext *tc)
             js_PopStatement(tc);
             pnlet->pn_expr = pn;
             pn = pnlet;
+            tc->flags &= ~RZ_TCF_IN_FOR_LET;
         }
 #endif
         js_PopStatement(tc);

@@ -65,6 +65,7 @@
 #include "jsscript.h"
 #include "jsstr.h"
 #include "jsexn.h"
+#include "jslazy.h"
 
 #if JS_HAS_GENERATORS
 # include "jsiter.h"
@@ -1210,6 +1211,9 @@ fun_finalize(JSContext *cx, JSObject *obj)
         fun->u.i.script = NULL;
         js_DestroyScript(cx, script);
     }
+
+    /* RetroZilla (card 198): release any unparsed lazy body. */
+    jslazy_FinalizeFunction(cx, fun);
 }
 
 #if JS_HAS_XDR
@@ -1257,6 +1261,11 @@ fun_xdrObject(JSXDRState *xdr, JSObject **objp)
                                  JSMSG_NOT_SCRIPTED_FUNCTION,
                                  JS_GetFunctionName(fun));
             return JS_FALSE;
+        }
+        /* RetroZilla (card 198): XDR needs the real script, delazify first. */
+        if (fun->flags & JSFUN_LAZY) {
+            if (!js_DelazifyFunction(cx, fun))
+                return JS_FALSE;
         }
         nullAtom = !fun->atom;
         flagsword = ((uint32)fun->u.i.nregexps << 16) | fun->flags;
@@ -1528,6 +1537,11 @@ js_fun_toString(JSContext *cx, JSObject *obj, uint32 indent,
     fun = (JSFunction *) JS_GetPrivate(cx, obj);
     if (!fun)
         return JS_TRUE;
+    /* RetroZilla (card 198): compile a lazy body before decompiling it. */
+    if (FUN_INTERPRETED(fun) && (fun->flags & JSFUN_LAZY)) {
+        if (!js_DelazifyFunction(cx, fun))
+            return JS_FALSE;
+    }
     if (argc && !js_ValueToECMAUint32(cx, argv[0], &indent))
         return JS_FALSE;
     str = JS_DecompileFunction(cx, fun, (uintN)indent);

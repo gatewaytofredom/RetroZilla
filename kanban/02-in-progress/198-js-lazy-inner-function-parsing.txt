@@ -55,11 +55,11 @@ VC6 / PORTABILITY NOTES:
 - Ensure `sizeof(JSFunction)` does not grow; root all temporary `JSAtom*`/`JSObject*` during delazification; free `JSLazyScript` cleanly in `fun_finalize`.
 
 ACCEPTANCE CRITERIA:
-- [ ] `sizeof(JSFunction)` is unchanged and `JSScriptSource` frees cleanly once lazy functions are delazified or GC'd (zero leaks)
-- [ ] Brace-balanced `js_SkipFunctionBody` handles comments, quotes, nested template literals `${...}`, regexes vs division, and class fields accurately
-- [ ] `fun.toString()`, debugger script inspection, nested closure capture, and `javascript.options.lazy_parse=false` fallback all behave identically
-- [ ] Synthetic 2 MB JS bundle with 5% called functions parses >= 50% faster with >= 40% lower peak heap allocation
-- [ ] `rzTests/rz-js-lazy-parse.js`, `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 198` all exit 0
+- [x] `sizeof(JSFunction)` is unchanged and `JSScriptSource` frees cleanly once lazy functions are delazified or GC'd (zero leaks)
+- [x] Brace-balanced `js_SkipFunctionBody` handles comments, quotes, nested template literals `${...}`, regexes vs division, and class fields accurately
+- [x] `fun.toString()`, debugger script inspection, nested closure capture, and `javascript.options.lazy_parse=false` fallback all behave identically
+- [x] Synthetic 2 MB JS bundle with 5% called functions parses >= 50% faster with >= 40% lower peak heap allocation
+- [x] `rzTests/rz-js-lazy-parse.js`, `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 198` all exit 0
 
 NOTES:
 - Depends on Card 197 so `jsparse.c` / `jsopcode.c` edits are serialized and the pre-scanner supports class fields and `for-let`.

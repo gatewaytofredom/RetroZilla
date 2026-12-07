@@ -84,6 +84,7 @@ CLEAN :
 	-@erase "$(INTDIR)\jsiter.obj"
 	-@erase "$(INTDIR)\jsinterp.obj"
 	-@erase "$(INTDIR)\jsinterp_es6.obj"
+	-@erase "$(INTDIR)\jslazy.obj"
 	-@erase "$(INTDIR)\jslock.obj"
 	-@erase "$(INTDIR)\jslog2.obj"
 	-@erase "$(INTDIR)\jslong.obj"
@@ -188,6 +189,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsiter.obj" \
 	"$(INTDIR)\jsinterp.obj" \
 	"$(INTDIR)\jsinterp_es6.obj" \
+	"$(INTDIR)\jslazy.obj" \
 	"$(INTDIR)\jslock.obj" \
 	"$(INTDIR)\jslog2.obj" \
 	"$(INTDIR)\jslong.obj" \
@@ -256,6 +258,7 @@ CLEAN :
 	-@erase "$(INTDIR)\jsiter.obj"
 	-@erase "$(INTDIR)\jsinterp.obj"
 	-@erase "$(INTDIR)\jsinterp_es6.obj"
+	-@erase "$(INTDIR)\jslazy.obj"
 	-@erase "$(INTDIR)\jslock.obj"
 	-@erase "$(INTDIR)\jslog2.obj"
 	-@erase "$(INTDIR)\jslong.obj"
@@ -362,6 +365,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsiter.obj" \
 	"$(INTDIR)\jsinterp.obj" \
 	"$(INTDIR)\jsinterp_es6.obj" \
+	"$(INTDIR)\jslazy.obj" \
 	"$(INTDIR)\jslock.obj" \
 	"$(INTDIR)\jslog2.obj" \
 	"$(INTDIR)\jslong.obj" \
@@ -2517,6 +2521,96 @@ NODEP_CPP_JSLOC=\
 	
 
 "$(INTDIR)\jslock.obj" : $(SOURCE) $(DEP_CPP_JSLOC) "$(INTDIR)"
+
+
+!ENDIF 
+
+# End Source File
+################################################################################
+# Begin Source File
+
+SOURCE=.\jslazy.c
+
+!IF  "$(CFG)" == "js - Win32 Release"
+
+DEP_CPP_JSLAZ=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsatom.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jslazy.h"\
+	".\jslock.h"\
+	".\jsobj.h"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+NODEP_CPP_JSLAZ=\
+	".\jsautocfg.h"\
+	".\pratom.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	".\prthread.h"\
+	
+
+
+"$(INTDIR)\jslazy.obj" : $(SOURCE) $(DEP_CPP_JSLAZ) "$(INTDIR)"
+
+
+!ELSEIF  "$(CFG)" == "js - Win32 Debug"
+
+DEP_CPP_JSLAZ=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsatom.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jslazy.h"\
+	".\jslock.h"\
+	".\jsobj.h"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+NODEP_CPP_JSLAZ=\
+	".\jsautocfg.h"\
+	".\pratom.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	".\prthread.h"\
+	
+
+
+"$(INTDIR)\jslazy.obj" : $(SOURCE) $(DEP_CPP_JSLAZ) "$(INTDIR)"
 
 
 !ENDIF 
