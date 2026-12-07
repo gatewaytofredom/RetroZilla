@@ -33,11 +33,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C89 in js/src/*.c (top-of-block declarations, /* ... */ comments, SpiderMonkey typedefs).
 
 ACCEPTANCE CRITERIA:
-- [ ] Array.isArray works natively in xpcshell and browser without needing DOM shims
-- [ ] String.prototype.{trim,startsWith,endsWith,includes,padStart,padEnd,replaceAll} and Array.prototype.{flat,flatMap,at} pass edge cases
-- [ ] Object.fromEntries, Object.hasOwn, Object.is pass spec edge cases (including -0/+0 and NaN for Object.is)
-- [ ] Test262 PASS count increases cleanly with 0 regressions
-- [ ] python3 scripts/gate.py --card 164 exits 0
+- [x] Array.isArray works natively in xpcshell and browser without needing DOM shims
+- [x] String.prototype.{trim,startsWith,endsWith,includes,padStart,padEnd,replaceAll} and Array.prototype.{flat,flatMap,at} pass edge cases
+- [x] Object.fromEntries, Object.hasOwn, Object.is pass spec edge cases (including -0/+0 and NaN for Object.is)
+- [x] Test262 PASS count increases cleanly with 0 regressions
+- [x] python3 scripts/gate.py --card 164 exits 0
 
 NOTES:
 - Swarm JS Builtins Lane step 2 (DEPENDS_ON 163 on js/src/jsobj.c and tests/expectations/test262.txt).
