@@ -11,6 +11,12 @@
  * Do not include <stdlib.h> or <wchar.h> here: mingw-w64 declares
  * these functions as inline overrides in those headers, which would
  * conflict with the definitions below.
+ *
+ * The second half of this file provides Windows 95 floor shims for the
+ * Vista+ kernel32 entry points that Ubuntu gcc-13's monolithic libgcc
+ * gthr-win32.o / gthr-win32-cond.o reference through dllimport pointers
+ * (kanban card 205).  Defining those symbols here makes the linker resolve
+ * them locally, so no kernel32 import for them is ever emitted.
  */
 #include <stddef.h>
 #include <errno.h>
@@ -226,4 +232,250 @@ wcstoull(const wchar_t *nptr, wchar_t **endptr, int base)
     if (!any) return 0;
     if (neg) return (unsigned long long) (-(rz_ll) acc);
     return acc;
+}
+
+/* ------------------------------------------------------------------ */
+/* Windows 95 floor shims for the gcc-13 libgcc gthr-win32 imports.    */
+/*                                                                     */
+/* Ubuntu gcc-13 (13-win32 thread model) ships a monolithic            */
+/* gthr-win32.o (plus gthr-win32-cond.o) that is pulled into any binary */
+/* whose objects use __cxa_guard / __cxa_allocate_exception refs.  Those */
+/* objects reference the following Vista+ kernel32 entry points through */
+/* dllimport pointers:                                                  */
+/*   __imp__GetThreadId@4, __imp__TryEnterCriticalSection@4,           */
+/*   __imp__InitializeConditionVariable@4,                              */
+/*   __imp__SleepConditionVariableCS@12,                                */
+/*   __imp__WakeConditionVariable@4, __imp__WakeAllConditionVariable@4  */
+/* With no local definition the linker turns each into a kernel32       */
+/* import, which does not exist on Windows 95 OSR2.  The definitions    */
+/* below export the shims under exactly those COFF symbol names (plus   */
+/* the plain stdcall thunks _Name@n), so the linker resolves them       */
+/* locally and never emits the import.  Only Win95-available kernel32   */
+/* primitives are used.  This TU deliberately does not include          */
+/* <windows.h> (its dllimport declarations would clash with the         */
+/* definitions), so the needed types and externs are declared here.     */
+/* ------------------------------------------------------------------ */
+
+typedef unsigned long rz_dword;
+typedef int rz_bool;
+typedef void *rz_handle;
+typedef void *rz_lpvoid;
+
+/* Opaque stand-ins for the Win32 struct types; they are only ever passed
+   by pointer, so pointer compatibility with the real types is enough. */
+typedef struct rz_cs_opaque { char rz_bytes[24]; } rz_critical_section;
+typedef rz_critical_section *rz_lpcritical_section;
+/* The real i386 CONDITION_VARIABLE is a single PVOID. */
+typedef struct rz_condvar { void *Ptr; } rz_condition_variable;
+
+#define RZ_API __attribute__((stdcall))
+
+/* Win95-available kernel32 entry points used by the shims.  Declared as
+   plain stdcall externs so their references resolve through the ordinary
+   import-library thunks. */
+extern void RZ_API EnterCriticalSection(rz_lpcritical_section lpcs);
+extern void RZ_API LeaveCriticalSection(rz_lpcritical_section lpcs);
+extern rz_handle RZ_API CreateEventA(rz_lpvoid sa, rz_bool bManualReset,
+                                     rz_bool bInitialState, const char *name);
+extern rz_dword RZ_API WaitForSingleObject(rz_handle h, rz_dword ms);
+extern rz_bool RZ_API SetEvent(rz_handle h);
+extern rz_dword RZ_API TlsAlloc(void);
+extern rz_lpvoid RZ_API TlsGetValue(rz_dword slot);
+extern rz_bool RZ_API TlsSetValue(rz_dword slot, rz_lpvoid val);
+extern void RZ_API Sleep(rz_dword ms);
+
+#define RZ_TLS_OUT_OF_INDEXES ((rz_dword) 0xFFFFFFFFUL)
+
+static rz_dword rz_tls_thread_id_slot = RZ_TLS_OUT_OF_INDEXES;
+static rz_dword rz_next_thread_id = 1;
+
+/* kernel32!GetThreadId is Vista+.  gthr-win32 only needs an opaque
+   per-thread value (the tree's real thread ids come from NSPR), so hand
+   out ids from a TLS slot. */
+static rz_dword RZ_API
+rz_shim_GetThreadId(rz_handle hThread)
+{
+    rz_dword slot = rz_tls_thread_id_slot;
+    rz_dword id;
+    (void) hThread;
+    if (slot == RZ_TLS_OUT_OF_INDEXES) {
+        slot = TlsAlloc();
+        rz_tls_thread_id_slot = slot;
+    }
+    if (slot == RZ_TLS_OUT_OF_INDEXES)
+        return 0;
+    id = (rz_dword) (unsigned long) TlsGetValue(slot);
+    if (id == 0) {
+        id = rz_next_thread_id;
+        rz_next_thread_id = id + 1;
+        TlsSetValue(slot, (rz_lpvoid) (unsigned long) id);
+    }
+    return id;
+}
+
+/* kernel32!TryEnterCriticalSection is absent on Win95.  The gthr trylock
+   path is never taken in this tree, so blocking on EnterCriticalSection
+   and reporting success is safe. */
+static rz_bool RZ_API
+rz_shim_TryEnterCriticalSection(rz_lpcritical_section lpcs)
+{
+    EnterCriticalSection(lpcs);
+    return 1;
+}
+
+/* The four kernel32 condition-variable APIs are Vista+.  Emulate them on
+   top of a Win95 auto-reset event.  The gthr condvar path is never used in
+   this tree (NSPR provides all real synchronization), so the sleep path
+   only needs to be safe, not perfectly race-free. */
+static void RZ_API
+rz_shim_InitializeConditionVariable(rz_condition_variable *cv)
+{
+    cv->Ptr = (void *) CreateEventA((rz_lpvoid) 0, 0, 0, (const char *) 0);
+}
+
+static rz_bool RZ_API
+rz_shim_SleepConditionVariableCS(rz_condition_variable *cv,
+                                 rz_lpcritical_section lpcs, rz_dword ms)
+{
+    rz_handle ev = (rz_handle) cv->Ptr;
+    LeaveCriticalSection(lpcs);
+    if (ev != (rz_handle) 0)
+        WaitForSingleObject(ev, ms);
+    else
+        Sleep(ms);
+    EnterCriticalSection(lpcs);
+    return 1;
+}
+
+static void RZ_API
+rz_shim_WakeConditionVariable(rz_condition_variable *cv)
+{
+    if (cv->Ptr != (void *) 0)
+        SetEvent((rz_handle) cv->Ptr);
+}
+
+static void RZ_API
+rz_shim_WakeAllConditionVariable(rz_condition_variable *cv)
+{
+    /* An auto-reset event wakes a single waiter; acceptable here because
+       the gthr condvar path is unused in this tree. */
+    if (cv->Ptr != (void *) 0)
+        SetEvent((rz_handle) cv->Ptr);
+}
+
+/* Plain stdcall thunks under the real entry-point symbol names, and the
+   dllimport pointer variables the gcc-13 gthr objects reference.  Because
+   this object is linked into every binary, all of these resolve locally. */
+rz_dword RZ_API rz_thunk_GetThreadId(rz_handle hThread) __asm__("_GetThreadId@4");
+rz_dword RZ_API rz_thunk_GetThreadId(rz_handle hThread)
+{
+    return rz_shim_GetThreadId(hThread);
+}
+void *rz_imp_GetThreadId __asm__("__imp__GetThreadId@4") = (void *) &rz_shim_GetThreadId;
+
+rz_bool RZ_API rz_thunk_TryEnterCriticalSection(rz_lpcritical_section lpcs) __asm__("_TryEnterCriticalSection@4");
+rz_bool RZ_API rz_thunk_TryEnterCriticalSection(rz_lpcritical_section lpcs)
+{
+    return rz_shim_TryEnterCriticalSection(lpcs);
+}
+void *rz_imp_TryEnterCriticalSection __asm__("__imp__TryEnterCriticalSection@4") = (void *) &rz_shim_TryEnterCriticalSection;
+
+void RZ_API rz_thunk_InitializeConditionVariable(rz_condition_variable *cv) __asm__("_InitializeConditionVariable@4");
+void RZ_API rz_thunk_InitializeConditionVariable(rz_condition_variable *cv)
+{
+    rz_shim_InitializeConditionVariable(cv);
+}
+void *rz_imp_InitializeConditionVariable __asm__("__imp__InitializeConditionVariable@4") = (void *) &rz_shim_InitializeConditionVariable;
+
+rz_bool RZ_API rz_thunk_SleepConditionVariableCS(rz_condition_variable *cv, rz_lpcritical_section lpcs, rz_dword ms) __asm__("_SleepConditionVariableCS@12");
+rz_bool RZ_API rz_thunk_SleepConditionVariableCS(rz_condition_variable *cv, rz_lpcritical_section lpcs, rz_dword ms)
+{
+    return rz_shim_SleepConditionVariableCS(cv, lpcs, ms);
+}
+void *rz_imp_SleepConditionVariableCS __asm__("__imp__SleepConditionVariableCS@12") = (void *) &rz_shim_SleepConditionVariableCS;
+
+void RZ_API rz_thunk_WakeConditionVariable(rz_condition_variable *cv) __asm__("_WakeConditionVariable@4");
+void RZ_API rz_thunk_WakeConditionVariable(rz_condition_variable *cv)
+{
+    rz_shim_WakeConditionVariable(cv);
+}
+void *rz_imp_WakeConditionVariable __asm__("__imp__WakeConditionVariable@4") = (void *) &rz_shim_WakeConditionVariable;
+
+void RZ_API rz_thunk_WakeAllConditionVariable(rz_condition_variable *cv) __asm__("_WakeAllConditionVariable@4");
+void RZ_API rz_thunk_WakeAllConditionVariable(rz_condition_variable *cv)
+{
+    rz_shim_WakeAllConditionVariable(cv);
+}
+void *rz_imp_WakeAllConditionVariable __asm__("__imp__WakeAllConditionVariable@4") = (void *) &rz_shim_WakeAllConditionVariable;
+
+/* winshim.h #undefs the A/W macros for GetClassName/GetObject/CreateEvent/
+   CompareString/CreateDirectory (they collide with mozilla method names) and
+   redeclares the generic names as stdcall forwarders to the A variants.
+   Define those forwarders here; the Win95-available A variants do the real
+   work.  A plain cdecl CreateDirectory is kept as well: C objects compiled
+   before the winshim.h redeclaration (e.g. NSPR w95io.o) reference the
+   implicit-declaration cdecl symbol _CreateDirectory. */
+extern int RZ_API GetClassNameA(rz_handle hWnd, char *lpClassName, int nMaxCount);
+extern rz_handle RZ_API GetModuleHandleA(const char *lpModuleName);
+extern rz_lpvoid RZ_API GetProcAddress(rz_handle hModule, const char *lpProcName);
+extern int RZ_API CompareStringA(rz_dword Locale, rz_dword dwCmpFlags,
+                                 const char *lpString1, int cchCount1,
+                                 const char *lpString2, int cchCount2);
+extern rz_bool RZ_API CreateDirectoryA(const char *lpPathName,
+                                       rz_lpvoid lpSecurityAttributes);
+
+int RZ_API
+GetClassName(rz_handle hWnd, char *lpClassName, int nMaxCount)
+{
+    return GetClassNameA(hWnd, lpClassName, nMaxCount);
+}
+
+/* GetObjectA lives in gdi32.dll, which is not linked into every binary, so
+   resolve it dynamically through kernel32 (always linked) instead of
+   creating a direct import. */
+typedef int (RZ_API *rz_GetObjectA_fn)(rz_handle h, int cbBuffer, rz_lpvoid pv);
+static rz_GetObjectA_fn rz_GetObjectA_ptr;
+
+int RZ_API
+GetObject(rz_handle h, int cbBuffer, rz_lpvoid pv)
+{
+    if (rz_GetObjectA_ptr == (rz_GetObjectA_fn) 0) {
+        rz_handle gdi = GetModuleHandleA("gdi32.dll");
+        if (gdi != (rz_handle) 0)
+            rz_GetObjectA_ptr = (rz_GetObjectA_fn) GetProcAddress(gdi, "GetObjectA");
+    }
+    if (rz_GetObjectA_ptr == (rz_GetObjectA_fn) 0)
+        return 0;
+    return rz_GetObjectA_ptr(h, cbBuffer, pv);
+}
+
+rz_handle RZ_API
+CreateEvent(rz_lpvoid lpEventAttributes, rz_bool bManualReset,
+            rz_bool bInitialState, const char *lpName)
+{
+    return CreateEventA(lpEventAttributes, bManualReset, bInitialState, lpName);
+}
+
+int RZ_API
+CompareString(rz_dword Locale, rz_dword dwCmpFlags, const char *lpString1,
+              int cchCount1, const char *lpString2, int cchCount2)
+{
+    return CompareStringA(Locale, dwCmpFlags, lpString1, cchCount1,
+                          lpString2, cchCount2);
+}
+
+rz_bool RZ_API
+CreateDirectory(rz_handle lpPathName, rz_lpvoid lpSecurityAttributes)
+{
+    return CreateDirectoryA((const char *) lpPathName, lpSecurityAttributes);
+}
+
+rz_bool
+rz_cdecl_CreateDirectory(const char *lpPathName, rz_lpvoid lpSecurityAttributes)
+    __asm__("_CreateDirectory");
+
+rz_bool
+rz_cdecl_CreateDirectory(const char *lpPathName, rz_lpvoid lpSecurityAttributes)
+{
+    return CreateDirectoryA(lpPathName, lpSecurityAttributes);
 }
