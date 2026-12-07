@@ -1172,6 +1172,9 @@ NS_DECLARE_NS_NEW_HTML_ELEMENT(Div)
 /* RetroZilla (card 174): factory for the HTML5 <details> element
    (implemented in nsHTMLDetailsElement.cpp) */
 NS_DECLARE_NS_NEW_HTML_ELEMENT(Details)
+/* RetroZilla (card 176): factory for the HTML5 <dialog> element
+   (implemented in nsHTMLDialogElement.cpp) */
+NS_DECLARE_NS_NEW_HTML_ELEMENT(Dialog)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(FieldSet)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(Font)
 NS_DECLARE_NS_NEW_HTML_ELEMENT(Form)

@@ -299,6 +299,9 @@ static const PRUnichar sHTMLTagUnicodeName_picture[] =
   {'p', 'i', 'c', 't', 'u', 'r', 'e', '\0'};
 static const PRUnichar sHTMLTagUnicodeName_source[] =
   {'s', 'o', 'u', 'r', 'c', 'e', '\0'};
+/* RetroZilla (card 176): HTML5 <dialog> element */
+static const PRUnichar sHTMLTagUnicodeName_dialog[] =
+  {'d', 'i', 'a', 'l', 'o', 'g', '\0'};
 
 // static array of unicode tag names
 #define HTML_TAG(_tag, _classname) sHTMLTagUnicodeName_##_tag,

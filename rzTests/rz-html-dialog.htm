@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Card 176: HTML5 &lt;dialog&gt; Element Test</title>
+</head>
+<body>
+  <dialog id="d-closed">
+    <p id="c-closed">secret modal content</p>
+  </dialog>
+  <dialog id="d-open" open>
+    <p id="c-open">visible modal content</p>
+  </dialog>
+  <dialog id="d-modal">
+    <p id="c-modal">modal content</p>
+  </dialog>
+  <pre id="out">running...</pre>
+
+  <script type="text/javascript">
+  (function() {
+    var out = [];
+    function check(name, cond) {
+      out.push((cond ? "PASS: " : "FAIL: ") + name);
+    }
+    function cs(id) {
+      return getComputedStyle(document.getElementById(id), null);
+    }
+    function pressEscape(el) {
+      var evt = document.createEvent("KeyboardEvent");
+      evt.initKeyEvent("keydown", true, true, window,
+                       false, false, false, false, 27, 0);
+      el.dispatchEvent(evt);
+    }
+
+    try {
+      var dClosed = document.getElementById("d-closed");
+      var dOpen = document.getElementById("d-open");
+      var dModal = document.getElementById("d-modal");
+
+      // 1. UA stylesheet: a closed <dialog> (no "open" attribute) is hidden,
+      //    so closed modals never leak visible content onto the page.
+      check("closed dialog is display:none", cs("d-closed").display === "none");
+      check("closed dialog renders no box", dClosed.offsetWidth === 0 && dClosed.offsetHeight === 0);
+      check("open dialog is displayed", cs("d-open").display !== "none");
+      check("open dialog is a block box", cs("d-open").display === "block");
+      check("open dialog content is visible", cs("c-open").display !== "none");
+      check("open dialog is absolutely positioned", cs("d-open").position === "absolute");
+
+      // 2. The "open" boolean property reflects the attribute.
+      check("open getter false when closed", dClosed.open === false);
+      check("open getter true when open", dOpen.open === true);
+      check("closed dialog has no open attribute", dClosed.hasAttribute("open") === false);
+      dClosed.open = true;
+      check("open setter sets attribute", dClosed.hasAttribute("open") === true);
+      check("open getter true after setter", dClosed.open === true);
+      check("dialog shown after open=true", cs("d-closed").display !== "none");
+      dClosed.open = false;
+      check("open setter false removes attribute", dClosed.hasAttribute("open") === false);
+      check("dialog hidden again after open=false", cs("d-closed").display === "none");
+
+      // 3. returnValue defaults to the empty string.
+      check("returnValue defaults to empty string", dClosed.returnValue === "");
+
+      // 4. show() opens a closed dialog; close(rv) closes it, sets
+      //    returnValue and fires a "close" event.
+      var closeCount = 0;
+      dClosed.addEventListener("close", function() { closeCount++; }, false);
+      dClosed.show();
+      check("show() sets open attribute", dClosed.hasAttribute("open") === true);
+      check("show() sets open property", dClosed.open === true);
+      check("show() displays the dialog", cs("d-closed").display !== "none");
+      dClosed.show();
+      check("show() on open dialog keeps it open", dClosed.hasAttribute("open") === true && closeCount === 0);
+      dClosed.close("ok");
+      check("close() removes open attribute", dClosed.hasAttribute("open") === false);
+      check("close() sets returnValue", dClosed.returnValue === "ok");
+      check("close() fires close event", closeCount === 1);
+      check("close() hides the dialog", cs("d-closed").display === "none");
+      dClosed.close();
+      check("close() on closed dialog fires no event", closeCount === 1);
+      check("close() without arg keeps returnValue", dClosed.returnValue === "ok");
+
+      // 5. showModal() opens as modal; Escape fires "cancel" then "close"
+      //    and dismisses the dialog.
+      var cancelCount = 0;
+      dModal.addEventListener("cancel", function() { cancelCount++; }, false);
+      dModal.addEventListener("close", function() { closeCount++; }, false);
+      dModal.showModal();
+      check("showModal() sets open attribute", dModal.hasAttribute("open") === true);
+      check("showModal() displays the dialog", cs("d-modal").display !== "none");
+      pressEscape(dModal);
+      check("Escape fires cancel event", cancelCount === 1);
+      check("Escape fires close event after cancel", closeCount === 2);
+      check("Escape removes open attribute", dModal.hasAttribute("open") === false);
+      check("Escape hides the modal", cs("d-modal").display === "none");
+
+      // 6. A canceled "cancel" event (preventDefault) keeps the dialog open.
+      dModal.showModal();
+      var cancel2 = 0;
+      function blocker(e) { cancel2++; e.preventDefault(); }
+      dModal.addEventListener("cancel", blocker, false);
+      pressEscape(dModal);
+      check("preventDefault on cancel fires cancel", cancel2 === 1);
+      check("preventDefault keeps dialog open", dModal.hasAttribute("open") === true);
+      check("preventDefault fires no close event", closeCount === 2);
+      dModal.removeEventListener("cancel", blocker, false);
+      dModal.close();
+
+      // 7. createElement('dialog') gets the full API too.
+      var dyn = document.createElement("dialog");
+      check("createElement('dialog') tagName", dyn.tagName === "DIALOG");
+      check("created dialog starts hidden", getComputedStyle(dyn, null).display === "none");
+      dyn.show();
+      check("created dialog show() sets open", dyn.hasAttribute("open") === true && dyn.open === true);
+      dyn.close("done");
+      check("created dialog close() sets returnValue", dyn.returnValue === "done");
+      check("created dialog closed", dyn.hasAttribute("open") === false);
+
+      // 8. All three parsed <dialog> elements are in the document.
+      check("parsed dialog elements present", document.getElementsByTagName("dialog").length === 3);
+    } catch (ex) {
+      check("unexpected exception: " + ex, false);
+    }
+
+    document.getElementById("out").textContent = out.join("\n");
+  })();
+  </script>
+</body>
+</html>

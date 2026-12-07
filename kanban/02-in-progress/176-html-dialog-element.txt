@@ -42,9 +42,9 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; keep nsHTMLTagList.h and gHTMLElements[] synchronized index-for-index.
 
 ACCEPTANCE CRITERIA:
-- [ ] <dialog> without "open" is display: none; show() / showModal() sets open and displays it centered
-- [ ] close("ok") removes open, sets dialog.returnValue === "ok", and fires "close" event
-- [ ] rzTests/rz-html-dialog.htm passes and python3 scripts/gate.py --card 176 exits 0
+- [x] <dialog> without "open" is display: none; show() / showModal() sets open and displays it centered
+- [x] close("ok") removes open, sets dialog.returnValue === "ok", and fires "close" event
+- [x] rzTests/rz-html-dialog.htm passes and python3 scripts/gate.py --card 176 exits 0
 
 NOTES:
 - Swarm Parser/HTML Elements Lane step 5 (DEPENDS_ON 165 [::backdrop] and 174 on nsHTMLTagList.h / nsElementTable.cpp / html.css).
