@@ -59,6 +59,7 @@
 #include "nsRuleData.h"
 #include "nsILanguageAtomService.h"
 #include "nsIStyleRule.h"
+#include "nsCSSKeywords.h"
 #include "nsICSSStyleRule.h"
 #include "nsCSSDeclaration.h"
 
@@ -1562,11 +1563,18 @@ nsRuleNode::GetColorData(nsStyleContext* aContext)
 const nsStyleStruct*
 nsRuleNode::GetBackgroundData(nsStyleContext* aContext)
 {
-  nsRuleDataColor colorData; // Declare a struct with null CSS values.
+  /* RetroZilla (card 169): mask-* properties (see nsCSSPropList.h) are
+     stored in the tail slots of nsRuleDataPosition, so walk the tree with an
+     nsRuleDataPosition-sized object and alias the Color rule-data pointer
+     onto its base.  That way both the background (Color) slots and the mask
+     (Position) slots land in the same object, and CheckSpecifiedProperties
+     sees every specified property at its listed offset. */
+  nsRuleDataPosition bgData; // Declare a struct with null CSS values.
   nsRuleData ruleData(eStyleStruct_Background, mPresContext, aContext);
-  ruleData.mColorData = &colorData;
+  ruleData.mColorData = NS_REINTERPRET_CAST(nsRuleDataColor*, &bgData);
+  ruleData.mPositionData = &bgData;
 
-  return WalkRuleTree(eStyleStruct_Background, aContext, &ruleData, &colorData);
+  return WalkRuleTree(eStyleStruct_Background, aContext, &ruleData, &bgData);
 }
 
 const nsStyleStruct*
@@ -3701,6 +3709,90 @@ nsRuleNode::ComputeBackgroundData(nsStyleStruct* aStartStruct,
   /* RetroZilla (card 036): background-size */
   if (eCSSUnit_Null != colorData.mBackSize.GetUnit()) {
     bg->mBackSize = colorData.mBackSize;
+  }
+
+  /* RetroZilla (card 169): mask-* values ride in the nsRuleDataPosition
+     tail slots (see GetBackgroundData); the same rule-data object is viewed
+     as an nsRuleDataPosition here. */
+  const nsRuleDataPosition& maskData =
+    NS_STATIC_CAST(const nsRuleDataPosition&, aData);
+
+  // mask-image: url (stored as image), none, or inherit
+  if (eCSSUnit_URL == maskData.mFlexGrow.GetUnit()) {
+    // Start the image load ourselves: nsCSSCompressedDataBlock only
+    // pre-starts background-image and list-style-image requests.
+    maskData.mFlexGrow.StartImageLoad(mPresContext->GetDocument(), PR_FALSE);
+  }
+  if (eCSSUnit_Image == maskData.mFlexGrow.GetUnit()) {
+    bg->mMaskImage = maskData.mFlexGrow.GetImageValue();
+  }
+  else if (eCSSUnit_None == maskData.mFlexGrow.GetUnit()) {
+    bg->mMaskImage = nsnull;
+  }
+  else if (eCSSUnit_Inherit == maskData.mFlexGrow.GetUnit()) {
+    inherited = PR_TRUE;
+    bg->mMaskImage = parentBG->mMaskImage;
+    bg->mMaskSize = parentBG->mMaskSize;
+    bg->mMaskRepeat = parentBG->mMaskRepeat;
+    bg->mMaskPosition = parentBG->mMaskPosition;
+  }
+
+  // mask-size
+  if (eCSSUnit_Null != maskData.mFlexShrink.GetUnit()) {
+    bg->mMaskSize = maskData.mFlexShrink;
+  }
+
+  // mask-repeat: enum, inherit
+  if (eCSSUnit_Enumerated == maskData.mFlexBasis.GetUnit()) {
+    bg->mMaskRepeat = maskData.mFlexBasis.GetIntValue();
+  }
+  else if (eCSSUnit_Inherit == maskData.mFlexBasis.GetUnit()) {
+    inherited = PR_TRUE;
+    bg->mMaskRepeat = parentBG->mMaskRepeat;
+  }
+
+  // mask-position: resolve position keywords to percents so the painter
+  // only has to deal with percent/length values
+  if (eCSSUnit_Null != maskData.mOrder.GetUnit()) {
+    const nsCSSValue& mp = maskData.mOrder;
+    if (eCSSUnit_Array == mp.GetUnit()) {
+      nsCSSValue::Array* src = mp.GetArrayValue();
+      if (src && src->Count() > 0) {
+        nsCSSValue::Array* arr = nsCSSValue::Array::Create(src->Count());
+        if (arr) {
+          PRUint32 mi;
+          for (mi = 0; mi < src->Count(); mi++) {
+            const nsCSSValue& item = src->Item((PRUint16)mi);
+            if (eCSSUnit_Enumerated == item.GetUnit()) {
+              nsCSSKeyword kw = (nsCSSKeyword)item.GetIntValue();
+              float p = 0.0f;
+              if (eCSSKeyword_center == kw) p = 0.5f;
+              else if (eCSSKeyword_right == kw || eCSSKeyword_bottom == kw)
+                p = 1.0f;
+              arr->Item((PRUint16)mi).SetPercentValue(p);
+            }
+            else {
+              arr->Item((PRUint16)mi) = item;
+            }
+          }
+          bg->mMaskPosition.SetArrayValue(arr, eCSSUnit_Array);
+        }
+      }
+    }
+    else if (eCSSUnit_Enumerated == mp.GetUnit()) {
+      nsCSSKeyword kw = (nsCSSKeyword)mp.GetIntValue();
+      float p = 0.0f;
+      if (eCSSKeyword_center == kw) p = 0.5f;
+      else if (eCSSKeyword_right == kw || eCSSKeyword_bottom == kw) p = 1.0f;
+      bg->mMaskPosition.SetPercentValue(p);
+    }
+    else if (eCSSUnit_Inherit == mp.GetUnit()) {
+      inherited = PR_TRUE;
+      bg->mMaskPosition = parentBG->mMaskPosition;
+    }
+    else {
+      bg->mMaskPosition = mp;
+    }
   }
 
   // background-repeat: enum, inherit

@@ -373,6 +373,10 @@ protected:
   PRBool ParseGradientValue(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseBackgroundSize(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseObjectFit(nsresult& aErrorCode, nsCSSProperty aPropID);
+  /* RetroZilla (card 169): mask shorthand + mask-position longhand */
+  PRBool ParseMask(nsresult& aErrorCode);
+  PRBool ParseMaskPosition(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseSizeValue(nsresult& aErrorCode, nsCSSValue& aValue);
   /* RetroZilla (card 034 / 144): min()/max()/clamp()/calc() and aspect-ratio */
   PRBool ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue,
                            PRInt32 aDepth = 0);
@@ -6022,6 +6026,9 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
     return ParseBackground(aErrorCode);
   case eCSSProperty_background_position:
     return ParseBackgroundPosition(aErrorCode);
+  /* RetroZilla (card 169): mask shorthand */
+  case eCSSProperty_mask:
+    return ParseMask(aErrorCode);
   case eCSSProperty_border:
     return ParseBorderSide(aErrorCode, kBorderTopIDs, PR_TRUE);
   case eCSSProperty_border_color:
@@ -6424,6 +6431,28 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
                         nsCSSProps::kBackgroundColorKTable);
   case eCSSProperty_background_image:
     return ParseBackgroundImage(aErrorCode, aValue);
+  /* RetroZilla (card 169): mask-* longhands */
+  case eCSSProperty_mask_image:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HUO, nsnull);
+  case eCSSProperty_mask_repeat:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kBackgroundRepeatKTable);
+  case eCSSProperty_mask_position:
+    return ParseMaskPosition(aErrorCode, aValue);
+  case eCSSProperty_mask_size:
+    /* inside the mask shorthand a '/' separates position from size */
+    if (IsParsingCompoundProperty()) {
+      nsresult sepError = NS_OK;
+      if (GetToken(sepError, PR_TRUE) &&
+          eCSSToken_Symbol == mToken.mType && mToken.mSymbol == '/') {
+        aErrorCode = sepError;
+      }
+      else {
+        UngetToken();
+        aErrorCode = sepError;
+      }
+    }
+    return ParseSizeValue(aErrorCode, aValue);
   case eCSSProperty__moz_background_inline_policy:
     return ParseVariant(aErrorCode, aValue, VARIANT_HK,
                         nsCSSProps::kBackgroundInlinePolicyKTable);
@@ -6987,6 +7016,138 @@ PRBool CSSParserImpl::ParseBackground(nsresult& aErrorCode)
     AppendValue(kBackgroundResetIDs[index], initial);
   }
 
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 169): mask-position longhand: 1-2 values, each a
+   left/center/right/top/bottom keyword or a length/percent.  Stored as an
+   eCSSUnit_Array (or a single plain value for the 1-value form). */
+PRBool
+CSSParserImpl::ParseMaskPosition(nsresult& aErrorCode, nsCSSValue& aValue)
+{
+  nsVoidArray items;
+  PRBool ok = PR_TRUE;
+  while (ok && items.Count() < 2) {
+    if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+      ok = PR_FALSE;
+      break;
+    }
+    /* inside the mask shorthand, '/' starts the mask-size part */
+    if (IsParsingCompoundProperty() &&
+        eCSSToken_Symbol == mToken.mType && mToken.mSymbol == '/') {
+      UngetToken();
+      break;
+    }
+    nsCSSValue* v = new nsCSSValue();
+    if (! v) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    if (eCSSToken_Ident == mToken.mType) {
+      nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+      if (eCSSKeyword_left == kw || eCSSKeyword_right == kw ||
+          eCSSKeyword_top == kw || eCSSKeyword_bottom == kw ||
+          eCSSKeyword_center == kw || eCSSKeyword_inherit == kw ||
+          eCSSKeyword__moz_initial == kw) {
+        v->SetIntValue(kw, eCSSUnit_Enumerated);
+      }
+      else {
+        delete v;
+        ok = PR_FALSE;
+        break;
+      }
+    }
+    else {
+      UngetToken();
+      if (! ParseVariant(aErrorCode, *v, VARIANT_LP, nsnull)) {
+        delete v;
+        ok = PR_FALSE;
+        break;
+      }
+    }
+    items.AppendElement(v);
+    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      break;
+    }
+  }
+  if (! ok || 0 == items.Count()) {
+    PRInt32 j;
+    for (j = 0; j < items.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  PRInt32 count = items.Count();
+  if (1 == count) {
+    aValue = *NS_STATIC_CAST(nsCSSValue*, items.ElementAt(0));
+    delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(0));
+  }
+  else {
+    nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)count);
+    if (! arr) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      PRInt32 j;
+      for (j = 0; j < count; j++) {
+        delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(j));
+      }
+      return PR_FALSE;
+    }
+    PRInt32 i;
+    for (i = 0; i < count; i++) {
+      arr->Item((PRUint16)i) = *NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
+    }
+    aValue.SetArrayValue(arr, eCSSUnit_Array);
+  }
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 169): mask shorthand:
+   mask: <mask-image> || <mask-repeat> || <mask-position> [ / <mask-size> ] */
+PRBool CSSParserImpl::ParseMask(nsresult& aErrorCode)
+{
+  const PRInt32 numProps = 4;
+  static const nsCSSProperty kMaskIDs[numProps] = {
+    eCSSProperty_mask_image,
+    eCSSProperty_mask_repeat,
+    eCSSProperty_mask_position,
+    eCSSProperty_mask_size
+  };
+
+  nsCSSValue values[numProps];
+  PRInt32 found = ParseChoice(aErrorCode, values, kMaskIDs, numProps);
+  if ((found < 1) || (PR_FALSE == ExpectEndProperty(aErrorCode, PR_TRUE))) {
+    return PR_FALSE;
+  }
+
+  // Provide missing values
+  if ((found & 0x01) == 0) {
+    values[0].SetNoneValue();
+  }
+  if ((found & 0x02) == 0) {
+    values[1].SetIntValue(NS_STYLE_BG_REPEAT_XY, eCSSUnit_Enumerated);
+  }
+  if ((found & 0x04) == 0) {
+    // default mask-position: 0% 0%
+    nsCSSValue::Array* arr = nsCSSValue::Array::Create(2);
+    if (! arr) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      return PR_FALSE;
+    }
+    arr->Item(0).SetPercentValue(0.0f);
+    arr->Item(1).SetPercentValue(0.0f);
+    values[2].SetArrayValue(arr, eCSSUnit_Array);
+  }
+  if ((found & 0x08) == 0) {
+    values[3].SetIntValue(eCSSKeyword_auto, eCSSUnit_Enumerated);
+  }
+
+  PRInt32 index;
+  for (index = 0; index < numProps; ++index) {
+    AppendValue(kMaskIDs[index], values[index]);
+  }
   return PR_TRUE;
 }
 
@@ -7739,6 +7900,20 @@ CSSParserImpl::ParseBackgroundImage(nsresult& aErrorCode, nsCSSValue& aValue)
 PRBool
 CSSParserImpl::ParseBackgroundSize(nsresult& aErrorCode, nsCSSProperty aPropID)
 {
+  nsCSSValue value;
+  if (! ParseSizeValue(aErrorCode, value)) {
+    return PR_FALSE;
+  }
+  AppendValue(aPropID, value);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 169): shared size-value parser used by background-size
+   and mask-size; fills aValue with a single value or an eCSSUnit_Array. */
+PRBool
+CSSParserImpl::ParseSizeValue(nsresult& aErrorCode, nsCSSValue& aValue)
+{
   nsVoidArray items;
   PRBool ok = PR_TRUE;
   while (ok && items.Count() < 2) {
@@ -7793,7 +7968,7 @@ CSSParserImpl::ParseBackgroundSize(nsresult& aErrorCode, nsCSSProperty aPropID)
   PRInt32 count = items.Count();
   if (1 == count) {
     nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, items.ElementAt(0));
-    AppendValue(aPropID, *v);
+    aValue = *v;
     delete v;
   }
   else {
@@ -7811,9 +7986,7 @@ CSSParserImpl::ParseBackgroundSize(nsresult& aErrorCode, nsCSSProperty aPropID)
       arr->Item((PRUint16)i) = *NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
       delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
     }
-    nsCSSValue listValue;
-    listValue.SetArrayValue(arr, eCSSUnit_Array);
-    AppendValue(aPropID, listValue);
+    aValue.SetArrayValue(arr, eCSSUnit_Array);
   }
   aErrorCode = NS_OK;
   return PR_TRUE;

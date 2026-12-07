@@ -197,6 +197,13 @@ struct nsStyleBackground : public nsStyleStruct {
   nsCSSValue mBackGradient;       // [reset] eCSSUnit_Array gradient or Null
   nsCSSValue mBackSize;           // [reset] eCSSUnit_Array or Null
 
+  /* RetroZilla (card 169): CSS mask-image paints the background color
+     modulated by the mask image's alpha (Wikipedia/MDN monochrome icons). */
+  PRUint8 mMaskRepeat       : 4;  // [reset] See nsStyleConsts.h
+  nsCOMPtr<imgIRequest> mMaskImage;   // [reset] mask-image or null
+  nsCSSValue mMaskSize;           // [reset] eCSSUnit_Array or Null
+  nsCSSValue mMaskPosition;       // [reset] eCSSUnit_Array (1-2 items) or Null
+
   PRBool IsTransparent() const
   {
     return (mBackgroundFlags &
