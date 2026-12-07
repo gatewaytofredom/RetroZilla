@@ -2,7 +2,7 @@ ID: 192
 TITLE: Make DOM JS shims lazy with shared precompiled bytecode, VC6 chunks, and split nsWindowSH
 PRIORITY: P0
 AREA: dom
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: none
 DEPENDS_ON: 175, 186
 BASE: nightly
@@ -87,3 +87,7 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Depends on Card 175 (finishes `nsRZWebComponentsShim.cpp` selector updates) and Card 186 (enforces VC6 2,048B string literal check).
 - Wave 2 card from architectural review (Pillars 1 and 2). Blocks Cards 202 and 204.
+
+DONE-NOTES:
+- gate.py --card 192: PASS exit 0, 195.2s (build 58.2s, tests 53.5s, reftests 83.1s; win95 NOT RUN stale)
+- full suite 110 PASS / 0 FAIL; two gate retries fixed cross-DSO link, security-check veto, and test semantics; all shim literals now chunked <=1800B
