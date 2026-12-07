@@ -77,11 +77,19 @@
 #include "nsPrintfCString.h"
 #include "nsIMediaList.h"
 #include "nsILookAndFeel.h"
+#include "nsRZUserFontSet.h"
 
 #include "prprf.h"
 #include "math.h"
 
 //----------------------------------------------------------------------
+
+/* RetroZilla (card 173): implemented in nsCSSRules.cpp */
+nsresult NS_NewCSSFontFaceRule(nsICSSRule** aInstancePtrResult,
+                               const nsAString& aFamily,
+                               const nsAString& aSrc,
+                               const nsAString& aWeight,
+                               const nsAString& aStyle);
 
 // Your basic top-down recursive descent style parser
 class CSSParserImpl : public nsICSSParser,
@@ -2361,12 +2369,134 @@ PRBool CSSParserImpl::ParseLayerRule(nsresult& aErrorCode,
 
 PRBool CSSParserImpl::ParseFontFaceRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData)
 {
-  /* RetroZilla (card 038): @font-face rules are parsed and skipped for now;
-     WOFF1 decoding + gfx font registration is not wired up in this build.
-     Consume the block so pages using web fonts do not hit parse errors. */
+  /* RetroZilla (card 173): @font-face rules are parsed into a real
+     nsCSSFontFaceRule stored on the sheet, and the src font file is handed
+     to the gfx user font set (download + WOFF1 decode + platform font
+     registration).  Parsing never fails because of a font download. */
+  nsAutoString family;
+  nsAutoString srcURL;
+  nsAutoString weight;
+  nsAutoString style;
+  PRBool haveFamily = PR_FALSE;
+  PRBool haveSrc = PR_FALSE;
+
   if (!ExpectSymbol(aErrorCode, '{', PR_TRUE))
     return PR_FALSE;
-  SkipUntil(aErrorCode, '}');
+
+  for (;;) {
+    if (!GetToken(aErrorCode, PR_TRUE))
+      return PR_FALSE;
+    nsCSSToken* tk = &mToken;
+    if (eCSSToken_Symbol == tk->mType) {
+      if ('}' == tk->mSymbol)
+        break;
+      if (';' == tk->mSymbol)
+        continue;
+      /* Unexpected symbol: skip the rest of this declaration. */
+      SkipDeclaration(aErrorCode, PR_TRUE);
+      continue;
+    }
+    if (eCSSToken_Ident != tk->mType) {
+      SkipDeclaration(aErrorCode, PR_TRUE);
+      continue;
+    }
+
+    nsAutoString prop(tk->mIdent);
+    if (!ExpectSymbol(aErrorCode, ':', PR_TRUE)) {
+      SkipDeclaration(aErrorCode, PR_TRUE);
+      continue;
+    }
+
+    if (prop.LowerCaseEqualsLiteral("font-family")) {
+      if (!GetToken(aErrorCode, PR_TRUE))
+        return PR_FALSE;
+      if (eCSSToken_String == mToken.mType || eCSSToken_Ident == mToken.mType) {
+        family = mToken.mIdent;
+        haveFamily = PR_TRUE;
+      }
+      SkipDeclaration(aErrorCode, PR_TRUE);
+    } else if (prop.LowerCaseEqualsLiteral("src")) {
+      /* src: [ url(...) format("...") | local(...) ] [, ...]
+         Take the first url() entry; consume the rest of the declaration. */
+      for (;;) {
+        if (!GetToken(aErrorCode, PR_TRUE))
+          return PR_FALSE;
+        if (eCSSToken_Symbol == mToken.mType) {
+          if (';' == mToken.mSymbol)
+            break;
+          if ('}' == mToken.mSymbol) {
+            UngetToken();
+            break;
+          }
+          continue; /* commas and other separators */
+        }
+        if (eCSSToken_Function == mToken.mType) {
+          if (!haveSrc && mToken.mIdent.LowerCaseEqualsLiteral("url")) {
+            if (ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+              if (GetURLToken(aErrorCode, PR_TRUE) &&
+                  (eCSSToken_String == mToken.mType ||
+                   eCSSToken_URL == mToken.mType)) {
+                srcURL = mToken.mIdent;
+                haveSrc = PR_TRUE;
+                ExpectSymbol(aErrorCode, ')', PR_TRUE);
+              } else {
+                /* We are inside the parens: skip to their close. */
+                SkipUntil(aErrorCode, ')');
+              }
+            }
+          } else {
+            /* local(...), format(...), and any later url(...) entries:
+               consume the '(' first so SkipUntil stops at the right ')'. */
+            if (ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+              SkipUntil(aErrorCode, ')');
+            }
+          }
+        }
+      }
+    } else if (prop.LowerCaseEqualsLiteral("font-weight")) {
+      if (!GetToken(aErrorCode, PR_TRUE))
+        return PR_FALSE;
+      if (eCSSToken_Ident == mToken.mType || eCSSToken_Number == mToken.mType) {
+        weight = mToken.mIdent;
+      }
+      SkipDeclaration(aErrorCode, PR_TRUE);
+    } else if (prop.LowerCaseEqualsLiteral("font-style")) {
+      if (!GetToken(aErrorCode, PR_TRUE))
+        return PR_FALSE;
+      if (eCSSToken_Ident == mToken.mType) {
+        style = mToken.mIdent;
+      }
+      SkipDeclaration(aErrorCode, PR_TRUE);
+    } else {
+      /* font-stretch, unicode-range, font-display, ... : accepted, ignored */
+      SkipDeclaration(aErrorCode, PR_TRUE);
+    }
+  }
+
+  if (haveFamily && haveSrc && !family.IsEmpty() && !srcURL.IsEmpty()) {
+    /* Resolve the src URL against the style sheet base URL. */
+    nsCOMPtr<nsIURI> uri;
+    nsresult rv = NS_NewURI(getter_AddRefs(uri), srcURL, nsnull, mBaseURL);
+    nsAutoString absURL(srcURL);
+    if (NS_SUCCEEDED(rv) && uri) {
+      nsCAutoString spec;
+      rv = uri->GetSpec(spec);
+      if (NS_SUCCEEDED(rv) && !spec.IsEmpty()) {
+        absURL = NS_ConvertUTF8toUCS2(spec);
+      }
+    }
+
+    nsCOMPtr<nsICSSRule> rule;
+    rv = NS_NewCSSFontFaceRule(getter_AddRefs(rule), family, absURL, weight, style);
+    if (NS_SUCCEEDED(rv) && rule) {
+      (*aAppendFunc)(rule, aData);
+    }
+    /* Download + register the font with the platform.  Non-fatal.
+       RZLoadUserFontFace comes from gfx/src/shared/nsRZUserFontSet.h
+       (header-only, exported to dist/include/gfx) so libgklayout.so needs
+       no link-time dependency on gfxshared_s.a. */
+    RZLoadUserFontFace(family, absURL);
+  }
   return PR_TRUE;
 }
 

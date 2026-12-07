@@ -34,10 +34,10 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; Win95 does NOT have AddFontMemResourceEx (Win2000+) — MUST dynamically resolve via GetProcAddress or fall back to temp-file AddFontResourceA/RemoveFontResourceA! Guard Linux Fontconfig code with #ifdef XP_UNIX.
 
 ACCEPTANCE CRITERIA:
-- [ ] @font-face { font-family: ...; src: url(...); } rules are parsed and stored instead of skipped
-- [ ] WOFF1 header/table decompression (via bundled zlib) + raw TTF/OTF registration loads and renders custom glyphs on Linux
-- [ ] Win95 import floor preserved (zero unconditional Win2000+/Vista+ font API imports)
-- [ ] rzTests/rz-css-font-face.htm passes and python3 scripts/gate.py --card 173 exits 0
+- [x] @font-face { font-family: ...; src: url(...); } rules are parsed and stored instead of skipped
+- [x] WOFF1 header/table decompression (via bundled zlib) + raw TTF/OTF registration loads and renders custom glyphs on Linux
+- [x] Win95 import floor preserved (zero unconditional Win2000+/Vista+ font API imports)
+- [x] rzTests/rz-css-font-face.htm passes and python3 scripts/gate.py --card 173 exits 0
 
 NOTES:
 - Swarm Fonts Lane (DEPENDS_ON 170 on layout/style/nsCSSParser.cpp).

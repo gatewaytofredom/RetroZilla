@@ -48,6 +48,13 @@ FORCE_STATIC_LIB=1
 EXPORT_LIBRARY=1
 LIBXUL_LIBRARY = 1
 
+# RetroZilla (card 173): exported so layout/style can include the
+# header-only user font set implementation (dist/include/gfx is already on
+# the layout include path).
+EXPORTS = \
+	nsRZUserFontSet.h \
+	$(NULL)
+
 REQUIRES= \
 		  xpcom \
 		  string \
@@ -59,11 +66,13 @@ REQUIRES= \
 		  dom \
 		  locale \
                   unicharutil \
+		  $(ZLIB_REQUIRES) \
 		  $(NULL)
 
 CPPSRCS = \
 	nsRenderingContextImpl.cpp \
 	gfxImageFrame.cpp \
+	nsRZUserFontSet.cpp \
 	$(NULL)
 
 ifneq (,$(filter gtk gtk2 qt windows mac cocoa,$(MOZ_WIDGET_TOOLKIT)))
