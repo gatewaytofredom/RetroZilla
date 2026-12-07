@@ -2,7 +2,7 @@ ID: 180
 TITLE: Add public WPT reftest importer and decouple run_reftests.py from ../pbrowser
 PRIORITY: P0
 AREA: tools+scripts+tests
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: none
 DEPENDS_ON: none
 BASE: nightly
@@ -42,3 +42,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Eliminates the single biggest blocker preventing external contributors from running the full gate.py reftest stage.
+
+DONE-NOTES:
+- gate.py --card 180: PASS exit 0, 161.8s (build 25.1s, tests 52.0s, reftests 84.5s; win95 NOT RUN stale, see card 205)
+- css-flexbox-subset 25/40 preserved from both WPT cache root and pbrowser fallback, 0 ratchet fail
