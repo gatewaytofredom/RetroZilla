@@ -41,11 +41,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; keep nsCSSPropList.h and nsCSSProps.cpp synchronized; update Makefile.in CPPSRCS.
 
 ACCEPTANCE CRITERIA:
-- [ ] minmax(min, max) track sizing works with px, %, fr, auto, min-content/max-content
-- [ ] grid-template-areas and grid-area place items into named grid rectangles
-- [ ] grid-template shorthand parses rows / columns and areas cleanly
-- [ ] Desktop Wikipedia Vector 2022 multi-column grid test passes
-- [ ] python3 scripts/gate.py --card 145 exits 0
+- [x] minmax(min, max) track sizing works with px, %, fr, auto, min-content/max-content
+- [x] grid-template-areas and grid-area place items into named grid rectangles
+- [x] grid-template shorthand parses rows / columns and areas cleanly
+- [x] Desktop Wikipedia Vector 2022 multi-column grid test passes
+- [x] python3 scripts/gate.py --card 145 exits 0
 
 NOTES:
 - Wave D (M2) card from master execution plan.
