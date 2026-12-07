@@ -30,10 +30,10 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; use stack/heap arrays or nsVoidArray, no Gecko 1.9 frame properties.
 
 ACCEPTANCE CRITERIA:
-- [ ] Multi-line flex-wrap: wrap and wrap-reverse partition into flex lines and honor align-content
-- [ ] CSS order stably controls both layout order and paint order
-- [ ] css-flexbox-subset reaches >=28/40 PASS with 0 LOST PASS (if <25/40, record donor re-evaluation note)
-- [ ] python3 scripts/gate.py --card 148 exits 0
+- [x] Multi-line flex-wrap: wrap and wrap-reverse partition into flex lines and honor align-content
+- [x] CSS order stably controls both layout order and paint order
+- [x] css-flexbox-subset reaches >=28/40 PASS with 0 LOST PASS (if <25/40, record donor re-evaluation note)
+- [x] python3 scripts/gate.py --card 148 exits 0
 
 NOTES:
 - Wave D (M2) card from master execution plan.
