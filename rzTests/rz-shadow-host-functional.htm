@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla functional :host(...) / :host-context + shadow &lt;link&gt; test</title>
+</head>
+<body>
+  <!-- DSD: host with class, functional :host(:not(a, b)), :host-context -->
+  <div class="dark" id="darkwrap">
+    <dsd-a id="dsd-a" class="active">
+      <template shadowrootmode="open">
+        <style>
+          :host { display: block; }
+          :host(.active) { color: rgb(255, 0, 0); }
+          :host(:not([loaded], :focus-within)) .dd { display: none; }
+          :host-context(.dark) { background-color: rgb(0, 0, 255); }
+        </style>
+        <div class="dd" id="dsd-a-dd">dropdown</div>
+      </template>
+    </dsd-a>
+  </div>
+
+  <!-- DSD: attribute selector; must NOT match .active rule -->
+  <dsd-b id="dsd-b" open>
+    <template shadowrootmode="open">
+      <style>
+        :host([open]) { color: rgb(0, 128, 0); }
+        :host(.active) { color: rgb(255, 0, 0); }
+      </style>
+      <span>body</span>
+    </template>
+  </dsd-b>
+
+  <!-- DSD: outside any .dark ancestor, :host-context must NOT match -->
+  <dsd-c id="dsd-c">
+    <template shadowrootmode="open">
+      <style>
+        :host-context(.dark) { background-color: rgb(0, 0, 255); }
+      </style>
+      <span>plain</span>
+    </template>
+  </dsd-c>
+
+  <!-- DSD: <link rel="stylesheet"> inside the template -->
+  <dsd-link id="dsd-link">
+    <template shadowrootmode="open">
+      <link rel="stylesheet" href="rz3-test.css">
+      <div id="bug346690">linked</div>
+    </template>
+  </dsd-link>
+
+  <div id="mount"></div>
+  <pre id="out">running...</pre>
+
+  <script>
+    var log = [];
+    function check(name, cond) {
+      log.push((cond ? "PASS: " : "FAIL: ") + name);
+    }
+    function cs(el, prop) {
+      var v = window.getComputedStyle(el, null);
+      return v ? v.getPropertyValue(prop) : "";
+    }
+
+    function run() {
+      // ---- Declarative Shadow DOM (rewritten by nsHTMLContentSink) ----
+      var dsdA = document.getElementById("dsd-a");
+      var dsdB = document.getElementById("dsd-b");
+      var dsdC = document.getElementById("dsd-c");
+      var dsdLink = document.getElementById("dsd-link");
+      var dd = document.getElementById("dsd-a-dd");
+
+      check("dsd_bare_host_display", cs(dsdA, "display") === "block");
+      check("dsd_host_class_active", cs(dsdA, "color") === "rgb(255, 0, 0)");
+      check("dsd_host_not_list_hides", cs(dd, "display") === "none");
+      dsdA.setAttribute("loaded", "");
+      check("dsd_host_not_list_unhides", cs(dd, "display") !== "none");
+      check("dsd_host_context_dark", cs(dsdA, "background-color") === "rgb(0, 0, 255)");
+      check("dsd_host_attr_open", cs(dsdB, "color") === "rgb(0, 128, 0)");
+      check("dsd_host_attr_not_active", cs(dsdB, "color") !== "rgb(255, 0, 0)");
+      check("dsd_host_context_no_dark", cs(dsdC, "background-color") !== "rgb(0, 0, 255)");
+      check("dsd_link_kept", dsdLink.getElementsByTagName("link").length === 1);
+      var linked = document.getElementById("bug346690");
+      check("dsd_link_applies", !!linked && cs(linked, "cursor") === "none");
+
+      // ---- Imperative attachShadow (rewritten by nsRZWebComponentsShim) ----
+      var mount = document.getElementById("mount");
+
+      var impA = document.createElement("x-imp-a");
+      impA.id = "imp-a";
+      impA.setAttribute("class", "active");
+      mount.appendChild(impA);
+      var srA = impA.attachShadow({ mode: "open" });
+      srA.innerHTML =
+        "<style>:host { display: block; } :host(.active) { color: rgb(255, 0, 0); }</style>" +
+        "<span>a</span>";
+
+      var impB = document.createElement("x-imp-b");
+      impB.id = "imp-b";
+      impB.setAttribute("open", "");
+      mount.appendChild(impB);
+      var srB = impB.attachShadow({ mode: "open" });
+      srB.innerHTML =
+        "<style>:host([open]) { color: rgb(0, 128, 0); } :host(.active) { color: rgb(255, 0, 0); }</style>" +
+        "<span>b</span>";
+
+      var impN = document.createElement("x-imp-n");
+      impN.id = "imp-n";
+      mount.appendChild(impN);
+      var srN = impN.attachShadow({ mode: "open" });
+      srN.innerHTML =
+        "<style>:host(:not([loaded], :focus-within)) .dd { display: none; }</style>" +
+        "<div class='dd' id='imp-dd'>dd</div>";
+      var impDd = document.getElementById("imp-dd");
+
+      var darkW = document.createElement("div");
+      darkW.className = "dark";
+      mount.appendChild(darkW);
+      var impX = document.createElement("x-imp-x");
+      impX.id = "imp-x";
+      darkW.appendChild(impX);
+      var srX = impX.attachShadow({ mode: "open" });
+      srX.innerHTML =
+        "<style>:host-context(.dark) { background-color: rgb(0, 0, 255); }</style><span>x</span>";
+
+      var impY = document.createElement("x-imp-y");
+      impY.id = "imp-y";
+      mount.appendChild(impY);
+      var srY = impY.attachShadow({ mode: "open" });
+      srY.innerHTML =
+        "<style>:host-context(.dark) { background-color: rgb(0, 0, 255); }</style><span>y</span>";
+
+      var impL = document.createElement("x-imp-l");
+      impL.id = "imp-l";
+      mount.appendChild(impL);
+      var srL = impL.attachShadow({ mode: "open" });
+      srL.innerHTML =
+        "<link rel='stylesheet' href='rz3-test.css'><div id='bug346690'>l</div>";
+
+      check("imp_bare_host_display", cs(impA, "display") === "block");
+      check("imp_host_class_active", cs(impA, "color") === "rgb(255, 0, 0)");
+      check("imp_host_attr_open", cs(impB, "color") === "rgb(0, 128, 0)");
+      check("imp_host_attr_not_active", cs(impB, "color") !== "rgb(255, 0, 0)");
+      check("imp_host_not_list_hides", cs(impDd, "display") === "none");
+      impN.setAttribute("loaded", "");
+      check("imp_host_not_list_unhides", cs(impDd, "display") !== "none");
+      check("imp_host_context_dark", cs(impX, "background-color") === "rgb(0, 0, 255)");
+      check("imp_host_context_no_dark", cs(impY, "background-color") !== "rgb(0, 0, 255)");
+      check("imp_link_inlined", impL.getElementsByTagName("link").length === 0 &&
+            impL.getElementsByTagName("style").length >= 1);
+      var impLinked = impL.getElementsByTagName("div")[0];
+      check("imp_link_applies", !!impLinked && cs(impLinked, "cursor") === "none");
+
+      document.getElementById("out").textContent = log.join("\n");
+    }
+
+    // wait for the linked stylesheets (rz3-test.css) to finish loading
+    window.setTimeout(run, 2500);
+  </script>
+</body>
+</html>
