@@ -92,9 +92,10 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
 - `build`: Linux `client.mk build` (`mozconfig-linux.txt`)
 - `tests`: `scripts/run_modern_tests.py` (`rzTests` xpcshell JS, in-browser JS, and asserting HTML pages)
 - `reftests`: `scripts/run_reftests.py --fast`
-- `win95`: `scripts/check_win95_imports.py` (when `obj-win32-release` or `obj-win32-pentium2` is present)
+- `win95`: `scripts/check_win95_imports.py` (when a fresh `obj-win32-pentium2` or `obj-win32-release` tree is present; defaults to `scripts/data/win95_osr2_exports.json`)
+- `no_sse`: `scripts/check_no_sse.py` (when a fresh Win32 build tree is present)
 
-`NOT RUN` is never a pass.
+`NOT RUN` is never a pass. For fast edit/test inner loops (never a merge gate), use `python3 scripts/gate.py --fast` to run `vc6` plus incremental subdir builds and targeted tests.
 
 ### Targeted Test & Audit Runners
 - Single `rzTests` filter: `python3 scripts/run_modern_tests.py --only <substr>`
@@ -126,3 +127,18 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
 - **Optional Kanban & Multi-Worktree Development:**
   - Tracked work items live in `kanban/` (`01-backlog/`, `02-in-progress/`, `04-done/`, `05-blocked/`), with `DEPENDS_ON` and `OWNS` fields to keep parallel work file-disjoint across separate `git worktree` checkouts.
   - When working on a tracked card, run `python3 scripts/gate.py --card <NNN>` (which also checks acceptance boxes and `known_fail` entries) before moving the card to `04-done/`.
+
+---
+
+## 6. AI Context Efficiency & Modularity Discipline
+
+RetroZilla is primarily developed by AI coding agents working in parallel across `git worktree` checkouts. Keep files small, seams explicit, and checks mechanical so agents spend minimal context reading code and rarely collide on merges:
+
+1. **Read Subsystem `MODULE_MAP.md` First:** Before opening a multi-thousand-line monolith, read the directory's compact `MODULE_MAP.md` (<= 120 lines) when present (`js/src/`, `layout/style/`, `layout/generic/`, `dom/src/base/`, `gfx/src/`, `netwerk/protocol/http/src/`). It lists key files, entry symbols, coupled files, and exact incremental build/test commands.
+2. **200 to 600 LOC Target for New Feature TUs:** Place new features in cohesive 200 to 600 line translation units rather than appending into monoliths over 2,500 LOC (`nsCSSParser.cpp`, `jsparse.c`, `nsDOMClassInfo.cpp`, `nsGlobalWindow.cpp`, `nsWindow.cpp`, `nsRuleNode.cpp`).
+3. **Seam-First Rule (`check_vc6_compat.py` warns above +80 net lines):** If a task requires adding more than 80 net lines to an existing C/C++ file larger than 2,500 LOC, either place the implementation in an existing extracted feature TU or land a pure mechanical seam extraction commit first.
+4. **Zero Ad-Hoc Platform Probes:** Do not add raw `GetProcAddress`, `GetVersionEx`, `GlobalMemoryStatus`, or inline `cpuid` assembly in feature code. Centralize CPU ISA/quirk traits in `config/rz_cpu_caps.h` and OS/API dynamic probes in `config/rz_os_caps.h` (`gfx/src/nsRZOsCaps.cpp`).
+5. **Zero Unchunked or Eager Optional JS Shims:** Never embed JS string literals longer than 1,800 bytes (VC6 SP5 C2026 limit is 2,048 bytes, enforced by `scripts/check_vc6_compat.py`), and do not add new eager `RZShimEvalOnWindow` calls on `SetNewDocument` for optional APIs. Register shims in `dom/src/base/shims/nsRZShimRegistry.cpp` as chunked descriptors.
+6. **Keep Coupled Tables Synchronized:** Never modify one side of a coupled table without its companion (`js/src/Makefile.in` with `js/src/js.mak`; `parser/htmlparser/public/nsHTMLTagList.h` with `nsElementTable.cpp`; `layout/style/nsCSSPropList.h` with `nsCSSProps.cpp`; `dom/public/nsIDOMClassInfo.h` with `nsDOMClassInfo.cpp` / `nsDOMClassInfoTable.h`). All four pairs are checked automatically by `scripts/check_vc6_compat.py`.
+7. **Keep `MODULE_MAP.md` Current:** Whenever a commit adds, renames, or splits a `.c`/`.cpp` file in a mapped subsystem, update that directory's `MODULE_MAP.md` in the same commit (keeping it <= 120 lines).
+8. **Fast Inner Loop, Full Merge Gate:** Use `python3 scripts/gate.py --fast` during iteration, and always run full `python3 scripts/gate.py` (plus `--card <NNN>` for tracked cards) before merging to `nightly`.
