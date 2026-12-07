@@ -34,11 +34,11 @@ VC6 / PORTABILITY NOTES:
 - Do not break existing tests/expectations/css-flexbox-subset.txt pass baseline.
 
 ACCEPTANCE CRITERIA:
-- [ ] tools/import_wpt_reftests.py supports --dest, --pin-check, and sparse-checkout of pinned WPT css/css-flexbox, css/CSS2, and css/reference outside the source tree
-- [ ] scripts/run_reftests.py resolves WPT roots and shared /reference/ files via RZ_WPT_DIR / cache dir first and falls back to ../pbrowser/tests/external when present
-- [ ] scripts/run_reftests.py --suite css-flexbox-subset runs cleanly with RZ_WPT_DIR pointing to an imported WPT tree (even with ../pbrowser unavailable) and preserves existing pass count
-- [ ] scripts/run_reftests.py --fast still exits 0 on the current machine with zero regressions
-- [ ] python3 scripts/gate.py --card 180 exits 0 (no FAIL, no unchecked boxes above)
+- [x] tools/import_wpt_reftests.py supports --dest, --pin-check, and sparse-checkout of pinned WPT css/css-flexbox, css/CSS2, and css/reference outside the source tree
+- [x] scripts/run_reftests.py resolves WPT roots and shared /reference/ files via RZ_WPT_DIR / cache dir first and falls back to ../pbrowser/tests/external when present
+- [x] scripts/run_reftests.py --suite css-flexbox-subset runs cleanly with RZ_WPT_DIR pointing to an imported WPT tree (even with ../pbrowser unavailable) and preserves existing pass count
+- [x] scripts/run_reftests.py --fast still exits 0 on the current machine with zero regressions
+- [x] python3 scripts/gate.py --card 180 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Eliminates the single biggest blocker preventing external contributors from running the full gate.py reftest stage.
