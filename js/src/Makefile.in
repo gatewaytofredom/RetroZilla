@@ -77,12 +77,14 @@ CSRCS		= \
 		jsdhash.c \
 		jsdtoa.c \
 		jsemit.c \
+		jsemit_es6.c \
 		jsexn.c \
 		jsfun.c \
 		jsgc.c \
 		jsjson.c \
 		jshash.c \
 		jsinterp.c \
+		jsinterp_es6.c \
 		jsiter.c \
 		jslock.c \
 		jslog2.c \
@@ -92,6 +94,8 @@ CSRCS		= \
 		jsobj.c \
 		jsopcode.c \
 		jsparse.c \
+		jsparse_class.c \
+		jsparse_iter.c \
 		jsprf.c \
 		jsregexp.c \
 		jsscan.c \

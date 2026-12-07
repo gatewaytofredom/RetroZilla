@@ -65,6 +65,24 @@
 #include "jsscope.h"
 #include "jsscript.h"
 
+/* RetroZilla (card 194): ES6 emitters defined in jsemit_es6.c. */
+extern JSBool js_EmitES6Yield(JSContext *cx, JSCodeGenerator *cg,
+                              JSParseNode *pn);
+extern JSBool js_EmitES6Nullish(JSContext *cx, JSCodeGenerator *cg,
+                                JSParseNode *pn);
+extern JSBool js_EmitES6OptChain(JSContext *cx, JSCodeGenerator *cg,
+                                 JSParseNode *pn);
+extern JSBool MaybeEmitVarDecl(JSContext *cx, JSCodeGenerator *cg,
+                               JSOp prologOp, JSParseNode *pn,
+                               jsatomid *result);
+extern JSBool EmitDestructuringDecls(JSContext *cx, JSCodeGenerator *cg,
+                                     JSOp prologOp, JSParseNode *pn);
+extern JSBool EmitDestructuringOps(JSContext *cx, JSCodeGenerator *cg,
+                                   JSOp declOp, JSParseNode *pn);
+extern JSBool MaybeEmitGroupAssignment(JSContext *cx, JSCodeGenerator *cg,
+                                       JSOp declOp, JSParseNode *pn,
+                                       JSOp *op);
+
 /* Allocation chunk counts, must be powers of two in general. */
 #define BYTECODE_CHUNK  256     /* code allocation increment */
 #define SRCNOTE_CHUNK   64      /* initial srcnote allocation increment */
@@ -1135,7 +1153,7 @@ OptimizeSpanDeps(JSContext *cx, JSCodeGenerator *cg)
     return JS_TRUE;
 }
 
-static JSBool
+JSBool
 EmitJump(JSContext *cx, JSCodeGenerator *cg, JSOp op, ptrdiff_t off)
 {
     JSBool extend;
@@ -1754,7 +1772,7 @@ IndexRegExpClone(JSContext *cx, JSParseNode *pn, JSAtomListElement *ale,
  * dispatch on op, but getting op's atom index from the stack instead of from
  * an unsigned 16-bit immediate operand.
  */
-static JSBool
+JSBool
 EmitAtomIndexOp(JSContext *cx, JSOp op, jsatomid atomIndex, JSCodeGenerator *cg)
 {
     uint32 mode;
@@ -1836,7 +1854,7 @@ EmitAtomIndexOp(JSContext *cx, JSOp op, jsatomid atomIndex, JSCodeGenerator *cg)
             return JS_FALSE;                                                  \
     JS_END_MACRO
 
-static JSBool
+JSBool
 EmitAtomOp(JSContext *cx, JSParseNode *pn, JSOp op, JSCodeGenerator *cg)
 {
     JSAtomListElement *ale;
@@ -1867,7 +1885,7 @@ EmitAtomOp(JSContext *cx, JSParseNode *pn, JSOp op, JSCodeGenerator *cg)
  * to update the TOK_FOR (for-in) and TOK_ASSIGN (op=, e.g. +=) special cases
  * in js_EmitTree.
  */
-static JSBool
+JSBool
 BindNameToSlot(JSContext *cx, JSTreeContext *tc, JSParseNode *pn,
                JSBool letdecl)
 {
@@ -2390,7 +2408,7 @@ EmitPropOp(JSContext *cx, JSParseNode *pn, JSOp op, JSCodeGenerator *cg)
     return JS_TRUE;
 }
 
-static JSBool
+JSBool
 EmitElemOp(JSContext *cx, JSParseNode *pn, JSOp op, JSCodeGenerator *cg)
 {
     ptrdiff_t top;
@@ -2507,7 +2525,7 @@ EmitElemOp(JSContext *cx, JSParseNode *pn, JSOp op, JSCodeGenerator *cg)
     return js_Emit1(cx, cg, op) >= 0;
 }
 
-static JSBool
+JSBool
 EmitNumberOp(JSContext *cx, jsdouble dval, JSCodeGenerator *cg)
 {
     jsint ival;
@@ -3199,434 +3217,12 @@ js_EmitFunctionBody(JSContext *cx, JSCodeGenerator *cg, JSParseNode *body,
     JS_END_MACRO
 
 /* A function, so that we avoid macro-bloating all the other callsites. */
-static JSBool
+JSBool
 UpdateLineNumberNotes(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
 {
     UPDATE_LINE_NUMBER_NOTES(cx, cg, pn);
     return JS_TRUE;
 }
-
-static JSBool
-MaybeEmitVarDecl(JSContext *cx, JSCodeGenerator *cg, JSOp prologOp,
-                 JSParseNode *pn, jsatomid *result)
-{
-    jsatomid atomIndex;
-    JSAtomListElement *ale;
-
-    if (pn->pn_slot >= 0) {
-        atomIndex = (jsatomid) pn->pn_slot;
-    } else {
-        ale = js_IndexAtom(cx, pn->pn_atom, &cg->atomList);
-        if (!ale)
-            return JS_FALSE;
-        atomIndex = ALE_INDEX(ale);
-    }
-
-    if ((js_CodeSpec[pn->pn_op].format & JOF_TYPEMASK) == JOF_CONST &&
-        (!(cg->treeContext.flags & TCF_IN_FUNCTION) ||
-         (cg->treeContext.flags & TCF_FUN_HEAVYWEIGHT))) {
-        /* Emit a prolog bytecode to predefine the variable. */
-        CG_SWITCH_TO_PROLOG(cg);
-        if (!UpdateLineNumberNotes(cx, cg, pn))
-            return JS_FALSE;
-        EMIT_ATOM_INDEX_OP(prologOp, atomIndex);
-        CG_SWITCH_TO_MAIN(cg);
-    }
-
-    if (result)
-        *result = atomIndex;
-    return JS_TRUE;
-}
-
-#if JS_HAS_DESTRUCTURING
-
-typedef JSBool
-(*DestructuringDeclEmitter)(JSContext *cx, JSCodeGenerator *cg, JSOp prologOp,
-                            JSParseNode *pn);
-
-static JSBool
-EmitDestructuringDecl(JSContext *cx, JSCodeGenerator *cg, JSOp prologOp,
-                      JSParseNode *pn)
-{
-    JS_ASSERT(pn->pn_type == TOK_NAME);
-    if (!BindNameToSlot(cx, &cg->treeContext, pn, prologOp == JSOP_NOP))
-        return JS_FALSE;
-
-    JS_ASSERT(pn->pn_op != JSOP_ARGUMENTS);
-    return MaybeEmitVarDecl(cx, cg, prologOp, pn, NULL);
-}
-
-static JSBool
-EmitDestructuringDecls(JSContext *cx, JSCodeGenerator *cg, JSOp prologOp,
-                       JSParseNode *pn)
-{
-    JSParseNode *pn2, *pn3;
-    DestructuringDeclEmitter emitter;
-
-    if (pn->pn_type == TOK_RB) {
-        for (pn2 = pn->pn_head; pn2; pn2 = pn2->pn_next) {
-            if (pn2->pn_type == TOK_COMMA)
-                continue;
-            /* RetroZilla (card 039): unwrap a default-value wrapper. */
-            if (pn2->pn_type == TOK_ASSIGN && pn2->pn_op == JSOP_NOP)
-                pn2 = pn2->pn_left;
-            emitter = (pn2->pn_type == TOK_NAME)
-                      ? EmitDestructuringDecl
-                      : EmitDestructuringDecls;
-            if (!emitter(cx, cg, prologOp, pn2))
-                return JS_FALSE;
-        }
-    } else {
-        JS_ASSERT(pn->pn_type == TOK_RC);
-        for (pn2 = pn->pn_head; pn2; pn2 = pn2->pn_next) {
-            pn3 = pn2->pn_right;
-            /* RetroZilla (card 039): unwrap a default-value wrapper. */
-            if (pn3->pn_type == TOK_ASSIGN && pn3->pn_op == JSOP_NOP)
-                pn3 = pn3->pn_left;
-            emitter = (pn3->pn_type == TOK_NAME)
-                      ? EmitDestructuringDecl
-                      : EmitDestructuringDecls;
-            if (!emitter(cx, cg, prologOp, pn3))
-                return JS_FALSE;
-        }
-    }
-    return JS_TRUE;
-}
-
-static JSBool
-EmitDestructuringOpsHelper(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn);
-
-static JSBool
-EmitDestructuringLHS(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn,
-                     JSBool wantpop)
-{
-    jsuint slot;
-
-    /* Skip any parenthesization. */
-    while (pn->pn_type == TOK_RP)
-        pn = pn->pn_kid;
-
-    /*
-     * Now emit the lvalue opcode sequence.  If the lvalue is a nested
-     * destructuring initialiser-form, call ourselves to handle it, then
-     * pop the matched value.  Otherwise emit an lvalue bytecode sequence
-     * ending with a JSOP_ENUMELEM or equivalent op.
-     */
-    if (pn->pn_type == TOK_RB || pn->pn_type == TOK_RC) {
-        if (!EmitDestructuringOpsHelper(cx, cg, pn))
-            return JS_FALSE;
-        if (wantpop && js_Emit1(cx, cg, JSOP_POP) < 0)
-            return JS_FALSE;
-    } else {
-        if (pn->pn_type == TOK_NAME &&
-            !BindNameToSlot(cx, &cg->treeContext, pn, JS_FALSE)) {
-            return JS_FALSE;
-        }
-
-        switch (pn->pn_op) {
-          case JSOP_SETNAME:
-            /*
-             * NB: pn is a PN_NAME node, not a PN_BINARY.  Nevertheless,
-             * we want to emit JSOP_ENUMELEM, which has format JOF_ELEM.
-             * So here and for JSOP_ENUMCONSTELEM, we use EmitElemOp.
-             */
-            if (!EmitElemOp(cx, pn, JSOP_ENUMELEM, cg))
-                return JS_FALSE;
-            break;
-
-          case JSOP_SETCONST:
-            if (!EmitElemOp(cx, pn, JSOP_ENUMCONSTELEM, cg))
-                return JS_FALSE;
-            break;
-
-          case JSOP_SETLOCAL:
-            if (wantpop) {
-                slot = (jsuint) pn->pn_slot;
-                EMIT_UINT16_IMM_OP(JSOP_SETLOCALPOP, slot);
-                break;
-            }
-            /* FALL THROUGH */
-
-          case JSOP_SETARG:
-          case JSOP_SETVAR:
-          case JSOP_SETGVAR:
-            slot = (jsuint) pn->pn_slot;
-            EMIT_UINT16_IMM_OP(pn->pn_op, slot);
-            if (wantpop && js_Emit1(cx, cg, JSOP_POP) < 0)
-                return JS_FALSE;
-            break;
-
-          default:
-#if JS_HAS_LVALUE_RETURN || JS_HAS_XML_SUPPORT
-          {
-            ptrdiff_t top;
-
-            top = CG_OFFSET(cg);
-            if (!js_EmitTree(cx, cg, pn))
-                return JS_FALSE;
-            if (js_NewSrcNote2(cx, cg, SRC_PCBASE, CG_OFFSET(cg) - top) < 0)
-                return JS_FALSE;
-            if (js_Emit1(cx, cg, JSOP_ENUMELEM) < 0)
-                return JS_FALSE;
-            break;
-          }
-#endif
-          case JSOP_ENUMELEM:
-            JS_ASSERT(0);
-        }
-    }
-
-    return JS_TRUE;
-}
-
-/*
- * Recursive helper for EmitDestructuringOps.
- *
- * Given a value to destructure on the stack, walk over an object or array
- * initialiser at pn, emitting bytecodes to match property values and store
- * them in the lvalues identified by the matched property names.
- */
-static JSBool
-EmitDestructuringOpsHelper(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
-{
-    jsuint index;
-    JSParseNode *pn2, *pn3;
-    JSBool doElemOp;
-    ptrdiff_t defbeq;         /* RetroZilla (card 039) */
-
-#ifdef DEBUG
-    intN stackDepth = cg->stackDepth;
-    JS_ASSERT(stackDepth != 0);
-    JS_ASSERT(pn->pn_arity == PN_LIST);
-    JS_ASSERT(pn->pn_type == TOK_RB || pn->pn_type == TOK_RC);
-#endif
-
-    if (pn->pn_count == 0) {
-        /* Emit a DUP;POP sequence for the decompiler. */
-        return js_Emit1(cx, cg, JSOP_DUP) >= 0 &&
-               js_Emit1(cx, cg, JSOP_POP) >= 0;
-    }
-
-    index = 0;
-    for (pn2 = pn->pn_head; pn2; pn2 = pn2->pn_next) {
-        /* RetroZilla (card 040): skip object-rest spread markers. */
-        if (pn2->pn_type == TOK_SPREAD)
-            continue;
-        /*
-         * Duplicate the value being destructured to use as a reference base.
-         */
-        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
-            return JS_FALSE;
-
-        /*
-         * Now push the property name currently being matched, which is either
-         * the array initialiser's current index, or the current property name
-         * "label" on the left of a colon in the object initialiser.  Set pn3
-         * to the lvalue node, which is in the value-initializing position.
-         */
-        doElemOp = JS_TRUE;
-        if (pn->pn_type == TOK_RB) {
-            if (!EmitNumberOp(cx, index, cg))
-                return JS_FALSE;
-            pn3 = pn2;
-        } else {
-            JS_ASSERT(pn->pn_type == TOK_RC);
-            JS_ASSERT(pn2->pn_type == TOK_COLON);
-            pn3 = pn2->pn_left;
-            if (pn3->pn_type == TOK_NUMBER) {
-                /*
-                 * If we are emitting an object destructuring initialiser,
-                 * annotate the index op with SRC_INITPROP so we know we are
-                 * not decompiling an array initialiser.
-                 */
-                if (js_NewSrcNote(cx, cg, SRC_INITPROP) < 0)
-                    return JS_FALSE;
-                if (!EmitNumberOp(cx, pn3->pn_dval, cg))
-                    return JS_FALSE;
-            } else {
-                JS_ASSERT(pn3->pn_type == TOK_STRING ||
-                          pn3->pn_type == TOK_NAME);
-                if (!EmitAtomOp(cx, pn3, JSOP_GETPROP, cg))
-                    return JS_FALSE;
-                doElemOp = JS_FALSE;
-            }
-            pn3 = pn2->pn_right;
-        }
-
-        if (doElemOp) {
-            /*
-             * Ok, get the value of the matching property name.  This leaves
-             * that value on top of the value being destructured, so the stack
-             * is one deeper than when we started.
-             */
-            if (js_Emit1(cx, cg, JSOP_GETELEM) < 0)
-                return JS_FALSE;
-            JS_ASSERT(cg->stackDepth == stackDepth + 1);
-        }
-
-        /* RetroZilla (card 039): element with a default value (a = d).
-           Stack holds [base, value]; replace value with the default only
-           when value === undefined (strict). */
-        if (pn3->pn_type == TOK_ASSIGN && pn3->pn_op == JSOP_NOP) {
-            if (js_Emit1(cx, cg, JSOP_DUP) < 0)
-                return JS_FALSE;
-            if (js_Emit1(cx, cg, JSOP_DUP) < 0)
-                return JS_FALSE;
-            if (js_Emit1(cx, cg, JSOP_VOID) < 0)
-                return JS_FALSE;
-            if (js_Emit1(cx, cg, JSOP_NEW_EQ) < 0)
-                return JS_FALSE;
-            defbeq = EmitJump(cx, cg, JSOP_IFEQ, 0);
-            if (defbeq < 0)
-                return JS_FALSE;
-            if (js_Emit1(cx, cg, JSOP_POP) < 0)
-                return JS_FALSE;
-            if (!js_EmitTree(cx, cg, pn3->pn_right))
-                return JS_FALSE;
-            CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, defbeq);
-            pn3 = pn3->pn_left;
-        }
-
-        /* Nullary comma node makes a hole in the array destructurer. */
-        if (pn3->pn_type == TOK_COMMA && pn3->pn_arity == PN_NULLARY) {
-            JS_ASSERT(pn->pn_type == TOK_RB);
-            JS_ASSERT(pn2 == pn3);
-            if (js_Emit1(cx, cg, JSOP_POP) < 0)
-                return JS_FALSE;
-        } else {
-            if (!EmitDestructuringLHS(cx, cg, pn3, JS_TRUE))
-                return JS_FALSE;
-        }
-
-        JS_ASSERT(cg->stackDepth == stackDepth);
-        ++index;
-    }
-
-    return JS_TRUE;
-}
-
-static ptrdiff_t
-OpToDeclType(JSOp op)
-{
-    switch (op) {
-      case JSOP_NOP:
-        return SRC_DECL_LET;
-      case JSOP_DEFCONST:
-        return SRC_DECL_CONST;
-      case JSOP_DEFVAR:
-        return SRC_DECL_VAR;
-      default:
-        return SRC_DECL_NONE;
-    }
-}
-
-static JSBool
-EmitDestructuringOps(JSContext *cx, JSCodeGenerator *cg, JSOp declOp,
-                     JSParseNode *pn)
-{
-    /*
-     * If we're called from a variable declaration, help the decompiler by
-     * annotating the first JSOP_DUP that EmitDestructuringOpsHelper emits.
-     * If the destructuring initialiser is empty, our helper will emit a
-     * JSOP_DUP followed by a JSOP_POP for the decompiler.
-     */
-    if (js_NewSrcNote2(cx, cg, SRC_DESTRUCT, OpToDeclType(declOp)) < 0)
-        return JS_FALSE;
-
-    /*
-     * Call our recursive helper to emit the destructuring assignments and
-     * related stack manipulations.
-     */
-    return EmitDestructuringOpsHelper(cx, cg, pn);
-}
-
-static JSBool
-EmitGroupAssignment(JSContext *cx, JSCodeGenerator *cg, JSOp declOp,
-                    JSParseNode *lhs, JSParseNode *rhs)
-{
-    jsuint depth, limit, slot;
-    JSParseNode *pn;
-
-    depth = limit = (uintN) cg->stackDepth;
-    for (pn = rhs->pn_head; pn; pn = pn->pn_next) {
-        if (limit == JS_BIT(16)) {
-            js_ReportCompileErrorNumber(cx, rhs,
-                                        JSREPORT_PN | JSREPORT_ERROR,
-                                        JSMSG_ARRAY_INIT_TOO_BIG);
-            return JS_FALSE;
-        }
-
-        if (pn->pn_type == TOK_COMMA) {
-            if (js_Emit1(cx, cg, JSOP_PUSH) < 0)
-                return JS_FALSE;
-        } else {
-            JS_ASSERT(pn->pn_type != TOK_DEFSHARP);
-            if (!js_EmitTree(cx, cg, pn))
-                return JS_FALSE;
-        }
-        ++limit;
-    }
-
-    if (js_NewSrcNote2(cx, cg, SRC_GROUPASSIGN, OpToDeclType(declOp)) < 0)
-        return JS_FALSE;
-
-    slot = depth;
-    for (pn = lhs->pn_head; pn; pn = pn->pn_next) {
-        if (slot < limit) {
-            EMIT_UINT16_IMM_OP(JSOP_GETLOCAL, slot);
-        } else {
-            if (js_Emit1(cx, cg, JSOP_PUSH) < 0)
-                return JS_FALSE;
-        }
-        if (pn->pn_type == TOK_COMMA && pn->pn_arity == PN_NULLARY) {
-            if (js_Emit1(cx, cg, JSOP_POP) < 0)
-                return JS_FALSE;
-        } else {
-            if (!EmitDestructuringLHS(cx, cg, pn, pn->pn_next != NULL))
-                return JS_FALSE;
-        }
-        ++slot;
-    }
-
-    EMIT_UINT16_IMM_OP(JSOP_SETSP, (jsatomid)depth);
-    cg->stackDepth = (uintN) depth;
-    return JS_TRUE;
-}
-
-/*
- * Helper called with pop out param initialized to a JSOP_POP* opcode.  If we
- * can emit a group assignment sequence, which results in 0 stack depth delta,
- * we set *pop to JSOP_NOP so callers can veto emitting pn followed by a pop.
- */
-static JSBool
-MaybeEmitGroupAssignment(JSContext *cx, JSCodeGenerator *cg, JSOp declOp,
-                         JSParseNode *pn, JSOp *pop)
-{
-    JSParseNode *lhs, *rhs, *lhs2;
-
-    JS_ASSERT(pn->pn_type == TOK_ASSIGN);
-    JS_ASSERT(*pop == JSOP_POP || *pop == JSOP_POPV);
-    lhs = pn->pn_left;
-    rhs = pn->pn_right;
-    /* RetroZilla (card 039): defaults need the general destructuring path. */
-    if (lhs->pn_type == TOK_RB) {
-        for (lhs2 = lhs->pn_head; lhs2; lhs2 = lhs2->pn_next) {
-            if (lhs2->pn_type == TOK_ASSIGN && lhs2->pn_op == JSOP_NOP)
-                return JS_TRUE;
-        }
-    }
-    if (lhs->pn_type == TOK_RB && rhs->pn_type == TOK_RB &&
-        lhs->pn_count <= rhs->pn_count &&
-        (rhs->pn_count == 0 ||
-         rhs->pn_head->pn_type != TOK_DEFSHARP)) {
-        if (!EmitGroupAssignment(cx, cg, declOp, lhs, rhs))
-            return JS_FALSE;
-        *pop = JSOP_NOP;
-    }
-    return JS_TRUE;
-}
-
-#endif /* JS_HAS_DESTRUCTURING */
 
 static JSBool
 EmitVariables(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn,
@@ -5151,14 +4747,7 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
 
 #if JS_HAS_GENERATORS
       case TOK_YIELD:
-        if (pn->pn_kid) {
-            if (!js_EmitTree(cx, cg, pn->pn_kid))
-                return JS_FALSE;
-        } else {
-            if (js_Emit1(cx, cg, JSOP_PUSH) < 0)
-                return JS_FALSE;
-        }
-        if (js_Emit1(cx, cg, JSOP_YIELD) < 0)
+        if (!js_EmitES6Yield(cx, cg, pn))
             return JS_FALSE;
         break;
 #endif
@@ -5570,24 +5159,8 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
         break;
 
       case TOK_NULLISH:
-        if (!js_EmitTree(cx, cg, pn->pn_left))
+        if (!js_EmitES6Nullish(cx, cg, pn))
             return JS_FALSE;
-        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
-            return JS_FALSE;
-        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
-            return JS_FALSE;
-        if (js_Emit1(cx, cg, JSOP_VOID) < 0)
-            return JS_FALSE;
-        if (js_Emit1(cx, cg, JSOP_EQ) < 0)
-            return JS_FALSE;
-        beq = EmitJump(cx, cg, JSOP_IFEQ, 0);
-        if (beq < 0)
-            return JS_FALSE;
-        if (js_Emit1(cx, cg, JSOP_POP) < 0)
-            return JS_FALSE;
-        if (!js_EmitTree(cx, cg, pn->pn_right))
-            return JS_FALSE;
-        CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, beq);
         break;
 
       /* RetroZilla (card 048): one optional-chain link (a?.b / a?.[k] /
@@ -5595,60 +5168,8 @@ js_EmitTree(JSContext *cx, JSCodeGenerator *cg, JSParseNode *pn)
          null or undefined, jump to a local landing that yields undefined;
          otherwise evaluate the link and jump to the end. */
       case TOK_OPTCHAIN:
-        if (pn->pn_arity == PN_NAME)
-            pn2 = pn->pn_expr;
-        else if (pn->pn_arity == PN_BINARY)
-            pn2 = pn->pn_left;
-        else
-            pn2 = pn->pn_head;      /* call: callee */
-        if (!js_EmitTree(cx, cg, pn2))
+        if (!js_EmitES6OptChain(cx, cg, pn))
             return JS_FALSE;
-        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
-            return JS_FALSE;
-        if (js_Emit1(cx, cg, JSOP_DUP) < 0)
-            return JS_FALSE;
-        /* JSOP_VOID (not JSOP_NULL) so the obj register survives for a
-           following PUSHOBJ; loose == treats null == undefined. */
-        if (js_Emit1(cx, cg, JSOP_VOID) < 0)
-            return JS_FALSE;
-        if (js_Emit1(cx, cg, JSOP_EQ) < 0)
-            return JS_FALSE;
-        beq = EmitJump(cx, cg, JSOP_IFNE, 0);
-        if (beq < 0)
-            return JS_FALSE;
-        if (pn->pn_arity == PN_NAME) {
-            ale = js_IndexAtom(cx, pn->pn_atom, &cg->atomList);
-            if (!ale)
-                return JS_FALSE;
-            EMIT_ATOM_INDEX_OP(pn->pn_op, ALE_INDEX(ale));
-        } else if (pn->pn_arity == PN_BINARY) {
-            if (!js_EmitTree(cx, cg, pn->pn_right))
-                return JS_FALSE;
-            if (js_Emit1(cx, cg, pn->pn_op) < 0)
-                return JS_FALSE;
-        } else {
-            /* call: callee already emitted; push obj register, then args */
-            uintN callArgc;
-            if (js_Emit1(cx, cg, JSOP_PUSHOBJ) < 0)
-                return JS_FALSE;
-            for (pn2 = pn->pn_head->pn_next; pn2; pn2 = pn2->pn_next) {
-                if (!js_EmitTree(cx, cg, pn2))
-                    return JS_FALSE;
-            }
-            callArgc = pn->pn_count - 1;
-            if (js_Emit3(cx, cg, pn->pn_op, ARGC_HI(callArgc),
-                         ARGC_LO(callArgc)) < 0)
-                return JS_FALSE;
-        }
-        jmp = EmitJump(cx, cg, JSOP_GOTO, 0);
-        if (jmp < 0)
-            return JS_FALSE;
-        /* nullish landing: stack holds the base value; VOID replaces it
-           with undefined (JSOP_VOID pops one operand and pushes undefined). */
-        CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, beq);
-        if (js_Emit1(cx, cg, JSOP_VOID) < 0)
-            return JS_FALSE;
-        CHECK_AND_SET_JUMP_OFFSET_AT(cx, cg, jmp);
         break;
 
       case TOK_OR:
