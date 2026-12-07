@@ -42,90 +42,108 @@
    Strict ES3 syntax so SpiderMonkey 1.7 evaluates it cleanly without
    relying on ES5+ helpers, and all methods accept arbitrary arguments
    without ever throwing. */
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kConsoleShimChunks[] = {
+  "(function(win) {\n",
+  "  if (!win) return;\n",
+  "  if (typeof win.console !== 'undefined' && win.console !== null) return;\n",
+  "  var counts = {};\n",
+  "  var timers = {};\n",
+  "  var groupDepth = 0;\n",
+  "  var hasOwn = Object.prototype.hasOwnProperty;\n",
+  "  function safeKey(label) {\n",
+  "    var s;\n",
+  "    if (typeof label === 'undefined') {\n",
+  "      s = 'default';\n",
+  "    } else {\n",
+  "      try { s = String(label); } catch (e) { s = 'default'; }\n",
+  "    }\n",
+  "    return 'k_' + s;\n",
+  "  }\n",
+  "  function nowMs() {\n",
+  "    try { return new Date().getTime(); } catch (e) { return 0; }\n",
+  "  }\n",
+  "  function makeNoop() {\n",
+  "    return function() {};\n",
+  "  }\n",
+  "  win.console = {\n",
+  "    log: makeNoop(),\n",
+  "    info: makeNoop(),\n",
+  "    warn: makeNoop(),\n",
+  "    error: makeNoop(),\n",
+  "    debug: makeNoop(),\n",
+  "    trace: makeNoop(),\n",
+  "    dir: makeNoop(),\n",
+  "    dirxml: makeNoop(),\n",
+  "    table: makeNoop(),\n",
+  "    clear: function() {\n",
+  "      groupDepth = 0;\n",
+  "    },\n",
+  "    assert: function(cond) {\n",
+  "      try { if (cond) return; } catch (e) {}\n",
+  "    },\n",
+  "    count: function(label) {\n",
+  "      try {\n",
+  "        var k = safeKey(label);\n",
+  "        counts[k] = hasOwn.call(counts, k) ? (counts[k] + 1) : 1;\n",
+  "      } catch (e) {}\n",
+  "    },\n",
+  "    countReset: function(label) {\n",
+  "      try {\n",
+  "        var k = safeKey(label);\n",
+  "        if (hasOwn.call(counts, k)) delete counts[k];\n",
+  "      } catch (e) {}\n",
+  "    },\n",
+  "    group: function() {\n",
+  "      groupDepth++;\n",
+  "    },\n",
+  "    groupCollapsed: function() {\n",
+  "      groupDepth++;\n",
+  "    },\n",
+  "    groupEnd: function() {\n",
+  "      if (groupDepth > 0) groupDepth--;\n",
+  "    },\n",
+  "    time: function(label) {\n",
+  "      try {\n",
+  "        var k = safeKey(label);\n",
+  "        if (!hasOwn.call(timers, k)) timers[k] = nowMs();\n",
+  "      } catch (e) {}\n",
+  "    },\n",
+  "    timeLog: function(label) {\n",
+  "      try {\n",
+  "        var k = safeKey(label);\n",
+  "        if (hasOwn.call(timers, k)) { var dt = nowMs() - timers[k]; void dt; }\n",
+  "      } catch (e) {}\n",
+  "    },\n",
+  "    timeEnd: function(label) {\n",
+  "      try {\n",
+  "        var k = safeKey(label);\n",
+  "        if (hasOwn.call(timers, k)) delete timers[k];\n",
+  "      } catch (e) {}\n",
+  "    },\n",
+  "    profile: makeNoop(),\n",
+  "    profileEnd: makeNoop()\n",
+  "  };\n",
+  "})(this);\n",
+};
+
+static const char* const kRZConsoleShimGlobals[] = {
+  "console",
+  nsnull
+};
+
+const RZShimDescriptor gRZConsoleShimDescriptor = {
+  "rz-dom-console-shim",
+  "rz-dom-console-shim",
+  kConsoleShimChunks,
+  NS_ARRAY_LENGTH(kConsoleShimChunks),
+  kRZConsoleShimGlobals,
+  NS_ARRAY_LENGTH(kRZConsoleShimGlobals) - 1,
+  RZ_SHIM_FLAG_LAZY
+};
+
 PRBool RZInstallConsoleShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  static const char kConsoleShim[] =
-    "(function(win) {\n"
-    "  if (!win) return;\n"
-    "  if (typeof win.console !== 'undefined' && win.console !== null) return;\n"
-    "  var counts = {};\n"
-    "  var timers = {};\n"
-    "  var groupDepth = 0;\n"
-    "  var hasOwn = Object.prototype.hasOwnProperty;\n"
-    "  function safeKey(label) {\n"
-    "    var s;\n"
-    "    if (typeof label === 'undefined') {\n"
-    "      s = 'default';\n"
-    "    } else {\n"
-    "      try { s = String(label); } catch (e) { s = 'default'; }\n"
-    "    }\n"
-    "    return 'k_' + s;\n"
-    "  }\n"
-    "  function nowMs() {\n"
-    "    try { return new Date().getTime(); } catch (e) { return 0; }\n"
-    "  }\n"
-    "  function makeNoop() {\n"
-    "    return function() {};\n"
-    "  }\n"
-    "  win.console = {\n"
-    "    log: makeNoop(),\n"
-    "    info: makeNoop(),\n"
-    "    warn: makeNoop(),\n"
-    "    error: makeNoop(),\n"
-    "    debug: makeNoop(),\n"
-    "    trace: makeNoop(),\n"
-    "    dir: makeNoop(),\n"
-    "    dirxml: makeNoop(),\n"
-    "    table: makeNoop(),\n"
-    "    clear: function() {\n"
-    "      groupDepth = 0;\n"
-    "    },\n"
-    "    assert: function(cond) {\n"
-    "      try { if (cond) return; } catch (e) {}\n"
-    "    },\n"
-    "    count: function(label) {\n"
-    "      try {\n"
-    "        var k = safeKey(label);\n"
-    "        counts[k] = hasOwn.call(counts, k) ? (counts[k] + 1) : 1;\n"
-    "      } catch (e) {}\n"
-    "    },\n"
-    "    countReset: function(label) {\n"
-    "      try {\n"
-    "        var k = safeKey(label);\n"
-    "        if (hasOwn.call(counts, k)) delete counts[k];\n"
-    "      } catch (e) {}\n"
-    "    },\n"
-    "    group: function() {\n"
-    "      groupDepth++;\n"
-    "    },\n"
-    "    groupCollapsed: function() {\n"
-    "      groupDepth++;\n"
-    "    },\n"
-    "    groupEnd: function() {\n"
-    "      if (groupDepth > 0) groupDepth--;\n"
-    "    },\n"
-    "    time: function(label) {\n"
-    "      try {\n"
-    "        var k = safeKey(label);\n"
-    "        if (!hasOwn.call(timers, k)) timers[k] = nowMs();\n"
-    "      } catch (e) {}\n"
-    "    },\n"
-    "    timeLog: function(label) {\n"
-    "      try {\n"
-    "        var k = safeKey(label);\n"
-    "        if (hasOwn.call(timers, k)) { var dt = nowMs() - timers[k]; void dt; }\n"
-    "      } catch (e) {}\n"
-    "    },\n"
-    "    timeEnd: function(label) {\n"
-    "      try {\n"
-    "        var k = safeKey(label);\n"
-    "        if (hasOwn.call(timers, k)) delete timers[k];\n"
-    "      } catch (e) {}\n"
-    "    },\n"
-    "    profile: makeNoop(),\n"
-    "    profileEnd: makeNoop()\n"
-    "  };\n"
-    "})(this);\n";
-
-  return RZShimEvalOnWindow(aWin, aGlobal, kConsoleShim, "rz-dom-console-shim");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZConsoleShimDescriptor);
 }

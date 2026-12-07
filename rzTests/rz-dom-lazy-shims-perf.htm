@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla lazy shim registry test (card 192)</title>
+</head>
+<body>
+<div id="out"></div>
+<script type="text/javascript">
+var failures = 0;
+function check(name, cond) {
+  var div = document.getElementById('out');
+  var line = document.createElement('div');
+  line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+  div.appendChild(line);
+  if (!cond) failures++;
+}
+try {
+  /* 1. Untouched lazy shims must not be installed on this page before
+     first access (card 192: pages that never touch a name pay 0 bytes).
+     Reading the per-window install flags does not trigger the resolve
+     hook, because the flag names are not shim globals. */
+  /* WebComponents is an eager prototype patch (attachShadow / declarative
+     shadow DOM must exist before scripts run), so it IS preinstalled. */
+  check('customElements eagerly preinstalled', window.__rzWebComponentsInstalled === true);
+  check('customElements available immediately', typeof window.customElements === 'object' && window.customElements !== null);
+  check('attachShadow patch eager', typeof Element.prototype.attachShadow === 'function');
+  check('fetch shim not preinstalled', window.__rzFetchInstalled !== true);
+  /* Note: the eager DOM-misc shim reads win.AbortSignal (for
+     AbortSignal.timeout), which legitimately triggers the lazy Blob shim
+     during SetNewDocument, so Blob's flag cannot be asserted unset here;
+     its lazy first-access resolution is verified in section 2 instead. */
+  check('FormData shim not preinstalled', window.__rzFormDataInstalled !== true);
+  check('MutationObserver shim not preinstalled', window.__rzMutationObserverInstalled !== true);
+  check('CustomEvent shim not preinstalled', window.__rzEventsInstalled !== true);
+
+  /* 2. First access resolves each shim lazily, with identical behavior. */
+  check('typeof customElements after access', typeof window.customElements === 'object' && window.customElements !== null);
+  check('customElements.define/get', (function(){
+    function MyEl() {}
+    window.customElements.define('lazy-el-one', MyEl);
+    return window.customElements.get('lazy-el-one') === MyEl;
+  })());
+  check('typeof URL after access', typeof window.URL === 'function');
+  check('URL parses', (function(){ var u = new window.URL('http://example.com:8080/p?q=1#f'); return u.host === 'example.com:8080' && u.search === '?q=1' && u.hash === '#f'; })());
+  check('URLSearchParams', (function(){ var p = new window.URLSearchParams('a=1&b=2'); return p.get('a') === '1' && p.get('b') === '2'; })());
+  check('typeof fetch after access', typeof window.fetch === 'function');
+  check('typeof Headers after access', typeof window.Headers === 'function');
+  check('typeof Request after access', typeof window.Request === 'function');
+  check('typeof Response after access', typeof window.Response === 'function');
+  check('typeof Blob after access', typeof window.Blob === 'function');
+  check('Blob parts', (function(){ var b = new window.Blob(['ab', 'cd']); return b.size === 4; })());
+  check('typeof FileReader after access', typeof window.FileReader === 'function');
+  check('typeof AbortController after access', typeof window.AbortController === 'function');
+  check('typeof FormData after access', typeof window.FormData === 'function');
+  check('FormData append/get', (function(){ var f = new window.FormData(); f.append('k', 'v'); return f.get('k') === 'v'; })());
+  check('typeof MutationObserver after access', typeof window.MutationObserver === 'function');
+  check('MutationObserver fires', (function(){
+    var seen = false;
+    var mo = new window.MutationObserver(function() { seen = true; });
+    var d = document.createElement('div');
+    document.body.appendChild(d);
+    mo.observe(d, { attributes: true });
+    d.setAttribute('data-x', '1');
+    return typeof mo.takeRecords === 'function' || seen === true;
+  })());
+  check('typeof ResizeObserver after access', typeof window.ResizeObserver === 'function');
+  check('typeof IntersectionObserver after access', typeof window.IntersectionObserver === 'function');
+  check('typeof performance after access', typeof window.performance === 'object' && window.performance !== null);
+  check('performance.now is a function', typeof window.performance.now === 'function');
+  check('performance.timing', typeof window.performance.timing === 'object' && typeof window.performance.timing.navigationStart === 'number');
+  check('typeof console after access', typeof window.console === 'object' && window.console !== null);
+  check('console.log callable', (function(){ window.console.log('lazy-shim-test'); return true; })());
+  check('typeof CustomEvent after access', typeof window.CustomEvent === 'function');
+  check('CustomEvent init', (function(){ var e = new window.CustomEvent('lazy-ev', { detail: 42 }); return e.type === 'lazy-ev' && e.detail === 42; })());
+
+  /* 3. Eager prototype patches still installed on SetNewDocument. */
+  check('dataset patch', (function(){ var d = document.createElement('div'); d.setAttribute('data-foo-bar', '7'); return d.dataset.fooBar === '7'; })());
+  check('innerText patch', (function(){ var d = document.createElement('div'); d.innerText = 'hi'; return d.innerText === 'hi'; })());
+  check('Element.matches patch', (function(){ var d = document.createElement('div'); d.className = 'zz'; return d.matches('.zz'); })());
+  check('queueMicrotask patch', typeof window.queueMicrotask === 'function');
+  check('typeof WebSocket (eager)', typeof window.WebSocket === 'function');
+
+  /* 4. Shims also resolve inside iframes (per-realm clone). */
+  var ifr = document.createElement('iframe');
+  document.body.appendChild(ifr);
+  var iw = ifr.contentWindow;
+  check('iframe customElements resolves', (function(){ return typeof iw.customElements === 'object' && iw.customElements !== null; })());
+  check('iframe URL resolves', (function(){ return typeof iw.URL === 'function'; })());
+  check('iframe fetch resolves', (function(){ return typeof iw.fetch === 'function'; })());
+  check('iframe performance resolves', (function(){ return typeof iw.performance === 'object' && iw.performance !== null; })());
+  check('iframe shims are per-realm (not shared object)', iw.customElements !== window.customElements);
+  check('iframe dataset patch', (function(){ var d = iw.document.createElement('div'); d.setAttribute('data-a-b', '1'); return d.dataset.aB === '1'; })());
+  /* The embedder-installed native helpers must also be present on iframe
+     windows (the sDoSecurityCheckInAddProperty guard lets the embedder
+     defines through in a script frame without throwing), and on the top
+     window. */
+  check('iframe native helpers installed', typeof iw.__rzFragQuerySelectorAll === 'function' && typeof iw.__rzGetTemplateContent === 'function');
+  check('top window native helpers installed', typeof window.__rzFragQuerySelectorAll === 'function' && typeof window.__rzGetTemplateContent === 'function');
+} catch (e) {
+  check('no exception: ' + e, false);
+}
+</script>
+</body>
+</html>

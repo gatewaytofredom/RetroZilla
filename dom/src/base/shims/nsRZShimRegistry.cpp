@@ -39,9 +39,133 @@
 
 #include "nsGlobalWindow.h"
 #include "nsIScriptContext.h"
+#include "nsIScriptObjectPrincipal.h"
 #include "nsString.h"
 #include "nsDOMURL.h"
 #include "nsDOMEvent.h"
+#include "nsDOMClassInfo.h"
+
+/* RetroZilla (card 192): runtime-shared precompiled shim bytecode cache
+   (nsRZShimScriptCache).  Each shim body is compiled at most once per
+   JSRuntime via JS_CompileFunction and the resulting JSObject* is rooted
+   on the runtime with JS_AddNamedRootRT so the GC cannot collect it.
+   RZShimShutdown() removes the roots on XPCOM shutdown, before the
+   runtime is destroyed. */
+#define RZ_SHIM_CACHE_MAX 32
+
+static struct RZShimCacheEntry {
+  const RZShimDescriptor* desc;
+  JSObject* fnObj;
+} sShimCache[RZ_SHIM_CACHE_MAX];
+static PRUint32 sShimCacheCount = 0;
+static JSRuntime* sShimCacheRT = nsnull;
+
+/* The declarative lazy-resolve table.  Each row names the shim id, the
+   window globals that trigger it and the shim's install wrapper (which
+   runs its RZShimDescriptor through nsRZShimScriptCache).  Function
+   pointers are used instead of descriptor pointers because the descriptors
+   live in other DSOs (content/, layout/) with hidden visibility. */
+static const char* const kRZConsoleShimGlobals[] = { "console", nsnull };
+static const char* const kRZPerformanceShimGlobals[] = { "performance", nsnull };
+static const char* const kRZURLShimGlobals[] = { "URL", "URLSearchParams", nsnull };
+static const char* const kRZEventShimGlobals[] = { "CustomEvent", nsnull };
+static const char* const kRZBlobShimGlobals[] = { "Blob", "FileReader", "AbortController", "AbortSignal", nsnull };
+static const char* const kRZFormDataShimGlobals[] = { "FormData", nsnull };
+static const char* const kRZFetchShimGlobals[] = { "fetch", "Headers", "Request", "Response", nsnull };
+static const char* const kRZMutationObserverShimGlobals[] = { "MutationObserver", nsnull };
+static const char* const kRZObserversShimGlobals[] = { "ResizeObserver", "IntersectionObserver", nsnull };
+
+static const RZShimResolveEntry gRZShimResolveTable[] = {
+  { "rz-dom-console-shim", kRZConsoleShimGlobals,
+    NS_ARRAY_LENGTH(kRZConsoleShimGlobals) - 1, RZInstallConsoleShim },
+  { "rz-dom-performance-shim", kRZPerformanceShimGlobals,
+    NS_ARRAY_LENGTH(kRZPerformanceShimGlobals) - 1, RZInstallPerformanceShim },
+  { "rz-dom-url", kRZURLShimGlobals,
+    NS_ARRAY_LENGTH(kRZURLShimGlobals) - 1, nsDOMURL::InstallBuiltins },
+  { "rz-dom-event-builtins", kRZEventShimGlobals,
+    NS_ARRAY_LENGTH(kRZEventShimGlobals) - 1, nsDOMCustomEvent::InstallEventConstructors },
+  { "rz-dom-blob-shims", kRZBlobShimGlobals,
+    NS_ARRAY_LENGTH(kRZBlobShimGlobals) - 1, RZInstallBlobShims },
+  { "rz-dom-formdata-shim", kRZFormDataShimGlobals,
+    NS_ARRAY_LENGTH(kRZFormDataShimGlobals) - 1, RZInstallFormDataShim },
+  { "rz-net-fetch-shims", kRZFetchShimGlobals,
+    NS_ARRAY_LENGTH(kRZFetchShimGlobals) - 1, RZInstallFetchShims },
+  { "rz-dom-mutationobserver-shim", kRZMutationObserverShimGlobals,
+    NS_ARRAY_LENGTH(kRZMutationObserverShimGlobals) - 1, RZInstallMutationObserverShim },
+  { "rz-dom-observers-shim", kRZObserversShimGlobals,
+    NS_ARRAY_LENGTH(kRZObserversShimGlobals) - 1, RZInstallObserversShim },
+  { nsnull, nsnull, 0, nsnull }
+};
+
+static JSObject*
+RZGetCachedShimFunction(JSContext* aCx, const RZShimDescriptor* aDesc,
+                        JSObject* aGlobal)
+{
+  JSRuntime* rt = JS_GetRuntime(aCx);
+  PRUint32 i;
+
+  if (rt != sShimCacheRT) {
+    /* New runtime (e.g. after a GC-triggered runtime swap): drop the old
+       roots before they dangle. */
+    RZShimShutdown();
+    sShimCacheRT = rt;
+  }
+
+  for (i = 0; i < sShimCacheCount; i++) {
+    if (sShimCache[i].desc == aDesc) {
+      return sShimCache[i].fnObj;
+    }
+  }
+
+  if (sShimCacheCount >= RZ_SHIM_CACHE_MAX || !aGlobal) {
+    return nsnull;
+  }
+
+  /* Concatenate the chunks only when the shim is first compiled; pages
+     that never touch this shim never pay for the concatenation either. */
+  nsCAutoString src;
+  for (i = 0; i < aDesc->numChunks; i++) {
+    src.Append(aDesc->chunks[i]);
+  }
+
+  /* Compile the shim body as a function taking no arguments.  The body
+     itself is an IIFE of the form (function(window){ ... })(this), so
+     calling the compiled function with this == the window global runs
+     the shim with win == the window global.  Compiling against aGlobal
+     derives the window's principal, matching the page-script path. */
+  JSFunction* fun = JS_CompileFunction(aCx, aGlobal, aDesc->id, 0, nsnull,
+                                       src.get(), src.Length(),
+                                       aDesc->fileName, 1);
+  if (!fun) {
+    return nsnull;
+  }
+  JSObject* fnObj = JS_GetFunctionObject(fun);
+  if (!fnObj) {
+    return nsnull;
+  }
+
+  sShimCache[sShimCacheCount].desc = aDesc;
+  sShimCache[sShimCacheCount].fnObj = fnObj;
+  JS_AddNamedRootRT(rt, &sShimCache[sShimCacheCount].fnObj, aDesc->id);
+  sShimCacheCount++;
+
+  return fnObj;
+}
+
+void
+RZShimShutdown(void)
+{
+  PRUint32 i;
+  for (i = 0; i < sShimCacheCount; i++) {
+    if (sShimCacheRT) {
+      JS_RemoveRootRT(sShimCacheRT, &sShimCache[i].fnObj);
+    }
+    sShimCache[i].desc = nsnull;
+    sShimCache[i].fnObj = nsnull;
+  }
+  sShimCacheCount = 0;
+  sShimCacheRT = nsnull;
+}
 
 /* RetroZilla (card 098): evaluate a shim script on a window global using
    the window's own script context and principal.  Plain JS_EvaluateScript
@@ -67,12 +191,95 @@ RZShimEvalOnWindow(nsGlobalWindow *aWin, JSObject *aGlobal,
   return NS_SUCCEEDED(rv) ? PR_TRUE : PR_FALSE;
 }
 
-/* RetroZilla (card 098): install every window shim on a freshly loaded
-   inner window.  Called from nsGlobalWindow::SetNewDocument, i.e. on the
-   window's own context with the document principal, before any page
-   script runs.  Evaluating the shims inside the resolve hook instead ran
-   without a subject principal (security vetoes) and could crash the
-   chrome window during startup. */
+/* RetroZilla (card 192): execute one shim on a window from its
+   descriptor.  The shim body is compiled at most once per JSRuntime
+   (nsRZShimScriptCache), cloned into this window's realm with
+   JS_CloneFunctionObject and called with this == aGlobal on the window's
+   own script context, so the resolve-hook path runs with the window's
+   active principal. */
+PRBool
+RZRunShimDescriptor(nsGlobalWindow *aWin, JSObject *aGlobal,
+                    const RZShimDescriptor *aDesc)
+{
+  if (!aWin || !aGlobal || !aDesc || !aDesc->chunks || !aDesc->numChunks) {
+    return PR_FALSE;
+  }
+  nsIScriptContext *scx = aWin->GetContextInternal();
+  if (!scx || !scx->GetNativeContext()) {
+    return PR_FALSE;
+  }
+  JSContext *cx = (JSContext*) scx->GetNativeContext();
+
+  JSObject *cached = RZGetCachedShimFunction(cx, aDesc, aGlobal);
+  if (!cached) {
+    return PR_FALSE;
+  }
+
+  /* Clone the cached function object into this realm (parented to the
+     window global). */
+  JSObject *fn = JS_CloneFunctionObject(cx, cached, aGlobal);
+  if (!fn) {
+    return PR_FALSE;
+  }
+
+  /* Execute the clone through the window's own script context so the call
+     runs with the global's principal (the same path page scripts use, via
+     nsIScriptObjectPrincipal) -- a bare JS_CallFunctionValue here runs
+     without a subject principal and global lookups inside the shim
+     (e.g. win.Element) silently fail.  The shim body is an IIFE of the
+     form (function(window){ ... })(this), so calling the clone with
+     this == the window global is enough. */
+  jsval fval = OBJECT_TO_JSVAL(fn);
+  /* RetroZilla (card 192): this define is done by the embedder, not by page
+     script; suppress the AddProperty security check so shim installation
+     also succeeds when it runs inside a script frame (e.g. a lazily
+     resolved shim on an iframe appended by the page). */
+  PRBool rzDoSecCheck = nsDOMClassInfo::sDoSecurityCheckInAddProperty;
+  nsDOMClassInfo::sDoSecurityCheckInAddProperty = PR_FALSE;
+  if (!JS_DefineProperty(cx, aGlobal, "__rzShimRun", fval, nsnull, nsnull, 0)) {
+    nsDOMClassInfo::sDoSecurityCheckInAddProperty = rzDoSecCheck;
+    return PR_FALSE;
+  }
+  NS_ConvertUTF8toUTF16 bootstrap(
+    "try { __rzShimRun.call(window); } finally { delete window.__rzShimRun; }");
+  PRBool is_undefined = PR_TRUE;
+  nsresult rv = scx->EvaluateString(bootstrap, aGlobal, nsnull, aDesc->fileName,
+                                    0, nsnull, nsnull, &is_undefined);
+  nsDOMClassInfo::sDoSecurityCheckInAddProperty = rzDoSecCheck;
+  return NS_SUCCEEDED(rv) ? PR_TRUE : PR_FALSE;
+}
+
+/* RetroZilla (card 192): lazy resolve hook for nsWindowSH::GlobalResolve.
+   Looks aName up in the lazy shim table and, on first hit, executes the
+   owning shim on this window. */
+PRBool
+RZResolveWindowShim(nsGlobalWindow *aWin, JSContext *aCx, JSObject *aGlobal,
+                    const char *aName)
+{
+  PRUint32 i, j;
+  if (!aWin || !aGlobal || !aName) {
+    return PR_FALSE;
+  }
+  for (i = 0; gRZShimResolveTable[i].id; i++) {
+    const RZShimResolveEntry *entry = &gRZShimResolveTable[i];
+    for (j = 0; j < entry->numGlobals; j++) {
+      if (entry->globals[j] && strcmp(entry->globals[j], aName) == 0) {
+        return entry->install(aWin, aGlobal);
+      }
+    }
+  }
+  return PR_FALSE;
+}
+
+/* RetroZilla (card 098/192): install the eager window shims on a freshly
+   loaded inner window.  Called from nsGlobalWindow::SetNewDocument, i.e.
+   on the window's own context with the document principal, before any
+   page script runs.  Card 192: only the tiny prototype patches stay
+   eager (dataset factory, Element/DocumentFragment prototype helpers,
+   innerText, the DOM misc Element patches and WebSocket); every
+   constructor-style shim (console, performance, URL, CustomEvent, Blob,
+   FormData, fetch, MutationObserver, Resize/IntersectionObserver,
+   customElements) is resolved lazily on first global access. */
 void
 RZInstallWindowShims(nsGlobalWindow *aWin)
 {
@@ -87,16 +294,10 @@ RZInstallWindowShims(nsGlobalWindow *aWin)
       RZDefineDatasetFactory(fcx, g);
     }
   }
-  RZInstallConsoleShim(aWin, g);
-  RZInstallPerformanceShim(aWin, g);
-  nsDOMURL::InstallBuiltins(aWin, g);
-  nsDOMCustomEvent::InstallEventConstructors(aWin, g);
-  RZInstallFormDataShim(aWin, g);
-  RZInstallBlobShims(aWin, g);
-  RZInstallFetchShims(aWin, g);
-  RZInstallMutationObserverShim(aWin, g);
   RZInstallWebSocketShim(aWin, g);
-  RZInstallObserversShim(aWin, g);
+  /* RetroZilla (card 192): WebComponents stays eager: attachShadow /
+     shadowRoot (incl. declarative shadow DOM at parse time) are prototype
+     patches that must exist before any script or parser upgrade runs. */
   RZInstallWebComponentsShim(aWin, g);
   RZInstallInnerTextShim(aWin, g);
   RZInstallDOMMiscShim(aWin, g);

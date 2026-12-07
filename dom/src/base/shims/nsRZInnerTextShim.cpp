@@ -49,100 +49,113 @@
        the stringified value (null/undefined become the empty string).
    Strict ES3 / JS 1.8 syntax (__defineGetter__/__defineSetter__, no
    ES5 Object.defineProperty) so SpiderMonkey 1.7 evaluates it. */
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kInnerTextShimChunks[] = {
+  "(function(win){\n",
+  "  if (!win) return;\n",
+  "  var proto = null;\n",
+  "  if (win.HTMLElement && win.HTMLElement.prototype) {\n",
+  "    proto = win.HTMLElement.prototype;\n",
+  "  }\n",
+  "  if (!proto || proto.__rzInnerText) return;\n",
+  "  proto.__rzInnerText = true;\n",
+  "  var blockTags = {\n",
+  "    address:1, article:1, aside:1, blockquote:1, body:1, dd:1, div:1,\n",
+  "    dl:1, dt:1, fieldset:1, figcaption:1, figure:1, footer:1, form:1,\n",
+  "    h1:1, h2:1, h3:1, h4:1, h5:1, h6:1, header:1, hr:1, html:1, li:1,\n",
+  "    main:1, nav:1, ol:1, p:1, pre:1, section:1, table:1, tbody:1,\n",
+  "    td:1, tfoot:1, th:1, thead:1, tr:1, ul:1\n",
+  "  };\n",
+  "  function tagOf(el){\n",
+  "    try { return el.tagName ? String(el.tagName).toLowerCase() : ''; }\n",
+  "    catch (e) { return ''; }\n",
+  "  }\n",
+  "  function computedStyle(el){\n",
+  "    try {\n",
+  "      if (win.getComputedStyle) {\n",
+  "        var cs = win.getComputedStyle(el, null);\n",
+  "        if (cs) return cs;\n",
+  "      }\n",
+  "    } catch (e1) {}\n",
+  "    return null;\n",
+  "  }\n",
+  "  function displayOf(el){\n",
+  "    var cs = computedStyle(el);\n",
+  "    if (cs && cs.display) return String(cs.display);\n",
+  "    try {\n",
+  "      if (el.style && el.style.display) return String(el.style.display);\n",
+  "    } catch (e2) {}\n",
+  "    if (blockTags[tagOf(el)]) return 'block';\n",
+  "    return 'inline';\n",
+  "  }\n",
+  "  function isRendered(el){\n",
+  "    if (displayOf(el) === 'none') return false;\n",
+  "    var cs = computedStyle(el);\n",
+  "    if (cs && cs.visibility) {\n",
+  "      var v = String(cs.visibility);\n",
+  "      if (v === 'hidden' || v === 'collapse') return false;\n",
+  "    }\n",
+  "    return true;\n",
+  "  }\n",
+  "  function isBlock(el){\n",
+  "    var d = displayOf(el);\n",
+  "    return d === 'block' || d === 'list-item' || d === 'table' ||\n",
+  "      d === 'table-row' || d === 'table-cell' || d === 'table-row-group' ||\n",
+  "      d === 'table-header-group' || d === 'table-footer-group' ||\n",
+  "      d === 'flex' || d === 'grid';\n",
+  "  }\n",
+  "  function collect(node, out){\n",
+  "    var c = node.firstChild;\n",
+  "    while (c) {\n",
+  "      var nt = c.nodeType;\n",
+  "      if (nt === 3 || nt === 4) {\n",
+  "        if (c.data) out.push(c.data);\n",
+  "      } else if (nt === 1) {\n",
+  "        var tag = tagOf(c);\n",
+  "        if (tag === 'br') {\n",
+  "          out.push('\\n');\n",
+  "        } else if (isRendered(c)) {\n",
+  "          var blk = isBlock(c);\n",
+  "          if (blk) out.push('\\n');\n",
+  "          collect(c, out);\n",
+  "          if (blk) out.push('\\n');\n",
+  "        }\n",
+  "      }\n",
+  "      c = c.nextSibling;\n",
+  "    }\n",
+  "  }\n",
+  "  function renderText(el){\n",
+  "    var out = [];\n",
+  "    collect(el, out);\n",
+  "    var s = out.join('');\n",
+  "    s = s.replace(/\\n{2,}/g, '\\n');\n",
+  "    s = s.replace(/^\\n+/, '');\n",
+  "    s = s.replace(/\\n+$/, '');\n",
+  "    return s;\n",
+  "  }\n",
+  "  proto.__defineGetter__('innerText', function(){\n",
+  "    return renderText(this);\n",
+  "  });\n",
+  "  proto.__defineSetter__('innerText', function(v){\n",
+  "    var s = (v === null || v === undefined) ? '' : String(v);\n",
+  "    while (this.firstChild) this.removeChild(this.firstChild);\n",
+  "    this.appendChild(this.ownerDocument.createTextNode(s));\n",
+  "  });\n",
+  "})(this);\n",
+};
+
+const RZShimDescriptor gRZInnerTextShimDescriptor = {
+  "rz-dom-innertext-shim",
+  "rz-dom-innertext-shim",
+  kInnerTextShimChunks,
+  NS_ARRAY_LENGTH(kInnerTextShimChunks),
+  nsnull,
+  0,
+  0
+};
+
 PRBool RZInstallInnerTextShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  static const char kInnerTextShim[] =
-    "(function(win){\n"
-    "  if (!win) return;\n"
-    "  var proto = null;\n"
-    "  if (win.HTMLElement && win.HTMLElement.prototype) {\n"
-    "    proto = win.HTMLElement.prototype;\n"
-    "  }\n"
-    "  if (!proto || proto.__rzInnerText) return;\n"
-    "  proto.__rzInnerText = true;\n"
-    "  var blockTags = {\n"
-    "    address:1, article:1, aside:1, blockquote:1, body:1, dd:1, div:1,\n"
-    "    dl:1, dt:1, fieldset:1, figcaption:1, figure:1, footer:1, form:1,\n"
-    "    h1:1, h2:1, h3:1, h4:1, h5:1, h6:1, header:1, hr:1, html:1, li:1,\n"
-    "    main:1, nav:1, ol:1, p:1, pre:1, section:1, table:1, tbody:1,\n"
-    "    td:1, tfoot:1, th:1, thead:1, tr:1, ul:1\n"
-    "  };\n"
-    "  function tagOf(el){\n"
-    "    try { return el.tagName ? String(el.tagName).toLowerCase() : ''; }\n"
-    "    catch (e) { return ''; }\n"
-    "  }\n"
-    "  function computedStyle(el){\n"
-    "    try {\n"
-    "      if (win.getComputedStyle) {\n"
-    "        var cs = win.getComputedStyle(el, null);\n"
-    "        if (cs) return cs;\n"
-    "      }\n"
-    "    } catch (e1) {}\n"
-    "    return null;\n"
-    "  }\n"
-    "  function displayOf(el){\n"
-    "    var cs = computedStyle(el);\n"
-    "    if (cs && cs.display) return String(cs.display);\n"
-    "    try {\n"
-    "      if (el.style && el.style.display) return String(el.style.display);\n"
-    "    } catch (e2) {}\n"
-    "    if (blockTags[tagOf(el)]) return 'block';\n"
-    "    return 'inline';\n"
-    "  }\n"
-    "  function isRendered(el){\n"
-    "    if (displayOf(el) === 'none') return false;\n"
-    "    var cs = computedStyle(el);\n"
-    "    if (cs && cs.visibility) {\n"
-    "      var v = String(cs.visibility);\n"
-    "      if (v === 'hidden' || v === 'collapse') return false;\n"
-    "    }\n"
-    "    return true;\n"
-    "  }\n"
-    "  function isBlock(el){\n"
-    "    var d = displayOf(el);\n"
-    "    return d === 'block' || d === 'list-item' || d === 'table' ||\n"
-    "      d === 'table-row' || d === 'table-cell' || d === 'table-row-group' ||\n"
-    "      d === 'table-header-group' || d === 'table-footer-group' ||\n"
-    "      d === 'flex' || d === 'grid';\n"
-    "  }\n"
-    "  function collect(node, out){\n"
-    "    var c = node.firstChild;\n"
-    "    while (c) {\n"
-    "      var nt = c.nodeType;\n"
-    "      if (nt === 3 || nt === 4) {\n"
-    "        if (c.data) out.push(c.data);\n"
-    "      } else if (nt === 1) {\n"
-    "        var tag = tagOf(c);\n"
-    "        if (tag === 'br') {\n"
-    "          out.push('\\n');\n"
-    "        } else if (isRendered(c)) {\n"
-    "          var blk = isBlock(c);\n"
-    "          if (blk) out.push('\\n');\n"
-    "          collect(c, out);\n"
-    "          if (blk) out.push('\\n');\n"
-    "        }\n"
-    "      }\n"
-    "      c = c.nextSibling;\n"
-    "    }\n"
-    "  }\n"
-    "  function renderText(el){\n"
-    "    var out = [];\n"
-    "    collect(el, out);\n"
-    "    var s = out.join('');\n"
-    "    s = s.replace(/\\n{2,}/g, '\\n');\n"
-    "    s = s.replace(/^\\n+/, '');\n"
-    "    s = s.replace(/\\n+$/, '');\n"
-    "    return s;\n"
-    "  }\n"
-    "  proto.__defineGetter__('innerText', function(){\n"
-    "    return renderText(this);\n"
-    "  });\n"
-    "  proto.__defineSetter__('innerText', function(v){\n"
-    "    var s = (v === null || v === undefined) ? '' : String(v);\n"
-    "    while (this.firstChild) this.removeChild(this.firstChild);\n"
-    "    this.appendChild(this.ownerDocument.createTextNode(s));\n"
-    "  });\n"
-    "})(this);\n";
-
-  return RZShimEvalOnWindow(aWin, aGlobal, kInnerTextShim, "rz-dom-innertext-shim");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZInnerTextShimDescriptor);
 }

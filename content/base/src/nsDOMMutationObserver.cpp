@@ -41,124 +41,139 @@
    setTimeout. */
 
 #include "nsDOMMutationObserver.h"
+#include "shims/nsRZShimRegistry.h"
 
 class nsGlobalWindow;
-PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
-                           const char* aScript, const char* aFileName);
 
-static const char kRZMutationObserverShimJS[] =
-  "(function(){"
-  "  var w = window;"
-  "  if (!w || w.__rzMutationObserverInstalled) return;"
-  "  w.__rzMutationObserverInstalled = true;"
-  "  var MUT_TYPES = ['DOMNodeInserted', 'DOMNodeRemoved',"
-  "                   'DOMAttrModified', 'DOMCharacterDataModified'];"
-  "  function RZMutationRecord(){"
-  "    this.type = '';"
-  "    this.target = null;"
-  "    this.addedNodes = [];"
-  "    this.removedNodes = [];"
-  "    this.attributeName = null;"
-  "    this.attributeNamespace = null;"
-  "    this.oldValue = null;"
-  "    this.previousSibling = null;"
-  "    this.nextSibling = null;"
-  "  }"
-  "  function RZMutationObserver(callback){"
-  "    this.__callback = callback;"
-  "    this.__observed = [];"
-  "    this.__records = [];"
-  "    this.__scheduled = false;"
-  "  }"
-  "  RZMutationObserver.prototype.__enqueue = function(ev, opts){"
-  "    if (!opts.subtree && ev.target !== this.__curTarget) return;"
-  "    var r = new RZMutationRecord();"
-  "    if (ev.type == 'DOMNodeInserted'){"
-  "      r.type = 'childList';"
-  "      r.target = ev.relatedNode || this.__curTarget;"
-  "      r.addedNodes = [ev.target];"
-  "    } else if (ev.type == 'DOMNodeRemoved'){"
-  "      r.type = 'childList';"
-  "      r.target = ev.relatedNode || this.__curTarget;"
-  "      r.removedNodes = [ev.target];"
-  "    } else if (ev.type == 'DOMAttrModified'){"
-  "      /* With attributeOldValue, Gecko 1.8 leaves prevValue empty for"
-  "         attribute creation; skip those so a change record always"
-  "         carries the previous value. */"
-  "      if (opts.attributeOldValue &&"
-  "          (ev.prevValue === undefined || ev.prevValue === null ||"
-  "           ev.prevValue === '')) {"
-  "        return;"
-  "      }"
-  "      r.type = 'attributes';"
-  "      r.target = ev.target;"
-  "      r.attributeName = ev.attrName || (ev.attributeName);"
-  "      if (opts.attributeOldValue && ev.prevValue !== undefined){"
-  "        r.oldValue = ev.prevValue;"
-  "      }"
-  "    } else {"
-  "      r.type = 'characterData';"
-  "      r.target = ev.target;"
-  "    }"
-  "    this.__records.push(r);"
-  "    if (!this.__scheduled){"
-  "      var self = this;"
-  "      this.__scheduled = true;"
-  "      w.setTimeout(function(){"
-  "        self.__scheduled = false;"
-  "        var records = self.__records;"
-  "        self.__records = [];"
-  "        if (records.length) self.__callback(records, self);"
-  "      }, 0);"
-  "    }"
-  "  };"
-  "  RZMutationObserver.prototype.observe = function(target, opts){"
-  "    if (!target) return;"
-  "    opts = opts || {};"
-  "    var self = this;"
-  "    var entry = { target: target, opts: opts, handler: null };"
-  "    entry.handler = function(ev){"
-  "      if (opts.childList && (ev.type == 'DOMNodeInserted' || ev.type == 'DOMNodeRemoved')){"
-  "        self.__curTarget = target;"
-  "        self.__enqueue(ev, opts);"
-  "      } else if (opts.attributes && ev.type == 'DOMAttrModified'){"
-  "        if (opts.attributeFilter && opts.attributeFilter.length &&"
-  "            ev.attrName && opts.attributeFilter.indexOf(ev.attrName) == -1) return;"
-  "        self.__curTarget = target;"
-  "        self.__enqueue(ev, opts);"
-  "      } else if (opts.characterData && ev.type == 'DOMCharacterDataModified'){"
-  "        self.__curTarget = target;"
-  "        self.__enqueue(ev, opts);"
-  "      }"
-  "    };"
-  "    for (var i = 0; i < MUT_TYPES.length; i++){"
-  "      target.addEventListener(MUT_TYPES[i], entry.handler, true);"
-  "    }"
-  "    this.__observed.push(entry);"
-  "  };"
-  "  RZMutationObserver.prototype.disconnect = function(){"
-  "    for (var i = 0; i < this.__observed.length; i++){"
-  "      var e = this.__observed[i];"
-  "      for (var j = 0; j < MUT_TYPES.length; j++){"
-  "        e.target.removeEventListener(MUT_TYPES[j], e.handler, true);"
-  "      }"
-  "    }"
-  "    this.__observed = [];"
-  "    this.__records = [];"
-  "  };"
-  "  RZMutationObserver.prototype.takeRecords = function(){"
-  "    var r = this.__records;"
-  "    this.__records = [];"
-  "    return r;"
-  "  };"
-  "  w.MutationObserver = RZMutationObserver;"
-  "})();";
+
+/* RetroZilla (card 192): JS source chunks, each strictly under the
+   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
+static const char* const kRZMutationObserverShimJSChunks[] = {
+  "(function(){",
+  "  var w = window;",
+  "  if (!w || w.__rzMutationObserverInstalled) return;",
+  "  w.__rzMutationObserverInstalled = true;",
+  "  var MUT_TYPES = ['DOMNodeInserted', 'DOMNodeRemoved',",
+  "                   'DOMAttrModified', 'DOMCharacterDataModified'];",
+  "  function RZMutationRecord(){",
+  "    this.type = '';",
+  "    this.target = null;",
+  "    this.addedNodes = [];",
+  "    this.removedNodes = [];",
+  "    this.attributeName = null;",
+  "    this.attributeNamespace = null;",
+  "    this.oldValue = null;",
+  "    this.previousSibling = null;",
+  "    this.nextSibling = null;",
+  "  }",
+  "  function RZMutationObserver(callback){",
+  "    this.__callback = callback;",
+  "    this.__observed = [];",
+  "    this.__records = [];",
+  "    this.__scheduled = false;",
+  "  }",
+  "  RZMutationObserver.prototype.__enqueue = function(ev, opts){",
+  "    if (!opts.subtree && ev.target !== this.__curTarget) return;",
+  "    var r = new RZMutationRecord();",
+  "    if (ev.type == 'DOMNodeInserted'){",
+  "      r.type = 'childList';",
+  "      r.target = ev.relatedNode || this.__curTarget;",
+  "      r.addedNodes = [ev.target];",
+  "    } else if (ev.type == 'DOMNodeRemoved'){",
+  "      r.type = 'childList';",
+  "      r.target = ev.relatedNode || this.__curTarget;",
+  "      r.removedNodes = [ev.target];",
+  "    } else if (ev.type == 'DOMAttrModified'){",
+  "      /* With attributeOldValue, Gecko 1.8 leaves prevValue empty for",
+  "         attribute creation; skip those so a change record always",
+  "         carries the previous value. */",
+  "      if (opts.attributeOldValue &&",
+  "          (ev.prevValue === undefined || ev.prevValue === null ||",
+  "           ev.prevValue === '')) {",
+  "        return;",
+  "      }",
+  "      r.type = 'attributes';",
+  "      r.target = ev.target;",
+  "      r.attributeName = ev.attrName || (ev.attributeName);",
+  "      if (opts.attributeOldValue && ev.prevValue !== undefined){",
+  "        r.oldValue = ev.prevValue;",
+  "      }",
+  "    } else {",
+  "      r.type = 'characterData';",
+  "      r.target = ev.target;",
+  "    }",
+  "    this.__records.push(r);",
+  "    if (!this.__scheduled){",
+  "      var self = this;",
+  "      this.__scheduled = true;",
+  "      w.setTimeout(function(){",
+  "        self.__scheduled = false;",
+  "        var records = self.__records;",
+  "        self.__records = [];",
+  "        if (records.length) self.__callback(records, self);",
+  "      }, 0);",
+  "    }",
+  "  };",
+  "  RZMutationObserver.prototype.observe = function(target, opts){",
+  "    if (!target) return;",
+  "    opts = opts || {};",
+  "    var self = this;",
+  "    var entry = { target: target, opts: opts, handler: null };",
+  "    entry.handler = function(ev){",
+  "      if (opts.childList && (ev.type == 'DOMNodeInserted' || ev.type == 'DOMNodeRemoved')){",
+  "        self.__curTarget = target;",
+  "        self.__enqueue(ev, opts);",
+  "      } else if (opts.attributes && ev.type == 'DOMAttrModified'){",
+  "        if (opts.attributeFilter && opts.attributeFilter.length &&",
+  "            ev.attrName && opts.attributeFilter.indexOf(ev.attrName) == -1) return;",
+  "        self.__curTarget = target;",
+  "        self.__enqueue(ev, opts);",
+  "      } else if (opts.characterData && ev.type == 'DOMCharacterDataModified'){",
+  "        self.__curTarget = target;",
+  "        self.__enqueue(ev, opts);",
+  "      }",
+  "    };",
+  "    for (var i = 0; i < MUT_TYPES.length; i++){",
+  "      target.addEventListener(MUT_TYPES[i], entry.handler, true);",
+  "    }",
+  "    this.__observed.push(entry);",
+  "  };",
+  "  RZMutationObserver.prototype.disconnect = function(){",
+  "    for (var i = 0; i < this.__observed.length; i++){",
+  "      var e = this.__observed[i];",
+  "      for (var j = 0; j < MUT_TYPES.length; j++){",
+  "        e.target.removeEventListener(MUT_TYPES[j], e.handler, true);",
+  "      }",
+  "    }",
+  "    this.__observed = [];",
+  "    this.__records = [];",
+  "  };",
+  "  RZMutationObserver.prototype.takeRecords = function(){",
+  "    var r = this.__records;",
+  "    this.__records = [];",
+  "    return r;",
+  "  };",
+  "  w.MutationObserver = RZMutationObserver;",
+  "})();",
+};
+
+static const char* const kRZMutationObserverShimDGlobals[] = {
+  "MutationObserver",
+  nsnull
+};
+
+const RZShimDescriptor gRZMutationObserverShimDescriptor = {
+  "rz-dom-mutationobserver-shim",
+  "rz-dom-mutationobserver-shim",
+  kRZMutationObserverShimJSChunks,
+  NS_ARRAY_LENGTH(kRZMutationObserverShimJSChunks),
+  kRZMutationObserverShimDGlobals,
+  NS_ARRAY_LENGTH(kRZMutationObserverShimDGlobals) - 1,
+  RZ_SHIM_FLAG_LAZY
+};
 
 PRBool
 RZInstallMutationObserverShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  if (!aWin || !aGlobal) {
-    return PR_FALSE;
-  }
-  return RZShimEvalOnWindow(aWin, aGlobal, kRZMutationObserverShimJS, "rz-dom-mutationobserver-shim");
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZMutationObserverShimDescriptor);
 }

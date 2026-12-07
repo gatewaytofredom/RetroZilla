@@ -37,6 +37,8 @@
  *
  * ***** END LICENSE BLOCK ***** */
 #include "nscore.h"
+#include "../../../../dom/src/base/shims/nsRZShimRegistry.h"
+#include "../../../../dom/src/base/nsDOMClassInfo.h"
 #include "nsGenericHTMLElement.h"
 #include "nsCOMPtr.h"
 #include "nsIAtom.h"
@@ -148,8 +150,6 @@
 #include "nsRZSelectorUtils.h"
 
 class nsGlobalWindow;
-PRBool RZShimEvalOnWindow(nsGlobalWindow* aWin, JSObject* aGlobal,
-                           const char* aScript, const char* aFileName);
 /* RetroZilla (card 176): defined in nsHTMLDialogElement.cpp; installs the
    <dialog> show()/showModal()/close()/returnValue JS API shim */
 PRBool RZInstallDialogShim(nsGlobalWindow* aWin, JSObject* aGlobal);
@@ -4565,110 +4565,134 @@ RZFragQuerySelectorAll(JSContext* aCx, JSObject* aObj, PRUint32 aArgc,
 /* RetroZilla (card 052, card 149): JS shims for HTMLElement.dataset (camelCase
    <-> data-* mapping), <template>.content (inert DocumentFragment), and
    DocumentFragment ParentNode/querySelector helpers, installed on window. */
-static const char kRZDOMShimsJS[] =
-  "(function(){"
-  "  var w = window;"
-  "  if (!w || w.__rzDOMShimsInstalled) return;"
-  "  w.__rzDOMShimsInstalled = true;"
-  "  if (w.HTMLElement && w.HTMLElement.prototype &&"
-  "      !w.HTMLElement.prototype.__rzDataset){"
-  "    w.HTMLElement.prototype.__rzDataset = true;"
-  "    w.HTMLElement.prototype.__defineGetter__('dataset', function(){\n"
-  "      return w.__rzMakeDataset(this);\n"
-  "    });\n"
-  "    w.HTMLElement.prototype.__defineGetter__('content', function(){\n"
-  "      var tn = this.tagName;"
-  "      if (tn && tn.toLowerCase() == 'template'){"
-  "        var nf = w.__rzGetTemplateContent ? w.__rzGetTemplateContent(this) : null;"
-  "        if (nf) return nf;"
-  "        if (!this.__rzContentFrag){"
-  "          var f = document.createDocumentFragment();"
-  "          while (this.firstChild) f.appendChild(this.firstChild);"
-  "          this.__rzContentFrag = f;"
-  "        }"
-  "        return this.__rzContentFrag;"
-  "      }"
-  "      return undefined;"
-  "    });"
-  "  }"
-  "  if (w.DocumentFragment && w.DocumentFragment.prototype &&"
-  "      !w.DocumentFragment.prototype.querySelector){"
-  "    w.DocumentFragment.prototype.querySelector = function(sel){"
-  "      return w.__rzFragQuerySelector(this, sel);"
-  "    };"
-  "    w.DocumentFragment.prototype.querySelectorAll = function(sel){"
-  "      return w.__rzFragQuerySelectorAll(this, sel);"
-  "    };"
-  "    w.DocumentFragment.prototype.getElementById = function(id){"
-  "      var target = String(id);"
-  "      function walk(node){"
-  "        for (var c = node.firstChild; c; c = c.nextSibling){"
-  "          if (c.nodeType == 1){"
-  "            if (c.id === target) return c;"
-  "            var hit = walk(c);"
-  "            if (hit) return hit;"
-  "          }"
-  "        }"
-  "        return null;"
-  "      }"
-  "      return walk(this);"
-  "    };"
-  "    w.DocumentFragment.prototype.__defineGetter__('children', function(){"
-  "      var arr = [];"
-  "      for (var c = this.firstChild; c; c = c.nextSibling){"
-  "        if (c.nodeType == 1) arr.push(c);"
-  "      }"
-  "      return arr;"
-  "    });"
-  "    w.DocumentFragment.prototype.__defineGetter__('firstElementChild', function(){"
-  "      for (var c = this.firstChild; c; c = c.nextSibling){"
-  "        if (c.nodeType == 1) return c;"
-  "      }"
-  "      return null;"
-  "    });"
-  "    w.DocumentFragment.prototype.__defineGetter__('lastElementChild', function(){"
-  "      for (var c = this.lastChild; c; c = c.previousSibling){"
-  "        if (c.nodeType == 1) return c;"
-  "      }"
-  "      return null;"
-  "    });"
-  "    w.DocumentFragment.prototype.__defineGetter__('childElementCount', function(){"
-  "      var n = 0;"
-  "      for (var c = this.firstChild; c; c = c.nextSibling){"
-  "        if (c.nodeType == 1) n++;"
-  "      }"
-  "      return n;"
-  "    });"
-  "  }"
-  "})();";
+static const char* const kRZDOMShimsJSChunks[] = {
+  "(function(){",
+  "  var w = window;",
+  "  if (!w || w.__rzDOMShimsInstalled) return;",
+  "  w.__rzDOMShimsInstalled = true;",
+  "  if (w.HTMLElement && w.HTMLElement.prototype &&",
+  "      !w.HTMLElement.prototype.__rzDataset){",
+  "    w.HTMLElement.prototype.__rzDataset = true;",
+  "    w.HTMLElement.prototype.__defineGetter__('dataset', function(){\n",
+  "      return w.__rzMakeDataset(this);\n",
+  "    });\n",
+  "    w.HTMLElement.prototype.__defineGetter__('content', function(){\n",
+  "      var tn = this.tagName;",
+  "      if (tn && tn.toLowerCase() == 'template'){",
+  "        var nf = w.__rzGetTemplateContent ? w.__rzGetTemplateContent(this) : null;",
+  "        if (nf) return nf;",
+  "        if (!this.__rzContentFrag){",
+  "          var f = document.createDocumentFragment();",
+  "          while (this.firstChild) f.appendChild(this.firstChild);",
+  "          this.__rzContentFrag = f;",
+  "        }",
+  "        return this.__rzContentFrag;",
+  "      }",
+  "      return undefined;",
+  "    });",
+  "  }",
+  "  if (w.DocumentFragment && w.DocumentFragment.prototype &&",
+  "      !w.DocumentFragment.prototype.querySelector){",
+  "    w.DocumentFragment.prototype.querySelector = function(sel){",
+  "      return w.__rzFragQuerySelector(this, sel);",
+  "    };",
+  "    w.DocumentFragment.prototype.querySelectorAll = function(sel){",
+  "      return w.__rzFragQuerySelectorAll(this, sel);",
+  "    };",
+  "    w.DocumentFragment.prototype.getElementById = function(id){",
+  "      var target = String(id);",
+  "      function walk(node){",
+  "        for (var c = node.firstChild; c; c = c.nextSibling){",
+  "          if (c.nodeType == 1){",
+  "            if (c.id === target) return c;",
+  "            var hit = walk(c);",
+  "            if (hit) return hit;",
+  "          }",
+  "        }",
+  "        return null;",
+  "      }",
+  "      return walk(this);",
+  "    };",
+  "    w.DocumentFragment.prototype.__defineGetter__('children', function(){",
+  "      var arr = [];",
+  "      for (var c = this.firstChild; c; c = c.nextSibling){",
+  "        if (c.nodeType == 1) arr.push(c);",
+  "      }",
+  "      return arr;",
+  "    });",
+  "    w.DocumentFragment.prototype.__defineGetter__('firstElementChild', function(){",
+  "      for (var c = this.firstChild; c; c = c.nextSibling){",
+  "        if (c.nodeType == 1) return c;",
+  "      }",
+  "      return null;",
+  "    });",
+  "    w.DocumentFragment.prototype.__defineGetter__('lastElementChild', function(){",
+  "      for (var c = this.lastChild; c; c = c.previousSibling){",
+  "        if (c.nodeType == 1) return c;",
+  "      }",
+  "      return null;",
+  "    });",
+  "    w.DocumentFragment.prototype.__defineGetter__('childElementCount', function(){",
+  "      var n = 0;",
+  "      for (var c = this.firstChild; c; c = c.nextSibling){",
+  "        if (c.nodeType == 1) n++;",
+  "      }",
+  "      return n;",
+  "    });",
+  "  }",
+  "})();",
+};
+
+static const char* const kRZDOMShimsDetailsJSChunks[] = {
+  "(function(){",
+  "  var w = window;",
+  "  if (!w || w.__rzDOMShimsDetailsInstalled) return;",
+  "  w.__rzDOMShimsDetailsInstalled = true;",
+  "  if (w.HTMLElement && w.HTMLElement.prototype &&",
+  "      !w.HTMLElement.prototype.__rzDetailsOpen){",
+  "    w.HTMLElement.prototype.__rzDetailsOpen = true;",
+  "    w.HTMLElement.prototype.__defineGetter__('open', function(){\n",
+  "      var tn = this.tagName;",
+  "      if (tn && tn.toLowerCase() == 'details'){",
+  "        return this.hasAttribute('open');",
+  "      }",
+  "      return undefined;",
+  "    });\n",
+  "    w.HTMLElement.prototype.__defineSetter__('open', function(v){\n",
+  "      var tn = this.tagName;",
+  "      if (tn && tn.toLowerCase() == 'details'){",
+  "        if (v) { this.setAttribute('open', ''); }",
+  "        else { this.removeAttribute('open'); }",
+  "      }",
+  "    });\n",
+  "  }",
+  "})();",
+};
+
+/* RetroZilla (card 192): declarative descriptor for this shim. */
+const RZShimDescriptor gRZDOMShimsDescriptor = {
+  "rz-dom-shims",
+  "rz-dom-shims",
+  kRZDOMShimsJSChunks,
+  NS_ARRAY_LENGTH(kRZDOMShimsJSChunks),
+  nsnull,
+  0,
+  0
+};
 
 /* RetroZilla (card 174): details.open getter/setter reflects the boolean
    "open" attribute of HTML5 <details> elements.  Kept in its own chunk so
    kRZDOMShimsJS stays under the VC6 2048-byte string literal limit. */
-static const char kRZDOMShimsDetailsJS[] =
-  "(function(){"
-  "  var w = window;"
-  "  if (!w || w.__rzDOMShimsDetailsInstalled) return;"
-  "  w.__rzDOMShimsDetailsInstalled = true;"
-  "  if (w.HTMLElement && w.HTMLElement.prototype &&"
-  "      !w.HTMLElement.prototype.__rzDetailsOpen){"
-  "    w.HTMLElement.prototype.__rzDetailsOpen = true;"
-  "    w.HTMLElement.prototype.__defineGetter__('open', function(){\n"
-  "      var tn = this.tagName;"
-  "      if (tn && tn.toLowerCase() == 'details'){"
-  "        return this.hasAttribute('open');"
-  "      }"
-  "      return undefined;"
-  "    });\n"
-  "    w.HTMLElement.prototype.__defineSetter__('open', function(v){\n"
-  "      var tn = this.tagName;"
-  "      if (tn && tn.toLowerCase() == 'details'){"
-  "        if (v) { this.setAttribute('open', ''); }"
-  "        else { this.removeAttribute('open'); }"
-  "      }"
-  "    });\n"
-  "  }"
-  "})();";
+/* RetroZilla (card 192): declarative descriptor for this shim. */
+const RZShimDescriptor gRZDOMShimsDetailsDescriptor = {
+  "rz-dom-shims-details",
+  "rz-dom-shims-details",
+  kRZDOMShimsDetailsJSChunks,
+  NS_ARRAY_LENGTH(kRZDOMShimsDetailsJSChunks),
+  nsnull,
+  0,
+  0
+};
 
 PRBool
 RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal)
@@ -4686,18 +4710,24 @@ RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal)
     }
   }
   if (cx) {
+    /* RetroZilla (card 192): these native helpers are installed by the
+       embedder, not by page script; suppress the AddProperty security check
+       so the defines also succeed when SetNewDocument runs inside a script
+       frame (e.g. an iframe appended by the page). */
+    PRBool rzDoSecCheck = nsDOMClassInfo::sDoSecurityCheckInAddProperty;
+    nsDOMClassInfo::sDoSecurityCheckInAddProperty = PR_FALSE;
     JS_DefineFunction(cx, aGlobal, "__rzGetTemplateContent",
                       RZGetTemplateContent, 1, 0);
     JS_DefineFunction(cx, aGlobal, "__rzFragQuerySelector",
                       RZFragQuerySelector, 2, 0);
     JS_DefineFunction(cx, aGlobal, "__rzFragQuerySelectorAll",
                       RZFragQuerySelectorAll, 2, 0);
+    nsDOMClassInfo::sDoSecurityCheckInAddProperty = rzDoSecCheck;
   }
-  if (!RZShimEvalOnWindow(aWin, aGlobal, kRZDOMShimsJS, "rz-dom-shims")) {
+  if (!RZRunShimDescriptor(aWin, aGlobal, &gRZDOMShimsDescriptor)) {
     return PR_FALSE;
   }
-  if (!RZShimEvalOnWindow(aWin, aGlobal, kRZDOMShimsDetailsJS,
-                          "rz-dom-shims-details")) {
+  if (!RZRunShimDescriptor(aWin, aGlobal, &gRZDOMShimsDetailsDescriptor)) {
     return PR_FALSE;
   }
   /* RetroZilla (card 176): install the <dialog> JS API after the details

@@ -121,6 +121,8 @@ CPPSRCS =			\
 	nsPluginArray.cpp	\
 	nsWindowRoot.cpp	\
 	nsDOMClassInfo.cpp	\
+	nsWindowSH.cpp		\
+	nsRZWindowHooks.cpp	\
 	nsScriptNameSpaceManager.cpp \
 	nsDOMScriptObjectFactory.cpp \
 	$(SHIM_CPPSRCS) \
