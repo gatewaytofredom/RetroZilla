@@ -18,16 +18,22 @@ Implement the HTML5 <dialog> element so modern modals on GitHub, MDN, and web ap
 
 CONTEXT / FILES:
 - parser/htmlparser/public/nsHTMLTagList.h
+- parser/htmlparser/src/nsHTMLTags.cpp
 - parser/htmlparser/src/nsElementTable.cpp
 - content/html/content/src/nsHTMLDialogElement.cpp (new)
 - content/html/content/src/Makefile.in
+- content/html/content/src/nsGenericHTMLElement.h
+- content/html/content/src/nsGenericHTMLElement.cpp
 - layout/style/html.css
 
 OWNS:
 - parser/htmlparser/public/nsHTMLTagList.h
+- parser/htmlparser/src/nsHTMLTags.cpp
 - parser/htmlparser/src/nsElementTable.cpp
 - content/html/content/src/nsHTMLDialogElement.cpp (new)
 - content/html/content/src/Makefile.in
+- content/html/content/src/nsGenericHTMLElement.h
+- content/html/content/src/nsGenericHTMLElement.cpp
 - layout/style/html.css
 - rzTests/rz-html-dialog.htm (new)
 - rzTests/expectations/rz-html-dialog.json (new)
