@@ -27,10 +27,10 @@ VC6 / PORTABILITY NOTES:
 - Linux Python 3 stdlib only; opt-in script never invoked by gate.py.
 
 ACCEPTANCE CRITERIA:
-- [ ] tests/sites.txt includes lobste.rs and en.wikipedia.org/wiki/Mozilla
-- [ ] Scoreboard reports pixel coverage/entropy, load duration, JS error count, and INTERSTITIAL tagging
-- [ ] Full M4 scoreboard run recorded in docs/site-scoreboard-m4.md
-- [ ] python3 scripts/gate.py --card 152 exits 0
+- [x] tests/sites.txt includes lobste.rs and en.wikipedia.org/wiki/Mozilla
+- [x] Scoreboard reports pixel coverage/entropy, load duration, JS error count, and INTERSTITIAL tagging
+- [x] Full M4 scoreboard run recorded in docs/site-scoreboard-m4.md
+- [x] python3 scripts/gate.py --card 152 exits 0
 
 NOTES:
 - Wave D (M4) card from master execution plan.
