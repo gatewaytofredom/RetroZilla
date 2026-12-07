@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""RetroZilla modern test runner (kanban card 064).
+"""RetroZilla modern test runner (kanban card 064, card 183).
+
+The default suite (--suite rz) is 100% self-contained: it only needs this
+checkout plus its own build output.  The pjs and pbrowser suites are optional
+external suites located via $RZ_PJS_DIR / $RZ_PBROWSER_DIR (default:
+../pjs and ../pbrowser sibling checkouts) and are skipped when absent.
 
 Runs, in one command:
   * rzTests/*.js          -> xpcshell AND the browser (card 109): each file runs
@@ -10,9 +15,11 @@ Runs, in one command:
                             #results are collected and enforced against
                             rzTests/expected-results.json. Pages listed there as
                             smoke_only have no assertions and report as SMOKE.
-  * ../pjs/tests/*.rs     -> extract eng.eval("...") snippets -> xpcshell smoke
+  * $RZ_PJS_DIR/tests/*.rs (default ../pjs/tests/*.rs)
+                          -> extract eng.eval("...") snippets -> xpcshell smoke
                             (JS exception = SKIP, hard crash = FAIL)
-  * ../pbrowser/tests/reftests/**/input/*.html and conformance/input/*.html
+  * $RZ_PBROWSER_DIR/tests/reftests/**/input/*.html and conformance/input/*.html
+    (default ../pbrowser/...)
                           -> headless xvfb-run smoke (crash = FAIL, clean = PASS-SMOKE)
 
 Browsers run with a throwaway HOME so the developer's profile is never used.
@@ -25,6 +32,9 @@ Usage:
   python3 scripts/run_modern_tests.py --full       # everything
   python3 scripts/run_modern_tests.py --suite rz --suite pjs --suite pbrowser
   python3 scripts/run_modern_tests.py --list
+
+Env overrides: RZ_BIN_DIR (build bin dir, default obj-linux-release/dist/bin),
+RZ_PJS_DIR, RZ_PBROWSER_DIR (external suite checkouts, default ../pjs, ../pbrowser).
 
 Exit code: 0 when the expected baseline passes, 1 on any unexpected regression.
 Python 3 standard library only. All scratch files live in a system temp dir.
@@ -51,13 +61,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xvfb_util import start_xvfb, stop_xvfb
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(REPO, "obj-linux-release", "dist", "bin")
+# Card 183: env overrides first, legacy local-checkout paths as fallback.
+BIN = os.environ.get("RZ_BIN_DIR") or os.path.join(REPO, "obj-linux-release", "dist", "bin")
 XPCSHELL = os.path.join(BIN, "xpcshell")
 RUN_MOZILLA = os.path.join(BIN, "run-mozilla.sh")
 RETROZILLA = os.path.join(BIN, "retrozilla")
 RZTETS = os.path.join(REPO, "rzTests")
-PBROWSER = os.path.normpath(os.path.join(REPO, "..", "pbrowser"))
-PJS = os.path.normpath(os.path.join(REPO, "..", "pjs"))
+PBROWSER = os.path.normpath(
+    os.environ.get("RZ_PBROWSER_DIR") or os.path.join(REPO, "..", "pbrowser"))
+PJS = os.path.normpath(
+    os.environ.get("RZ_PJS_DIR") or os.path.join(REPO, "..", "pjs"))
 EXPECTED_JSON = os.path.join(RZTETS, "expected-results.json")
 EXPECTATIONS_DIR = os.path.join(RZTETS, "expectations")
 REPORT_PATH = "/__rz_report"
@@ -567,6 +580,7 @@ def suite_pjs(results, tmp):
     throws (was OK, or is new and throws) fails the run."""
     tdir = os.path.join(PJS, "tests")
     if not os.path.isdir(tdir):
+        log("  pjs: skipped, %s not found (set RZ_PJS_DIR)" % tdir)
         return
     eval_re = re.compile(r'eng\.eval\(\s*r#"(.*?)"#\s*\)', re.S)
     eval_re2 = re.compile(r'eng\.eval\(\s*"((?:[^"\\]|\\.)*)"\s*\)', re.S)
@@ -661,6 +675,9 @@ def suite_pbrowser(results, tmp, max_pages=0):
         os.path.join(PBROWSER, "tests", "reftests"),
         os.path.join(PBROWSER, "tests", "conformance", "input"),
     ]
+    if not any(os.path.isdir(r) for r in roots):
+        log("  pbrowser: skipped, %s not found (set RZ_PBROWSER_DIR)" % PBROWSER)
+        return
     pages = []
     for root in roots:
         for dirpath, _dirnames, filenames in os.walk(root):
@@ -748,8 +765,13 @@ def suite_pbrowser(results, tmp, max_pages=0):
 
 def main():
     ap = argparse.ArgumentParser(description="RetroZilla modern test runner")
-    ap.add_argument("--full", action="store_true", help="run all suites (rzTests + pjs + pbrowser)")
-    ap.add_argument("--suite", action="append", default=[], help="suite to run: rz | pjs | pbrowser (repeatable)")
+    ap.add_argument("--full", action="store_true",
+                    help="run all suites (rz + pjs + pbrowser); the default rz suite is "
+                         "100% self-contained, pjs/pbrowser are optional external suites "
+                         "($RZ_PJS_DIR/$RZ_PBROWSER_DIR, default ../pjs, ../pbrowser)")
+    ap.add_argument("--suite", action="append", default=[],
+                    help="suite to run: rz (self-contained, the default) | pjs | pbrowser "
+                         "(repeatable; external checkouts via $RZ_PJS_DIR/$RZ_PBROWSER_DIR)")
     ap.add_argument("--max-pbrowser", type=int, default=0, help="cap pbrowser pages (0 = all)")
     ap.add_argument("--only", help="run only rzTests whose file name contains this")
     ap.add_argument("--jobs", type=int, default=4, help="parallel browser jobs for rzTests (default: 4)")
@@ -757,7 +779,8 @@ def main():
     args = ap.parse_args()
 
     if not has_binaries():
-        log("ERROR: build outputs missing. Run: MOZCONFIG=\"$PWD/mozconfig-linux.txt\" make -f client.mk build")
+        log("ERROR: build outputs missing in %s (set RZ_BIN_DIR or run: "
+            "MOZCONFIG=\"$PWD/mozconfig-linux.txt\" make -f client.mk build)" % BIN)
         return 1
 
     suites = args.suite or (["rz", "pjs", "pbrowser"] if args.full else ["rz"])

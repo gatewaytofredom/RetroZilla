@@ -2,13 +2,19 @@
 """RetroZilla (card 114): run the pinned Test262 JS conformance subset against
 xpcshell and enforce the expectations ratchet in tests/expectations/test262.txt.
 
-Cases come from tools/import_test262.py (default /tmp/rz-test262-cases.json).
+Cases come from tools/import_test262.py.  The cases JSON is located via
+$RZ_TEST262_CASES, else the per-user cache
+${RZ_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/retrozilla}/test262-cases.json,
+else the legacy /tmp/rz-test262-cases.json (card 183).
 Parser/runtime crashes (signals / abnormal exits) and hangs (timeouts) are
 tracked and reported separately from PASS / FAIL.
 
 Usage:
-  python3 scripts/run_test262.py [--bin DIR] [--update-expectations]
+  python3 scripts/run_test262.py [--bin DIR] [--cases JSON] [--update-expectations]
                                  [--timeout SEC] [--jobs N] [--filter SUBSTR] [-v]
+
+Env overrides: RZ_TEST262_CASES (cases JSON), RZ_BIN_DIR (build bin dir,
+default for --bin).
 
 Exit codes:
   0 = ratchet OK (no lost PASS, no new CRASH/TIMEOUT, no missing baseline cases)
@@ -30,9 +36,37 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_BIN = os.path.join(REPO, "obj-linux-release", "dist", "bin")
-DEFAULT_CASES = "/tmp/rz-test262-cases.json"
+DEFAULT_BIN = (os.environ.get("RZ_BIN_DIR")
+               or os.path.join(REPO, "obj-linux-release", "dist", "bin"))
+LEGACY_CASES = "/tmp/rz-test262-cases.json"
 DEFAULT_EXPECT = os.path.join(REPO, "tests", "expectations", "test262.txt")
+
+
+def cache_base():
+    """Per-user RetroZilla cache dir (card 180/183 pattern)."""
+    env = os.environ.get("RZ_CACHE_DIR")
+    if env:
+        return os.path.abspath(env)
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "retrozilla")
+
+
+def default_cases():
+    return os.path.join(cache_base(), "test262-cases.json")
+
+
+def resolve_cases():
+    """Locate the Test262 cases JSON (card 183): $RZ_TEST262_CASES first,
+    then the per-user cache, then the legacy /tmp file.  Returns the cache
+    path when none exists, so error messages point at the canonical location."""
+    env = os.environ.get("RZ_TEST262_CASES")
+    if env:
+        return os.path.abspath(env)
+    candidates = [default_cases(), LEGACY_CASES]
+    for cand in candidates:
+        if os.path.isfile(cand):
+            return cand
+    return candidates[0]
 
 HARNESS_MARKER = "__RZ_HARNESS_OK__"
 ASYNC_COMPLETE = "Test262:AsyncTestComplete"
@@ -255,9 +289,11 @@ def write_expectations(path, results, meta, counts):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bin", default=DEFAULT_BIN,
-                    help="directory containing xpcshell (default: obj-linux-release/dist/bin)")
-    ap.add_argument("--cases", default=DEFAULT_CASES,
-                    help="JSON cases file produced by tools/import_test262.py")
+                    help="directory containing xpcshell (default: $RZ_BIN_DIR or "
+                         "obj-linux-release/dist/bin)")
+    ap.add_argument("--cases", default=None,
+                    help="JSON cases file produced by tools/import_test262.py "
+                         "(default: $RZ_TEST262_CASES, per-user cache, then /tmp)")
     ap.add_argument("--expectations", default=DEFAULT_EXPECT,
                     help="ratchet baseline file")
     ap.add_argument("--update-expectations", action="store_true",
@@ -272,8 +308,12 @@ def main():
                     help="print status for every test")
     args = ap.parse_args()
 
-    if not os.path.isfile(args.cases):
-        print("NOT RUN: %s missing; run `python3 tools/import_test262.py` first" % args.cases)
+    cases_path = args.cases or resolve_cases()
+    if not os.path.isfile(cases_path):
+        print("NOT RUN: no Test262 cases JSON (checked $RZ_TEST262_CASES, %s, %s)"
+              % (default_cases(), LEGACY_CASES))
+        print("run: python3 tools/import_test262.py  # auto-fetches the pin, writes %s"
+              % default_cases())
         return 2
 
     bin_dir = os.path.abspath(args.bin)
@@ -282,7 +322,7 @@ def main():
         print("NOT RUN: xpcshell binary missing at %s" % xpcshell)
         return 2
 
-    with open(args.cases, encoding="utf-8") as fh:
+    with open(cases_path, encoding="utf-8") as fh:
         data = json.load(fh)
 
     harness_map = data["harness"]
