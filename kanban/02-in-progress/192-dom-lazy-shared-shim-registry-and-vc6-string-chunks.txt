@@ -2,7 +2,7 @@ ID: 192
 TITLE: Make DOM JS shims lazy with shared precompiled bytecode, VC6 chunks, and split nsWindowSH
 PRIORITY: P0
 AREA: dom
-STATUS: backlog
+STATUS: in-progress
 CLAIMED_BY: none
 DEPENDS_ON: 175, 186
 BASE: nightly

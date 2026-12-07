@@ -2,7 +2,7 @@ ID: 194
 TITLE: Split jsparse/jsemit/jsinterp ES6 seams, fix jsmap hashing/ephemeron GC, and add GC telemetry
 PRIORITY: P0
 AREA: js/src
-STATUS: backlog
+STATUS: in-progress
 CLAIMED_BY: none
 DEPENDS_ON: 164, 186
 BASE: nightly
