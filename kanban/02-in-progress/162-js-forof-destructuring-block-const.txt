@@ -29,11 +29,11 @@ VC6 / PORTABILITY NOTES:
 - Strict C89 in js/src/*.c (top-of-block declarations, /* ... */ comments).
 
 ACCEPTANCE CRITERIA:
-- [ ] for (let [k, v] of entries) and for (const {a, b = 2} of arr) parse and execute cleanly
-- [ ] Sibling blocks { const a = 1; } { const a = 2; } and nested shadowing const a = 1; { const a = 2; } work without redeclaration errors
-- [ ] Same-block duplicate const/let declarations still behave safely without crashing
-- [ ] rzTests/rz-js-block-const-forof-destr.js passes in both xpcshell and browser
-- [ ] python3 scripts/gate.py --card 162 exits 0
+- [x] for (let [k, v] of entries) and for (const {a, b = 2} of arr) parse and execute cleanly
+- [x] Sibling blocks { const a = 1; } { const a = 2; } and nested shadowing const a = 1; { const a = 2; } work without redeclaration errors
+- [x] Same-block duplicate const/let declarations still behave safely without crashing
+- [x] rzTests/rz-js-block-const-forof-destr.js passes in both xpcshell and browser
+- [x] python3 scripts/gate.py --card 162 exits 0
 
 NOTES:
 - Swarm JS Parser Lane step 3 (DEPENDS_ON 160 on js/src/jsparse.c).
