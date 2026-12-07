@@ -44,11 +44,11 @@ VC6 / PORTABILITY NOTES:
 - Keep docs/building.md completely free of local usernames, personal paths, or private LAN IPs.
 
 ACCEPTANCE CRITERIA:
-- [ ] scripts/check_env.py runs cleanly on Linux (--linux default, --win32 optional, --json optional) with clear PASS/MISSING/OPTIONAL diagnostics and distro install hints
-- [ ] scripts/check_env.py exits 0 on this machine for Linux build + test prerequisites
-- [ ] docs/building.md accurately documents Linux build, Win32 cross-build, VC6 notes, scripts/check_env.py, scripts/gate.py, and all three external test corpus importers
-- [ ] Zero em-dashes and zero machine-specific paths in scripts/check_env.py and docs/building.md
-- [ ] python3 scripts/gate.py --card 182 exits 0 (no FAIL, no unchecked boxes above)
+- [x] scripts/check_env.py runs cleanly on Linux (--linux default, --win32 optional, --json optional) with clear PASS/MISSING/OPTIONAL diagnostics and distro install hints
+- [x] scripts/check_env.py exits 0 on this machine for Linux build + test prerequisites
+- [x] docs/building.md accurately documents Linux build, Win32 cross-build, VC6 notes, scripts/check_env.py, scripts/gate.py, and all three external test corpus importers
+- [x] Zero em-dashes and zero machine-specific paths in scripts/check_env.py and docs/building.md
+- [x] python3 scripts/gate.py --card 182 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 180 so docs/building.md can document tools/import_wpt_reftests.py accurately.
