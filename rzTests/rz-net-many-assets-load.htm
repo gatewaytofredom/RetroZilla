@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla many-assets cross-origin load test (card 177)</title>
+  <script type="text/javascript">
+    // Reproduces the github.com / github.githubassets.com pattern: one HTML
+    // document plus dozens of small stylesheets and several ES module bundles
+    // spread over two origin hosts.  With HTTP/1.1 keep-alive the per-host
+    // persistent-connection limit (network.http.max-persistent-connections-
+    // per-server = 2) used to starve all queued small assets behind a couple
+    // of long transfers, stalling the load event for 18s+.
+    var RZ_START = new Date().getTime();
+    var RZ_SAME_CSS = 20;   // stylesheets from the page's own host
+    var RZ_XCSS = 15;       // stylesheets from a second (cross-origin) host
+    var RZ_MODULES = 3;     // ES module bundles
+    var RZ_TOTAL_CSS = RZ_SAME_CSS + RZ_XCSS;
+    var RZ_DEADLINE_MS = 5000;
+
+    // same-origin stylesheets (static links below plus these)
+    var i;
+    for (i = 1; i <= 8; i++) {
+      var l = document.createElement("link");
+      l.rel = "stylesheet";
+      l.href = "rz3-test.css?s=" + i;
+      l.onerror = function () { window.__rzCssErr = (window.__rzCssErr || 0) + 1; };
+      document.getElementsByTagName("head")[0].appendChild(l);
+    }
+  </script>
+  <!-- same-origin stylesheets, part 2 (static) -->
+  <link rel="stylesheet" href="rz3-test.css?s=9">
+  <link rel="stylesheet" href="rz3-test.css?s=10">
+  <link rel="stylesheet" href="rz3-test.css?s=11">
+  <link rel="stylesheet" href="rz3-test.css?s=12">
+  <link rel="stylesheet" href="rz3-test.css?s=13">
+  <link rel="stylesheet" href="rz3-test.css?s=14">
+  <link rel="stylesheet" href="rz3-test.css?s=15">
+  <link rel="stylesheet" href="rz3-test.css?s=16">
+  <link rel="stylesheet" href="rz3-test.css?s=17">
+  <link rel="stylesheet" href="rz3-test.css?s=18">
+  <link rel="stylesheet" href="rz3-test.css?s=19">
+  <link rel="stylesheet" href="rz3-test.css?s=20">
+  <script type="text/javascript">
+    // cross-origin host: same loopback server, different origin host name,
+    // exactly like github.com pulling assets from github.githubassets.com.
+    var RZ_ALT = "http://localhost:" + location.port + "/";
+    for (i = 1; i <= 15; i++) {
+      var xl = document.createElement("link");
+      xl.rel = "stylesheet";
+      xl.href = RZ_ALT + "rz3-test.css?x=" + i;
+      xl.onerror = function () { window.__rzCssErr = (window.__rzCssErr || 0) + 1; };
+      document.getElementsByTagName("head")[0].appendChild(xl);
+    }
+  </script>
+  <!-- ES module bundles: one per distinct module file (re-evaluating the same
+       module URL throws a redeclaration error, so each file is used once).
+       Completion is signalled by the DOM load event on the script element. -->
+  <script type="text/javascript">
+    var RZ_MODULE_LOADS = 0;
+    var RZ_MODULE_ERRORS = 0;
+    function rzModuleTag(src) {
+      var s = document.createElement("script");
+      s.type = "module";
+      s.src = src;
+      s.onload = function () { RZ_MODULE_LOADS++; };
+      s.onerror = function () { RZ_MODULE_ERRORS++; };
+      document.getElementsByTagName("head")[0].appendChild(s);
+    }
+    rzModuleTag("modules/rz-esm-math.js");
+    rzModuleTag("modules/rz-esm-dynamic.js");
+    rzModuleTag("modules/rz-esm-reexport.js");
+  </script>
+</head>
+<body>
+  <h1>RetroZilla many-assets cross-origin load test</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+
+    function rzLine(text) {
+      var div = document.getElementById("results");
+      var line = document.createElement("div");
+      line.appendChild(document.createTextNode(text));
+      div.appendChild(line);
+    }
+
+    function rzCountCrossOriginSheets() {
+      var n = 0, sheets = document.styleSheets, j, href;
+      for (j = 0; j < sheets.length; j++) {
+        href = sheets[j].href || "";
+        if (href.indexOf("localhost") != -1)
+          n++;
+      }
+      return n;
+    }
+
+    function rzCheck(force) {
+      var sheets = document.styleSheets.length;
+      var mods = RZ_MODULE_LOADS;
+      if (force || (sheets >= RZ_TOTAL_CSS && mods >= RZ_MODULES)) {
+        var elapsed = new Date().getTime() - RZ_START;
+        var xcss = rzCountCrossOriginSheets();
+        rzLine((sheets === RZ_TOTAL_CSS ? "PASS" : "FAIL") +
+               ": all " + RZ_TOTAL_CSS + " stylesheets loaded (got " + sheets + ")");
+        rzLine((xcss === RZ_XCSS ? "PASS" : "FAIL") +
+               ": " + RZ_XCSS + " cross-origin stylesheets loaded (got " + xcss + ")");
+        rzLine((mods === RZ_MODULES ? "PASS" : "FAIL") +
+               ": all " + RZ_MODULES + " ES modules loaded (got " + mods + ")");
+        rzLine((elapsed < RZ_DEADLINE_MS ? "PASS" : "FAIL") +
+               ": many-asset load completed promptly in " + elapsed + " ms (limit " +
+               RZ_DEADLINE_MS + " ms)");
+        rzLine(((window.__rzCssErr || 0) === 0 && RZ_MODULE_ERRORS === 0 ? "PASS" : "FAIL") +
+               ": no asset load errors (css " + (window.__rzCssErr || 0) +
+               ", modules " + RZ_MODULE_ERRORS + ")");
+        return true;
+      }
+      return false;
+    }
+
+    // poll until every asset has signalled completion (or the deadline hits)
+    var RZ_TRIES = 0;
+    var RZ_TIMER = window.setInterval(function () {
+      RZ_TRIES++;
+      if (rzCheck())
+        window.clearInterval(RZ_TIMER);
+      else if (RZ_TRIES * 100 >= RZ_DEADLINE_MS + 1000) {
+        window.clearInterval(RZ_TIMER);
+        rzCheck(true); // prints FAIL lines for whatever did not finish
+      }
+    }, 100);
+  </script>
+</body>
+</html>
