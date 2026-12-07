@@ -377,6 +377,14 @@ protected:
   PRBool ParseMask(nsresult& aErrorCode);
   PRBool ParseMaskPosition(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseSizeValue(nsresult& aErrorCode, nsCSSValue& aValue);
+  /* RetroZilla (card 170): individual transforms (translate/rotate/scale),
+     container-type / container-name / container, @container rules */
+  PRBool ParseIndividualTransform(nsresult& aErrorCode, nsCSSProperty aPropID);
+  PRBool ParseContainerTypeOrName(nsresult& aErrorCode, nsCSSProperty aPropID,
+                                  nsCSSValue& aValue);
+  PRBool ParseContainer(nsresult& aErrorCode);
+  PRBool ParseContainerRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc,
+                            void* aProcessData);
   /* RetroZilla (card 034 / 144): min()/max()/clamp()/calc() and aspect-ratio */
   PRBool ParseMathFunction(nsresult& aErrorCode, nsCSSValue& aValue,
                            PRInt32 aDepth = 0);
@@ -1459,6 +1467,13 @@ PRBool CSSParserImpl::ParseAtRule(nsresult& aErrorCode, RuleAppendFunc aAppendFu
       return PR_TRUE;
     }
   }
+  /* RetroZilla (card 170): basic @container size queries */
+  if (mToken.mIdent.LowerCaseEqualsLiteral("container")) {
+    if (ParseContainerRule(aErrorCode, aAppendFunc, aData)) {
+      mSection = eCSSSection_General;
+      return PR_TRUE;
+    }
+  }
   if (mToken.mIdent.LowerCaseEqualsLiteral("-moz-document")) {
     if (ParseMozDocumentRule(aErrorCode, aAppendFunc, aData)) {
       mSection = eCSSSection_General;
@@ -1584,7 +1599,13 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
             expr.Append(mToken.mIdent);
           } else if (eCSSToken_Number == mToken.mType ||
                      eCSSToken_Dimension == mToken.mType) {
-            expr.Append(mToken.mNumber);
+            /* RetroZilla (card 170): mNumber is a float; nsString::Append has
+               no float overload, so appending it directly wrote a control
+               character and made every media/container query value
+               "malformed" (never matched).  Format it as text instead. */
+            char numbuf[32];
+            PR_snprintf(numbuf, sizeof(numbuf), "%g", (double)mToken.mNumber);
+            expr.AppendASCII(numbuf);
             if (!mToken.mIdent.IsEmpty())
               expr.Append(mToken.mIdent);
           } else if (eCSSToken_WhiteSpace == mToken.mType) {
@@ -1780,7 +1801,9 @@ PRBool CSSParserImpl::ParseGroupRule(nsresult& aErrorCode,
       if (mToken.mIdent.LowerCaseEqualsLiteral("media") ||
           mToken.mIdent.LowerCaseEqualsLiteral("supports") ||
           mToken.mIdent.LowerCaseEqualsLiteral("layer") ||
-          mToken.mIdent.LowerCaseEqualsLiteral("-moz-document")) {
+          mToken.mIdent.LowerCaseEqualsLiteral("-moz-document") ||
+          /* RetroZilla (card 170): nested @container rules */
+          mToken.mIdent.LowerCaseEqualsLiteral("container")) {
         ParseAtRule(aErrorCode, AppendRuleToSheet, this);
       } else {
         SkipAtRule(aErrorCode);
@@ -1821,6 +1844,68 @@ PRBool CSSParserImpl::ParseMediaRule(nsresult& aErrorCode,
       rule->SetMedia(media);
       return PR_TRUE;
     }
+  }
+
+  return PR_FALSE;
+}
+
+/* RetroZilla (card 170): parse a basic @container rule:
+     @container <name>? ( <size-query> ) { ... }
+   The optional leading container name is skipped; the size queries are
+   gathered into an nsMediaList (shared with @media) and evaluated by
+   nsMediaList::Matches against the viewport (the pres context visible
+   area) when the cascade is built, so matching inner rules are kept and
+   non-matching ones are dropped.  Reuses nsCSSMediaRule so no new rule
+   class is needed. */
+PRBool CSSParserImpl::ParseContainerRule(nsresult& aErrorCode,
+                                         RuleAppendFunc aAppendFunc,
+                                         void* aData)
+{
+  nsCOMPtr<nsMediaList> media = new nsMediaList();
+  if (!media) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    return PR_FALSE;
+  }
+
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType) {
+    nsAutoString lower(mToken.mIdent);
+    ToLowerCase(lower);
+    if (!lower.EqualsLiteral("and") && !lower.EqualsLiteral("not") &&
+        !lower.EqualsLiteral("only")) {
+      /* Leading container name: skip it, then gather the query list. */
+      if (! GetToken(aErrorCode, PR_TRUE)) {
+        return PR_FALSE;
+      }
+      if (mToken.IsSymbol('{')) {
+        UngetToken(); /* @container name { ... }: no size query */
+      } else {
+        UngetToken();
+        if (! GatherMedia(aErrorCode, media, '{')) {
+          return PR_FALSE;
+        }
+      }
+    } else {
+      UngetToken();
+      if (! GatherMedia(aErrorCode, media, '{')) {
+        return PR_FALSE;
+      }
+    }
+  } else if (mToken.IsSymbol('{')) {
+    UngetToken(); /* @container { ... }: always matches */
+  } else {
+    UngetToken();
+    if (! GatherMedia(aErrorCode, media, '{')) {
+      return PR_FALSE;
+    }
+  }
+
+  nsRefPtr<nsCSSMediaRule> rule(new nsCSSMediaRule());
+  if (rule && ParseGroupRule(aErrorCode, rule, aAppendFunc, aData)) {
+    rule->SetMedia(media);
+    return PR_TRUE;
   }
 
   return PR_FALSE;
@@ -5437,6 +5522,33 @@ PRBool CSSParserImpl::TranslateDimension(nsresult& aErrorCode,
   nsCSSUnit units;
   PRInt32   type = 0;
   if (!aUnit.IsEmpty()) {
+    /* RetroZilla (card 170): dynamic / small / large viewport units
+       (dvh, svh, lvh, dvw, svw, lvw, dvmin, svmin, lvmin, dvmax, svmax,
+       lvmax).  There is no dynamic toolbar UI on desktop, so svh == lvh ==
+       dvh == vh etc.; map them onto the classic viewport units.  The new
+       unit names are matched as literal strings because nsCSSKeywordList.h
+       is outside this card's file lane. */
+    if (aUnit.LowerCaseEqualsLiteral("dvh") ||
+        aUnit.LowerCaseEqualsLiteral("svh") ||
+        aUnit.LowerCaseEqualsLiteral("lvh")) {
+      units = eCSSUnit_ViewportHeight; type = VARIANT_LENGTH;
+    }
+    else if (aUnit.LowerCaseEqualsLiteral("dvw") ||
+             aUnit.LowerCaseEqualsLiteral("svw") ||
+             aUnit.LowerCaseEqualsLiteral("lvw")) {
+      units = eCSSUnit_ViewportWidth;  type = VARIANT_LENGTH;
+    }
+    else if (aUnit.LowerCaseEqualsLiteral("dvmin") ||
+             aUnit.LowerCaseEqualsLiteral("svmin") ||
+             aUnit.LowerCaseEqualsLiteral("lvmin")) {
+      units = eCSSUnit_ViewportMin;    type = VARIANT_LENGTH;
+    }
+    else if (aUnit.LowerCaseEqualsLiteral("dvmax") ||
+             aUnit.LowerCaseEqualsLiteral("svmax") ||
+             aUnit.LowerCaseEqualsLiteral("lvmax")) {
+      units = eCSSUnit_ViewportMax;    type = VARIANT_LENGTH;
+    }
+    else {
     nsCSSKeyword id = nsCSSKeywords::LookupKeyword(aUnit);
     switch (id) {
       case eCSSKeyword_em:    units = eCSSUnit_EM;              type = VARIANT_LENGTH;  break;
@@ -5467,6 +5579,7 @@ PRBool CSSParserImpl::TranslateDimension(nsresult& aErrorCode,
         // unknown unit
         return PR_FALSE;
     }
+    } /* end else: keyword unit lookup (card 170 viewport units handled above) */
   } else {
     // Must be a zero number...
     NS_ASSERTION(0 == aNumber, "numbers without units must be 0");
@@ -6152,6 +6265,14 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
     return ParseTransformList(aErrorCode, aPropID);
   case eCSSProperty_transform_origin:
     return ParseTransformOrigin(aErrorCode, aPropID);
+  /* RetroZilla (card 170): individual transform properties + container
+     shorthand are multi-token values, parsed by dedicated routines */
+  case eCSSProperty_translate:
+  case eCSSProperty_rotate:
+  case eCSSProperty_scale:
+    return ParseIndividualTransform(aErrorCode, aPropID);
+  case eCSSProperty_container:
+    return ParseContainer(aErrorCode);
   /* RetroZilla (card 036) */
   case eCSSProperty_background_size:
     return ParseBackgroundSize(aErrorCode, aPropID);
@@ -6372,6 +6493,12 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_aspect_ratio:
   case eCSSProperty_transform:
   case eCSSProperty_transform_origin:
+  /* RetroZilla (card 170): individual transforms + container shorthand are
+     not single value properties */
+  case eCSSProperty_translate:
+  case eCSSProperty_rotate:
+  case eCSSProperty_scale:
+  case eCSSProperty_container:
   case eCSSProperty_flex:
   case eCSSProperty_flex_flow:
   /* RetroZilla (card 167): logical/place shorthands are not single-value */
@@ -6453,6 +6580,10 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
       }
     }
     return ParseSizeValue(aErrorCode, aValue);
+  /* RetroZilla (card 170): container-type / container-name longhands */
+  case eCSSProperty_container_type:
+  case eCSSProperty_container_name:
+    return ParseContainerTypeOrName(aErrorCode, aPropID, aValue);
   case eCSSProperty__moz_background_inline_policy:
     return ParseVariant(aErrorCode, aValue, VARIANT_HK,
                         nsCSSProps::kBackgroundInlinePolicyKTable);
@@ -7652,6 +7783,267 @@ CSSParserImpl::ParseTransformOrigin(nsresult& aErrorCode, nsCSSProperty aPropID)
     nsCSSValue listValue;
     listValue.SetArrayValue(arr, eCSSUnit_Array);
     AppendValue(aPropID, listValue);
+  }
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 170): parse an individual transform property:
+     translate: none | <length-percentage>{1,2}
+     rotate:    none | <angle>
+     scale:     none | <number>{1,2}
+   The value is stored as an eCSSUnit_Array holding a single transform
+   function array (Item(0) = function name string, then the arguments), the
+   same shape as one entry of the 'transform' list, so that
+   nsRuleNode::ComputeDisplayData can compose translate -> rotate -> scale
+   ahead of 'transform' (spec order) into nsStyleDisplay::mTransform. */
+PRBool
+CSSParserImpl::ParseIndividualTransform(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType) {
+    nsAutoString lower(mToken.mIdent);
+    ToLowerCase(lower);
+    if (lower.EqualsLiteral("none") || lower.EqualsLiteral("inherit")) {
+      if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+        nsCSSValue kw;
+        if (lower.EqualsLiteral("none")) {
+          kw.SetNoneValue();
+        } else {
+          kw.SetInheritValue();
+        }
+        AppendValue(aPropID, kw);
+        aErrorCode = NS_OK;
+        return PR_TRUE;
+      }
+      return PR_FALSE;
+    }
+  }
+  UngetToken();
+
+  const char* fnName = nsnull;
+  PRInt32 variantMask = 0;
+  PRInt32 maxArgs = 0;
+  switch (aPropID) {
+    case eCSSProperty_translate:
+      fnName = "translate"; variantMask = VARIANT_LP;     maxArgs = 2; break;
+    case eCSSProperty_rotate:
+      fnName = "rotate";    variantMask = VARIANT_ANGLE;  maxArgs = 1; break;
+    case eCSSProperty_scale:
+      fnName = "scale";     variantMask = VARIANT_NUMBER; maxArgs = 2; break;
+    default:
+      return PR_FALSE;
+  }
+
+  nsVoidArray fnItems;
+  nsCSSValue* name = new nsCSSValue();
+  if (! name) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    return PR_FALSE;
+  }
+  name->SetStringValue(NS_ConvertASCIItoUTF16(fnName), eCSSUnit_String);
+  fnItems.AppendElement(name);
+
+  PRBool ok = PR_TRUE;
+  PRInt32 nArgs = 0;
+  while (ok && nArgs < maxArgs) {
+    if (nArgs > 0) {
+      /* Arguments are whitespace separated (translate/scale) or may use a
+         comma (transform-function style); ParseVariant fetches the value
+         token itself, so only peek at the separator here. */
+      if (! GetToken(aErrorCode, PR_TRUE)) { // premature eof
+        ok = PR_FALSE;
+        break;
+      }
+      if (mToken.IsSymbol(',')) {
+        // comma separator: ParseVariant will fetch the next token
+      } else {
+        UngetToken();
+      }
+    }
+    nsCSSValue* arg = new nsCSSValue();
+    if (! arg) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    if (! ParseVariant(aErrorCode, *arg, variantMask, nsnull)) {
+      delete arg;
+      ok = PR_FALSE;
+      break;
+    }
+    fnItems.AppendElement(arg);
+    nArgs++;
+    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      break;
+    }
+  }
+  if (! ok || 0 == nArgs) {
+    PRInt32 j;
+    for (j = 0; j < fnItems.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, fnItems.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    PRInt32 j;
+    for (j = 0; j < fnItems.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, fnItems.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  nsCSSValue::Array* fn = nsCSSValue::Array::Create((PRUint16)fnItems.Count());
+  if (! fn) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    PRInt32 j;
+    for (j = 0; j < fnItems.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, fnItems.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+  PRInt32 i;
+  for (i = 0; i < fnItems.Count(); i++) {
+    fn->Item((PRUint16)i) = *NS_STATIC_CAST(nsCSSValue*, fnItems.ElementAt(i));
+    delete NS_STATIC_CAST(nsCSSValue*, fnItems.ElementAt(i));
+  }
+  nsCSSValue::Array* outer = nsCSSValue::Array::Create(1);
+  if (! outer) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    fn->Release();
+    return PR_FALSE;
+  }
+  outer->Item(0).SetArrayValue(fn, eCSSUnit_Array);
+  nsCSSValue listValue;
+  listValue.SetArrayValue(outer, eCSSUnit_Array);
+  AppendValue(aPropID, listValue);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 170): parse the container-type / container-name
+   longhands.  container-type accepts normal | size | inline-size (none
+   behaves as normal); container-name accepts none | <custom-ident>.
+   Values are stored as strings so they serialize cleanly through
+   nsCSSDeclaration::GetValue without new keyword table entries. */
+PRBool
+CSSParserImpl::ParseContainerTypeOrName(nsresult& aErrorCode, nsCSSProperty aPropID,
+                                        nsCSSValue& aValue)
+{
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident != mToken.mType) {
+    UngetToken();
+    return PR_FALSE;
+  }
+  nsAutoString lower(mToken.mIdent);
+  ToLowerCase(lower);
+  if (lower.EqualsLiteral("inherit")) {
+    aValue.SetIntValue(eCSSKeyword_inherit, eCSSUnit_Enumerated);
+    return PR_TRUE;
+  }
+  if (aPropID == eCSSProperty_container_name) {
+    if (lower.EqualsLiteral("none")) {
+      aValue.SetNoneValue();
+    } else {
+      aValue.SetStringValue(mToken.mIdent, eCSSUnit_String);
+    }
+    return PR_TRUE;
+  }
+  /* container-type */
+  if (lower.EqualsLiteral("normal") || lower.EqualsLiteral("none") ||
+      lower.EqualsLiteral("size") || lower.EqualsLiteral("inline-size")) {
+    aValue.SetStringValue(lower, eCSSUnit_String);
+    return PR_TRUE;
+  }
+  UngetToken();
+  return PR_FALSE;
+}
+
+/* RetroZilla (card 170): parse the container shorthand:
+     container: none | <container-name> | <container-type> |
+                <container-name> / <container-type> */
+PRBool
+CSSParserImpl::ParseContainer(nsresult& aErrorCode)
+{
+  nsCSSValue nameVal, typeVal;
+  PRBool haveName = PR_FALSE, haveType = PR_FALSE;
+
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident != mToken.mType) {
+    UngetToken();
+    return PR_FALSE;
+  }
+  nsAutoString lower(mToken.mIdent);
+  ToLowerCase(lower);
+  if (lower.EqualsLiteral("inherit")) {
+    if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+    nameVal.SetIntValue(eCSSKeyword_inherit, eCSSUnit_Enumerated);
+    typeVal.SetIntValue(eCSSKeyword_inherit, eCSSUnit_Enumerated);
+    AppendValue(eCSSProperty_container_name, nameVal);
+    AppendValue(eCSSProperty_container_type, typeVal);
+    aErrorCode = NS_OK;
+    return PR_TRUE;
+  }
+  if (lower.EqualsLiteral("none")) {
+    if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+    nameVal.SetNoneValue();
+    typeVal.SetStringValue(NS_LITERAL_STRING("normal"), eCSSUnit_String);
+    AppendValue(eCSSProperty_container_name, nameVal);
+    AppendValue(eCSSProperty_container_type, typeVal);
+    aErrorCode = NS_OK;
+    return PR_TRUE;
+  }
+  if (lower.EqualsLiteral("normal") || lower.EqualsLiteral("size") ||
+      lower.EqualsLiteral("inline-size")) {
+    typeVal.SetStringValue(lower, eCSSUnit_String);
+    haveType = PR_TRUE;
+  } else {
+    nameVal.SetStringValue(mToken.mIdent, eCSSUnit_String);
+    haveName = PR_TRUE;
+  }
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (mToken.IsSymbol('/')) {
+    if (! GetToken(aErrorCode, PR_TRUE) || eCSSToken_Ident != mToken.mType) {
+      return PR_FALSE;
+    }
+    nsAutoString lower2(mToken.mIdent);
+    ToLowerCase(lower2);
+    if (haveType) {
+      nameVal.SetStringValue(mToken.mIdent, eCSSUnit_String);
+      haveName = PR_TRUE;
+    } else {
+      if (!lower2.EqualsLiteral("normal") && !lower2.EqualsLiteral("size") &&
+          !lower2.EqualsLiteral("inline-size") && !lower2.EqualsLiteral("none")) {
+        return PR_FALSE;
+      }
+      typeVal.SetStringValue(lower2, eCSSUnit_String);
+      haveType = PR_TRUE;
+    }
+    if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+  } else {
+    UngetToken();
+    if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+  }
+  if (haveName) {
+    AppendValue(eCSSProperty_container_name, nameVal);
+  }
+  if (haveType) {
+    AppendValue(eCSSProperty_container_type, typeVal);
   }
   aErrorCode = NS_OK;
   return PR_TRUE;

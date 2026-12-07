@@ -1234,14 +1234,18 @@ nsMediaList::Matches(nsPresContext* aPresContext)
   PRBool mediumMatch = (-1 != mArray.IndexOf(aPresContext->Medium()) ||
                         -1 != mArray.IndexOf(nsLayoutAtoms::all) ||
                         mArray.Count() == 0);
+
   if (!mediumMatch)
     return PR_FALSE;
 
   /* Evaluate media query expressions */
   if (mExpressions.Count() > 0) {
     nsRect visArea = aPresContext->GetVisibleArea();
-    PRInt32 width = visArea.width;
-    PRInt32 height = visArea.height;
+    /* RetroZilla (card 170): the visible area is in twips, but query values
+       are in CSS px; compare in px. */
+    float t2p = aPresContext->TwipsToPixels();
+    PRInt32 width = (PRInt32)(visArea.width * t2p + 0.5f);
+    PRInt32 height = (PRInt32)(visArea.height * t2p + 0.5f);
 
     for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
       nsAutoString expr(*NS_STATIC_CAST(nsAutoString*, mExpressions[i]));
@@ -1249,7 +1253,7 @@ nsMediaList::Matches(nsPresContext* aPresContext)
       nsAutoString lower(expr);
       ToLowerCase(lower);
       PRInt32 val = 0;
-      PRBool isMin = PR_FALSE, isMax = PR_FALSE;
+      PRBool isMin = PR_FALSE, isMax = PR_FALSE, isExact = PR_FALSE;
       PRBool isWidth = PR_FALSE, isHeight = PR_FALSE;
       if (lower.Find(NS_LITERAL_STRING("(min-width:")) >= 0) {
         isMin = PR_TRUE; isWidth = PR_TRUE;
@@ -1259,6 +1263,12 @@ nsMediaList::Matches(nsPresContext* aPresContext)
         isMin = PR_TRUE; isHeight = PR_TRUE;
       } else if (lower.Find(NS_LITERAL_STRING("(max-height:")) >= 0) {
         isMax = PR_TRUE; isHeight = PR_TRUE;
+      } else if (lower.Find(NS_LITERAL_STRING("(width:")) >= 0) {
+        /* RetroZilla (card 170): exact width query (also used by @container) */
+        isExact = PR_TRUE; isWidth = PR_TRUE;
+      } else if (lower.Find(NS_LITERAL_STRING("(height:")) >= 0) {
+        /* RetroZilla (card 170): exact height query (also used by @container) */
+        isExact = PR_TRUE; isHeight = PR_TRUE;
       } else {
         /* Unknown expression: never match (and never crash) */
         return PR_FALSE;
@@ -1269,18 +1279,26 @@ nsMediaList::Matches(nsPresContext* aPresContext)
       while (start < (PRInt32)lower.Length() &&
              (lower[start] == ' ' || lower[start] == '\t')) start++;
       PRInt32 end = start;
+      /* RetroZilla (card 170): accept decimal values (e.g. 1.5px) too */
       while (end < (PRInt32)lower.Length() &&
-             lower[end] >= '0' && lower[end] <= '9') end++;
+             ((lower[end] >= '0' && lower[end] <= '9') || lower[end] == '.'))
+        end++;
       if (end == start) return PR_FALSE; /* malformed value: never match */
       nsAutoString numStr(Substring(lower, start, end - start));
       /* RetroZilla (card 107): nsString::ToInteger writes through aErrorCode
          unconditionally, so nsnull here segfaulted (frogfind.com). */
       PRInt32 err = NS_OK;
       val = numStr.ToInteger(&err, 10);
-      if (err != NS_OK) return PR_FALSE;
+      if (err != NS_OK) {
+        /* Not an integer (e.g. 1.5): parse as a float and round. */
+        double dval = strtod(NS_ConvertUTF16toUTF8(numStr).get(), nsnull);
+        val = (PRInt32)(dval + 0.5);
+      }
       PRInt32 actual = isWidth ? width : height;
       if (isMin && actual < val) return PR_FALSE;
       if (isMax && actual > val) return PR_FALSE;
+      /* RetroZilla (card 170): exact match for (width: Npx) / (height: Npx) */
+      if (isExact && actual != val) return PR_FALSE;
     }
   }
   return PR_TRUE;

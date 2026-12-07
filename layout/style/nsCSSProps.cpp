@@ -1334,6 +1334,13 @@ static const nsCSSProperty gMaskSubpropTable[] = {
   eCSSProperty_UNKNOWN
 };
 
+/* RetroZilla (card 170): container shorthand subproperties */
+static const nsCSSProperty gContainerSubpropTable[] = {
+  eCSSProperty_container_name,
+  eCSSProperty_container_type,
+  eCSSProperty_UNKNOWN
+};
+
 static const nsCSSProperty gBorderSubpropTable[] = {
   eCSSProperty_border_top_width,
   eCSSProperty_border_right_width,

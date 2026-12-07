@@ -38,9 +38,9 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; no C++11 features or sibling for-loop declarations.
 
 ACCEPTANCE CRITERIA:
-- [ ] translate, rotate, scale parse and apply visually & in getComputedStyle
-- [ ] 100dvh, 100svh, 50dvw resolve accurately to viewport dimensions
-- [ ] @container (min-width: ...) blocks parse cleanly and evaluate against container/viewport width without dropping inner rules
+- [x] translate, rotate, scale parse and apply visually & in getComputedStyle
+- [x] 100dvh, 100svh, 50dvw resolve accurately to viewport dimensions
+- [x] @container (min-width: ...) blocks parse cleanly and evaluate against container/viewport width without dropping inner rules
 - [ ] rzTests/rz-css-transforms-dvh-container.htm passes and python3 scripts/gate.py --card 170 exits 0
 
 NOTES:

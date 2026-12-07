@@ -603,6 +603,31 @@ CSS_PROP_BACKGROUND(mask-repeat, mask_repeat, MaskRepeat, Position, mFlexBasis, 
 CSS_PROP_BACKGROUND(mask-position, mask_position, MaskPosition, Position, mOrder, eCSSType_Value, kMaskPositionKTable)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 
+/* RetroZilla (card 170): individual transform properties (translate /
+   rotate / scale) plus container-type / container-name / container.
+   Appended at the END of the list so that no existing eCSSProperty_* enum
+   value shifts (a partially rebuilt tree keeps all pre-existing properties
+   working).  translate / rotate / scale carry the Display struct id so they
+   cascade in the GetDisplayData walk, but ride in the tail slots of
+   nsRuleDataPosition (the same trick as card 169's mask-* values, which only
+   share those slots within a single declaration block).
+   nsRuleNode::GetDisplayData aliases the Display and Position rule-data
+   pointers onto one nsRuleDataPosition stack object, and ComputeDisplayData
+   composes translate -> rotate -> scale ahead of 'transform' into
+   nsStyleDisplay::mTransform.  container-type / container-name carry the
+   Table struct id and ride in the otherwise-unused nsRuleDataTable tail
+   slots (mSpan / mCols, previously only referenced by the NOT_CSS entries),
+   so they cascade in the ordinary GetTableData walk with no aliasing.
+   Excluded from the DOM IDL like the other internal-only entries. */
+#ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
+CSS_PROP_DISPLAY(translate, translate, Translate, Position, mFlexGrow, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(rotate, rotate, Rotate, Position, mFlexShrink, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(scale, scale, Scale, Position, mFlexBasis, eCSSType_Value, nsnull)
+CSS_PROP_TABLE(container-type, container_type, ContainerType, Table, mSpan, eCSSType_Value, nsnull)
+CSS_PROP_TABLE(container-name, container_name, ContainerName, Table, mCols, eCSSType_Value, nsnull)
+CSS_PROP_SHORTHAND(container, container, Container)
+#endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
+
 // Callers that want information on the properties that are in
 // the style structs but not in the nsCSS* structs should define
 // |CSS_PROP_INCLUDE_NOT_CSS|.  (Some of these are also in nsRuleData*,
