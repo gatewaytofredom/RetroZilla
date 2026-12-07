@@ -2,8 +2,8 @@ ID: 162
 TITLE: Support ES6 for-of/for-in destructuring and block-scoped const/let in sibling blocks
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
-CLAIMED_BY: unassigned
+STATUS: in-progress
+CLAIMED_BY: worker-js
 DEPENDS_ON: 160
 BASE: nightly
 BRANCH: feat/162-js-forof-destructuring-block-const
