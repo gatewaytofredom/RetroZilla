@@ -2,7 +2,7 @@ ID: 173
 TITLE: Wire up @font-face WebFont loading (TTF/OTF/WOFF1) in layout/style and gfx
 PRIORITY: P2
 AREA: gfx+layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-sites
 DEPENDS_ON: 170
 BASE: nightly
@@ -41,3 +41,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Swarm Fonts Lane (DEPENDS_ON 170 on layout/style/nsCSSParser.cpp).
+
+DONE-NOTES:
+- gate.py --card 173: PASS exit 0, 176.3s (build 36.9s, tests 56.5s, reftests 82.7s; win95 NOT RUN stale)
+- rz-css-font-face.htm 10/10 with real WOFF1+TTF data URLs and measured glyph widths
