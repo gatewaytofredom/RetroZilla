@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 148: flex-wrap/wrap-reverse flex lines, align-content, CSS order</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  .fc { display: flex; width: 220px; height: 120px; background: #eee; }
+  .wide { width: 300px; height: 40px; }
+  .it { width: 100px; height: 30px; flex: none; }
+  .w80 { width: 80px; height: 30px; flex: none; }
+</style>
+</head>
+<body>
+
+<!-- A. flex-wrap: 4x100px items in 220px -> two lines of two; default
+        align-content stretch makes each line 60px tall -->
+<div id="wrapA" class="fc" style="flex-wrap: wrap;">
+  <div id="a1" class="it"></div><div id="a2" class="it"></div>
+  <div id="a3" class="it"></div><div id="a4" class="it"></div>
+</div>
+
+<!-- B. wrap-reverse: first line goes to the cross-end (bottom) -->
+<div id="wrapB" class="fc" style="flex-wrap: wrap-reverse;">
+  <div id="b1" class="it"></div><div id="b2" class="it"></div>
+  <div id="b3" class="it"></div><div id="b4" class="it"></div>
+</div>
+
+<!-- C. align-content: center -->
+<div id="wrapC" class="fc" style="flex-wrap: wrap; align-content: center;">
+  <div id="c1" class="it"></div><div id="c2" class="it"></div>
+  <div id="c3" class="it"></div><div id="c4" class="it"></div>
+</div>
+
+<!-- D. align-content: flex-end -->
+<div id="wrapD" class="fc" style="flex-wrap: wrap; align-content: flex-end;">
+  <div id="d1" class="it"></div><div id="d2" class="it"></div>
+  <div id="d3" class="it"></div><div id="d4" class="it"></div>
+</div>
+
+<!-- E. align-content: space-between -->
+<div id="wrapE" class="fc" style="flex-wrap: wrap; align-content: space-between;">
+  <div id="e1" class="it"></div><div id="e2" class="it"></div>
+  <div id="e3" class="it"></div><div id="e4" class="it"></div>
+</div>
+
+<!-- F. align-content: space-around -->
+<div id="wrapF" class="fc" style="flex-wrap: wrap; align-content: space-around;">
+  <div id="f1" class="it"></div><div id="f2" class="it"></div>
+  <div id="f3" class="it"></div><div id="f4" class="it"></div>
+</div>
+
+<!-- G. align-content: stretch (explicit) -->
+<div id="wrapG" class="fc" style="flex-wrap: wrap; align-content: stretch;">
+  <div id="g1" class="it"></div><div id="g2" class="it"></div>
+  <div id="g3" class="it"></div><div id="g4" class="it"></div>
+</div>
+
+<!-- H. CSS order controls layout order in a row -->
+<div id="ordH" class="fc wide" style="flex-wrap: nowrap;">
+  <div id="h1" class="w80" style="order: 3;"></div>
+  <div id="h2" class="w80" style="order: 1;"></div>
+  <div id="h3" class="w80" style="order: 2;"></div>
+</div>
+
+<!-- I. equal order values keep DOM order (stable sort); negative order first -->
+<div id="ordI" class="fc wide" style="flex-wrap: nowrap;">
+  <div id="i1" class="w80" style="order: 5;"></div>
+  <div id="i2" class="w80" style="order: 5;"></div>
+  <div id="i3" class="w80" style="order: -1;"></div>
+</div>
+
+<!-- J. order combined with row-reverse -->
+<div id="ordJ" class="fc wide" style="flex-wrap: nowrap; flex-direction: row-reverse;">
+  <div id="j1" class="w80" style="order: 1;"></div>
+  <div id="j2" class="w80" style="order: 2;"></div>
+  <div id="j3" class="w80" style="order: 3;"></div>
+</div>
+
+<!-- K. order applies before flex-line partitioning in wrap -->
+<div id="ordK" class="fc" style="flex-wrap: wrap;">
+  <div id="k1" class="it" style="order: 2;"></div>
+  <div id="k2" class="it" style="order: 1;"></div>
+  <div id="k3" class="it" style="order: 4;"></div>
+  <div id="k4" class="it" style="order: 3;"></div>
+</div>
+
+<!-- L. dynamic order change relayouts -->
+<div id="ordL" class="fc wide" style="flex-wrap: nowrap;">
+  <div id="l1" class="w80" style="order: 1;"></div>
+  <div id="l2" class="w80" style="order: 2;"></div>
+</div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+  function rect(id) {
+    return document.getElementById(id).getBoundingClientRect();
+  }
+  function near(a, b, tol) {
+    return Math.abs(a - b) <= (tol || 1.5);
+  }
+  /* offset of item within its container, rounded for stable comparison */
+  function off(containerId, itemId) {
+    var c = rect(containerId), r = rect(itemId);
+    return { dx: r.left - c.left, dy: r.top - c.top };
+  }
+
+  /* A. wrap partitions into two flex lines, stretch fills 120px */
+  var a1 = off("wrapA", "a1"), a2 = off("wrapA", "a2"),
+      a3 = off("wrapA", "a3"), a4 = off("wrapA", "a4");
+  assert(near(a1.dx, 0) && near(a1.dy, 0) && near(a2.dx, 100) && near(a2.dy, 0),
+         "wrap: line 1 holds items 1,2 at y=0 (" + a1.dx + "," + a1.dy + " " + a2.dx + "," + a2.dy + ")");
+  assert(near(a3.dx, 0) && near(a3.dy, 60) && near(a4.dx, 100) && near(a4.dy, 60),
+         "wrap: line 2 holds items 3,4 at y=60 (" + a3.dx + "," + a3.dy + " " + a4.dx + "," + a4.dy + ")");
+
+  /* B. wrap-reverse: first line at cross-end */
+  var b1 = off("wrapB", "b1"), b3 = off("wrapB", "b3");
+  assert(near(b1.dy, 60) && near(b3.dy, 0),
+         "wrap-reverse: first line at bottom, second at top (" + b1.dy + " vs " + b3.dy + ")");
+
+  /* C. align-content: center -> 30px leading space */
+  var c1 = off("wrapC", "c1"), c3 = off("wrapC", "c3");
+  assert(near(c1.dy, 30) && near(c3.dy, 60),
+         "align-content center: lines at +30 and +60 (" + c1.dy + "," + c3.dy + ")");
+
+  /* D. align-content: flex-end -> 60px leading space */
+  var d1 = off("wrapD", "d1"), d3 = off("wrapD", "d3");
+  assert(near(d1.dy, 60) && near(d3.dy, 90),
+         "align-content flex-end: lines at +60 and +90 (" + d1.dy + "," + d3.dy + ")");
+
+  /* E. align-content: space-between -> gap 60 between lines */
+  var e1 = off("wrapE", "e1"), e3 = off("wrapE", "e3");
+  assert(near(e1.dy, 0) && near(e3.dy, 90),
+         "align-content space-between: lines at 0 and +90 (" + e1.dy + "," + e3.dy + ")");
+
+  /* F. align-content: space-around -> 15px half-spaces around 30px gaps */
+  var f1 = off("wrapF", "f1"), f3 = off("wrapF", "f3");
+  assert(near(f1.dy, 15) && near(f3.dy, 75),
+         "align-content space-around: lines at +15 and +75 (" + f1.dy + "," + f3.dy + ")");
+
+  /* G. align-content: stretch -> lines fill 60px each */
+  var g1 = off("wrapG", "g1"), g3 = off("wrapG", "g3");
+  assert(near(g1.dy, 0) && near(g3.dy, 60),
+         "align-content stretch: lines at 0 and +60 (" + g1.dy + "," + g3.dy + ")");
+
+  /* H. order: DOM 1,2,3 with orders 3,1,2 lays out as 2,3,1 */
+  var h1 = off("ordH", "h1"), h2 = off("ordH", "h2"), h3 = off("ordH", "h3");
+  assert(near(h2.dx, 0) && near(h3.dx, 80) && near(h1.dx, 160),
+         "order: layout follows order 1,2,3 not DOM (" + h2.dx + "," + h3.dx + "," + h1.dx + ")");
+
+  /* I. stable: equal orders keep DOM order; negative order sorts first */
+  var i1 = off("ordI", "i1"), i2 = off("ordI", "i2"), i3 = off("ordI", "i3");
+  assert(near(i3.dx, 0) && near(i1.dx, 80) && near(i2.dx, 160),
+         "order stable: -1 first, then equal-order items in DOM order (" + i3.dx + "," + i1.dx + "," + i2.dx + ")");
+
+  /* J. order with row-reverse: sorted items pack from the main-end */
+  var j1 = off("ordJ", "j1"), j2 = off("ordJ", "j2"), j3 = off("ordJ", "j3");
+  assert(near(j1.dx, 220) && near(j2.dx, 140) && near(j3.dx, 60),
+         "order + row-reverse: order-1 item at right edge (" + j1.dx + "," + j2.dx + "," + j3.dx + ")");
+
+  /* K. order applies before line partitioning: sorted 2,1,4,3 */
+  var k1 = off("ordK", "k1"), k2 = off("ordK", "k2"),
+      k3 = off("ordK", "k3"), k4 = off("ordK", "k4");
+  assert(near(k2.dx, 0) && near(k2.dy, 0) && near(k1.dx, 100) && near(k1.dy, 0) &&
+         near(k4.dx, 0) && near(k4.dy, 60) && near(k3.dx, 100) && near(k3.dy, 60),
+         "order + wrap: lines are (2,1) then (4,3) (" +
+         k2.dx + "," + k1.dx + " | " + k4.dx + "," + k3.dy + ")");
+
+  /* L. dynamic order change relayouts (and repaints in the new order) */
+  var l1 = off("ordL", "l1"), l2 = off("ordL", "l2");
+  assert(near(l1.dx, 0) && near(l2.dx, 80),
+         "order initial: l1 before l2 (" + l1.dx + "," + l2.dx + ")");
+  document.getElementById("l1").style.order = "9";
+  var l1b = off("ordL", "l1"), l2b = off("ordL", "l2");
+  assert(near(l2b.dx, 0) && near(l1b.dx, 80),
+         "order dynamic swap: l2 now before l1 (" + l2b.dx + "," + l1b.dx + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

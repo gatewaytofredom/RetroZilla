@@ -62,6 +62,13 @@ public:
                          nsIFrame* aOldFrame);
   NS_IMETHOD ReflowDirtyChild(nsIPresShell* aPresShell,
                               nsIFrame*     aChild);
+  // RetroZilla (card 148): paint flex items in order-modified document
+  // order (stable for equal order values), matching the reflow sort.
+  virtual void PaintChildren(nsPresContext*      aPresContext,
+                             nsIRenderingContext& aRenderingContext,
+                             const nsRect&        aDirtyRect,
+                             nsFramePaintLayer    aWhichLayer,
+                             PRUint32             aFlags = 0);
   virtual nsIAtom* GetType() const;
   virtual PRBool IsContainingBlock() const { return PR_TRUE; }
   virtual PRIntn GetSkipSides() const { return 0; }
