@@ -4580,6 +4580,17 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
   } else if (eCSSUnit_Null != posData.mGridGap.GetUnit()) {
     pos->mGridGap = posData.mGridGap;
   }
+  /* RetroZilla (card 145): grid-template-areas / grid-area */
+  if (eCSSUnit_Inherit == posData.mGridTemplateAreas.GetUnit()) {
+    pos->mGridTemplateAreas = parentPos->mGridTemplateAreas;
+  } else if (eCSSUnit_Null != posData.mGridTemplateAreas.GetUnit()) {
+    pos->mGridTemplateAreas = posData.mGridTemplateAreas;
+  }
+  if (eCSSUnit_Inherit == posData.mGridArea.GetUnit()) {
+    pos->mGridArea = parentPos->mGridArea;
+  } else if (eCSSUnit_Null != posData.mGridArea.GetUnit()) {
+    pos->mGridArea = posData.mGridArea;
+  }
   if (eCSSUnit_Inherit == posData.mGap.GetUnit()) {
     pos->mGap = parentPos->mGap;
   } else if (eCSSUnit_Null != posData.mGap.GetUnit()) {

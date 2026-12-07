@@ -126,6 +126,7 @@ CPPSRCS		= \
 		nsCSSLoader.cpp \
 		nsCSSOMFactory.cpp \
 		nsCSSParser.cpp \
+		nsCSSParserGrid.cpp \
 		nsCSSProps.cpp \
 		nsCSSPseudoClasses.cpp \
 		nsCSSPseudoElements.cpp \

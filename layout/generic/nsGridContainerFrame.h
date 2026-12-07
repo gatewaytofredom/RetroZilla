@@ -38,7 +38,9 @@
 /* RetroZilla (card 031): a basic CSS Grid container frame.  Lays out its
    children into the fixed-length (px/%) tracks of grid-template-columns /
    grid-template-rows using explicit grid-column / grid-row placement;
-   fr/auto sizing, repeat() and gap are handled by card 032. */
+   fr/auto sizing, repeat() and gap are handled by card 032.  Card 145 adds
+   minmax() track bounds, grid-template-areas named areas, and grid-area
+   placement. */
 
 #ifndef nsGridContainerFrame_h___
 #define nsGridContainerFrame_h___

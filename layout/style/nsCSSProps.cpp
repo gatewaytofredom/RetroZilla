@@ -1523,6 +1523,15 @@ static const nsCSSProperty gFlexFlowSubpropTable[] = {
   eCSSProperty_UNKNOWN
 };
 
+/* RetroZilla (card 145): grid-template shorthand expands to the rows,
+   columns, and areas longhands. */
+static const nsCSSProperty gGridTemplateSubpropTable[] = {
+  eCSSProperty_grid_template_rows,
+  eCSSProperty_grid_template_columns,
+  eCSSProperty_grid_template_areas,
+  eCSSProperty_UNKNOWN
+};
+
 /* RetroZilla (card 167): CSS logical property shorthands.  Logical
    longhands map to the physical LTR longhands (inline-start == left etc.),
    so these tables only reference the logical property ids. */

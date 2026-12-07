@@ -692,6 +692,10 @@ struct nsStylePosition : public nsStyleStruct {
   nsCSSValue    mGridColumn;            // [reset]
   nsCSSValue    mGridRow;               // [reset]
   nsCSSValue    mGridGap;               // [reset]
+  /* RetroZilla (card 145): named grid areas (Array of row strings) and
+     grid-area placement (String for a named area, Array for line syntax). */
+  nsCSSValue    mGridTemplateAreas;     // [reset]
+  nsCSSValue    mGridArea;              // [reset]
   nsCSSValue    mGap;                   // [reset]
   nsCSSValue    mRowGap;                // [reset]
   nsCSSValue    mColumnGap;             // [reset]

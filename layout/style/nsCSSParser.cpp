@@ -349,7 +349,8 @@ protected:
 
   // Reused utility parsing routines
   void AppendValue(nsCSSProperty aPropID, const nsCSSValue& aValue);
-  /* RetroZilla: CSS Grid parsing (card 030) */
+  /* RetroZilla: CSS Grid parsing (card 030; implementations live in
+     nsCSSParserGrid.cpp) */
   PRBool ParseGridListItem(nsresult& aErrorCode, nsCSSValue& aValue,
                            PRBool aLineMode);
   PRBool ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
@@ -357,6 +358,13 @@ protected:
   PRBool ParseGridTrackList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseGridLineList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseGridGap(nsresult& aErrorCode, nsCSSProperty aPropID);
+  /* RetroZilla (card 145): minmax() / grid-template-areas / grid-area /
+     grid-template shorthand */
+  PRBool ParseGridRepeat(nsresult& aErrorCode, nsVoidArray& aItems);
+  PRBool ParseGridMinmax(nsresult& aErrorCode, nsVoidArray& aItems);
+  PRBool ParseGridTemplateAreas(nsresult& aErrorCode, nsCSSProperty aPropID);
+  PRBool ParseGridArea(nsresult& aErrorCode, nsCSSProperty aPropID);
+  PRBool ParseGridTemplate(nsresult& aErrorCode);
   /* RetroZilla (card 035): transform / transform-origin */
   PRBool ParseTransformList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseTransformOrigin(nsresult& aErrorCode, nsCSSProperty aPropID);
@@ -518,6 +526,12 @@ protected:
   PRPackedBool mScannerInited;
 #endif
 };
+
+/* RetroZilla (card 145): nsCSSParserGrid.cpp is compiled as its own
+   translation unit; it defines RZ_CSS_PARSER_GRID_TU and includes this file
+   so that it sees the includes and the CSSParserImpl class declaration
+   above without recompiling the parser bodies below. */
+#ifndef RZ_CSS_PARSER_GRID_TU
 
 PR_STATIC_CALLBACK(void) AppendRuleToArray(nsICSSRule* aRule, void* aArray)
 {
@@ -6119,6 +6133,13 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
   case eCSSProperty_gap:
   case eCSSProperty_grid_gap:
     return ParseGridGap(aErrorCode, aPropID);
+  /* RetroZilla (card 145): grid-template-areas / grid-area / grid-template */
+  case eCSSProperty_grid_template_areas:
+    return ParseGridTemplateAreas(aErrorCode, aPropID);
+  case eCSSProperty_grid_area:
+    return ParseGridArea(aErrorCode, aPropID);
+  case eCSSProperty_grid_template:
+    return ParseGridTemplate(aErrorCode);
   /* RetroZilla: CSS transform properties (card 035) */
   case eCSSProperty_transform:
     return ParseTransformList(aErrorCode, aPropID);
@@ -6338,6 +6359,9 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_grid_row:
   case eCSSProperty_gap:
   case eCSSProperty_grid_gap:
+  case eCSSProperty_grid_template_areas:
+  case eCSSProperty_grid_area:
+  case eCSSProperty_grid_template:
   case eCSSProperty_aspect_ratio:
   case eCSSProperty_transform:
   case eCSSProperty_transform_origin:
@@ -7241,293 +7265,10 @@ PRBool CSSParserImpl::ParseBorderColors(nsresult& aErrorCode,
   return PR_FALSE;
 }
 
-/* RetroZilla (card 030): parse one grid track / grid line item.
-   aLineMode selects grid-column/grid-row line syntax (integers, idents,
-   'span', and the '/' separator) over track sizes (lengths, percents, fr,
-   auto, min-content, max-content). fr units are stored as eCSSUnit_Proportional. */
-PRBool
-CSSParserImpl::ParseGridListItem(nsresult& aErrorCode, nsCSSValue& aValue,
-                                 PRBool aLineMode)
-{
-  if (! GetToken(aErrorCode, PR_TRUE)) {
-    return PR_FALSE;
-  }
-  if (aLineMode && eCSSToken_Symbol == mToken.mType && '/' == mToken.mSymbol) {
-    aValue.SetIntValue(NS_GRID_LINE_SEP, eCSSUnit_Enumerated);
-    return PR_TRUE;
-  }
-  if (eCSSToken_Dimension == mToken.mType &&
-      mToken.mIdent.LowerCaseEqualsLiteral("fr")) {
-    aValue.SetFloatValue(mToken.mNumber, eCSSUnit_Proportional);
-    return PR_TRUE;
-  }
-  if (eCSSToken_Ident == mToken.mType) {
-    nsCSSKeyword keyword = nsCSSKeywords::LookupKeyword(mToken.mIdent);
-    if (eCSSKeyword_UNKNOWN != keyword) {
-      aValue.SetIntValue(keyword, eCSSUnit_Enumerated);
-    } else {
-      /* custom-ident (e.g. named grid line) */
-      aValue.SetStringValue(mToken.mIdent, eCSSUnit_String);
-    }
-    return PR_TRUE;
-  }
-  UngetToken();
-  if (aLineMode) {
-    return ParseVariant(aErrorCode, aValue, VARIANT_INTEGER, nsnull);
-  }
-  return ParseVariant(aErrorCode, aValue, VARIANT_LP | VARIANT_NUMBER, nsnull);
-}
-
-/* RetroZilla (card 030): parse a whitespace-separated grid list into an
-   eCSSUnit_Array nsCSSValue. Single none/inherit/initial/auto keywords are
-   stored directly without an array wrapper. */
-PRBool
-CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
-                             PRBool aLineMode)
-{
-  nsVoidArray items;
-  PRBool ok = PR_TRUE;
-  while (ok) {
-    if (items.Count() > 0 && ExpectEndProperty(aErrorCode, PR_TRUE)) {
-      break;
-    }
-    /* RetroZilla (card 032): expand repeat(N, ...) / repeat(auto-fill|auto-fit, ...)
-       in track lists. */
-    if (!aLineMode) {
-      if (! GetToken(aErrorCode, PR_TRUE)) {
-        ok = PR_FALSE;
-        break;
-      }
-      if (eCSSToken_Function == mToken.mType &&
-          mToken.mIdent.LowerCaseEqualsLiteral("repeat")) {
-        if (! ExpectSymbol(aErrorCode, '(', PR_TRUE)) {
-          ok = PR_FALSE;
-          break;
-        }
-        if (! GetToken(aErrorCode, PR_TRUE)) {
-          ok = PR_FALSE;
-          break;
-        }
-        PRInt32 repeatCount = -1;
-        PRBool autoFill = PR_FALSE, autoFit = PR_FALSE;
-        if (eCSSToken_Number == mToken.mType && mToken.mIntegerValid) {
-          repeatCount = mToken.mInteger;
-        }
-        else if (eCSSToken_Ident == mToken.mType) {
-          if (mToken.mIdent.LowerCaseEqualsLiteral("auto-fill")) {
-            autoFill = PR_TRUE;
-          }
-          else if (mToken.mIdent.LowerCaseEqualsLiteral("auto-fit")) {
-            autoFit = PR_TRUE;
-          }
-        }
-        if (repeatCount < 0 && !autoFill && !autoFit) {
-          ok = PR_FALSE;
-          break;
-        }
-        if (! ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
-          ok = PR_FALSE;
-          break;
-        }
-        /* parse the inner comma-separated track list up to ')' */
-        nsVoidArray inner;
-        PRBool innerOk = PR_TRUE;
-        for (;;) {
-          nsCSSValue* iv = new nsCSSValue();
-          if (! iv || ! ParseGridListItem(aErrorCode, *iv, PR_FALSE)) {
-            delete iv;
-            innerOk = PR_FALSE;
-            break;
-          }
-          inner.AppendElement(iv);
-          if (! GetToken(aErrorCode, PR_TRUE)) {
-            innerOk = PR_FALSE;
-            break;
-          }
-          if (mToken.IsSymbol(',')) {
-            continue;
-          }
-          if (mToken.IsSymbol(')')) {
-            break;
-          }
-          innerOk = PR_FALSE;
-          break;
-        }
-        if (innerOk) {
-          PRInt32 innerCount = inner.Count();
-          if (autoFill || autoFit) {
-            /* store a marker plus one copy of the pattern; the frame
-               expands it against the available size */
-            nsCSSValue* marker = new nsCSSValue();
-            if (marker) {
-              marker->SetStringValue(autoFill ? NS_LITERAL_STRING("rz-auto-fill")
-                                              : NS_LITERAL_STRING("rz-auto-fit"),
-                                     eCSSUnit_String);
-              items.AppendElement(marker);
-            }
-            PRInt32 j;
-            for (j = 0; j < innerCount; j++) {
-              nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, inner.ElementAt(j));
-              items.AppendElement(new nsCSSValue(*v));
-            }
-          }
-          else {
-            PRInt32 r, j;
-            for (r = 0; r < repeatCount; r++) {
-              for (j = 0; j < innerCount; j++) {
-                nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, inner.ElementAt(j));
-                items.AppendElement(new nsCSSValue(*v));
-              }
-            }
-          }
-        }
-        PRInt32 j;
-        for (j = 0; j < inner.Count(); j++) {
-          delete NS_STATIC_CAST(nsCSSValue*, inner.ElementAt(j));
-        }
-        if (! innerOk) {
-          ok = PR_FALSE;
-          break;
-        }
-        continue;
-      }
-      UngetToken();
-    }
-    nsCSSValue* item = new nsCSSValue();
-    if (! item) {
-      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
-      ok = PR_FALSE;
-      break;
-    }
-    if (! ParseGridListItem(aErrorCode, *item, aLineMode)) {
-      delete item;
-      ok = PR_FALSE;
-      break;
-    }
-    items.AppendElement(item);
-    if (1 == items.Count() && eCSSUnit_Enumerated == item->GetUnit()) {
-      PRInt32 kw = item->GetIntValue();
-      if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-          eCSSKeyword__moz_initial == kw ||
-          (!aLineMode && eCSSKeyword_auto == kw)) {
-        if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
-          aValue = *item;
-          delete item;
-          return PR_TRUE;
-        }
-        ok = PR_FALSE;
-        break;
-      }
-    }
-  }
-  if (! ok || 0 == items.Count()) {
-    PRInt32 i;
-    for (i = 0; i < items.Count(); i++) {
-      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
-    }
-    return PR_FALSE;
-  }
-
-  PRInt32 count = items.Count();
-  nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)count);
-  if (! arr) {
-    PRInt32 i;
-    for (i = 0; i < count; i++) {
-      delete NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
-    }
-    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
-    return PR_FALSE;
-  }
-  PRInt32 i;
-  for (i = 0; i < count; i++) {
-    nsCSSValue* v = NS_STATIC_CAST(nsCSSValue*, items.ElementAt(i));
-    arr->Item((PRUint16)i) = *v;
-    delete v;
-  }
-  aValue.SetArrayValue(arr, eCSSUnit_Array);
-  return PR_TRUE;
-}
-
-PRBool
-CSSParserImpl::ParseGridTrackList(nsresult& aErrorCode, nsCSSProperty aPropID)
-{
-  nsCSSValue value;
-  if (! ParseGridList(aErrorCode, value, PR_FALSE)) {
-    return PR_FALSE;
-  }
-  /* ParseGridList consumed the end-of-property token on success, but only
-     when it returned via the single-keyword path; the list path leaves the
-     end consumed by ExpectEndProperty. Both paths are at end here. */
-  AppendValue(aPropID, value);
-  aErrorCode = NS_OK;
-  return PR_TRUE;
-}
-
-PRBool
-CSSParserImpl::ParseGridLineList(nsresult& aErrorCode, nsCSSProperty aPropID)
-{
-  nsCSSValue value;
-  if (! ParseGridList(aErrorCode, value, PR_TRUE)) {
-    return PR_FALSE;
-  }
-  AppendValue(aPropID, value);
-  aErrorCode = NS_OK;
-  return PR_TRUE;
-}
-
-/* RetroZilla (card 030): gap / grid-gap shorthand. Accepts one or two
-   length/percent values; expands into row-gap and column-gap as well. */
-PRBool
-CSSParserImpl::ParseGridGap(nsresult& aErrorCode, nsCSSProperty aPropID)
-{
-  nsCSSValue value;
-  if (! ParseVariant(aErrorCode, value, VARIANT_HLP | VARIANT_NORMAL, nsnull)) {
-    return PR_FALSE;
-  }
-  if (eCSSUnit_Enumerated == value.GetUnit()) {
-    /* inherit / initial / normal: single keyword only */
-    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
-      AppendValue(aPropID, value);
-      if (eCSSKeyword_inherit == value.GetIntValue() ||
-          eCSSKeyword__moz_initial == value.GetIntValue()) {
-        AppendValue(eCSSProperty_row_gap, value);
-        AppendValue(eCSSProperty_column_gap, value);
-      }
-      aErrorCode = NS_OK;
-      return PR_TRUE;
-    }
-    return PR_FALSE;
-  }
-  if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
-    /* one value: sets both row-gap and column-gap */
-    AppendValue(aPropID, value);
-    AppendValue(eCSSProperty_row_gap, value);
-    AppendValue(eCSSProperty_column_gap, value);
-    aErrorCode = NS_OK;
-    return PR_TRUE;
-  }
-  nsCSSValue value2;
-  if (! ParseVariant(aErrorCode, value2, VARIANT_LP | VARIANT_NORMAL, nsnull)) {
-    return PR_FALSE;
-  }
-  if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
-    return PR_FALSE;
-  }
-  nsCSSValue::Array* arr = nsCSSValue::Array::Create(2);
-  if (! arr) {
-    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
-    return PR_FALSE;
-  }
-  arr->Item(0) = value;
-  arr->Item(1) = value2;
-  nsCSSValue listValue;
-  listValue.SetArrayValue(arr, eCSSUnit_Array);
-  AppendValue(aPropID, listValue);
-  AppendValue(eCSSProperty_row_gap, value);
-  AppendValue(eCSSProperty_column_gap, value2);
-  aErrorCode = NS_OK;
-  return PR_TRUE;
-}
+/* RetroZilla (card 030/145): the CSS Grid parsing routines
+   (ParseGridListItem, ParseGridList, ParseGridTrackList, ParseGridLineList,
+   ParseGridGap, ParseGridTemplateAreas, ParseGridArea, ParseGridTemplate)
+   live in nsCSSParserGrid.cpp. */
 
 /* RetroZilla (card 035): parse the transform property.  A whitespace-
    separated list of transform functions; each function is stored as a
@@ -9519,3 +9260,5 @@ PRBool CSSParserImpl::ParsePlace(nsresult& aErrorCode,
   aErrorCode = NS_OK;
   return PR_TRUE;
 }
+
+#endif /* RZ_CSS_PARSER_GRID_TU */

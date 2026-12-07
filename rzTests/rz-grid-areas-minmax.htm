@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS Grid minmax / grid-template-areas / grid-template Test</title>
+	<style type="text/css" id="gstyle">
+		.mm { display: grid; grid-template-columns: minmax(120px, 200px) minmax(100px, 1fr); grid-template-rows: 40px; width: 400px; border: 2px solid black; }
+		.mhfloor { display: grid; grid-template-columns: minmax(300px, 1fr); grid-template-rows: 30px; width: 250px; border: 2px solid black; }
+		.mmcap { display: grid; grid-template-columns: minmax(50px, 150px) 100px; grid-template-rows: 30px; width: 400px; border: 2px solid black; }
+		.areas { display: grid; grid-template-columns: 100px 1fr; grid-template-rows: 40px 60px; grid-template-areas: "head head" "nav main"; width: 300px; border: 2px solid black; }
+		.a-head { grid-area: head; }
+		.a-nav { grid-area: nav; }
+		.a-main { grid-area: main; }
+		.tmpl { display: grid; grid-template: "x x" 30px "y y" 50px / 80px 1fr; width: 260px; border: 2px solid black; }
+		.t-x { grid-area: x; }
+		.t-y { grid-area: y; }
+		.ga { display: grid; grid-template-columns: 50px 50px 50px; grid-template-rows: 20px 20px; width: 160px; border: 2px solid black; }
+		.g-line { grid-area: 1 / 2 / 3 / 4; }
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla CSS Grid minmax / areas / grid-template Test Page</h1>
+
+	<div class="mm" id="mmgrid">
+		<div id="m1" style="width: 50px">m1</div>
+		<div id="m2">m2</div>
+	</div>
+
+	<div class="mhfloor" id="mhfgrid">
+		<div id="f1">f1</div>
+	</div>
+
+	<div class="mmcap" id="mcgrid">
+		<div id="c1" style="width: 400px">c1</div>
+		<div id="c2">c2</div>
+	</div>
+
+	<div class="areas" id="argrid">
+		<div class="a-head" id="head">head</div>
+		<div class="a-nav" id="nav">nav</div>
+		<div class="a-main" id="main">main</div>
+	</div>
+
+	<div class="tmpl" id="tmgrid">
+		<div class="t-x" id="tx">x</div>
+		<div class="t-y" id="ty">y</div>
+	</div>
+
+	<div class="ga" id="gagrid">
+		<div class="g-line" id="g1">g1</div>
+	</div>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		function rect(id) {
+			var el = document.getElementById(id);
+			var r = el.getBoundingClientRect();
+			var p = el.parentNode.getBoundingClientRect();
+			var cs = getComputedStyle(el.parentNode, null);
+			var bl = parseFloat(cs.borderLeftWidth) || 0;
+			var bt = parseFloat(cs.borderTopWidth) || 0;
+			return { x: Math.round(r.left - p.left - bl), y: Math.round(r.top - p.top - bt), w: Math.round(r.width), h: Math.round(r.height) };
+		}
+		function hasProp(style, name) {
+			for (var i = 0; i < style.length; i++) {
+				if (style.item(i) === name) return true;
+			}
+			return false;
+		}
+		try {
+			/* CSSOM / parsing checks */
+			var sheet = document.getElementById('gstyle').sheet;
+			var rules = sheet.cssRules;
+			check('all 14 rules parsed (got ' + rules.length + ')', rules.length === 14);
+			var rAreas = rules[3].style;
+			check('grid-template-areas present in CSSOM', hasProp(rAreas, 'grid-template-areas'));
+			check('areas rule keeps columns+rows', hasProp(rAreas, 'grid-template-columns') && hasProp(rAreas, 'grid-template-rows'));
+			var rTmpl = rules[7].style;
+			check('grid-template shorthand sets areas', hasProp(rTmpl, 'grid-template-areas'));
+			check('grid-template shorthand sets rows', hasProp(rTmpl, 'grid-template-rows'));
+			check('grid-template shorthand sets columns', hasProp(rTmpl, 'grid-template-columns'));
+			check('grid-area present in CSSOM', hasProp(rules[4].style, 'grid-area'));
+			check('minmax() track list parses into columns', hasProp(rules[0].style, 'grid-template-columns'));
+			var d = document.createElement('div');
+			d.style.setProperty('grid-template-areas', '"a b" "c d"', '');
+			check('inline grid-template-areas kept', hasProp(d.style, 'grid-template-areas'));
+			d.style.setProperty('grid-area', 'main', '');
+			check('inline grid-area kept', hasProp(d.style, 'grid-area'));
+			d.style.setProperty('grid-template', '40px / 1fr 1fr', '');
+			check('inline grid-template shorthand kept', hasProp(d.style, 'grid-template-rows') && hasProp(d.style, 'grid-template-columns'));
+
+			/* Layout checks */
+			var m2 = rect('m2');
+			check('minmax: 2nd col starts at floor 120px (x=' + m2.x + ')', m2.x >= 119 && m2.x <= 121);
+			check('minmax(100px,1fr): 2nd col gets remaining 280px (w=' + m2.w + ')', m2.w >= 279 && m2.w <= 281);
+			var f1 = rect('f1');
+			check('minmax(300px,1fr) floor beats 250px container (w=' + f1.w + ')', f1.w >= 299 && f1.w <= 301);
+			var c2 = rect('c2');
+			check('minmax(50px,150px) caps 400px content at 150px (x=' + c2.x + ')', c2.x >= 149 && c2.x <= 151);
+			var head = rect('head'), nav = rect('nav'), main = rect('main');
+			check('areas: head spans both columns (w=' + head.w + ',h=' + head.h + ')', head.w >= 299 && head.w <= 301 && head.h >= 39 && head.h <= 41);
+			check('areas: nav at col0 row1 (x=' + nav.x + ',y=' + nav.y + ',w=' + nav.w + ')', nav.x >= -1 && nav.x <= 1 && nav.y >= 39 && nav.y <= 41 && nav.w >= 99 && nav.w <= 101);
+			check('areas: main at col1 row1 (x=' + main.x + ',y=' + main.y + ',w=' + main.w + ')', main.x >= 99 && main.x <= 101 && main.y >= 39 && main.y <= 41 && main.w >= 199 && main.w <= 201);
+			var tx = rect('tx'), ty = rect('ty');
+			check('grid-template: x spans full width row0 (w=' + tx.w + ',h=' + tx.h + ')', tx.w >= 259 && tx.w <= 261 && tx.h >= 29 && tx.h <= 31);
+			check('grid-template: y on row1 (y=' + ty.y + ',h=' + ty.h + ')', ty.y >= 29 && ty.y <= 31 && ty.h >= 49 && ty.h <= 51);
+			var g1 = rect('g1');
+			check('grid-area line syntax 1/2/3/4 (x=' + g1.x + ',y=' + g1.y + ',w=' + g1.w + ',h=' + g1.h + ')', g1.x >= 49 && g1.x <= 51 && g1.y >= -1 && g1.y <= 1 && g1.w >= 99 && g1.w <= 101 && g1.h >= 39 && g1.h <= 41);
+			var cs = getComputedStyle(document.getElementById('mmgrid'), null);
+			check('computed display is grid (got "' + cs.getPropertyValue('display') + '")', cs.getPropertyValue('display') === 'grid');
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>
