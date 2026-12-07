@@ -69,6 +69,9 @@ PRBool RZInstallWebSocketShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 /* RetroZilla (card 091): defined in dom/src/base/shims/nsRZWebComponentsShim.cpp */
 PRBool RZInstallWebComponentsShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 
+/* RetroZilla (card 157): defined in dom/src/base/shims/nsRZInnerTextShim.cpp */
+PRBool RZInstallInnerTextShim(nsGlobalWindow* aWin, JSObject* aGlobal);
+
 /* RetroZilla (card 052): defined in content/html/content/src/nsGenericHTMLElement.cpp */
 PRBool RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal);
 

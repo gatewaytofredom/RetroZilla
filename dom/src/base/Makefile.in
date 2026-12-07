@@ -98,6 +98,7 @@ SHIM_CPPSRCS = \
 	nsRZPerformanceShim.cpp \
 	nsRZWebSocketShim.cpp \
 	nsRZWebComponentsShim.cpp \
+	nsRZInnerTextShim.cpp \
 	$(NULL)
 
 CPPSRCS =			\
