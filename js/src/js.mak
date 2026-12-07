@@ -72,6 +72,7 @@ CLEAN :
 	-@erase "$(INTDIR)\jsdhash.obj"
 	-@erase "$(INTDIR)\jsdtoa.obj"
 	-@erase "$(INTDIR)\jsemit.obj"
+	-@erase "$(INTDIR)\jsemit_es6.obj"
 	-@erase "$(INTDIR)\jsexn.obj"
 	-@erase "$(INTDIR)\jsfun.obj"
 	-@erase "$(INTDIR)\jsgc.obj"
@@ -82,6 +83,7 @@ CLEAN :
 	-@erase "$(INTDIR)\jshash.obj"
 	-@erase "$(INTDIR)\jsiter.obj"
 	-@erase "$(INTDIR)\jsinterp.obj"
+	-@erase "$(INTDIR)\jsinterp_es6.obj"
 	-@erase "$(INTDIR)\jslock.obj"
 	-@erase "$(INTDIR)\jslog2.obj"
 	-@erase "$(INTDIR)\jslong.obj"
@@ -90,6 +92,8 @@ CLEAN :
 	-@erase "$(INTDIR)\jsobj.obj"
 	-@erase "$(INTDIR)\jsopcode.obj"
 	-@erase "$(INTDIR)\jsparse.obj"
+	-@erase "$(INTDIR)\jsparse_class.obj"
+	-@erase "$(INTDIR)\jsparse_iter.obj"
 	-@erase "$(INTDIR)\jsprf.obj"
 	-@erase "$(INTDIR)\jsregexp.obj"
 	-@erase "$(INTDIR)\jsscan.obj"
@@ -172,6 +176,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsdhash.obj" \
 	"$(INTDIR)\jsdtoa.obj" \
 	"$(INTDIR)\jsemit.obj" \
+	"$(INTDIR)\jsemit_es6.obj" \
 	"$(INTDIR)\jsexn.obj" \
 	"$(INTDIR)\jsfun.obj" \
 	"$(INTDIR)\jsgc.obj" \
@@ -182,6 +187,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\jshash.obj" \
 	"$(INTDIR)\jsiter.obj" \
 	"$(INTDIR)\jsinterp.obj" \
+	"$(INTDIR)\jsinterp_es6.obj" \
 	"$(INTDIR)\jslock.obj" \
 	"$(INTDIR)\jslog2.obj" \
 	"$(INTDIR)\jslong.obj" \
@@ -190,6 +196,8 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsobj.obj" \
 	"$(INTDIR)\jsopcode.obj" \
 	"$(INTDIR)\jsparse.obj" \
+	"$(INTDIR)\jsparse_class.obj" \
+	"$(INTDIR)\jsparse_iter.obj" \
 	"$(INTDIR)\jsprf.obj" \
 	"$(INTDIR)\jsregexp.obj" \
 	"$(INTDIR)\jsscan.obj" \
@@ -236,6 +244,7 @@ CLEAN :
 	-@erase "$(INTDIR)\jsdhash.obj"
 	-@erase "$(INTDIR)\jsdtoa.obj"
 	-@erase "$(INTDIR)\jsemit.obj"
+	-@erase "$(INTDIR)\jsemit_es6.obj"
 	-@erase "$(INTDIR)\jsexn.obj"
 	-@erase "$(INTDIR)\jsfun.obj"
 	-@erase "$(INTDIR)\jsgc.obj"
@@ -246,6 +255,7 @@ CLEAN :
 	-@erase "$(INTDIR)\jshash.obj"
 	-@erase "$(INTDIR)\jsiter.obj"
 	-@erase "$(INTDIR)\jsinterp.obj"
+	-@erase "$(INTDIR)\jsinterp_es6.obj"
 	-@erase "$(INTDIR)\jslock.obj"
 	-@erase "$(INTDIR)\jslog2.obj"
 	-@erase "$(INTDIR)\jslong.obj"
@@ -254,6 +264,8 @@ CLEAN :
 	-@erase "$(INTDIR)\jsobj.obj"
 	-@erase "$(INTDIR)\jsopcode.obj"
 	-@erase "$(INTDIR)\jsparse.obj"
+	-@erase "$(INTDIR)\jsparse_class.obj"
+	-@erase "$(INTDIR)\jsparse_iter.obj"
 	-@erase "$(INTDIR)\jsprf.obj"
 	-@erase "$(INTDIR)\jsregexp.obj"
 	-@erase "$(INTDIR)\jsscan.obj"
@@ -338,6 +350,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsdhash.obj" \
 	"$(INTDIR)\jsdtoa.obj" \
 	"$(INTDIR)\jsemit.obj" \
+	"$(INTDIR)\jsemit_es6.obj" \
 	"$(INTDIR)\jsexn.obj" \
 	"$(INTDIR)\jsfun.obj" \
 	"$(INTDIR)\jsgc.obj" \
@@ -348,6 +361,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\jshash.obj" \
 	"$(INTDIR)\jsiter.obj" \
 	"$(INTDIR)\jsinterp.obj" \
+	"$(INTDIR)\jsinterp_es6.obj" \
 	"$(INTDIR)\jslock.obj" \
 	"$(INTDIR)\jslog2.obj" \
 	"$(INTDIR)\jslong.obj" \
@@ -356,6 +370,8 @@ LINK32_OBJS= \
 	"$(INTDIR)\jsobj.obj" \
 	"$(INTDIR)\jsopcode.obj" \
 	"$(INTDIR)\jsparse.obj" \
+	"$(INTDIR)\jsparse_class.obj" \
+	"$(INTDIR)\jsparse_iter.obj" \
 	"$(INTDIR)\jsprf.obj" \
 	"$(INTDIR)\jsregexp.obj" \
 	"$(INTDIR)\jsscan.obj" \
@@ -4517,6 +4533,444 @@ DEP_CPP_S_MAT=\
 !ENDIF 
 
 # End Source File
+################################################################################
+
+# Begin Source File
+
+SOURCE=.\jsparse_class.c
+
+!IF  "$(CFG)" == "js - Win32 Release"
+
+DEP_CPP_JSPCLASS=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsarena.h"\
+	".\jsatom.h"\
+	".\jsclist.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsdhash.h"\
+	".\jsemit.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jshash.h"\
+	".\jsinterp.h"\
+	".\jslock.h"\
+	".\jslong.h"\
+	".\jsnum.h"\
+	".\jsobj.h"\
+	".\jsopcode.h"\
+	".\jsopcode.tbl"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsparse_internal.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsregexp.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	".\jsxml.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+
+NODEP_CPP_JSPCLASS=\
+	".\jsautocfg.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	
+
+"$(INTDIR)\jsparse_class.obj" : $(SOURCE) $(DEP_CPP_JSPCLASS) "$(INTDIR)"
+
+
+!ELSEIF  "$(CFG)" == "js - Win32 Debug"
+
+DEP_CPP_JSPCLASS=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsarena.h"\
+	".\jsatom.h"\
+	".\jsclist.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsdhash.h"\
+	".\jsemit.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jshash.h"\
+	".\jsinterp.h"\
+	".\jslock.h"\
+	".\jslong.h"\
+	".\jsnum.h"\
+	".\jsobj.h"\
+	".\jsopcode.h"\
+	".\jsopcode.tbl"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsparse_internal.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsregexp.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	".\jsxml.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+
+NODEP_CPP_JSPCLASS=\
+	".\jsautocfg.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	
+
+"$(INTDIR)\jsparse_class.obj" : $(SOURCE) $(DEP_CPP_JSPCLASS) "$(INTDIR)"
+
+
+!ENDIF 
+
+# End Source File
+# Begin Source File
+
+SOURCE=.\jsparse_iter.c
+
+!IF  "$(CFG)" == "js - Win32 Release"
+
+DEP_CPP_JSPITER=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsarena.h"\
+	".\jsatom.h"\
+	".\jsclist.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsdhash.h"\
+	".\jsemit.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jshash.h"\
+	".\jsinterp.h"\
+	".\jslock.h"\
+	".\jslong.h"\
+	".\jsnum.h"\
+	".\jsobj.h"\
+	".\jsopcode.h"\
+	".\jsopcode.tbl"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsparse_internal.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsregexp.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	".\jsxml.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+
+NODEP_CPP_JSPITER=\
+	".\jsautocfg.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	
+
+"$(INTDIR)\jsparse_iter.obj" : $(SOURCE) $(DEP_CPP_JSPITER) "$(INTDIR)"
+
+
+!ELSEIF  "$(CFG)" == "js - Win32 Debug"
+
+DEP_CPP_JSPITER=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsarena.h"\
+	".\jsatom.h"\
+	".\jsclist.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsdhash.h"\
+	".\jsemit.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jshash.h"\
+	".\jsinterp.h"\
+	".\jslock.h"\
+	".\jslong.h"\
+	".\jsnum.h"\
+	".\jsobj.h"\
+	".\jsopcode.h"\
+	".\jsopcode.tbl"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsparse_internal.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsregexp.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	".\jsxml.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+
+NODEP_CPP_JSPITER=\
+	".\jsautocfg.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	
+
+"$(INTDIR)\jsparse_iter.obj" : $(SOURCE) $(DEP_CPP_JSPITER) "$(INTDIR)"
+
+
+!ENDIF 
+
+# End Source File
+# Begin Source File
+
+SOURCE=.\jsemit_es6.c
+
+!IF  "$(CFG)" == "js - Win32 Release"
+
+DEP_CPP_JSEMITES6=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsarena.h"\
+	".\jsatom.h"\
+	".\jsclist.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsdhash.h"\
+	".\jsemit.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jshash.h"\
+	".\jsinterp.h"\
+	".\jslock.h"\
+	".\jslong.h"\
+	".\jsnum.h"\
+	".\jsobj.h"\
+	".\jsopcode.h"\
+	".\jsopcode.tbl"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsparse_internal.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsregexp.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	".\jsxml.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+
+NODEP_CPP_JSEMITES6=\
+	".\jsautocfg.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	
+
+"$(INTDIR)\jsemit_es6.obj" : $(SOURCE) $(DEP_CPP_JSEMITES6) "$(INTDIR)"
+
+
+!ELSEIF  "$(CFG)" == "js - Win32 Debug"
+
+DEP_CPP_JSEMITES6=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsarena.h"\
+	".\jsatom.h"\
+	".\jsclist.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsdhash.h"\
+	".\jsemit.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jshash.h"\
+	".\jsinterp.h"\
+	".\jslock.h"\
+	".\jslong.h"\
+	".\jsnum.h"\
+	".\jsobj.h"\
+	".\jsopcode.h"\
+	".\jsopcode.tbl"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsparse_internal.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsregexp.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	".\jsxml.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+
+NODEP_CPP_JSEMITES6=\
+	".\jsautocfg.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	
+
+"$(INTDIR)\jsemit_es6.obj" : $(SOURCE) $(DEP_CPP_JSEMITES6) "$(INTDIR)"
+
+
+!ENDIF 
+
+# End Source File
+# Begin Source File
+
+SOURCE=.\jsinterp_es6.c
+
+!IF  "$(CFG)" == "js - Win32 Release"
+
+DEP_CPP_JSINTERPES6=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsarena.h"\
+	".\jsatom.h"\
+	".\jsclist.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsdhash.h"\
+	".\jsemit.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jshash.h"\
+	".\jsinterp.h"\
+	".\jslock.h"\
+	".\jslong.h"\
+	".\jsnum.h"\
+	".\jsobj.h"\
+	".\jsopcode.h"\
+	".\jsopcode.tbl"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsparse_internal.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsregexp.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	".\jsxml.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+
+NODEP_CPP_JSINTERPES6=\
+	".\jsautocfg.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	
+
+"$(INTDIR)\jsinterp_es6.obj" : $(SOURCE) $(DEP_CPP_JSINTERPES6) "$(INTDIR)"
+
+
+!ELSEIF  "$(CFG)" == "js - Win32 Debug"
+
+DEP_CPP_JSINTERPES6=\
+	".\js.msg"\
+	".\jsapi.h"\
+	".\jsarena.h"\
+	".\jsatom.h"\
+	".\jsclist.h"\
+	".\jscntxt.h"\
+	".\jscompat.h"\
+	".\jsconfig.h"\
+	".\jscpucfg.h"\
+	".\jsdhash.h"\
+	".\jsemit.h"\
+	".\jsfun.h"\
+	".\jsgc.h"\
+	".\jshash.h"\
+	".\jsinterp.h"\
+	".\jslock.h"\
+	".\jslong.h"\
+	".\jsnum.h"\
+	".\jsobj.h"\
+	".\jsopcode.h"\
+	".\jsopcode.tbl"\
+	".\jsosdep.h"\
+	".\jsotypes.h"\
+	".\jsparse.h"\
+	".\jsparse_internal.h"\
+	".\jsprvtd.h"\
+	".\jspubtd.h"\
+	".\jsregexp.h"\
+	".\jsscan.h"\
+	".\jsscope.h"\
+	".\jsscript.h"\
+	".\jsstddef.h"\
+	".\jsstr.h"\
+	".\jstypes.h"\
+	".\jsutil.h"\
+	".\jsxml.h"\
+	{$(INCLUDE)}"\sys\types.h"\
+	
+
+NODEP_CPP_JSINTERPES6=\
+	".\jsautocfg.h"\
+	".\prcvar.h"\
+	".\prlock.h"\
+	
+
+"$(INTDIR)\jsinterp_es6.obj" : $(SOURCE) $(DEP_CPP_JSINTERPES6) "$(INTDIR)"
+
+
+!ENDIF 
+
+# End Source File
+
 # End Target
 # End Project
-################################################################################

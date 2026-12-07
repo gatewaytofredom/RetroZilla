@@ -73,6 +73,22 @@
 #include "jsxml.h"
 #endif
 
+/* RetroZilla (card 194): ES6 slow paths defined in jsinterp_es6.c. */
+extern JSBool js_ES6OpNullish(JSContext *cx, JSStackFrame *fp,
+                              jsbytecode *pc, jsval **spp);
+extern JSBool js_ES6OpLorval(JSContext *cx, JSStackFrame *fp,
+                             jsbytecode *pc, jsval **spp);
+extern JSBool js_ES6OpLandval(JSContext *cx, JSStackFrame *fp,
+                              jsbytecode *pc, jsval **spp);
+extern JSBool js_ES6OpSpreadInit(JSContext *cx, JSStackFrame *fp,
+                                 jsbytecode *pc, jsval **spp);
+extern JSBool js_ES6OpSpreadProp(JSContext *cx, JSStackFrame *fp,
+                                 jsbytecode *pc, jsval **spp);
+extern JSBool js_ES6OpAppendInit(JSContext *cx, JSStackFrame *fp,
+                                 jsbytecode *pc, jsval **spp);
+extern JSBool js_ES6OpRestArgs(JSContext *cx, JSStackFrame *fp,
+                               jsbytecode *pc, jsval **spp);
+
 #ifdef DEBUG
 #define ASSERT_CACHE_IS_EMPTY(cache)                                          \
     JS_BEGIN_MACRO                                                            \
@@ -6062,107 +6078,49 @@ interrupt:
 
           /* RetroZilla (card 048): a ?? b — b only when a is null/undefined. */
           BEGIN_CASE(JSOP_NULLISH)
-            rval = POP();
-            lval = POP();
-            if (JSVAL_IS_NULL(lval) || JSVAL_IS_VOID(lval))
-                PUSH_OPND(rval);
-            else
-                PUSH_OPND(lval);
+            ok = js_ES6OpNullish(cx, fp, pc, &sp);
+            if (!ok)
+                goto out;
           END_CASE(JSOP_NULLISH)
 
           /* RetroZilla (card 048): value forms of || / && (for ||= / &&=). */
           BEGIN_CASE(JSOP_LORVAL)
-            rval = FETCH_OPND(-1);
-            lval = FETCH_OPND(-2);
-            SAVE_SP_AND_PC(fp);
-            ok = js_ValueToBoolean(cx, lval, &cond);
+            ok = js_ES6OpLorval(cx, fp, pc, &sp);
             if (!ok)
                 goto out;
-            sp -= 2;
-            PUSH_OPND(cond ? lval : rval);
           END_CASE(JSOP_LORVAL)
 
           BEGIN_CASE(JSOP_LANDVAL)
-            rval = FETCH_OPND(-1);
-            lval = FETCH_OPND(-2);
-            SAVE_SP_AND_PC(fp);
-            ok = js_ValueToBoolean(cx, lval, &cond);
+            ok = js_ES6OpLandval(cx, fp, pc, &sp);
             if (!ok)
                 goto out;
-            sp -= 2;
-            PUSH_OPND(cond ? rval : lval);
           END_CASE(JSOP_LANDVAL)
 
           /* RetroZilla (card 040 / card 143): spread into array/object literal target. */
           BEGIN_CASE(JSOP_SPREADINIT)
-            JS_ASSERT(sp - fp->spbase >= 2);
-            rval = FETCH_OPND(-1);
-            lval = FETCH_OPND(-2);
-            JS_ASSERT(JSVAL_IS_OBJECT(lval));
-            SAVE_SP_AND_PC(fp);
-            ok = js_SpreadIntoArray(cx, JSVAL_TO_OBJECT(lval), rval);
+            ok = js_ES6OpSpreadInit(cx, fp, pc, &sp);
             if (!ok)
                 goto out;
-            --sp;
           END_CASE(JSOP_SPREADINIT)
 
           BEGIN_CASE(JSOP_SPREADPROP)
-            JS_ASSERT(sp - fp->spbase >= 2);
-            rval = FETCH_OPND(-1);
-            lval = FETCH_OPND(-2);
-            JS_ASSERT(JSVAL_IS_OBJECT(lval));
-            SAVE_SP_AND_PC(fp);
-            ok = js_SpreadIntoObject(cx, JSVAL_TO_OBJECT(lval), rval);
+            ok = js_ES6OpSpreadProp(cx, fp, pc, &sp);
             if (!ok)
                 goto out;
-            --sp;
           END_CASE(JSOP_SPREADPROP)
 
           /* RetroZilla (card 040 / card 143): append one value to NEWINIT array. */
           BEGIN_CASE(JSOP_APPENDINIT)
-            JS_ASSERT(sp - fp->spbase >= 2);
-            rval = FETCH_OPND(-1);
-            lval = FETCH_OPND(-2);
-            JS_ASSERT(JSVAL_IS_OBJECT(lval));
-            obj = JSVAL_TO_OBJECT(lval);
-            SAVE_SP_AND_PC(fp);
-            {
-                jsuint alen;
-                ok = js_GetLengthProperty(cx, obj, &alen);
-                if (!ok)
-                    goto out;
-                ok = OBJ_SET_PROPERTY(cx, obj, INT_TO_JSID((jsint)alen), &rval);
-                if (!ok)
-                    goto out;
-            }
-            --sp;
+            ok = js_ES6OpAppendInit(cx, fp, pc, &sp);
+            if (!ok)
+                goto out;
           END_CASE(JSOP_APPENDINIT)
 
           /* RetroZilla (card 040 / card 143): build array of args from slot to argc. */
           BEGIN_CASE(JSOP_RESTARGS)
-            {
-                jsuint rslot, ri, n;
-                JSObject *arrobj;
-                jsval rv;
-                rslot = GET_UINT16(pc);
-                n = (fp->argc > rslot) ? fp->argc - rslot : 0;
-                SAVE_SP_AND_PC(fp);
-                arrobj = JS_NewArrayObject(cx, (jsint)n, NULL);
-                if (!arrobj) {
-                    ok = JS_FALSE;
-                    goto out;
-                }
-                rv = OBJECT_TO_JSVAL(arrobj);
-                PUSH_OPND(rv);
-                SAVE_SP(fp);
-                for (ri = 0; ri < n; ri++) {
-                    if (!OBJ_SET_PROPERTY(cx, arrobj, INT_TO_JSID((jsint)ri),
-                                          &fp->argv[rslot + ri])) {
-                        ok = JS_FALSE;
-                        goto out;
-                    }
-                }
-            }
+            ok = js_ES6OpRestArgs(cx, fp, pc, &sp);
+            if (!ok)
+                goto out;
           END_CASE(JSOP_RESTARGS)
 
 #ifdef JS_THREADED_INTERP

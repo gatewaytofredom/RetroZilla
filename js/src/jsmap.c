@@ -14,11 +14,16 @@
 #include "jsstr.h"
 #include "jsarray.h"
 #include "jsgc.h"
+#include "jsdhash.h"
+#include "jsnum.h"
 #include "jsmap.h"
+
+/* jsgc.c (card 194): drains the GC's delayed-children stack. */
+extern void ScanDelayedChildren(JSContext *cx);
 
 static JSClass js_MapClass = {
     "Map",
-    JSCLASS_HAS_RESERVED_SLOTS(1),
+    JSCLASS_HAS_PRIVATE | JSCLASS_HAS_RESERVED_SLOTS(1),
     JS_PropertyStub,   /* addProperty */
     JS_PropertyStub,   /* delProperty */
     JS_PropertyStub,   /* getProperty */
@@ -31,7 +36,7 @@ static JSClass js_MapClass = {
 
 static JSClass js_SetClass = {
     "Set",
-    JSCLASS_HAS_RESERVED_SLOTS(1),
+    JSCLASS_HAS_PRIVATE | JSCLASS_HAS_RESERVED_SLOTS(1),
     JS_PropertyStub,
     JS_PropertyStub,
     JS_PropertyStub,
@@ -75,6 +80,164 @@ same_value_zero(jsval a, jsval b)
     return a == b;              /* ints, booleans, null, undefined */
 }
 
+/* ---- RetroZilla (card 194): hash index over the backing array ----
+   Map/Set keep ES6 insertion order in the backing JSArray (reserved slot 0,
+   traced by the GC); a per-collection JSDHashTable maps key -> array slot
+   (+1) so set/get/has/delete are O(1) average instead of O(N) scans. */
+
+typedef struct MapIndexEntry {
+    JSDHashEntryHdr hdr;        /* must be first */
+    const void      *key;       /* jsval key (JSDHashEntryStub layout) */
+    void            *value;     /* (void *)(uint32)(slot + 1) */
+} MapIndexEntry;
+
+JS_STATIC_DLL_CALLBACK(JSDHashNumber)
+hash_jsval_key(JSDHashTable *table, const void *key)
+{
+    jsval v = (jsval) key;
+
+    if (JSVAL_IS_INT(v))
+        return (JSDHashNumber) JSVAL_TO_INT(v);
+    if (JSVAL_IS_DOUBLE(v)) {
+        jsdouble d = *JSVAL_TO_DOUBLE(v);
+        if (d != d)
+            return 0x7fffffff;      /* all NaN bit patterns hash alike */
+        if (d == 0)
+            d = 0;                  /* +0 equals -0 */
+        return (JSDHashNumber) (JSDOUBLE_HI32(d) ^ JSDOUBLE_LO32(d));
+    }
+    if (JSVAL_IS_STRING(v))
+        return js_HashString(JSVAL_TO_STRING(v));
+    if (JSVAL_IS_OBJECT(v))
+        return JS_PTR_TO_UINT32(JSVAL_TO_OBJECT(v));
+    return (JSDHashNumber) v;       /* booleans, null, undefined */
+}
+
+JS_STATIC_DLL_CALLBACK(JSBool)
+match_jsval_entry(JSDHashTable *table, const JSDHashEntryHdr *entry,
+                  const void *key)
+{
+    const MapIndexEntry *e = (const MapIndexEntry *) entry;
+    return same_value_zero((jsval) key, (jsval) e->key);
+}
+
+static const JSDHashTableOps MapIndexOps = {
+    JS_DHashAllocTable,
+    JS_DHashFreeTable,
+    JS_DHashGetKeyStub,
+    hash_jsval_key,
+    match_jsval_entry,
+    JS_DHashMoveEntryStub,
+    JS_DHashClearEntryStub,
+    JS_DHashFinalizeStub,
+    NULL
+};
+
+/* The hash index lives in the collection object's private slot. */
+static JSDHashTable *
+map_index(JSContext *cx, JSObject *obj)
+{
+    return (JSDHashTable *) JS_GetPrivate(cx, obj);
+}
+
+static JSBool
+map_index_init(JSContext *cx, JSObject *obj)
+{
+    JSDHashTable *t;
+
+    t = (JSDHashTable *) JS_malloc(cx, sizeof(JSDHashTable));
+    if (!t)
+        return JS_FALSE;
+    if (!JS_DHashTableInit(t, &MapIndexOps, NULL, sizeof(MapIndexEntry), 8)) {
+        JS_free(cx, t);
+        return JS_FALSE;
+    }
+    JS_SetPrivate(cx, obj, t);
+    return JS_TRUE;
+}
+
+static void
+map_index_finalize(JSContext *cx, JSObject *obj)
+{
+    JSDHashTable *t = (JSDHashTable *) JS_GetPrivate(cx, obj);
+    if (t) {
+        JS_DHashTableFinish(t);
+        JS_free(cx, t);
+        JS_SetPrivate(cx, obj, NULL);
+    }
+}
+
+/* Find the array slot holding key, or -1 if absent. */
+static jsint
+map_index_lookup(JSContext *cx, JSObject *obj, jsval key)
+{
+    JSDHashTable *t = map_index(cx, obj);
+    JSDHashEntryHdr *e;
+
+    if (!t)
+        return -1;
+    e = JS_DHashTableOperate(t, (const void *) key, JS_DHASH_LOOKUP);
+    if (!e || JS_DHASH_ENTRY_IS_FREE(e))
+        return -1;
+    return (jsint) (size_t) ((MapIndexEntry *) e)->value - 1;
+}
+
+static JSBool
+map_index_add(JSContext *cx, JSObject *obj, jsval key, jsint slot)
+{
+    JSDHashTable *t = map_index(cx, obj);
+    MapIndexEntry *e;
+
+    if (!t)
+        return JS_FALSE;
+    e = (MapIndexEntry *) JS_DHashTableOperate(t, (const void *) key,
+                                               JS_DHASH_ADD);
+    if (!e)
+        return JS_FALSE;
+    e->key = (const void *) key;
+    e->value = (void *) (size_t) (slot + 1);
+    return JS_TRUE;
+}
+
+/* Reset the index to empty (after clear). */
+static JSBool
+map_index_reset(JSContext *cx, JSObject *obj)
+{
+    JSDHashTable *t = map_index(cx, obj);
+
+    if (!t)
+        return map_index_init(cx, obj);
+    JS_DHashTableFinish(t);
+    return JS_DHashTableInit(t, &MapIndexOps, NULL, sizeof(MapIndexEntry), 8);
+}
+
+/* Rebuild the whole index from the backing array (after deletes). */
+static JSBool
+map_index_rebuild(JSContext *cx, JSObject *obj, JSObject *arr, JSBool pair)
+{
+    JSDHashTable *t = map_index(cx, obj);
+    jsuint len, i, step;
+    jsval k;
+
+    if (!t)
+        return JS_FALSE;
+    if (!map_index_reset(cx, obj))
+        return JS_FALSE;
+    t = map_index(cx, obj);
+    if (!t)
+        return JS_FALSE;
+    if (!js_GetLengthProperty(cx, arr, &len))
+        return JS_FALSE;
+    step = pair ? 2 : 1;
+    for (i = 0; i < len; i += step) {
+        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint) i), &k))
+            return JS_FALSE;
+        if (!map_index_add(cx, obj, k, (jsint) i))
+            return JS_FALSE;
+    }
+    return JS_TRUE;
+}
+
 /* Fetch the backing array of a Map/Set object, or NULL with an error. */
 static JSObject *
 get_store(JSContext *cx, JSObject *obj)
@@ -87,28 +250,28 @@ get_store(JSContext *cx, JSObject *obj)
     return JSVAL_TO_OBJECT(av);
 }
 
-/* Core Map set: returns JS_TRUE and stores into *rval (the map) on success. */
+/* Core Map set: returns JS_TRUE and stores into *rval (the map) on success.
+   RetroZilla (card 194): O(1) average via the hash index. */
 static JSBool
 map_set(JSContext *cx, JSObject *obj, jsval key, jsval val)
 {
     JSObject *arr;
-    jsuint len, i;
-    jsval k;
+    jsuint len;
+    jsint slot;
 
     arr = get_store(cx, obj);
     if (!arr)
         return JS_FALSE;
+    slot = map_index_lookup(cx, obj, key);
+    if (slot >= 0)
+        return OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID(slot + 1), &val);
     if (!js_GetLengthProperty(cx, arr, &len))
         return JS_FALSE;
-    for (i = 0; i < len; i += 2) {
-        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &k))
-            return JS_FALSE;
-        if (same_value_zero(k, key))
-            return OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)(i + 1)), &val);
-    }
-    if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)len), &key))
+    if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint) len), &key))
         return JS_FALSE;
-    return OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)(len + 1)), &val);
+    if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint) (len + 1)), &val))
+        return JS_FALSE;
+    return map_index_add(cx, obj, key, (jsint) len);
 }
 
 static JSBool
@@ -127,46 +290,27 @@ map_get_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                jsval *rval)
 {
     JSObject *arr;
-    jsuint len, i;
-    jsval k;
+    jsint slot;
 
     arr = get_store(cx, obj);
     if (!arr)
         return JS_FALSE;
-    if (!js_GetLengthProperty(cx, arr, &len))
-        return JS_FALSE;
-    for (i = 0; i < len; i += 2) {
-        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &k))
-            return JS_FALSE;
-        if (same_value_zero(k, argc > 0 ? argv[0] : JSVAL_VOID))
-            return OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)(i + 1)), rval);
+    slot = map_index_lookup(cx, obj, argc > 0 ? argv[0] : JSVAL_VOID);
+    if (slot < 0) {
+        *rval = JSVAL_VOID;
+        return JS_TRUE;
     }
-    *rval = JSVAL_VOID;
-    return JS_TRUE;
+    return OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID(slot + 1), rval);
 }
 
 static JSBool
 map_has_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                jsval *rval)
 {
-    JSObject *arr;
-    jsuint len, i;
-    jsval k;
-
-    arr = get_store(cx, obj);
-    if (!arr)
+    if (!get_store(cx, obj))
         return JS_FALSE;
-    if (!js_GetLengthProperty(cx, arr, &len))
-        return JS_FALSE;
-    for (i = 0; i < len; i += 2) {
-        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &k))
-            return JS_FALSE;
-        if (same_value_zero(k, argc > 0 ? argv[0] : JSVAL_VOID)) {
-            *rval = JSVAL_TRUE;
-            return JS_TRUE;
-        }
-    }
-    *rval = JSVAL_FALSE;
+    *rval = map_index_lookup(cx, obj, argc > 0 ? argv[0] : JSVAL_VOID) >= 0
+            ? JSVAL_TRUE : JSVAL_FALSE;
     return JS_TRUE;
 }
 
@@ -175,32 +319,33 @@ map_delete_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                   jsval *rval)
 {
     JSObject *arr;
-    jsuint len, i, j;
-    jsval k, v;
+    jsuint len;
+    jsint slot, j;
+    jsval v;
 
     arr = get_store(cx, obj);
     if (!arr)
         return JS_FALSE;
+    slot = map_index_lookup(cx, obj, argc > 0 ? argv[0] : JSVAL_VOID);
+    if (slot < 0) {
+        *rval = JSVAL_FALSE;
+        return JS_TRUE;
+    }
     if (!js_GetLengthProperty(cx, arr, &len))
         return JS_FALSE;
-    for (i = 0; i < len; i += 2) {
-        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &k))
+    /* shift remaining entries down, preserving insertion order */
+    for (j = slot; (jsuint)(j + 2) < len; j++) {
+        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID(j + 2), &v))
             return JS_FALSE;
-        if (same_value_zero(k, argc > 0 ? argv[0] : JSVAL_VOID)) {
-            /* shift remaining entries down, preserving insertion order */
-            for (j = i; j + 2 < len; j++) {
-                if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)(j + 2)), &v))
-                    return JS_FALSE;
-                if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)j), &v))
-                    return JS_FALSE;
-            }
-            if (!JS_SetArrayLength(cx, arr, len - 2))
-                return JS_FALSE;
-            *rval = JSVAL_TRUE;
-            return JS_TRUE;
-        }
+        if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID(j), &v))
+            return JS_FALSE;
     }
-    *rval = JSVAL_FALSE;
+    if (!JS_SetArrayLength(cx, arr, len - 2))
+        return JS_FALSE;
+    /* card 194: indices shifted, so rebuild the hash index */
+    if (!map_index_rebuild(cx, obj, arr, JS_TRUE))
+        return JS_FALSE;
+    *rval = JSVAL_TRUE;
     return JS_TRUE;
 }
 
@@ -213,6 +358,8 @@ map_clear_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     if (!arr)
         return JS_FALSE;
     if (!JS_SetArrayLength(cx, arr, 0))
+        return JS_FALSE;
+    if (!map_index_reset(cx, obj))
         return JS_FALSE;
     *rval = JSVAL_VOID;
     return JS_TRUE;
@@ -450,24 +597,22 @@ set_add_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                jsval *rval)
 {
     JSObject *arr;
-    jsval v, e;
-    jsuint len, i;
+    jsval v;
+    jsuint len;
 
     arr = get_store(cx, obj);
     if (!arr)
         return JS_FALSE;
     v = argc > 0 ? argv[0] : JSVAL_VOID;
+    if (map_index_lookup(cx, obj, v) >= 0) {
+        *rval = OBJECT_TO_JSVAL(obj);
+        return JS_TRUE;
+    }
     if (!js_GetLengthProperty(cx, arr, &len))
         return JS_FALSE;
-    for (i = 0; i < len; i++) {
-        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &e))
-            return JS_FALSE;
-        if (same_value_zero(e, v)) {
-            *rval = OBJECT_TO_JSVAL(obj);
-            return JS_TRUE;
-        }
-    }
-    if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)len), &v))
+    if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint) len), &v))
+        return JS_FALSE;
+    if (!map_index_add(cx, obj, v, (jsint) len))
         return JS_FALSE;
     *rval = OBJECT_TO_JSVAL(obj);
     return JS_TRUE;
@@ -477,25 +622,10 @@ static JSBool
 set_has_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                jsval *rval)
 {
-    JSObject *arr;
-    jsval v, e;
-    jsuint len, i;
-
-    arr = get_store(cx, obj);
-    if (!arr)
+    if (!get_store(cx, obj))
         return JS_FALSE;
-    v = argc > 0 ? argv[0] : JSVAL_VOID;
-    if (!js_GetLengthProperty(cx, arr, &len))
-        return JS_FALSE;
-    for (i = 0; i < len; i++) {
-        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &e))
-            return JS_FALSE;
-        if (same_value_zero(e, v)) {
-            *rval = JSVAL_TRUE;
-            return JS_TRUE;
-        }
-    }
-    *rval = JSVAL_FALSE;
+    *rval = map_index_lookup(cx, obj, argc > 0 ? argv[0] : JSVAL_VOID) >= 0
+            ? JSVAL_TRUE : JSVAL_FALSE;
     return JS_TRUE;
 }
 
@@ -505,31 +635,32 @@ set_delete_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
 {
     JSObject *arr;
     jsval v, e;
-    jsuint len, i, j;
+    jsuint len;
+    jsint slot, j;
 
     arr = get_store(cx, obj);
     if (!arr)
         return JS_FALSE;
     v = argc > 0 ? argv[0] : JSVAL_VOID;
+    slot = map_index_lookup(cx, obj, v);
+    if (slot < 0) {
+        *rval = JSVAL_FALSE;
+        return JS_TRUE;
+    }
     if (!js_GetLengthProperty(cx, arr, &len))
         return JS_FALSE;
-    for (i = 0; i < len; i++) {
-        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)i), &e))
+    for (j = slot; (jsuint)(j + 1) < len; j++) {
+        if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID(j + 1), &e))
             return JS_FALSE;
-        if (same_value_zero(e, v)) {
-            for (j = i; j + 1 < len; j++) {
-                if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)(j + 1)), &e))
-                    return JS_FALSE;
-                if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)j), &e))
-                    return JS_FALSE;
-            }
-            if (!JS_SetArrayLength(cx, arr, len - 1))
-                return JS_FALSE;
-            *rval = JSVAL_TRUE;
-            return JS_TRUE;
-        }
+        if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID(j), &e))
+            return JS_FALSE;
     }
-    *rval = JSVAL_FALSE;
+    if (!JS_SetArrayLength(cx, arr, len - 1))
+        return JS_FALSE;
+    /* card 194: indices shifted, so rebuild the hash index */
+    if (!map_index_rebuild(cx, obj, arr, JS_FALSE))
+        return JS_FALSE;
+    *rval = JSVAL_TRUE;
     return JS_TRUE;
 }
 
@@ -542,6 +673,8 @@ set_clear_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
     if (!arr)
         return JS_FALSE;
     if (!JS_SetArrayLength(cx, arr, 0))
+        return JS_FALSE;
+    if (!map_index_reset(cx, obj))
         return JS_FALSE;
     *rval = JSVAL_VOID;
     return JS_TRUE;
@@ -581,6 +714,11 @@ new_collection(JSContext *cx, JSClass *clasp, JSObject *obj)
     }
     if (!JS_SetReservedSlot(cx, m, 0, OBJECT_TO_JSVAL(arr)))
         return NULL;
+    /* card 194: allocate the O(1) hash index in the private slot */
+    if (!map_index_init(cx, m)) {
+        JS_SetReservedSlot(cx, m, 0, JSVAL_VOID);
+        return NULL;
+    }
     return m;
 }
 
@@ -636,25 +774,18 @@ set_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
             return JS_FALSE;
         arr = JSVAL_TO_OBJECT(sv);
         for (i = 0; i < len; i++) {
-            jsuint alen, j;
-            JSBool dup = JS_FALSE;
+            jsuint alen;
             if (!OBJ_GET_PROPERTY(cx, src, INT_TO_JSID((jsint)i), &e))
                 return JS_FALSE;
-            /* RetroZilla (card 108): Set(iterable) must dedup like Set.add */
+            /* RetroZilla (card 108): Set(iterable) must dedup like Set.add;
+               card 194: dedup via the O(1) hash index */
+            if (map_index_lookup(cx, m, e) >= 0)
+                continue;
             if (!js_GetLengthProperty(cx, arr, &alen))
                 return JS_FALSE;
-            for (j = 0; j < alen; j++) {
-                jsval existing;
-                if (!OBJ_GET_PROPERTY(cx, arr, INT_TO_JSID((jsint)j), &existing))
-                    return JS_FALSE;
-                if (same_value_zero(existing, e)) {
-                    dup = JS_TRUE;
-                    break;
-                }
-            }
-            if (dup)
-                continue;
-            if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint)alen), &e))
+            if (!OBJ_SET_PROPERTY(cx, arr, INT_TO_JSID((jsint) alen), &e))
+                return JS_FALSE;
+            if (!map_index_add(cx, m, e, (jsint) alen))
                 return JS_FALSE;
         }
     }
@@ -665,10 +796,13 @@ set_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
 /* ---- RetroZilla (card 044): WeakMap / WeakSet with ephemeron-style GC ---- */
 
 typedef struct WeakStore {
+    JSObject        *owner;     /* owning WeakMap/WeakSet (card 194) */
     jsval           *keys;      /* not traced: weak by omission */
     jsval           *vals;      /* marked only when the key is marked */
     uint32          count;
     uint32          cap;
+    JSDHashTable    hash;       /* card 194: key -> index+1 hash index */
+    JSBool          hashInit;
     struct WeakStore *next;
 } WeakStore;
 
@@ -714,6 +848,8 @@ weak_store_finalize(JSContext *cx, JSObject *obj)
             break;
         }
     }
+    if (ws->hashInit)
+        JS_DHashTableFinish(&ws->hash);
     if (ws->keys)
         JS_free(cx, ws->keys);
     if (ws->vals)
@@ -752,6 +888,82 @@ weak_store_ensure(JSContext *cx, WeakStore *ws)
     return JS_TRUE;
 }
 
+/* ---- card 194: O(1) average key lookup for WeakStore ---- */
+
+static jsint
+weak_find(WeakStore *ws, jsval key)
+{
+    uint32 i;
+    jsint slot;
+
+    if (ws->hashInit) {
+        JSDHashEntryHdr *e = JS_DHashTableOperate(&ws->hash, (const void *) key,
+                                                   JS_DHASH_LOOKUP);
+        if (e && !JS_DHASH_ENTRY_IS_FREE(e)) {
+            slot = (jsint) (size_t) ((MapIndexEntry *) e)->value - 1;
+            return (slot >= 0 && (uint32) slot < ws->count) ? slot : -1;
+        }
+        return -1;
+    }
+    for (i = 0; i < ws->count; i++)
+        if (ws->keys[i] == key)
+            return (jsint) i;
+    return -1;
+}
+
+static JSBool
+weak_index_add(JSContext *cx, WeakStore *ws, jsval key, uint32 slot)
+{
+    MapIndexEntry *e;
+
+    if (!ws->hashInit) {
+        if (!JS_DHashTableInit(&ws->hash, &MapIndexOps, NULL,
+                               sizeof(MapIndexEntry), 8))
+            return JS_FALSE;
+        ws->hashInit = JS_TRUE;
+    }
+    e = (MapIndexEntry *) JS_DHashTableOperate(&ws->hash, (const void *) key,
+                                               JS_DHASH_ADD);
+    if (!e)
+        return JS_FALSE;
+    e->key = (const void *) key;
+    e->value = (void *) (size_t) (slot + 1);
+    return JS_TRUE;
+}
+
+/* Rebuild the hash index after entries were removed or compacted.  On
+   failure the store falls back to the linear scan in weak_find. */
+static void
+weak_index_rebuild(JSContext *cx, WeakStore *ws)
+{
+    JSDHashTable tmp;
+    uint32 i;
+
+    if (!JS_DHashTableInit(&tmp, &MapIndexOps, NULL, sizeof(MapIndexEntry), 8))
+        goto fallback;
+    for (i = 0; i < ws->count; i++) {
+        MapIndexEntry *e = (MapIndexEntry *)
+            JS_DHashTableOperate(&tmp, (const void *) ws->keys[i], JS_DHASH_ADD);
+        if (!e) {
+            JS_DHashTableFinish(&tmp);
+            goto fallback;
+        }
+        e->key = (const void *) ws->keys[i];
+        e->value = (void *) (size_t) (i + 1);
+    }
+    if (ws->hashInit)
+        JS_DHashTableFinish(&ws->hash);
+    ws->hash = tmp;
+    ws->hashInit = JS_TRUE;
+    return;
+
+  fallback:
+    if (ws->hashInit) {
+        JS_DHashTableFinish(&ws->hash);
+        ws->hashInit = JS_FALSE;
+    }
+}
+
 /* Called from js_GC (jsgc.c) after the mark phase, before sweep:
    fixpoint-mark values of entries whose keys are marked, then drop
    entries whose keys are dead. */
@@ -759,13 +971,25 @@ void
 js_WeakCollectionsGC(JSContext *cx)
 {
     WeakStore *ws;
-    for (ws = weakStoreList; ws; ws = ws->next) {
-        uint32 i, n;
-        int changed;
-        /* Ephemeron fixpoint: a live key keeps its value alive; a value may
-           in turn keep its key alive, so iterate until stable. */
-        do {
-            changed = 0;
+    int changed;
+
+    /* RetroZilla (card 194): run the ephemeron fixpoint GLOBALLY across all
+       live WeakStore instances until stable, so chained ephemerons
+       (wm1.set(k1, k2); wm2.set(k2, v2)) keep v2 alive while k1 lives. */
+    do {
+        changed = 0;
+        for (ws = weakStoreList; ws; ws = ws->next) {
+            uint32 i;
+            /* A dead owning collection must not retain values. */
+            if (ws->owner) {
+                uint8 *oflags = js_GetGCThingFlags(ws->owner);
+                if (oflags && !(*oflags & GCF_MARK)) {
+                    if (ws->count != 0)
+                        changed = 1;
+                    ws->count = 0;
+                    continue;
+                }
+            }
             for (i = 0; i < ws->count; i++) {
                 jsval k = ws->keys[i];
                 jsval v = ws->vals[i];
@@ -776,12 +1000,20 @@ js_WeakCollectionsGC(JSContext *cx)
                         if (vflags && !(*vflags & GCF_MARK)) {
                             js_MarkGCThing(cx, JSVAL_TO_GCTHING(v));
                             changed = 1;
+                            /* Drain deep graphs reached from WeakMap values
+                               now, so they are never prematurely swept or trip
+                               JS_ASSERT(!a->prevUnscanned) (card 194). */
+                            ScanDelayedChildren(cx);
                         }
                     }
                 }
             }
-        } while (changed);
-        /* Drop entries whose keys died. */
+        }
+    } while (changed);
+
+    /* Drop entries whose keys died. */
+    for (ws = weakStoreList; ws; ws = ws->next) {
+        uint32 i, n;
         n = 0;
         for (i = 0; i < ws->count; i++) {
             jsval k = ws->keys[i];
@@ -794,7 +1026,10 @@ js_WeakCollectionsGC(JSContext *cx)
             ws->vals[n] = ws->vals[i];
             n++;
         }
-        ws->count = n;
+        if (n != ws->count) {
+            ws->count = n;
+            weak_index_rebuild(cx, ws);  /* card 194: keep hash indices valid */
+        }
     }
 }
 
@@ -804,7 +1039,7 @@ weakmap_set_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
 {
     WeakStore *ws;
     jsval key, val;
-    uint32 i;
+    jsint slot;
     ws = weak_store_get(cx, obj);
     if (!ws)
         return JS_FALSE;
@@ -814,17 +1049,18 @@ weakmap_set_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
         JS_ReportError(cx, "WeakMap key must be an object");
         return JS_FALSE;
     }
-    for (i = 0; i < ws->count; i++) {
-        if (ws->keys[i] == key) {
-            ws->vals[i] = val;
-            *rval = OBJECT_TO_JSVAL(obj);
-            return JS_TRUE;
-        }
+    slot = weak_find(ws, key);      /* card 194: O(1) average */
+    if (slot >= 0) {
+        ws->vals[slot] = val;
+        *rval = OBJECT_TO_JSVAL(obj);
+        return JS_TRUE;
     }
     if (!weak_store_ensure(cx, ws))
         return JS_FALSE;
     ws->keys[ws->count] = key;
     ws->vals[ws->count] = val;
+    if (!weak_index_add(cx, ws, key, ws->count))
+        return JS_FALSE;
     ws->count++;
     *rval = OBJECT_TO_JSVAL(obj);
     return JS_TRUE;
@@ -835,16 +1071,17 @@ weakmap_get_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                    jsval *rval)
 {
     WeakStore *ws;
-    uint32 i;
+    jsint slot;
     ws = weak_store_get(cx, obj);
     if (!ws)
         return JS_FALSE;
-    if (argc > 0)
-        for (i = 0; i < ws->count; i++)
-            if (ws->keys[i] == argv[0]) {
-                *rval = ws->vals[i];
-                return JS_TRUE;
-            }
+    if (argc > 0) {
+        slot = weak_find(ws, argv[0]);  /* card 194: O(1) average */
+        if (slot >= 0) {
+            *rval = ws->vals[slot];
+            return JS_TRUE;
+        }
+    }
     *rval = JSVAL_VOID;
     return JS_TRUE;
 }
@@ -854,16 +1091,13 @@ weakmap_has_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                    jsval *rval)
 {
     WeakStore *ws;
-    uint32 i;
     ws = weak_store_get(cx, obj);
     if (!ws)
         return JS_FALSE;
-    if (argc > 0)
-        for (i = 0; i < ws->count; i++)
-            if (ws->keys[i] == argv[0]) {
-                *rval = JSVAL_TRUE;
-                return JS_TRUE;
-            }
+    if (argc > 0 && weak_find(ws, argv[0]) >= 0) {
+        *rval = JSVAL_TRUE;
+        return JS_TRUE;
+    }
     *rval = JSVAL_FALSE;
     return JS_TRUE;
 }
@@ -873,21 +1107,24 @@ weakmap_delete_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                       jsval *rval)
 {
     WeakStore *ws;
-    uint32 i, j;
+    uint32 j;
+    jsint slot;
     ws = weak_store_get(cx, obj);
     if (!ws)
         return JS_FALSE;
-    if (argc > 0)
-        for (i = 0; i < ws->count; i++)
-            if (ws->keys[i] == argv[0]) {
-                for (j = i; j + 1 < ws->count; j++) {
-                    ws->keys[j] = ws->keys[j + 1];
-                    ws->vals[j] = ws->vals[j + 1];
-                }
-                ws->count--;
-                *rval = JSVAL_TRUE;
-                return JS_TRUE;
+    if (argc > 0) {
+        slot = weak_find(ws, argv[0]);  /* card 194: O(1) average */
+        if (slot >= 0) {
+            for (j = (uint32) slot; j + 1 < ws->count; j++) {
+                ws->keys[j] = ws->keys[j + 1];
+                ws->vals[j] = ws->vals[j + 1];
             }
+            ws->count--;
+            weak_index_rebuild(cx, ws);  /* card 194: indices shifted */
+            *rval = JSVAL_TRUE;
+            return JS_TRUE;
+        }
+    }
     *rval = JSVAL_FALSE;
     return JS_TRUE;
 }
@@ -898,7 +1135,6 @@ weakset_add_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
 {
     WeakStore *ws;
     jsval key;
-    uint32 i;
     ws = weak_store_get(cx, obj);
     if (!ws)
         return JS_FALSE;
@@ -907,15 +1143,16 @@ weakset_add_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
         JS_ReportError(cx, "WeakSet value must be an object");
         return JS_FALSE;
     }
-    for (i = 0; i < ws->count; i++)
-        if (ws->keys[i] == key) {
-            *rval = OBJECT_TO_JSVAL(obj);
-            return JS_TRUE;
-        }
+    if (weak_find(ws, key) >= 0) {  /* card 194: O(1) average */
+        *rval = OBJECT_TO_JSVAL(obj);
+        return JS_TRUE;
+    }
     if (!weak_store_ensure(cx, ws))
         return JS_FALSE;
     ws->keys[ws->count] = key;
     ws->vals[ws->count] = JSVAL_VOID;
+    if (!weak_index_add(cx, ws, key, ws->count))
+        return JS_FALSE;
     ws->count++;
     *rval = OBJECT_TO_JSVAL(obj);
     return JS_TRUE;
@@ -926,16 +1163,13 @@ weakset_has_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                    jsval *rval)
 {
     WeakStore *ws;
-    uint32 i;
     ws = weak_store_get(cx, obj);
     if (!ws)
         return JS_FALSE;
-    if (argc > 0)
-        for (i = 0; i < ws->count; i++)
-            if (ws->keys[i] == argv[0]) {
-                *rval = JSVAL_TRUE;
-                return JS_TRUE;
-            }
+    if (argc > 0 && weak_find(ws, argv[0]) >= 0) {
+        *rval = JSVAL_TRUE;
+        return JS_TRUE;
+    }
     *rval = JSVAL_FALSE;
     return JS_TRUE;
 }
@@ -945,21 +1179,24 @@ weakset_delete_native(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
                       jsval *rval)
 {
     WeakStore *ws;
-    uint32 i, j;
+    uint32 j;
+    jsint slot;
     ws = weak_store_get(cx, obj);
     if (!ws)
         return JS_FALSE;
-    if (argc > 0)
-        for (i = 0; i < ws->count; i++)
-            if (ws->keys[i] == argv[0]) {
-                for (j = i; j + 1 < ws->count; j++) {
-                    ws->keys[j] = ws->keys[j + 1];
-                    ws->vals[j] = ws->vals[j + 1];
-                }
-                ws->count--;
-                *rval = JSVAL_TRUE;
-                return JS_TRUE;
+    if (argc > 0) {
+        slot = weak_find(ws, argv[0]);  /* card 194: O(1) average */
+        if (slot >= 0) {
+            for (j = (uint32) slot; j + 1 < ws->count; j++) {
+                ws->keys[j] = ws->keys[j + 1];
+                ws->vals[j] = ws->vals[j + 1];
             }
+            ws->count--;
+            weak_index_rebuild(cx, ws);  /* card 194: indices shifted */
+            *rval = JSVAL_TRUE;
+            return JS_TRUE;
+        }
+    }
     *rval = JSVAL_FALSE;
     return JS_TRUE;
 }
@@ -989,10 +1226,12 @@ weak_constructor(JSContext *cx, JSObject *obj, uintN argc, jsval *argv,
         ws = (WeakStore *) JS_malloc(cx, sizeof(WeakStore));
         if (!ws)
             return JS_FALSE;
+        ws->owner = m;      /* card 194: back-pointer for GC liveness */
         ws->keys = NULL;
         ws->vals = NULL;
         ws->count = 0;
         ws->cap = 0;
+        ws->hashInit = JS_FALSE;
         ws->next = weakStoreList;
         weakStoreList = ws;
         if (!JS_SetPrivate(cx, m, ws))
@@ -1026,6 +1265,8 @@ js_InitMapSetClass(JSContext *cx, JSObject *obj)
     jsval pv, fv;
     jsid itId, sizeId;
 
+    js_MapClass.finalize = map_index_finalize;
+    js_SetClass.finalize = map_index_finalize;
     js_WeakMapClass.finalize = weak_store_finalize;
     js_WeakSetClass.finalize = weak_store_finalize;
 

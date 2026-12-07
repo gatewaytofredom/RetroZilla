@@ -50,6 +50,8 @@
  */
 #include "jsstddef.h"
 #include <stdlib.h>     /* for free */
+#include <stdio.h>      /* card 194: fprintf for GC telemetry */
+#include "prtime.h"    /* RetroZilla (card 194): PR_Now for GC telemetry */
 #include <string.h>     /* for memset used when DEBUG */
 #include "jstypes.h"
 #include "jsutil.h" /* Added by JSIFY */
@@ -2310,7 +2312,9 @@ AddThingToUnscannedBag(JSRuntime *rt, void *thing, uint8 *flagp)
     JS_ASSERT(rt->gcUnscannedArenaStackTop);
 }
 
-static void
+/* RetroZilla (card 194): non-static so jsmap.c can drain delayed children
+   from the WeakMap ephemeron fixpoint. */
+void
 ScanDelayedChildren(JSContext *cx)
 {
     JSRuntime *rt;
@@ -2658,10 +2662,28 @@ MarkWeakRoots(JSContext *cx, JSWeakRoots *wr)
  * When gckind is GC_LAST_DITCH, it indicates a call from js_NewGCThing with
  * rt->gcLock already held and when the lock should be kept on return.
  */
+/* RetroZilla (card 194): lightweight stop-the-world GC pause telemetry for
+   366 MHz Pentium II tuning.  Gated by the javascript.options.gc_telemetry
+   pref (default false) and the javascript.options.gc_telemetry_threshold_ms
+   pref; the embedding forwards both via JS_SetGCTelemetry().  When disabled
+   the only cost is one predictable branch per phase. */
+static JSBool rz_gcTelemetry = JS_FALSE;
+static uint32 rz_gcTelemetryThresholdMs = 0;
+
+JS_PUBLIC_API(void)
+JS_SetGCTelemetry(JSBool enabled, uint32 thresholdMs)
+{
+    rz_gcTelemetry = enabled;
+    rz_gcTelemetryThresholdMs = thresholdMs;
+}
+
 void
 js_GC(JSContext *cx, JSGCInvocationKind gckind)
 {
     JSRuntime *rt;
+    /* card 194: per-phase pause timers (only read when telemetry enabled) */
+    PRTime rz_t0, rz_tMark, rz_tWeak, rz_tSweep, rz_tFree;
+    size_t rz_bytesBefore, rz_bytesAfter;
 
     /* RetroZilla (card 065): apply the Win32 address-space heap cap. */
     if (cx && cx->runtime)
@@ -2880,6 +2902,11 @@ restart:
     JS_ASSERT(!rt->gcUnscannedArenaStackTop);
     JS_ASSERT(rt->gcUnscannedBagSize == 0);
 
+    /* card 194: telemetry start */
+    rz_bytesBefore = rt->gcBytes;
+    if (rz_gcTelemetry)
+        rz_t0 = PR_Now();
+
     /*
      * Mark phase.
      */
@@ -3013,9 +3040,18 @@ restart:
     /* Finalize iterator states before the objects they iterate over. */
     CloseIteratorStates(cx);
 
+    if (rz_gcTelemetry)
+        rz_tMark = PR_Now();
+
     /* RetroZilla (card 044): mark WeakMap/WeakSet values whose keys survived,
-       and drop entries with dead keys, while GCF_MARK flags are still valid. */
+       and drop entries with dead keys, while GCF_MARK flags are still valid.
+       Card 194: global multi-store ephemeron fixpoint. */
     js_WeakCollectionsGC(cx);
+    if (rz_gcTelemetry)
+        rz_tWeak = PR_Now();
+
+    if (rz_gcTelemetry)
+        rz_tSweep = PR_Now();
 
     /*
      * Sweep phase.
@@ -3084,6 +3120,9 @@ restart:
      */
     js_SweepScriptFilenames(rt);
 
+    if (rz_gcTelemetry)
+        rz_tFree = PR_Now();
+
     /*
      * Free phase.
      * Free any unused arenas and rebuild the JSGCThing freelist.
@@ -3142,6 +3181,26 @@ restart:
             }
             limit = GC_THINGS_SIZE;
         } while ((a = *ap) != NULL);
+    }
+
+    if (rz_gcTelemetry) {
+        PRTime rz_tEnd = PR_Now();
+        PRTime rz_total = rz_tEnd - rz_t0;
+        rz_bytesAfter = rt->gcBytes;
+        if ((uint32)(rz_total / PR_USEC_PER_MSEC) >= rz_gcTelemetryThresholdMs) {
+            fprintf(stderr,
+                    "[gc-telemetry] gc#%lu mark=%lums weak=%lums sweep+fin=%lums "
+                    "free=%lums total=%lums bytes=%lu->%lu\n",
+                    (unsigned long) rt->gcNumber,
+                    (unsigned long)((rz_tMark - rz_t0) / PR_USEC_PER_MSEC),
+                    (unsigned long)((rz_tWeak - rz_tMark) / PR_USEC_PER_MSEC),
+                    (unsigned long)((rz_tSweep - rz_tWeak) / PR_USEC_PER_MSEC) +
+                    (unsigned long)((rz_tFree - rz_tSweep) / PR_USEC_PER_MSEC),
+                    (unsigned long)((rz_tEnd - rz_tFree) / PR_USEC_PER_MSEC),
+                    (unsigned long)(rz_total / PR_USEC_PER_MSEC),
+                    (unsigned long) rz_bytesBefore,
+                    (unsigned long) rz_bytesAfter);
+        }
     }
 
     if (rt->gcCallback)
