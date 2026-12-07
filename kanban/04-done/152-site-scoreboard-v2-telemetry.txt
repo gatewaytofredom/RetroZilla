@@ -2,7 +2,7 @@ ID: 152
 TITLE: Site Scoreboard v2 with render-completeness, load-time, and JS error telemetry
 PRIORITY: P1
 AREA: scripts+docs
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-js
 DEPENDS_ON: 104, 139, 159, 165, 171
 BASE: nightly
@@ -34,3 +34,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave D (M4) card from master execution plan.
+
+DONE-NOTES:
+- gate.py --card 152: all 5 stages PASS, exit 0, 162.2s (build 26.9s, tests 53.8s, reftests 81.1s)
+- M4 scoreboard archived in docs/site-scoreboard-m4.md: 17 sites, 0 crashes, INTERSTITIAL tags working
