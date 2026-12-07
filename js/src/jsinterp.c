@@ -59,6 +59,7 @@
 #include "jsfun.h"
 #include "jsgc.h"
 #include "jsinterp.h"
+#include "jslazy.h"
 #include "jsiter.h"
 #include "jslock.h"
 #include "jsnum.h"
@@ -1210,6 +1211,13 @@ have_fun:
         nslots = (fun->nargs > argc) ? fun->nargs - argc : 0;
         if (FUN_INTERPRETED(fun)) {
             native = NULL;
+            /* RetroZilla (card 198): compile a lazy body on first call. */
+            if (fun->flags & JSFUN_LAZY) {
+                if (!js_DelazifyFunction(cx, fun)) {
+                    ok = JS_FALSE;
+                    goto out2;
+                }
+            }
             script = fun->u.i.script;
             nvars = fun->u.i.nvars;
         } else {
@@ -3832,6 +3840,14 @@ interrupt:
                                          JSMSG_OVER_RECURSED);
                     ok = JS_FALSE;
                     goto out;
+                }
+
+                /* RetroZilla (card 198): compile a lazy body before inlining. */
+                if (fun->flags & JSFUN_LAZY) {
+                    if (!js_DelazifyFunction(cx, fun)) {
+                        ok = JS_FALSE;
+                        goto out;
+                    }
                 }
 
                 /* Compute the total number of stack slots needed for fun. */

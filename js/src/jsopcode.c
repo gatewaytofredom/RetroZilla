@@ -62,6 +62,7 @@
 #include "jsdbgapi.h"
 #include "jsemit.h"
 #include "jsfun.h"
+#include "jslazy.h"
 #include "jslock.h"
 #include "jsobj.h"
 #include "jsopcode.h"
@@ -4233,6 +4234,11 @@ js_DecompileFunctionBody(JSPrinter *jp, JSFunction *fun)
         js_printf(jp, native_code_str);
         return JS_TRUE;
     }
+    /* RetroZilla (card 198): compile a lazy body before decompiling it. */
+    if ((fun->flags & JSFUN_LAZY) &&
+        !js_DelazifyFunction(jp->sprinter.context, fun)) {
+        return JS_FALSE;
+    }
     script = fun->u.i.script;
     scope = fun->object ? OBJ_SCOPE(fun->object) : NULL;
     save = jp->scope;
@@ -4254,6 +4260,13 @@ js_DecompileFunction(JSPrinter *jp, JSFunction *fun)
     jsbytecode *pc, *endpc;
     ptrdiff_t len;
     JSBool ok;
+
+    /* RetroZilla (card 198): compile a lazy body before decompiling it. */
+    cx = jp->sprinter.context;
+    if (FUN_INTERPRETED(fun) && (fun->flags & JSFUN_LAZY)) {
+        if (!js_DelazifyFunction(cx, fun))
+            return JS_FALSE;
+    }
 
     /*
      * If pretty, conform to ECMA-262 Edition 3, 15.3.4.2, by decompiling a
