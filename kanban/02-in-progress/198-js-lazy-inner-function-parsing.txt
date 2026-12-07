@@ -2,7 +2,7 @@ ID: 198
 TITLE: Implement strict-C89 lazy inner-function parsing in SpiderMonkey 1.7
 PRIORITY: P1
 AREA: js/src
-STATUS: backlog
+STATUS: in-progress
 CLAIMED_BY: none
 DEPENDS_ON: 197
 BASE: nightly
