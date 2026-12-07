@@ -2,7 +2,7 @@ ID: 183
 TITLE: Decouple test runners and html5lib importer from hardcoded /tmp and ../pbrowser paths
 PRIORITY: P1
 AREA: scripts+tools
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: none
 DEPENDS_ON: 178
 BASE: nightly
@@ -50,3 +50,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Depends on Card 178 so edits to scripts/run_html_tests.py do not collide.
+
+DONE-NOTES:
+- gate.py --card 183: PASS exit 0, 160.7s (build 22.4s, tests 54.0s, reftests 84.2s; win95 NOT RUN stale, see card 205)
+- test262 ratchet unchanged 206 PASS; html5lib counts identical; cache-first corpus resolution verified
