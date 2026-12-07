@@ -123,10 +123,14 @@ CPPSRCS		= \
 		nsCSSDataBlock.cpp \
 		nsCSSDeclaration.cpp \
 		nsCSSKeywords.cpp \
+		nsCSSLayerCascade.cpp \
 		nsCSSLoader.cpp \
 		nsCSSOMFactory.cpp \
 		nsCSSParser.cpp \
+		nsCSSParserAtRules.cpp \
+		nsCSSParserColor.cpp \
 		nsCSSParserGrid.cpp \
+		nsCSSParserValues.cpp \
 		nsCSSProps.cpp \
 		nsCSSPseudoClasses.cpp \
 		nsCSSPseudoElements.cpp \
@@ -149,6 +153,7 @@ CPPSRCS		= \
 		nsLayoutStylesheetCache.cpp \
 		nsROCSSPrimitiveValue.cpp \
 		nsRuleNode.cpp \
+		nsRuleNodeModern.cpp \
 		nsStyleContext.cpp \
 		nsStyleCoord.cpp \
 		nsStyleSet.cpp \
