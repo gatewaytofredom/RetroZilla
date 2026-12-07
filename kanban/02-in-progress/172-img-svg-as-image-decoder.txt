@@ -33,10 +33,10 @@ VC6 / PORTABILITY NOTES:
 - Use Cairo (already enabled via --enable-svg / --enable-canvas in both mozconfig-linux.txt and mozconfig-win32-pentium2.txt) or pure scalar C++98 rasterization.
 
 ACCEPTANCE CRITERIA:
-- [ ] <img src="data:image/svg+xml,..."> and <img src="...svg"> decode to non-zero naturalWidth/naturalHeight and paint via imgIContainer
-- [ ] Basic SVG primitives (<rect>, <circle>, <ellipse>, <line>, <polygon>, <polyline>, <path>, <g>, viewBox, fill/stroke/opacity/transform) render accurately
-- [ ] CSS background-image: url("data:image/svg+xml,...") renders cleanly
-- [ ] rzTests/rz-img-svg.htm passes and python3 scripts/gate.py --card 172 exits 0
+- [x] <img src="data:image/svg+xml,..."> and <img src="...svg"> decode to non-zero naturalWidth/naturalHeight and paint via imgIContainer
+- [x] Basic SVG primitives (<rect>, <circle>, <ellipse>, <line>, <polygon>, <polyline>, <path>, <g>, viewBox, fill/stroke/opacity/transform) render accurately
+- [x] CSS background-image: url("data:image/svg+xml,...") renders cleanly
+- [x] rzTests/rz-img-svg.htm passes and python3 scripts/gate.py --card 172 exits 0
 
 NOTES:
 - Swarm Image Lane (unblocked immediately; 100% file-disjoint from JS, layout, parser, DOM, and network lanes; must complete before Card 169).
