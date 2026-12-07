@@ -2,7 +2,7 @@ ID: 182
 TITLE: Add contributor environment preflight script (check_env.py) and docs/building.md
 PRIORITY: P1
 AREA: scripts+docs
-STATUS: backlog
+STATUS: in-progress
 CLAIMED_BY: none
 DEPENDS_ON: 180
 BASE: nightly
