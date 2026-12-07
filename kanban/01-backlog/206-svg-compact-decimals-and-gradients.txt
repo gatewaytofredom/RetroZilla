@@ -1,0 +1,51 @@
+ID: 206
+TITLE: Fix nsSVGRenderer compact decimal paths (.47.47) and SVG linearGradient/radialGradient url(#id) fills
+PRIORITY: P0
+AREA: modules/libpr0n
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Fix two root causes in `modules/libpr0n/decoders/svg/nsSVGRenderer.cpp` discovered during the live Wikipedia audit that make all three Wikipedia header SVG logos invisible or nearly blank (`wikipedia-wordmark-en-25.svg`: 0/3080 non-zero alpha pixels; `wikipedia-tagline-en-25.svg`: 0/1540 pixels; `enwiki-25.svg`: 294/10000 pixels):
+
+1. Compact decimal number parsing in `svgParseNum()` (`nsSVGRenderer.cpp:81-105`):
+   - Currently `while (*i < len && (svgIsDigit(s[*i]) || s[*i] == '.')) (*i)++;` consumes multiple decimal points into one token.
+   - SVGO-minified paths used across Wikipedia and the modern web omit spaces between consecutive fractional numbers (for example `a.47.47 0 0 1-.324.128`, `q.002.187.128.326`, `m137.87 5.578-.822.218`).
+   - Stop scanning digits/dots once a second `'.'` is encountered (track `PRBool seenDot = PR_FALSE;`) so `.47.47` parses cleanly as `0.47` followed by `0.47`, and `5.578-.822.218` parses cleanly as `5.578`, `-0.822`, `0.218`.
+   - Also reject a bare `"."`, `"-"`, or `"+"` with no digits so malformed tokens fail cleanly.
+2. `<defs>` paint servers (`<linearGradient>`, `<radialGradient>`, `<stop>`) and `fill="url(#id)"` / `stroke="url(#id)"`:
+   - Index `<linearGradient>` and `<radialGradient>` nodes inside `<defs>` (and anywhere in the SVG tree) by `id`, honoring `x1`/`y1`/`x2`/`y2`, `cx`/`cy`/`r`/`fx`/`fy`, `gradientUnits` (`objectBoundingBox` and `userSpaceOnUse`), `gradientTransform`, `href`/`xlink:href` stop inheritance, and `<stop offset="..." stop-color="..." stop-opacity="...">`.
+   - Extend `SVGStyle` and `SVGRaster::Fill` / `Stroke` to resolve `url(#id)` fills/strokes (and gracefully fall back to the first stop color if a complex gradient form cannot be evaluated).
+   - Verify `enwiki-25.svg`, `wikipedia-wordmark-en-25.svg`, and `wikipedia-tagline-en-25.svg` all rasterize with non-empty visible alpha pixels.
+3. Add regression test `rzTests/rz-svg-compact-paths-gradients.htm` (with expectation sidecar) testing compact-dot path commands (`a.47.47`, `q.002.187`, `m10 10-.5.5`), `<linearGradient>` `url(#id)` fills, and `<radialGradient>` fills via Canvas `drawImage` + `getImageData` pixel assertions.
+
+CONTEXT / FILES:
+- modules/libpr0n/decoders/svg/nsSVGRenderer.cpp
+- modules/libpr0n/decoders/svg/nsSVGRenderer.h
+
+OWNS:
+- modules/libpr0n/decoders/svg/nsSVGRenderer.cpp
+- modules/libpr0n/decoders/svg/nsSVGRenderer.h
+- rzTests/rz-svg-compact-paths-gradients.htm (new)
+- rzTests/expectations/rz-svg-compact-paths-gradients.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; avoid C99 math helpers (`fmax`, `round`, etc.) and STL containers (use `nsVoidArray` / `nsCString`).
+- Watch VC6 `for`-loop scoping when adding loops in `nsSVGRenderer.cpp`.
+- Do not use em-dashes (U+2014) anywhere.
+
+ACCEPTANCE CRITERIA:
+- [ ] `svgParseNum()` stops at a second `.` so SVGO compact paths (`a.47.47`, `q.002.187.128.326`, `-.324.128`) parse every coordinate accurately without aborting `svgParsePathData()`
+- [ ] `<defs>` `<linearGradient>` and `<radialGradient>` paint servers resolve `fill="url(#id)"` with multi-stop interpolation (`objectBoundingBox` and `userSpaceOnUse`, `gradientTransform`, `href`/`xlink:href`)
+- [ ] Wikipedia's `wikipedia-wordmark-en-25.svg`, `wikipedia-tagline-en-25.svg`, and `enwiki-25.svg` all rasterize visibly instead of blank/nearly blank frames
+- [ ] `rzTests/rz-svg-compact-paths-gradients.htm` passes in browser testing (`python3 scripts/run_modern_tests.py --only rz-svg-compact-paths-gradients`)
+- [ ] `python3 scripts/gate.py --card 206` passes
+
+NOTES:
+- Found during live Wikipedia Vector 2022 audit on 2026-12-06.
+- File-disjoint from all open cards (`DEPENDS_ON: none`); immediately claimable.

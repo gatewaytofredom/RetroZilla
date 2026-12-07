@@ -1,0 +1,62 @@
+ID: 211
+TITLE: CSS box-shadow parsing/painting and word-break / overflow-wrap / word-wrap text wrapping
+PRIORITY: P2
+AREA: layout/style
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 193, 196, 207
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-06
+UPDATED: 2026-12-06
+
+GOAL:
+Implement the top remaining unrecognized CSS properties found in Wikipedia's live stylesheets (`box-shadow`: 60 uses across Vector 2022 dropdowns, search input focus rings, and elevated panels; `word-break` / `overflow-wrap` / `word-wrap`: 15 uses preventing long URLs and identifiers from overflowing narrow infobox and ToC columns):
+
+1. CSS `box-shadow` (`layout/style/` + `layout/base/nsCSSRendering.cpp`):
+   - Register `box-shadow` in `nsCSSPropList.h`, `nsCSSProps.cpp`, and `nsRuleNodeModern.cpp` (keeping coupled property tables synchronized).
+   - Parse single and comma-separated shadow lists (`[inset] <offset-x> <offset-y> [<blur-radius> [<spread-radius>]] [<color>]` and `none`).
+   - Paint outer and inset shadows in `nsCSSRendering.cpp` (respecting `border-radius`, with a lightweight multi-step alpha ring for blur radius that is fast on Pentium II and safe on both GTK/Cairo and Win32 GDI).
+2. CSS `word-break` (`normal | break-all | keep-all | break-word`) and `overflow-wrap` / `word-wrap` (`normal | break-word | anywhere`):
+   - Register `word-break`, `overflow-wrap`, and alias `word-wrap` in `nsCSSPropList.h` / `nsCSSProps.cpp` / `nsStyleText`.
+   - Honor emergency word breaking in `layout/generic/nsTextFrame.cpp` when an unbroken run exceeds available line width under `overflow-wrap: break-word`/`anywhere` or `word-break: break-all`/`break-word`.
+3. Add regression test `rzTests/rz-css-boxshadow-wordwrap.htm` (with expectation sidecar) verifying `box-shadow` parsing/CSSOM/inset/multi-shadow and verifying that a 60-character unspaced URL inside a 120px box wraps instead of overflowing horizontally under `overflow-wrap: break-word` and `word-break: break-all`.
+
+CONTEXT / FILES:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSParserValues.cpp (from Card 193)
+- layout/style/nsRuleNodeModern.cpp (from Card 193)
+- layout/style/nsStyleStruct.h
+- layout/style/nsStyleStruct.cpp
+- layout/base/nsCSSRendering.cpp
+- layout/generic/nsTextFrame.cpp
+
+OWNS:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSParserValues.cpp
+- layout/style/nsRuleNodeModern.cpp
+- layout/style/nsStyleStruct.h
+- layout/style/nsStyleStruct.cpp
+- layout/base/nsCSSRendering.cpp
+- layout/generic/nsTextFrame.cpp
+- rzTests/rz-css-boxshadow-wordwrap.htm (new)
+- rzTests/expectations/rz-css-boxshadow-wordwrap.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Append new CSS properties at the end of `nsCSSPropList.h` / keep `nsCSSProps.cpp` and `nsCSSKeywordList.h` strictly aligned (verified by `scripts/check_vc6_compat.py`).
+- Strict VC6-safe C++98; avoid per-pixel Gaussian blur loops that would crawl on a 350 MHz Pentium II (use bounded multi-rect alpha rings).
+- Do not use em-dashes (U+2014) anywhere.
+
+ACCEPTANCE CRITERIA:
+- [ ] `box-shadow` parses single, multi-layer, spread, blur, color-first/color-last, `inset`, and `none` values and paints visibly around elements
+- [ ] `overflow-wrap: break-word`, `word-wrap: break-word`, and `word-break: break-all` wrap long unbroken words/URLs inside narrow containers without horizontal overflow
+- [ ] `rzTests/rz-css-boxshadow-wordwrap.htm` passes in browser testing (`python3 scripts/run_modern_tests.py --only boxshadow`)
+- [ ] `python3 scripts/gate.py --card 211` passes
+
+NOTES:
+- Depends on Cards 193 (`nsCSSParserValues.cpp` / `nsRuleNodeModern.cpp`), 196 (`nsStyleStruct`), and 207 (`nsCSSRendering.cpp`).
+- Top missing CSS properties from the 2026-12-06 Wikipedia stylesheet property audit (`box-shadow`: 60x, `word-break`/`overflow-wrap`/`word-wrap`: 15x).
