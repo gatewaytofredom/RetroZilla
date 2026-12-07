@@ -808,9 +808,16 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
           crossCursor = crossExtraGap;
           break;
         case NS_STYLE_ALIGN_CONTENT_STRETCH:
-          for (lIdx = 0; lIdx < nLines; ++lIdx) {
-            RZFlexLine* ln = NS_STATIC_CAST(RZFlexLine*, lines.ElementAt(lIdx));
-            ln->crossSize += crossFree / nLines;
+          /* RetroZilla (card 148): distribute the free space across lines
+             equally, giving the remainder to the leading lines so the
+             lines exactly fill the container. */
+          {
+            nscoord perLine = crossFree / nLines;
+            nscoord remainder = crossFree - perLine * nLines;
+            for (lIdx = 0; lIdx < nLines; ++lIdx) {
+              RZFlexLine* ln = NS_STATIC_CAST(RZFlexLine*, lines.ElementAt(lIdx));
+              ln->crossSize += perLine + (lIdx < remainder ? 1 : 0);
+            }
           }
           break;
         default:
@@ -893,8 +900,10 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
 
     nscoord mainCursor = mainStart;
     for (i = 0; i < ln->count; ++i) {
-      PRInt32 itemPosIdx = isReverse ? (ln->count - 1 - i) : i;
-      RZFlexItem* it = NS_STATIC_CAST(RZFlexItem*, items.ElementAt(ln->startIdx + itemPosIdx));
+      /* RetroZilla (card 148): items are always placed in order-modified
+         document order; for reverse directions the main-start edge is the
+         far edge, so the first item packs against the main-end side. */
+      RZFlexItem* it = NS_STATIC_CAST(RZFlexItem*, items.ElementAt(ln->startIdx + i));
 
       nscoord itemCross = it->crossSize;
       nscoord crossOffset = it->marginCrossStart;
@@ -964,7 +973,15 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
         }
       }
 
-      nscoord itemMainPos = mainCursor + it->marginMainStart;
+      nscoord itemMainPos;
+      if (isReverse) {
+        /* main-start is the far edge: marginMainStart sits between the
+           container's main-end edge and the item's main-start edge. */
+        itemMainPos = containerMain - mainCursor - it->marginMainStart -
+                      it->targetMain;
+      } else {
+        itemMainPos = mainCursor + it->marginMainStart;
+      }
       nscoord x = bpLeft + (isRow ? itemMainPos : (ln->crossPos + crossOffset));
       nscoord y = bpTop  + (isRow ? (ln->crossPos + crossOffset) : itemMainPos);
 
@@ -1074,6 +1091,55 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     delete NS_STATIC_CAST(RZFlexLine*, lines.ElementAt(lIdx));
   }
   return NS_OK;
+}
+
+/* RetroZilla (card 148): Gecko 1.8.1 paints children in frame-list (DOM)
+   order; CSS requires flex items to paint in order-modified document order.
+   Sort the child list stably by the CSS order property (equal orders keep
+   their relative DOM order), mirroring the stable reflow sort in Reflow. */
+void
+nsFlexContainerFrame::PaintChildren(nsPresContext*      aPresContext,
+                                    nsIRenderingContext& aRenderingContext,
+                                    const nsRect&        aDirtyRect,
+                                    nsFramePaintLayer    aWhichLayer,
+                                    PRUint32             aFlags)
+{
+  PRInt32 count = 0;
+  nsIFrame* kid;
+  for (kid = mFrames.FirstChild(); kid; kid = kid->GetNextSibling()) {
+    ++count;
+  }
+  if (count < 2) {
+    nsContainerFrame::PaintChildren(aPresContext, aRenderingContext,
+                                    aDirtyRect, aWhichLayer, aFlags);
+    return;
+  }
+
+  nsVoidArray sorted;
+  for (kid = mFrames.FirstChild(); kid; kid = kid->GetNextSibling()) {
+    sorted.AppendElement(kid);
+  }
+
+  /* stable insertion sort by CSS order */
+  PRInt32 i, j;
+  for (i = 1; i < count; ++i) {
+    nsIFrame* key = NS_STATIC_CAST(nsIFrame*, sorted.ElementAt(i));
+    PRInt32 keyOrder = key->GetStylePosition()->mOrder;
+    j = i - 1;
+    while (j >= 0) {
+      nsIFrame* cur = NS_STATIC_CAST(nsIFrame*, sorted.ElementAt(j));
+      if (cur->GetStylePosition()->mOrder <= keyOrder) break;
+      sorted.ReplaceElementAt(cur, j + 1);
+      --j;
+    }
+    sorted.ReplaceElementAt(key, j + 1);
+  }
+
+  for (i = 0; i < count; ++i) {
+    kid = NS_STATIC_CAST(nsIFrame*, sorted.ElementAt(i));
+    PaintChild(aPresContext, aRenderingContext, aDirtyRect, kid,
+               aWhichLayer, aFlags);
+  }
 }
 
 NS_IMETHODIMP
