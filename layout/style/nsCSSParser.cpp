@@ -382,6 +382,12 @@ protected:
   PRBool ParseColor(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseLightDarkColor(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseLightDarkArg(nsresult& aErrorCode, nsCSSValue& aValue);
+  // RetroZilla (card 166): color-mix()/oklch()/oklab() (CSS Color 4/5)
+  PRBool ParseColorMix(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseColorMixArg(nsresult& aErrorCode, nscolor& aColor,
+                          float& aPercent, PRBool& aHasPercent);
+  PRBool ParseOkColor(nsresult& aErrorCode, nsCSSValue& aValue, PRBool aIsLch);
+  PRBool ParseOkNumber(nsresult& aErrorCode, double& aValue, double aPctScale);
   PRBool ParseColorComponent(nsresult& aErrorCode, PRUint8& aComponent,
                              PRInt32& aType, char aStop);
   // ParseHSLColor parses everything starting with the opening '(' up through
@@ -478,6 +484,7 @@ protected:
   PRInt32       mCurrentLayerIndex;
   PRInt32       mNestingDepth;
   PRInt32       mLightDarkDepth;
+  PRInt32       mColorFuncDepth;
 
   PRInt32 RegisterLayer(const nsAString& aName);
   PRBool  GetLayerName(PRInt32 aIndex, nsAString& aOutName);
@@ -652,7 +659,8 @@ CSSParserImpl::CSSParserImpl()
     mSawVarFunction(PR_FALSE),
     mCurrentLayerIndex(-1),
     mNestingDepth(0),
-    mLightDarkDepth(0)
+    mLightDarkDepth(0),
+    mColorFuncDepth(0)
 #ifdef DEBUG
     , mScannerInited(PR_FALSE)
 #endif
@@ -4064,6 +4072,101 @@ CSSParserImpl::ParseDeclarationBlock(nsresult& aErrorCode,
 #define COLOR_TYPE_INTEGERS 1
 #define COLOR_TYPE_PERCENTAGES 2
 
+/* RetroZilla (card 166): CSS Color 4 4-digit (#RGBA) and 8-digit
+   (#RRGGBBAA) hex colors. The 4-digit form replicates each digit, matching
+   the expansion rule of the 3-digit form. Returns PR_FALSE for any other
+   length or non-hex digit. */
+static PRBool
+RZParseHex4Or8Color(const nsString& aHex, nscolor& aResult)
+{
+  PRUint32 len = aHex.Length();
+  PRUint32 digits[8];
+  PRUint32 i;
+  if (len != 4 && len != 8) {
+    return PR_FALSE;
+  }
+  for (i = 0; i < len; i++) {
+    PRUnichar ch = aHex.CharAt(i);
+    if (ch >= PRUnichar('0') && ch <= PRUnichar('9')) {
+      digits[i] = (PRUint32)(ch - PRUnichar('0'));
+    } else if (ch >= PRUnichar('a') && ch <= PRUnichar('f')) {
+      digits[i] = (PRUint32)(ch - PRUnichar('a')) + 10;
+    } else if (ch >= PRUnichar('A') && ch <= PRUnichar('F')) {
+      digits[i] = (PRUint32)(ch - PRUnichar('A')) + 10;
+    } else {
+      return PR_FALSE;
+    }
+  }
+  PRUint8 r, g, b, a;
+  if (len == 4) {
+    r = (PRUint8)((digits[0] << 4) | digits[0]);
+    g = (PRUint8)((digits[1] << 4) | digits[1]);
+    b = (PRUint8)((digits[2] << 4) | digits[2]);
+    a = (PRUint8)((digits[3] << 4) | digits[3]);
+  } else {
+    r = (PRUint8)((digits[0] << 4) | digits[1]);
+    g = (PRUint8)((digits[2] << 4) | digits[3]);
+    b = (PRUint8)((digits[4] << 4) | digits[5]);
+    a = (PRUint8)((digits[6] << 4) | digits[7]);
+  }
+  aResult = NS_RGBA(r, g, b, a);
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 166): CSS Color 4 oklab() to linear-light sRGB
+   (Bjorn Ottosson's reference matrices). */
+static void
+RZOkLabToLinearSRGB(double aL, double aA, double aB,
+                    double& aR, double& aG, double& aBl)
+{
+  double l_ = aL + 0.3963377774 * aA + 0.2158037573 * aB;
+  double m_ = aL - 0.1055613458 * aA - 0.0638541728 * aB;
+  double s_ = aL - 0.0894841775 * aA - 1.2914855480 * aB;
+  double l = l_ * l_ * l_;
+  double m = m_ * m_ * m_;
+  double s = s_ * s_ * s_;
+  aR  = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  aG  = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  aBl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+}
+
+/* RetroZilla (card 166): linear-light sRGB channel to an 8-bit sRGB channel
+   (IEC 61966-2-1 transfer function, clamped to the sRGB gamut). */
+static PRUint8
+RZLinearSRGBTo8(double aC)
+{
+  double v;
+  if (aC <= 0.0031308) {
+    v = 12.92 * aC;
+  } else {
+    v = 1.055 * pow(aC, 1.0 / 2.4) - 0.055;
+  }
+  if (v < 0.0) v = 0.0;
+  if (v > 1.0) v = 1.0;
+  return (PRUint8)(v * 255.0 + 0.5);
+}
+
+/* RetroZilla (card 166): oklch(L C H) / oklab(L a b) with alpha in [0,1]
+   converted to an nscolor in sRGB. */
+static nscolor
+RZOkColorToNSColor(double aL, double aX, double aY, PRBool aIsLch, double aAlpha)
+{
+  double a, b;
+  if (aIsLch) {
+    double hRad = aY * 3.14159265358979323846 / 180.0;
+    a = aX * cos(hRad);
+    b = aX * sin(hRad);
+  } else {
+    a = aX;
+    b = aY;
+  }
+  double r, g, bl;
+  RZOkLabToLinearSRGB(aL, a, b, r, g, bl);
+  PRUint8 alpha8 = (PRUint8)(aAlpha * 255.0 + 0.5);
+  return NS_RGBA(RZLinearSRGBTo8(r), RZLinearSRGBTo8(g), RZLinearSRGBTo8(bl),
+                 alpha8);
+}
+
 PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
 {
   if (!GetToken(aErrorCode, PR_TRUE)) {
@@ -4076,8 +4179,12 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
   switch (tk->mType) {
     case eCSSToken_ID:
     case eCSSToken_Ref:
-      // #xxyyzz
+      // #xxyyzz, plus CSS Color 4 #rgba / #rrggbbaa (card 166)
       if (NS_HexToRGB(tk->mIdent, &rgba)) {
+        aValue.SetColorValue(rgba);
+        return PR_TRUE;
+      }
+      if (RZParseHex4Or8Color(tk->mIdent, rgba)) {
         aValue.SetColorValue(rgba);
         return PR_TRUE;
       }
@@ -4167,6 +4274,18 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
       }
       else if (mToken.mIdent.LowerCaseEqualsLiteral("light-dark")) {
         return ParseLightDarkColor(aErrorCode, aValue);
+      }
+      else if (mToken.mIdent.LowerCaseEqualsLiteral("color-mix")) {
+        // RetroZilla (card 166): color-mix(in srgb, c1 p1, c2 p2)
+        return ParseColorMix(aErrorCode, aValue);
+      }
+      else if (mToken.mIdent.LowerCaseEqualsLiteral("oklch")) {
+        // RetroZilla (card 166): oklch(L C H [/ A])
+        return ParseOkColor(aErrorCode, aValue, PR_TRUE);
+      }
+      else if (mToken.mIdent.LowerCaseEqualsLiteral("oklab")) {
+        // RetroZilla (card 166): oklab(L a b [/ A])
+        return ParseOkColor(aErrorCode, aValue, PR_FALSE);
       }
       break;
     default:
@@ -4263,6 +4382,210 @@ PRBool CSSParserImpl::ParseLightDarkColor(nsresult& aErrorCode, nsCSSValue& aVal
   }
   // Default color-scheme in RetroZilla is light: resolve to <color1>.
   aValue = lightVal;
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 166): parse one number-or-percentage argument of
+   oklch()/oklab(). Percentages are scaled by aPctScale (1.0 for lightness,
+   0.4 for chroma/a/b per the CSS Color 4 reference ranges, 360 for hue). */
+PRBool CSSParserImpl::ParseOkNumber(nsresult& aErrorCode, double& aValue,
+                                    double aPctScale)
+{
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    REPORT_UNEXPECTED_EOF(PEColorEOF);
+    return PR_FALSE;
+  }
+  if (eCSSToken_Percentage == mToken.mType) {
+    aValue = (double)mToken.mNumber * aPctScale;
+    return PR_TRUE;
+  }
+  if (eCSSToken_Number == mToken.mType) {
+    aValue = (double)mToken.mNumber;
+    return PR_TRUE;
+  }
+  if (eCSSToken_Dimension == mToken.mType &&
+      mToken.mIdent.LowerCaseEqualsLiteral("deg")) {
+    aValue = (double)mToken.mNumber;
+    return PR_TRUE;
+  }
+  if (eCSSToken_Dimension == mToken.mType &&
+      mToken.mIdent.LowerCaseEqualsLiteral("rad")) {
+    aValue = (double)mToken.mNumber * 180.0 / 3.14159265358979323846;
+    return PR_TRUE;
+  }
+  if (eCSSToken_Dimension == mToken.mType &&
+      mToken.mIdent.LowerCaseEqualsLiteral("grad")) {
+    aValue = (double)mToken.mNumber * 0.9;
+    return PR_TRUE;
+  }
+  if (eCSSToken_Dimension == mToken.mType &&
+      mToken.mIdent.LowerCaseEqualsLiteral("turn")) {
+    aValue = (double)mToken.mNumber * 360.0;
+    return PR_TRUE;
+  }
+  REPORT_UNEXPECTED_TOKEN(PEExpectedNumber);
+  UngetToken();
+  return PR_FALSE;
+}
+
+/* RetroZilla (card 166): parse oklch(L C H [/ A]) (aIsLch) or
+   oklab(L a b [/ A]) and convert to an sRGB color. */
+PRBool CSSParserImpl::ParseOkColor(nsresult& aErrorCode, nsCSSValue& aValue,
+                                   PRBool aIsLch)
+{
+  if (mColorFuncDepth >= 16) {
+    return PR_FALSE;
+  }
+  if (!ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+    return PR_FALSE;
+  }
+  ++mColorFuncDepth;
+  double l, x, y;
+  PRBool ok = ParseOkNumber(aErrorCode, l, 1.0);
+  if (ok) ok = ParseOkNumber(aErrorCode, x, 0.4);
+  if (ok) ok = ParseOkNumber(aErrorCode, y, aIsLch ? 360.0 : 0.4);
+  double alpha = 1.0;
+  if (ok) {
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      ok = PR_FALSE;
+    } else if (mToken.IsSymbol('/')) {
+      if (!ParseOkNumber(aErrorCode, alpha, 1.0)) {
+        ok = PR_FALSE;
+      } else if (!ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+        ok = PR_FALSE;
+      }
+    } else if (!mToken.IsSymbol(')')) {
+      /* not the closing paren: put it back and fail the expect below */
+      UngetToken();
+      ok = ExpectSymbol(aErrorCode, ')', PR_TRUE);
+    }
+  }
+  --mColorFuncDepth;
+  if (!ok) {
+    return PR_FALSE;
+  }
+  if (alpha < 0.0) alpha = 0.0;
+  if (alpha > 1.0) alpha = 1.0;
+  aValue.SetColorValue(RZOkColorToNSColor(l, x, y, aIsLch, alpha));
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 166): one color-mix() argument: a color (anything
+   ParseColor accepts, including nested color functions) followed by an
+   optional percentage. */
+PRBool CSSParserImpl::ParseColorMixArg(nsresult& aErrorCode, nscolor& aColor,
+                                       float& aPercent, PRBool& aHasPercent)
+{
+  aHasPercent = PR_FALSE;
+  aPercent = 0.0f;
+  nsCSSValue val;
+  if (mColorFuncDepth >= 16) {
+    return PR_FALSE;
+  }
+  ++mColorFuncDepth;
+  PRBool ok = ParseColor(aErrorCode, val);
+  --mColorFuncDepth;
+  if (!ok) {
+    return PR_FALSE;
+  }
+  if (val.GetUnit() == eCSSUnit_Color) {
+    aColor = val.GetColorValue();
+  } else if (val.GetUnit() == eCSSUnit_String) {
+    nsAutoString s;
+    if (!NS_ColorNameToRGB(val.GetStringValue(s), &aColor)) {
+      return PR_FALSE;
+    }
+  } else {
+    return PR_FALSE;
+  }
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Percentage == mToken.mType) {
+    aPercent = mToken.mNumber;
+    aHasPercent = PR_TRUE;
+    return PR_TRUE;
+  }
+  UngetToken();
+  return PR_TRUE;
+}
+
+/* RetroZilla (card 166): color-mix(in srgb, <color> <p1>?, <color> <p2>?).
+   Interpolates in sRGB with premultiplied alpha, per CSS Color 5. */
+PRBool CSSParserImpl::ParseColorMix(nsresult& aErrorCode, nsCSSValue& aValue)
+{
+  if (mColorFuncDepth >= 16) {
+    return PR_FALSE;
+  }
+  if (!ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+    return PR_FALSE;
+  }
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident != mToken.mType ||
+      !mToken.mIdent.LowerCaseEqualsLiteral("in")) {
+    UngetToken();
+    return PR_FALSE;
+  }
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident != mToken.mType ||
+      !mToken.mIdent.LowerCaseEqualsLiteral("srgb")) {
+    UngetToken();
+    return PR_FALSE;
+  }
+  if (!ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
+    return PR_FALSE;
+  }
+  nscolor c1, c2;
+  float p1 = 0.0f, p2 = 0.0f;
+  PRBool has1 = PR_FALSE, has2 = PR_FALSE;
+  if (!ParseColorMixArg(aErrorCode, c1, p1, has1)) {
+    return PR_FALSE;
+  }
+  if (!ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (!ParseColorMixArg(aErrorCode, c2, p2, has2)) {
+    return PR_FALSE;
+  }
+  if (!ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (!has1 && !has2) {
+    p1 = 0.5f;
+    p2 = 0.5f;
+  } else if (!has1) {
+    p1 = 1.0f - p2;
+  } else if (!has2) {
+    p2 = 1.0f - p1;
+  }
+  double total = (double)p1 + (double)p2;
+  if (total <= 0.0) {
+    p1 = 0.5f;
+    p2 = 0.5f;
+    total = 1.0;
+  }
+  double w1 = (double)p1 / total;
+  double w2 = (double)p2 / total;
+  double a1 = NS_GET_A(c1) / 255.0;
+  double a2 = NS_GET_A(c2) / 255.0;
+  double ao = a1 * w1 + a2 * w2;
+  double r, g, b;
+  if (ao > 0.0) {
+    r = (NS_GET_R(c1) / 255.0 * a1 * w1 + NS_GET_R(c2) / 255.0 * a2 * w2) / ao;
+    g = (NS_GET_G(c1) / 255.0 * a1 * w1 + NS_GET_G(c2) / 255.0 * a2 * w2) / ao;
+    b = (NS_GET_B(c1) / 255.0 * a1 * w1 + NS_GET_B(c2) / 255.0 * a2 * w2) / ao;
+  } else {
+    r = g = b = 0.0;
+  }
+  PRUint8 r8 = (PRUint8)(r * 255.0 + 0.5);
+  PRUint8 g8 = (PRUint8)(g * 255.0 + 0.5);
+  PRUint8 b8 = (PRUint8)(b * 255.0 + 0.5);
+  PRUint8 a8 = (PRUint8)(ao * 255.0 + 0.5);
+  aValue.SetColorValue(NS_RGBA(r8, g8, b8, a8));
   return PR_TRUE;
 }
 
@@ -5285,6 +5608,9 @@ PRBool CSSParserImpl::ParseVariant(nsresult& aErrorCode, nsCSSValue& aValue,
           tk->mIdent.LowerCaseEqualsLiteral("-moz-rgba") ||
           tk->mIdent.LowerCaseEqualsLiteral("-moz-hsla") ||
           tk->mIdent.LowerCaseEqualsLiteral("light-dark") ||
+          tk->mIdent.LowerCaseEqualsLiteral("color-mix") ||
+          tk->mIdent.LowerCaseEqualsLiteral("oklch") ||
+          tk->mIdent.LowerCaseEqualsLiteral("oklab") ||
           (mHandleAlphaColors && (tk->mIdent.LowerCaseEqualsLiteral("rgba") ||
                                   tk->mIdent.LowerCaseEqualsLiteral("hsla"))))))
     {
@@ -7356,6 +7682,11 @@ CSSParserImpl::ParseGradientValue(nsresult& aErrorCode, nsCSSValue& aValue)
       if (mToken.IsSymbol(')')) {
         break;
       }
+      /* RetroZilla (card 166): items.Count() >= 2 here, so this is a color
+         stop after a comma. Put the stop's first token back so that the
+         ParseVariant(..., VARIANT_COLOR) call below re-reads it; without
+         this every multi-stop gradient fails to parse. */
+      UngetToken();
     }
     firstArg = PR_FALSE;
     /* direction? "to <side>+" or an angle, only as the first argument */
@@ -7535,7 +7866,9 @@ CSSParserImpl::ParseBackgroundImage(nsresult& aErrorCode, nsCSSValue& aValue)
   }
   if (eCSSToken_Function == mToken.mType &&
       (mToken.mIdent.LowerCaseEqualsLiteral("linear-gradient") ||
-       mToken.mIdent.LowerCaseEqualsLiteral("radial-gradient"))) {
+       mToken.mIdent.LowerCaseEqualsLiteral("radial-gradient") ||
+       mToken.mIdent.LowerCaseEqualsLiteral("repeating-linear-gradient") ||
+       mToken.mIdent.LowerCaseEqualsLiteral("repeating-radial-gradient"))) {
     if (! ParseGradientValue(aErrorCode, aValue)) {
       return PR_FALSE;
     }

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 166: multi-stop gradients, #RGBA/#RRGGBBAA hex, color-mix(), oklch()/oklab()</title>
+<style>
+  #g1 { background-image: linear-gradient(to bottom, green 0, green 25px, red 25px, red 100%); }
+  #g2 { background-image: repeating-linear-gradient(to right, red 0, red 10px, blue 10px, blue 20px); }
+  #g3 { background-image: linear-gradient(to bottom, red 50%, green 50%); }
+  #g4 { background-image: linear-gradient(90deg, red 0, blue 100%); }
+  #g5 { background-image: linear-gradient(to bottom, #0f08 0, #000000F2 100%); }
+  #h1 { color: #0f08; }
+  #h2 { color: #f008; }
+  #h3 { background-color: #000000F2; }
+  #h4 { color: #11223344; }
+  #m1 { color: color-mix(in srgb, red 50%, blue 50%); }
+  #m2 { color: color-mix(in srgb, red, blue); }
+  #m3 { color: color-mix(in srgb, white 25%, black); }
+  #o1 { color: oklch(100% 0 0); }
+  #o2 { color: oklch(0% 0 0); }
+  #o3 { color: oklch(62.8% 0.2577 29.234); }
+  #o4 { color: oklch(70% 0.1 30); }
+  #o5 { color: oklab(1 0 0); }
+  #o6 { color: oklab(0.5 0.1 -0.1); }
+  #o7 { color: oklch(100% 0 0 / 0.5); }
+</style>
+</head>
+<body>
+<div id="g1"></div><div id="g2"></div><div id="g3"></div><div id="g4"></div><div id="g5"></div>
+<div id="h1">h1</div><div id="h2">h2</div><div id="h3">h3</div><div id="h4">h4</div>
+<div id="m1">m1</div><div id="m2">m2</div><div id="m3">m3</div>
+<div id="o1">o1</div><div id="o2">o2</div><div id="o3">o3</div><div id="o4">o4</div>
+<div id="o5">o5</div><div id="o6">o6</div><div id="o7">o7</div>
+<div id="results"></div>
+<script>
+function cs(id) { return getComputedStyle(document.getElementById(id), null); }
+function check(name, cond) {
+  var el = document.createElement('div');
+  el.textContent = (cond ? 'PASS' : 'FAIL') + ': ' + name;
+  document.getElementById('results').appendChild(el);
+}
+/* Gradients live in the declaration (nsStyleBackground keeps the parsed
+   array), so read background-image back through the CSSOM rule. */
+function decl(sel, prop) {
+  var rules = document.styleSheets[0].cssRules;
+  for (var j = 0; j < rules.length; j++) {
+    if (rules[j].selectorText == sel) return rules[j].style.getPropertyValue(prop);
+  }
+  return '';
+}
+try {
+  var g1 = decl('#g1', 'background-image');
+  check('multi-stop linear-gradient(to bottom, green 0, green 25px, red 25px, red 100%) parses',
+        g1.indexOf('linear-gradient') != -1 && g1.indexOf('green 25px') != -1 &&
+        g1.indexOf('red 25px') != -1 && g1.indexOf('red 100%') != -1);
+  check('multi-stop gradient keeps all 4 color stops',
+        g1.indexOf('green 0') != -1 && g1.indexOf('to bottom') != -1);
+  var g2 = decl('#g2', 'background-image');
+  check('repeating-linear-gradient multi-stop parses',
+        g2.indexOf('repeating-linear-gradient') != -1 && g2.indexOf('blue 20px') != -1);
+  check('two-stop percent gradient parses',
+        decl('#g3', 'background-image').indexOf('red 50%') != -1 &&
+        decl('#g3', 'background-image').indexOf('green 50%') != -1);
+  check('angle-first multi-stop gradient parses',
+        decl('#g4', 'background-image').indexOf('90deg') != -1 &&
+        decl('#g4', 'background-image').indexOf('blue 100%') != -1);
+  var g5 = decl('#g5', 'background-image');
+  check('gradient with #RGBA/#RRGGBBAA stops parses',
+        g5.indexOf('rgb(0, 255, 0)') != -1 && g5.indexOf('rgb(0, 0, 0)') != -1);
+  check('#0f08 parses to rgb(0, 255, 0)', cs('h1').color == 'rgb(0, 255, 0)');
+  check('#f008 parses to rgb(255, 0, 0)', cs('h2').color == 'rgb(255, 0, 0)');
+  check('#000000F2 parses to rgb(0, 0, 0)', cs('h3').backgroundColor == 'rgb(0, 0, 0)');
+  check('#11223344 parses to rgb(17, 34, 51)', cs('h4').color == 'rgb(17, 34, 51)');
+  check('color-mix(in srgb, red 50%, blue 50%) = rgb(128, 0, 128)', cs('m1').color == 'rgb(128, 0, 128)');
+  check('color-mix(in srgb, red, blue) defaults 50/50 = rgb(128, 0, 128)', cs('m2').color == 'rgb(128, 0, 128)');
+  check('color-mix(in srgb, white 25%, black) = rgb(64, 64, 64)', cs('m3').color == 'rgb(64, 64, 64)');
+  check('oklch(100% 0 0) = rgb(255, 255, 255)', cs('o1').color == 'rgb(255, 255, 255)');
+  check('oklch(0% 0 0) = rgb(0, 0, 0)', cs('o2').color == 'rgb(0, 0, 0)');
+  check('oklch(62.8% 0.2577 29.234) = rgb(255, 0, 0)', cs('o3').color == 'rgb(255, 0, 0)');
+  check('oklch(70% 0.1 30) = rgb(213, 134, 121)', cs('o4').color == 'rgb(213, 134, 121)');
+  check('oklab(1 0 0) = rgb(255, 255, 255)', cs('o5').color == 'rgb(255, 255, 255)');
+  check('oklab(0.5 0.1 -0.1) = rgb(129, 69, 154)', cs('o6').color == 'rgb(129, 69, 154)');
+  check('oklch(100% 0 0 / 0.5) alpha syntax parses', cs('o7').color == 'rgb(255, 255, 255)');
+} catch (ex) {
+  check('exception: ' + ex, false);
+}
+</script>
+</body>
+</html>
