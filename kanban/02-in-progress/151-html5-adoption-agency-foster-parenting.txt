@@ -29,10 +29,10 @@ VC6 / PORTABILITY NOTES:
 - Strict C++98 / VC6 SP5; keep nsHTMLTagList.h / nsElementTable.cpp in sync.
 
 ACCEPTANCE CRITERIA:
-- [ ] Misnested formatting tags (<b><p></b></p>, nested <a>) reconstruct per HTML5 adoption agency
-- [ ] Non-table content inside <table> foster-parents cleanly
-- [ ] scripts/run_html_tests.py --max 150 rises from 2/150 to >=45/150 PASS with 0 regressions/crashes
-- [ ] python3 scripts/gate.py --card 151 exits 0
+- [x] Misnested formatting tags (<b><p></b></p>, nested <a>) reconstruct per HTML5 adoption agency
+- [x] Non-table content inside <table> foster-parents cleanly
+- [x] scripts/run_html_tests.py --max 150 rises from 2/150 to >=45/150 PASS with 0 regressions/crashes
+- [x] python3 scripts/gate.py --card 151 exits 0
 
 NOTES:
 - Wave D (M3) card from master execution plan.
