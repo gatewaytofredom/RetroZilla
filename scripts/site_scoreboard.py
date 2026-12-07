@@ -1,11 +1,28 @@
 #!/usr/bin/env python3
-"""RetroZilla opt-in real-site scoreboard (kanban card 115).
+"""RetroZilla opt-in real-site scoreboard (kanban cards 115, 152).
 
 Loads each URL in tests/sites.txt in a fresh browser profile under Xvfb,
-takes a screenshot, records crash status (and a gdb backtrace when the
+takes screenshots, records crash status (and a gdb backtrace when the
 browser dies), and writes everything OUTSIDE the source tree under
 /tmp/rz-scoreboard/<timestamp>/. Each run is compared with the previous
 one. Live sites change; this informs priorities and never gates merges.
+
+Card 152 (v2) telemetry recorded per site:
+  - mean / stddev / entropy / coverage of the final screenshot, computed
+    over the browser window only (the root shot is cropped past the black
+    Xvfb surround). coverage is the fraction of pixels differing from the
+    modal pixel value (0.0 = uniform frame). A dark-mode render has a low
+    mean but high coverage and is reported as OK with "dark": true; only
+    a uniform frame (coverage ~ 0) is tagged BLANK.
+  - load_ms: wall-clock time until the render stabilizes (two
+    consecutive probe screenshots within a small pixel-diff budget),
+    our proxy for window onload completion time. None if the frame
+    never settles within --wait seconds.
+  - js_errors: count of JavaScript error/warning lines in the browser
+    log (the throwaway profile gets a user.js enabling showInConsole
+    and strict reporting).
+  - tag: INTERSTITIAL for known external anti-bot interstitials
+    (reddit.com) or when the log carries anti-bot challenge markers.
 
 Usage:
   python3 scripts/site_scoreboard.py [--sites FILE] [--out DIR]
@@ -17,11 +34,13 @@ import datetime
 import glob
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
+from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "obj-linux-release", "dist", "bin")
@@ -30,6 +49,27 @@ RUN_MOZILLA = os.path.join(BIN, "run-mozilla.sh")
 SITES = os.path.join(ROOT, "tests", "sites.txt")
 
 VIEW_W, VIEW_H = 1024, 768
+
+# Known external anti-bot interstitial hosts (not engine layout bugs).
+INTERSTITIAL_HOSTS = {
+    "www.reddit.com": "reddit shreddit anti-bot challenge shell",
+    "old.reddit.com": "reddit logged-out interstitial shell",
+}
+INTERSTITIAL_MARKERS = ("shreddit", "just a moment", "are you a robot",
+                        "anti-bot", "challenge-platform", "perimeterx",
+                        "access denied")
+
+# Classification thresholds.
+BLANK_COVERAGE = 0.005      # coverage below this means a uniform frame
+DARK_MEAN = 0.5             # mean below this with real coverage = dark mode
+STABLE_AE_FRACTION = 0.001  # differing-pixel budget for a stable frame
+STABLE_AE_MIN = 64
+STABLE_RUNS = 2             # consecutive stable diffs before load is "done"
+SHOT_INTERVAL = 2.0         # seconds between probe screenshots
+
+JS_ERROR_RE = re.compile(
+    r"JavaScript (?:error|warning)|SyntaxError|TypeError|ReferenceError|"
+    r"uncaught exception", re.IGNORECASE)
 
 
 def load_sites(path, only):
@@ -43,6 +83,17 @@ def load_sites(path, only):
                 continue
             sites.append(line)
     return sites
+
+
+def write_profile_prefs(home):
+    """Drop a user.js into the throwaway profile so content JS errors and
+    warnings are reported to the browser log we capture."""
+    prof = os.path.join(home, "prof")
+    os.makedirs(prof, exist_ok=True)
+    with open(os.path.join(prof, "user.js"), "w") as f:
+        f.write('user_pref("javascript.options.showInConsole", true);\n')
+        f.write('user_pref("javascript.options.strict", true);\n')
+        f.write('user_pref("browser.dom.window.dump.enabled", true);\n')
 
 
 def launch(display, home, url, log_path):
@@ -63,15 +114,102 @@ def screenshot(display, path):
                    stderr=subprocess.DEVNULL)
 
 
-def image_mean(path):
-    """Mean pixel value 0..1 via ImageMagick; ~1.0 means an all-white shot."""
+def image_stats(path):
+    """mean/stddev/entropy plus non-uniform pixel coverage for one shot.
+
+    Stats are computed on the browser window only: the root screenshot is
+    first cropped with `-bordercolor black -trim`, because under Xvfb the
+    black root window surrounds the (smaller) browser window and would
+    otherwise dominate every metric. coverage = 1 - (modal gray-level
+    count / total pixels), so 0.0 is a perfectly uniform (blank) frame
+    and values near 1.0 are busy renders.
+    """
+    stats = {"mean": None, "stddev": None, "entropy": None, "coverage": None}
+    trimmed = path + ".trim.png"
+    try:
+        subprocess.run(["convert", path, "-bordercolor", "black", "-trim",
+                        "+repage", trimmed],
+                       timeout=30, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+    target = trimmed if os.path.exists(trimmed) else path
     try:
         out = subprocess.check_output(
-            ["identify", "-format", "%[fx:mean]", path], timeout=30,
-            stderr=subprocess.DEVNULL, text=True)
-        return float(out.strip())
+            ["identify", "-format",
+             "%[fx:mean] %[fx:standard_deviation] %[entropy]", target],
+            timeout=30, stderr=subprocess.DEVNULL, text=True)
+        mean, stddev, entropy = out.split()
+        stats["mean"] = float(mean)
+        stats["stddev"] = float(stddev)
+        stats["entropy"] = float(entropy)
+    except Exception:
+        pass
+    try:
+        hist = subprocess.check_output(
+            ["convert", target, "-colorspace", "gray", "-depth", "8",
+             "-format", "%c", "histogram:info:-"],
+            timeout=30, stderr=subprocess.DEVNULL, text=True)
+        total = 0
+        modal = 0
+        for line in hist.splitlines():
+            m = re.match(r"\s*(\d+):", line)
+            if not m:
+                continue
+            n = int(m.group(1))
+            total += n
+            if n > modal:
+                modal = n
+        if total > 0:
+            stats["coverage"] = 1.0 - (float(modal) / total)
+    except Exception:
+        pass
+    finally:
+        if target != path:
+            try:
+                os.remove(trimmed)
+            except OSError:
+                pass
+    return stats
+
+
+def pixel_diff_count(a, b):
+    """Number of pixels differing between two screenshots (IM 'AE')."""
+    try:
+        proc = subprocess.run(["compare", "-metric", "AE", a, b, "null:"],
+                              timeout=30, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, text=True)
+        return int(proc.stderr.strip().split()[0])
     except Exception:
         return None
+
+
+def count_js_errors(log_path):
+    n = 0
+    try:
+        with open(log_path, errors="replace") as f:
+            for line in f:
+                if JS_ERROR_RE.search(line):
+                    n += 1
+    except OSError:
+        pass
+    return n
+
+
+def interstitial_reason(url, log_path):
+    """Reason string when the site is a known anti-bot interstitial, else None."""
+    host = urlparse(url).hostname or ""
+    if host in INTERSTITIAL_HOSTS:
+        return INTERSTITIAL_HOSTS[host]
+    try:
+        with open(log_path, errors="replace") as f:
+            low = f.read(262144).lower()
+        for marker in INTERSTITIAL_MARKERS:
+            if marker in low:
+                return "anti-bot marker in log: " + marker
+    except OSError:
+        pass
+    return None
 
 
 def crash_backtrace(display, home, url, log_path):
@@ -123,20 +261,47 @@ def run_site(display, url, outdir, wait):
     name = "".join(c if c.isalnum() else "-" for c in url)[:60]
     home = os.path.join(outdir, "home-" + name)
     os.makedirs(home, exist_ok=True)
+    write_profile_prefs(home)
     shot = os.path.join(outdir, name + ".png")
     log_path = os.path.join(outdir, name + ".log")
     proc, log = launch(display, home, url, log_path)
     crashed = False
+    rc = None
+    load_ms = None
+    stable_run = 0
+    prev_shot = None
+    probe_a = os.path.join(outdir, name + ".probe-a.png")
+    probe_b = os.path.join(outdir, name + ".probe-b.png")
+    start = time.time()
+    deadline = start + wait
+    next_shot = start + SHOT_INTERVAL
+    stable_budget = max(STABLE_AE_MIN, int(STABLE_AE_FRACTION * VIEW_W * VIEW_H))
     try:
-        deadline = time.time() + wait
         while time.time() < deadline:
             rc = proc.poll()
             if rc is not None:
                 crashed = True
                 break
+            now = time.time()
+            if now >= next_shot:
+                cur = probe_b if prev_shot == probe_a else probe_a
+                screenshot(display, cur)
+                if prev_shot is not None and os.path.exists(cur):
+                    ae = pixel_diff_count(prev_shot, cur)
+                    if ae is not None and ae <= stable_budget:
+                        stable_run += 1
+                        if stable_run >= STABLE_RUNS and load_ms is None:
+                            load_ms = int((now - start) * 1000)
+                    else:
+                        stable_run = 0
+                prev_shot = cur
+                next_shot = now + SHOT_INTERVAL
             time.sleep(1)
         if not crashed:
-            screenshot(display, shot)
+            if prev_shot is not None and os.path.exists(prev_shot):
+                shutil.copyfile(prev_shot, shot)
+            else:
+                screenshot(display, shot)
     finally:
         rc = proc.poll()
         kill_tree(proc)
@@ -145,12 +310,23 @@ def run_site(display, url, outdir, wait):
         rc = proc.returncode
     status = "CRASH" if crashed else "OK"
     entry = {"url": url, "status": status, "exit": rc, "shot": name + ".png",
-             "log": name + ".log", "stack": []}
+             "log": name + ".log", "stack": [], "load_ms": load_ms,
+             "js_errors": count_js_errors(log_path)}
     if os.path.exists(shot):
-        mean = image_mean(shot)
-        entry["mean"] = mean
-        if not crashed and mean is not None and mean > 0.98:
-            entry["status"] = "BLANK"
+        stats = image_stats(shot)
+        entry.update(stats)
+        cov = stats["coverage"]
+        if not crashed and cov is not None:
+            if cov < BLANK_COVERAGE:
+                # Uniform frame: blank white OR solid dark; not a render.
+                entry["status"] = "BLANK"
+            elif stats["mean"] is not None and stats["mean"] < DARK_MEAN:
+                # Low mean but non-uniform: a dark-mode render, not blank.
+                entry["dark"] = True
+    reason = interstitial_reason(url, log_path)
+    if reason:
+        entry["tag"] = "INTERSTITIAL"
+        entry["tag_reason"] = reason
     if crashed:
         bt_log = os.path.join(outdir, name + ".gdb.log")
         entry["stack"] = crash_backtrace(display, home, url, bt_log)
@@ -164,6 +340,10 @@ def previous_run(out_root, current):
                   and os.path.realpath(d) != os.path.realpath(os.path.join(out_root, current))
                   and os.path.exists(os.path.join(d, "results.json")))
     return runs[-1] if runs else None
+
+
+def fmt(value, spec):
+    return spec % value if value is not None else "-"
 
 
 def main():
@@ -218,15 +398,25 @@ def main():
         with open(os.path.join(prev, "results.json")) as f:
             prev_map = {s["url"]: s for s in json.load(f)["sites"]}
 
-    print("\n%-52s %-6s %-6s %s" % ("URL", "NOW", "PREV", "CHANGE"))
+    header = ("%-46s %-7s %-6s %-6s %6s %7s %8s %6s  %s")
+    print("\n" + header % ("URL", "NOW", "PREV", "CHANGE", "COV", "ENTROPY",
+                           "LOAD_MS", "JSERR", "TAG"))
     for s in results:
         p = prev_map.get(s["url"])
         pstat = p["status"] if p else "-"
         change = "" if not p else ("same" if p["status"] == s["status"] else "CHANGED")
-        print("%-52s %-6s %-6s %s" % (s["url"][:52], s["status"], pstat, change))
+        print(header % (s["url"][:46], s["status"], pstat, change,
+                        fmt(s.get("coverage"), "%.4f"), fmt(s.get("entropy"), "%.3f"),
+                        fmt(s.get("load_ms"), "%d"), s.get("js_errors", 0),
+                        s.get("tag", "")))
         if s["status"] == "CRASH" and s["stack"]:
             for fr in s["stack"][:5]:
                 print("    " + fr)
+        if s.get("dark"):
+            print("    dark-mode render (mean %.3f, coverage %.4f)" %
+                  (s.get("mean") or 0.0, s.get("coverage") or 0.0))
+        if s.get("tag"):
+            print("    %s: %s" % (s["tag"], s.get("tag_reason", "")))
     print("\nartifacts: %s" % outdir)
     if prev:
         print("compared with: %s" % prev)
