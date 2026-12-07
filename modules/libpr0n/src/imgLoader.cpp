@@ -742,6 +742,68 @@ NS_IMETHODIMP imgLoader::GetMIMETypeFromContent(const PRUint8* aContents, PRUint
   return GetMimeTypeFromContent((const char*)aContents, aLength, aContentType);
 }
 
+/* RetroZilla card 172: detect SVG documents (RetroZilla renders
+ * image/svg+xml through the SVG image decoder).  Accepts an optional
+ * UTF-8 BOM, whitespace, an <?xml ...?> prolog, comments and a DOCTYPE
+ * before the <svg root element, looking at the first 1KB only. */
+static PRBool SniffSVGContent(const char* aContents, PRUint32 aLength)
+{
+  PRUint32 limit = aLength < 1024 ? aLength : 1024;
+  PRUint32 pos = 0;
+
+  if (limit >= 3 &&
+      (unsigned char)aContents[0] == 0xEF &&
+      (unsigned char)aContents[1] == 0xBB &&
+      (unsigned char)aContents[2] == 0xBF)
+    pos = 3;
+
+  while (pos < limit) {
+    char c = aContents[pos];
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f') {
+      pos++;
+      continue;
+    }
+    if (c != '<')
+      return PR_FALSE;
+    if (pos + 1 < limit && aContents[pos + 1] == '?') {
+      pos += 2;
+      while (pos + 1 < limit &&
+             !(aContents[pos] == '?' && aContents[pos + 1] == '>'))
+        pos++;
+      if (pos + 1 < limit) { pos += 2; continue; }
+      return PR_FALSE;
+    }
+    if (pos + 4 <= limit && nsCRT::strncmp(aContents + pos, "<!--", 4) == 0) {
+      pos += 4;
+      while (pos + 2 < limit &&
+             !(aContents[pos] == '-' && aContents[pos + 1] == '-' &&
+               aContents[pos + 2] == '>'))
+        pos++;
+      if (pos + 2 < limit) { pos += 3; continue; }
+      return PR_FALSE;
+    }
+    if (pos + 1 < limit && aContents[pos + 1] == '!') {
+      pos += 2;
+      while (pos < limit && aContents[pos] != '>')
+        pos++;
+      if (pos < limit) { pos++; continue; }
+      return PR_FALSE;
+    }
+    if (pos + 4 <= limit) {
+      char c1 = aContents[pos + 1];
+      char c2 = aContents[pos + 2];
+      char c3 = aContents[pos + 3];
+      if (c1 >= 'A' && c1 <= 'Z') c1 += 'a' - 'A';
+      if (c2 >= 'A' && c2 <= 'Z') c2 += 'a' - 'A';
+      if (c3 >= 'A' && c3 <= 'Z') c3 += 'a' - 'A';
+      if (c1 == 's' && c2 == 'v' && c3 == 'g')
+        return PR_TRUE;
+    }
+    return PR_FALSE;
+  }
+  return PR_FALSE;
+}
+
 /* static */
 nsresult imgLoader::GetMimeTypeFromContent(const char* aContents, PRUint32 aLength, nsACString& aContentType)
 {
@@ -799,6 +861,11 @@ nsresult imgLoader::GetMimeTypeFromContent(const char* aContents, PRUint32 aLeng
 
   else if (aLength >= 8 && !nsCRT::strncmp(aContents, "#define ", 8)) {
     aContentType.AssignLiteral("image/x-xbitmap");
+  }
+
+  /* or SVG (an XML document with an <svg root)? */
+  else if (SniffSVGContent(aContents, aLength)) {
+    aContentType.AssignLiteral("image/svg+xml");
   }
   else {
     /* none of the above?  I give up */
