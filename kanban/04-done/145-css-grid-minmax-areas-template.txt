@@ -2,7 +2,7 @@ ID: 145
 TITLE: Support CSS Grid minmax(), grid-template-areas, grid-area, and grid-template shorthand
 PRIORITY: P1
 AREA: layout/style+layout/generic
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-sites
 DEPENDS_ON: 144, 146, 167, 171
 BASE: nightly
@@ -49,3 +49,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Wave D (M2) card from master execution plan.
+
+DONE-NOTES:
+- gate.py --card 145: PASS exit 0, 208.4s (build 65.0s, tests 59.2s, reftests 83.7s; win95 NOT RUN stale)
+- rz-grid-areas-minmax.htm 22/22 PASS; wikipedia-vector-layout passes
