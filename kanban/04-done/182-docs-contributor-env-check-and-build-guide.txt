@@ -2,7 +2,7 @@ ID: 182
 TITLE: Add contributor environment preflight script (check_env.py) and docs/building.md
 PRIORITY: P1
 AREA: scripts+docs
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: none
 DEPENDS_ON: 180
 BASE: nightly
@@ -52,3 +52,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Depends on Card 180 so docs/building.md can document tools/import_wpt_reftests.py accurately.
+
+DONE-NOTES:
+- gate.py --card 182: PASS exit 0, 184.0s, ALL stages incl. win95 + no_sse (win32 tree now green after card 205 shims + relink)
+- check_env.py 18/18 Linux, 23/23 win32; docs/building.md covers all corpora/env vars
