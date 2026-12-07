@@ -2,7 +2,7 @@ ID: 167
 TITLE: Support CSS Logical Properties (margin/padding/border-inline/block, inset, inline/block-size) and place-items/content/self shorthands
 PRIORITY: P1
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-sites
 DEPENDS_ON: 166
 BASE: nightly
@@ -43,3 +43,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Swarm CSS Style Lane step 3 (DEPENDS_ON 166 on nsCSSParser.cpp; must complete before Card 145).
+
+DONE-NOTES:
+- gate.py --card 167: PASS exit 0, 192.2s (build 58.6s, tests 50.0s, reftests 83.3s; win95/no_sse NOT RUN: stale win32 tree, see card 205)
+- rz-css-logical-place.htm 62/62 PASS in browser
