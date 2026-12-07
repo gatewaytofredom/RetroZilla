@@ -42,11 +42,11 @@ VC6 / PORTABILITY NOTES:
 - Do not alter any expectation baselines.
 
 ACCEPTANCE CRITERIA:
-- [ ] tools/import_html5lib.py can fetch the pinned html5lib-tests repo automatically when missing and export cases to a per-user cache path (or explicit --out)
-- [ ] scripts/run_html_tests.py and scripts/run_test262.py honor env overrides, check per-user cache with /tmp fallback, and print actionable importer instructions when cases JSON is missing
-- [ ] scripts/run_modern_tests.py honors RZ_PBROWSER_DIR, RZ_PJS_DIR, and RZ_BIN_DIR and runs default rz suite identically
-- [ ] python3 scripts/run_modern_tests.py and python3 scripts/run_test262.py pass with zero regressions
-- [ ] python3 scripts/gate.py --card 183 exits 0 (no FAIL, no unchecked boxes above)
+- [x] tools/import_html5lib.py can fetch the pinned html5lib-tests repo automatically when missing and export cases to a per-user cache path (or explicit --out)
+- [x] scripts/run_html_tests.py and scripts/run_test262.py honor env overrides, check per-user cache with /tmp fallback, and print actionable importer instructions when cases JSON is missing
+- [x] scripts/run_modern_tests.py honors RZ_PBROWSER_DIR, RZ_PJS_DIR, and RZ_BIN_DIR and runs default rz suite identically
+- [x] python3 scripts/run_modern_tests.py and python3 scripts/run_test262.py pass with zero regressions
+- [x] python3 scripts/gate.py --card 183 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 178 so edits to scripts/run_html_tests.py do not collide.

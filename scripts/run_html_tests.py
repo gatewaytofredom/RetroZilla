@@ -4,14 +4,19 @@ the browser's HTML parser and compare the serialized DOM against the expected
 dump.  Expectations ratchet in tests/expectations/html-parser.txt (first run
 writes the baseline; later runs fail on newly-failing cases).
 
-Cases come from tools/import_html5lib.py output (default
-/tmp/rz-html5lib-cases.json; upstream pin recorded there and in the
-expectations header).  Case inputs are served raw and parsed inside an
-iframe of a driver page, so the collector cannot perturb the parsed DOM.
+Cases come from tools/import_html5lib.py output.  The cases JSON is located
+via $RZ_HTML5LIB_CASES, else the per-user cache
+${RZ_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/retrozilla}/html5lib-cases.json,
+else the legacy /tmp/rz-html5lib-cases.json (card 183).  Upstream pin is
+recorded in the JSON and in the expectations header.  Case inputs are served
+raw and parsed inside an iframe of a driver page, so the collector cannot
+perturb the parsed DOM.
 
 Usage:
   python3 scripts/run_html_tests.py [--max N] [--update-expectations]
+Env overrides: RZ_HTML5LIB_CASES (cases JSON), RZ_BIN_DIR (build bin dir).
 Exit 0 = no case regressed vs the baseline (pixel-perfect PASS not required).
+Exit 2 = NOT RUN (missing binary or cases JSON; an importer command is printed).
 """
 import argparse
 import http.server
@@ -29,9 +34,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xvfb_util import start_xvfb, stop_xvfb
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(REPO, "obj-linux-release", "dist", "bin")
+BIN = os.environ.get("RZ_BIN_DIR") or os.path.join(REPO, "obj-linux-release", "dist", "bin")
 RETROZILLA = os.path.join(BIN, "retrozilla")
-CASES_JSON = "/tmp/rz-html5lib-cases.json"
+LEGACY_CASES_JSON = "/tmp/rz-html5lib-cases.json"
 EXPECT = os.path.join(REPO, "tests", "expectations", "html-parser.txt")
 PIN = "9329e64694e7835d0dcff9811e22856ef6ad16f9"
 SMOKE_SECONDS = 10
@@ -39,6 +44,33 @@ SMOKE_SECONDS = 10
 # Set by the HTTP handler the instant the driver page POSTs id=="DONE";
 # main() watches it to kill the browser instead of idling to the timeout.
 DONE_EVENT = threading.Event()
+
+
+def cache_base():
+    """Per-user RetroZilla cache dir (card 180/183 pattern)."""
+    env = os.environ.get("RZ_CACHE_DIR")
+    if env:
+        return os.path.abspath(env)
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "retrozilla")
+
+
+def default_cases_json():
+    return os.path.join(cache_base(), "html5lib-cases.json")
+
+
+def resolve_cases_json():
+    """Locate the html5lib cases JSON (card 183): $RZ_HTML5LIB_CASES first,
+    then the per-user cache, then the legacy /tmp file.  Returns the cache
+    path when none exists, so error messages point at the canonical location."""
+    env = os.environ.get("RZ_HTML5LIB_CASES")
+    if env:
+        return os.path.abspath(env)
+    candidates = [default_cases_json(), LEGACY_CASES_JSON]
+    for cand in candidates:
+        if os.path.isfile(cand):
+            return cand
+    return candidates[0]
 
 DRIVER = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
 <iframe id="f" style="width:800px;height:600px"></iframe>
@@ -189,12 +221,16 @@ def main():
     args = ap.parse_args()
 
     if not os.path.isfile(RETROZILLA):
-        print("ERROR: build outputs missing")
+        print("ERROR: build outputs missing (binary %s not found; set RZ_BIN_DIR)" % RETROZILLA)
         return 2
-    if not os.path.isfile(CASES_JSON):
-        print("ERROR: %s missing; run tools/import_html5lib.py first" % CASES_JSON)
+    cases_json = resolve_cases_json()
+    if not os.path.isfile(cases_json):
+        print("NOT RUN: no html5lib cases JSON (checked $RZ_HTML5LIB_CASES, %s, %s)"
+              % (default_cases_json(), LEGACY_CASES_JSON))
+        print("run: python3 tools/import_html5lib.py  # auto-fetches the pin, writes %s"
+              % default_cases_json())
         return 2
-    data = json.load(open(CASES_JSON))
+    data = json.load(open(cases_json))
     cases = data["cases"]
     if args.max:
         cases = cases[:args.max]
