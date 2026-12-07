@@ -2,7 +2,7 @@ ID: 183
 TITLE: Decouple test runners and html5lib importer from hardcoded /tmp and ../pbrowser paths
 PRIORITY: P1
 AREA: scripts+tools
-STATUS: backlog
+STATUS: in-progress
 CLAIMED_BY: none
 DEPENDS_ON: 178
 BASE: nightly
