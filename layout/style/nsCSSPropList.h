@@ -289,20 +289,6 @@ CSS_PROP_BACKGROUND(background-repeat, background_repeat, BackgroundRepeat, Colo
 #ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
 CSS_PROP_BACKGROUND(-x-background-x-position, background_x_position, BackgroundXPosition, Color, mBackPositionX, eCSSType_Value, kBackgroundXPositionKTable) // XXX bug 3935
 CSS_PROP_BACKGROUND(-x-background-y-position, background_y_position, BackgroundYPosition, Color, mBackPositionY, eCSSType_Value, kBackgroundYPositionKTable) // XXX bug 3935
-/* RetroZilla (card 169): CSS mask-image / mask-size / mask-repeat /
-   mask-position / mask shorthand.  No new nsRuleData members are available
-   in this card's file lane, so the mask values ride in the spare tail slots
-   of nsRuleDataPosition (the flex slots, which are never combined with mask
-   in one declaration in practice); nsRuleNode::GetBackgroundData aliases the
-   Color and Position rule-data pointers onto one stack object so the values
-   cascade and compute into nsStyleBackground.  The -webkit-mask* names are
-   aliases in nsCSSProps.cpp gAliases.  Excluded from the DOM IDL like the
-   other internal-only entries. */
-CSS_PROP_SHORTHAND(mask, mask, Mask)
-CSS_PROP_BACKGROUND(mask-image, mask_image, MaskImage, Position, mFlexGrow, eCSSType_Value, nsnull)
-CSS_PROP_BACKGROUND(mask-size, mask_size, MaskSize, Position, mFlexShrink, eCSSType_Value, kMaskSizeKTable)
-CSS_PROP_BACKGROUND(mask-repeat, mask_repeat, MaskRepeat, Position, mFlexBasis, eCSSType_Value, kBackgroundRepeatKTable)
-CSS_PROP_BACKGROUND(mask-position, mask_position, MaskPosition, Position, mOrder, eCSSType_Value, kMaskPositionKTable)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 CSS_PROP_DISPLAY(-moz-binding, binding, MozBinding, Display, mBinding, eCSSType_Value, nsnull) // XXX bug 3935
 CSS_PROP_SHORTHAND(border, border, Border)
@@ -598,6 +584,24 @@ CSS_PROP_SVG(text-anchor, text_anchor, TextAnchor, SVG, mTextAnchor, eCSSType_Va
 CSS_PROP_SVG(text-rendering, text_rendering, TextRendering, SVG, mTextRendering, eCSSType_Value, kTextRenderingKTable)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 #endif
+
+/* RetroZilla (card 169): CSS mask-image / mask-size / mask-repeat /
+   mask-position / mask shorthand.  Appended at the END of the list so that
+   no existing eCSSProperty_* enum value shifts (a partially rebuilt tree
+   keeps all pre-existing properties working).  No new nsRuleData members are
+   available in this card's file lane, so the mask values ride in the spare
+   tail slots of nsRuleDataPosition (the flex slots); nsRuleNode::
+   GetBackgroundData aliases the Color and Position rule-data pointers onto
+   one stack object so the values cascade and compute into nsStyleBackground.
+   The -webkit-mask* names are aliases in nsCSSProps.cpp gAliases.  Excluded
+   from the DOM IDL like the other internal-only entries. */
+#ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
+CSS_PROP_SHORTHAND(mask, mask, Mask)
+CSS_PROP_BACKGROUND(mask-image, mask_image, MaskImage, Position, mFlexGrow, eCSSType_Value, nsnull)
+CSS_PROP_BACKGROUND(mask-size, mask_size, MaskSize, Position, mFlexShrink, eCSSType_Value, kMaskSizeKTable)
+CSS_PROP_BACKGROUND(mask-repeat, mask_repeat, MaskRepeat, Position, mFlexBasis, eCSSType_Value, kBackgroundRepeatKTable)
+CSS_PROP_BACKGROUND(mask-position, mask_position, MaskPosition, Position, mOrder, eCSSType_Value, kMaskPositionKTable)
+#endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 
 // Callers that want information on the properties that are in
 // the style structs but not in the nsCSS* structs should define
