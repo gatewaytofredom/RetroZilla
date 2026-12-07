@@ -48,8 +48,8 @@ VC6 / PORTABILITY NOTES:
 ACCEPTANCE CRITERIA:
 - [x] `for (let i = 0; i < 5; i++) fns.push(() => i)` returns `[0, 1, 2, 3, 4]` and non-capturing `for (let ...)` loops emit no `JSOP_CLONEBLOCK`
 - [x] Public instance fields, static fields, and derived-class post-`super()` field initialization work per ES2022
-- [ ] `#private` fields and methods enforce brand checks and are invisible to `Object.keys` / `Object.getOwnPropertyNames`
-- [ ] `rzTests/rz-js-for-let-class-fields.js` (xpcshell + browser), `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 197` all pass with zero regressions
+- [x] `#private` fields and methods enforce brand checks and are invisible to `Object.keys` / `Object.getOwnPropertyNames`
+- [x] `rzTests/rz-js-for-let-class-fields.js` (xpcshell + browser), `python3 scripts/run_test262.py`, and `python3 scripts/gate.py --card 197` all pass with zero regressions
 
 NOTES:
 - Depends on Card 194 (`jsparse_class.c`, `jsemit_es6.c`, `jsinterp_es6.c`).
