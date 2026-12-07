@@ -90,6 +90,11 @@ static const  char kInvalidTagStackPos[] = "Error: invalid tag stack position";
 #endif
 
 #include "nsElementTable.h"
+#include "nsCOMPtr.h"
+#include "nsIDOMDocument.h"
+#include "nsIDOMNode.h"
+#include "nsIDOMElement.h"
+#include "nsIDOMComment.h"
 
 /* RetroZilla (card 150): HTML5 foreign content helpers.  <svg> is a known
    HTML tag; <math> parses as a userdefined tag, so match its name
@@ -180,6 +185,8 @@ static PRBool RZIsForeignBreakoutTag(eHTMLTags aTag)
 #define NS_DTD_FLAG_MISPLACED_CONTENT      0x00000100
 #define NS_DTD_FLAG_IN_MISPLACED_CONTENT   0x00000200
 #define NS_DTD_FLAG_STOP_PARSING           0x00000400
+/* RetroZilla (card 151): set when an explicit <html> start tag was seen. */
+#define NS_DTD_FLAG_HAD_EXPLICIT_HTML      0x00008000
 
 /**
  *  This method gets called as part of our COM-like interfaces.
@@ -493,6 +500,11 @@ nsresult CNavDTD::BuildModel(nsIParser* aParser,nsITokenizer* aTokenizer,nsIToke
         if (theToken) {
           eHTMLTags theTag = (eHTMLTags)theToken->GetTypeID();
           eHTMLTokenTypes theType = eHTMLTokenTypes(theToken->GetTokenType());
+          if (theTag == eHTMLTag_html && theType == eToken_start) {
+            /* RetroZilla (card 151): the document starts with an explicit
+               <html> start tag (a doctype after it must be ignored). */
+            mFlags |= NS_DTD_FLAG_HAD_EXPLICIT_HTML;
+          }
           if (theTag != eHTMLTag_html || theType != eToken_start) {
             theToken = NS_STATIC_CAST(CStartToken*,mTokenAllocator->CreateTokenOfType(eToken_start,eHTMLTag_html,NS_LITERAL_STRING("html")));          	
             if (theToken) {
@@ -1778,6 +1790,348 @@ nsresult CNavDTD::HandleStartToken(CToken* aToken) {
   return result;
 }
 
+/* RetroZilla (card 151): HTML5 adoption agency algorithm + table foster
+   parenting.  Gecko 1.8.1's HTML parser builds the DOM incrementally through
+   nsIHTMLContentSink (OpenContainer/CloseContainer/AddLeaf only), so the
+   spec's node moves are performed directly on the document DOM obtained via
+   the sink's target, while the sink's open-container stack is re-synced by
+   popping entries above the furthest block (CloseContainer has no DOM side
+   effect other than popping the sink stack). */
+
+/* HTML5 "formatting" elements (the adoption agency subject set). */
+static PRBool RZIsFormattingTag(eHTMLTags aTag)
+{
+  switch (aTag) {
+    case eHTMLTag_a:
+    case eHTMLTag_b:
+    case eHTMLTag_big:
+    case eHTMLTag_code:
+    case eHTMLTag_em:
+    case eHTMLTag_font:
+    case eHTMLTag_i:
+    case eHTMLTag_nobr:
+    case eHTMLTag_s:
+    case eHTMLTag_small:
+    case eHTMLTag_strike:
+    case eHTMLTag_strong:
+    case eHTMLTag_tt:
+    case eHTMLTag_u:
+      return PR_TRUE;
+    default:
+      return PR_FALSE;
+  }
+}
+
+/* HTML5 "special" category (approximation covering the tree-construction
+   corpus): used to find the furthest block. */
+static PRBool RZIsSpecialTag(eHTMLTags aTag)
+{
+  switch (aTag) {
+    case eHTMLTag_address: case eHTMLTag_applet: case eHTMLTag_area:
+    case eHTMLTag_article: case eHTMLTag_aside: case eHTMLTag_base:
+    case eHTMLTag_basefont: case eHTMLTag_bgsound: case eHTMLTag_blockquote:
+    case eHTMLTag_body: case eHTMLTag_br: case eHTMLTag_button:
+    case eHTMLTag_caption: case eHTMLTag_center: case eHTMLTag_col:
+    case eHTMLTag_colgroup: case eHTMLTag_dd: case eHTMLTag_details:
+    case eHTMLTag_dir: case eHTMLTag_div: case eHTMLTag_dl:
+    case eHTMLTag_dt: case eHTMLTag_embed: case eHTMLTag_fieldset:
+    case eHTMLTag_figcaption: case eHTMLTag_figure: case eHTMLTag_footer:
+    case eHTMLTag_form: case eHTMLTag_frame: case eHTMLTag_frameset:
+    case eHTMLTag_h1: case eHTMLTag_h2: case eHTMLTag_h3:
+    case eHTMLTag_h4: case eHTMLTag_h5: case eHTMLTag_h6:
+    case eHTMLTag_head: case eHTMLTag_header: case eHTMLTag_hgroup:
+    case eHTMLTag_hr: case eHTMLTag_html: case eHTMLTag_iframe:
+    case eHTMLTag_img: case eHTMLTag_input: case eHTMLTag_keygen:
+    case eHTMLTag_li: case eHTMLTag_link: case eHTMLTag_listing:
+    case eHTMLTag_main: case eHTMLTag_marquee: case eHTMLTag_menu:
+    case eHTMLTag_meta: case eHTMLTag_nav: case eHTMLTag_noembed:
+    case eHTMLTag_noframes: case eHTMLTag_noscript: case eHTMLTag_object:
+    case eHTMLTag_ol: case eHTMLTag_p: case eHTMLTag_param:
+    case eHTMLTag_plaintext: case eHTMLTag_pre: case eHTMLTag_script:
+    case eHTMLTag_section: case eHTMLTag_select: case eHTMLTag_source:
+    case eHTMLTag_style: case eHTMLTag_summary: case eHTMLTag_table:
+    case eHTMLTag_tbody: case eHTMLTag_td: case eHTMLTag_template:
+    case eHTMLTag_textarea: case eHTMLTag_tfoot: case eHTMLTag_th:
+    case eHTMLTag_thead: case eHTMLTag_title: case eHTMLTag_tr:
+    case eHTMLTag_ul: case eHTMLTag_wbr:
+    case eHTMLTag_xmp:
+      return PR_TRUE;
+    default:
+      return PR_FALSE;
+  }
+}
+
+static nsIDOMDocument* RZSinkDOMDocument(nsIHTMLContentSink* aSink)
+{
+  nsIDOMDocument* doc = nsnull;
+  if (aSink) {
+    nsISupports* target = aSink->GetTarget();
+    if (target) {
+      target->QueryInterface(NS_GET_IID(nsIDOMDocument), (void**)&doc);
+    }
+  }
+  return doc;
+}
+
+/* Build the chain of currently open container elements by following the
+   last-child links from the document element.  The content sink always
+   appends new containers as the last child of the current open container,
+   so this chain mirrors the sink's (and mBodyContext's) open stack. */
+static PRInt32 RZBuildOpenElementChain(nsIDOMDocument* aDoc, nsVoidArray& aChain)
+{
+  aChain.Clear();
+  if (!aDoc) {
+    return 0;
+  }
+  nsCOMPtr<nsIDOMElement> rootEl;
+  aDoc->GetDocumentElement(getter_AddRefs(rootEl));
+  nsCOMPtr<nsIDOMNode> cur(do_QueryInterface(rootEl));
+  while (cur) {
+    aChain.AppendElement(cur);
+    nsCOMPtr<nsIDOMNode> last;
+    cur->GetLastChild(getter_AddRefs(last));
+    PRUint16 nodeType = 0;
+    if (last) {
+      last->GetNodeType(&nodeType);
+    }
+    if (last && nodeType == nsIDOMNode::ELEMENT_NODE) {
+      cur = last;
+    } else {
+      break;
+    }
+  }
+  return (PRInt32)aChain.Count();
+}
+
+/* Create a fresh element for aTag, copying attributes from aNode. */
+static nsresult RZCloneElement(nsIDOMDocument* aDoc, eHTMLTags aTag,
+                               nsIParserNode* aNode, nsIDOMElement** aOut)
+{
+  *aOut = nsnull;
+  if (!aDoc) {
+    return NS_ERROR_FAILURE;
+  }
+  const PRUnichar* tagStr = nsHTMLTags::GetStringValue(aTag);
+  nsAutoString tagName;
+  if (tagStr) {
+    tagName.Assign(tagStr);
+  }
+  nsCOMPtr<nsIDOMElement> el;
+  nsresult rv = aDoc->CreateElement(tagName, getter_AddRefs(el));
+  if (NS_FAILED(rv) || !el) {
+    return NS_FAILED(rv) ? rv : NS_ERROR_FAILURE;
+  }
+  if (aNode) {
+    PRInt32 attrCount = aNode->GetAttributeCount();
+    PRInt32 i;
+    for (i = 0; i < attrCount; ++i) {
+      el->SetAttribute(aNode->GetKeyAt(i), aNode->GetValueAt(i));
+    }
+  }
+  *aOut = el;
+  NS_ADDREF(*aOut);
+  return NS_OK;
+}
+
+static void RZMoveChildrenInto(nsIDOMNode* aFrom, nsIDOMNode* aTo)
+{
+  nsCOMPtr<nsIDOMNode> child;
+  while (NS_SUCCEEDED(aFrom->GetFirstChild(getter_AddRefs(child))) && child) {
+    nsCOMPtr<nsIDOMNode> tmp;
+    aTo->AppendChild(child, getter_AddRefs(tmp)); /* AppendChild moves the node */
+    child = nsnull;
+  }
+}
+
+/* Run the HTML5 adoption agency for an end tag whose subject is a
+   formatting element.  Handles both layouts this parser produces:
+   (a) the formatting element is still on mBodyContext below a special
+       ("furthest block") element;
+   (b) it was already closed by a block start tag and lives on a residual
+       style stack.
+   Returns PR_TRUE in aDidRun when surgery was performed. */
+static nsresult RZAdoptionAgency(nsDTDContext* aCtx, nsIHTMLContentSink* aSink,
+                                 eHTMLTags aSubject, PRBool* aDidRun)
+{
+  *aDidRun = PR_FALSE;
+  if (!aCtx || !aSink || !RZIsFormattingTag(aSubject)) {
+    return NS_OK;
+  }
+  /* Never inside <template> or foreign content: the DOM chain does not
+     mirror the open stack there. */
+  if (aCtx->HasOpenContainer(eHTMLTag_template)) {
+    return NS_OK;
+  }
+  PRInt32 count = aCtx->GetCount();
+  if (count <= 0) {
+    return NS_OK;
+  }
+  nsCOMPtr<nsIDOMDocument> doc;
+  {
+    nsIDOMDocument* rawDoc = RZSinkDOMDocument(aSink);
+    doc = rawDoc;
+    NS_IF_RELEASE(rawDoc);
+  }
+  nsVoidArray dom;
+  PRInt32 domCount = RZBuildOpenElementChain(doc, dom);
+  if (domCount != count) {
+    return NS_OK; /* stacks out of sync; leave to default handling */
+  }
+
+  PRInt32 fi = aCtx->LastOf(aSubject);
+  PRInt32 bi = -1;
+  PRInt32 i;
+  for (i = count - 1; i >= 0; --i) {
+    if (RZIsSpecialTag(aCtx->TagAt(i))) {
+      bi = i;
+      break;
+    }
+  }
+
+  if (fi >= 0) {
+    /* Case (a): subject still open.  Needs a furthest block above it. */
+    if (fi >= count - 1 || bi <= fi) {
+      return NS_OK;
+    }
+    nsIDOMNode* commonAncestor = (nsIDOMNode*)dom.ElementAt(fi - 1);
+    nsCOMPtr<nsIDOMNode> furthest(do_QueryInterface((nsIDOMElement*)dom.ElementAt(bi)));
+    nsCOMPtr<nsIDOMNode> lastNode(furthest);
+    nsCOMPtr<nsIDOMNode> rzTmp;
+    /* inner loop: clone intervening formatting elements around lastNode */
+    for (i = bi - 1; i > fi; --i) {
+      eHTMLTags nodeTag = aCtx->TagAt(i);
+      if (!RZIsFormattingTag(nodeTag)) {
+        continue; /* spec drops it from the open stack; DOM node stays put */
+      }
+      nsCOMPtr<nsIDOMElement> clone;
+      if (NS_FAILED(RZCloneElement(doc, nodeTag, aCtx->mStack.NodeAt(i),
+                                   getter_AddRefs(clone)))) {
+        return NS_OK;
+      }
+      nsCOMPtr<nsIDOMNode> cloneNode(do_QueryInterface(clone));
+      cloneNode->AppendChild(lastNode, getter_AddRefs(rzTmp));
+      lastNode = cloneNode;
+    }
+    /* step 10: move lastNode into the common ancestor (foster if table) */
+    commonAncestor->AppendChild(lastNode, getter_AddRefs(rzTmp));
+    /* steps 11-13: clone the formatting element into the furthest block,
+       moving the furthest block's children into the clone */
+    nsCOMPtr<nsIDOMElement> cloneF;
+    if (NS_FAILED(RZCloneElement(doc, aSubject, aCtx->mStack.NodeAt(fi),
+                                 getter_AddRefs(cloneF)))) {
+      return NS_OK;
+    }
+    nsCOMPtr<nsIDOMNode> cloneFNode(do_QueryInterface(cloneF));
+    RZMoveChildrenInto(furthest, cloneFNode);
+    furthest->AppendChild(cloneFNode, getter_AddRefs(rzTmp));
+    /* re-sync the sink stack: pop entries above the furthest block */
+    for (i = count - 1; i > bi; --i) {
+      aSink->CloseContainer(aCtx->TagAt(i));
+    }
+    *aDidRun = PR_TRUE;
+    return NS_OK;
+  }
+
+  /* Case (b): subject only survives as a residual style. */
+  if (bi < 0) {
+    return NS_OK;
+  }
+  PRInt32 ei = -1;
+  PRInt32 si = -1;
+  nsEntryStack* styles = nsnull;
+  PRInt32 level;
+  for (level = count - 1; level >= 0 && si < 0; --level) {
+    nsEntryStack* st = aCtx->GetStylesAt(level);
+    if (st) {
+      PRInt32 j;
+      for (j = st->mCount - 1; j >= 0; --j) {
+        if (st->TagAt(j) == aSubject) {
+          ei = level;
+          si = j;
+          styles = st;
+          break;
+        }
+      }
+    }
+  }
+  if (si < 0 || !styles) {
+    return NS_OK;
+  }
+  if (bi <= ei) {
+    return NS_OK;
+  }
+  nsCOMPtr<nsIDOMNode> furthest(do_QueryInterface((nsIDOMElement*)dom.ElementAt(bi)));
+  nsCOMPtr<nsIDOMNode> lastNode(furthest);
+  nsCOMPtr<nsIDOMNode> rzTmp;
+  PRInt32 j;
+  for (j = styles->mCount - 1; j > si; --j) {
+    eHTMLTags nodeTag = styles->TagAt(j);
+    if (!RZIsFormattingTag(nodeTag)) {
+      continue;
+    }
+    nsCOMPtr<nsIDOMElement> clone;
+    if (NS_FAILED(RZCloneElement(doc, nodeTag, styles->NodeAt(j),
+                                 getter_AddRefs(clone)))) {
+      return NS_OK;
+    }
+    nsCOMPtr<nsIDOMNode> cloneNode(do_QueryInterface(clone));
+    cloneNode->AppendChild(lastNode, getter_AddRefs(rzTmp));
+    lastNode = cloneNode;
+  }
+  /* Move lastNode into the common ancestor.  In the spec this is the open
+     element directly below the formatting element; here that is the DOM
+     element of the residual style entry just below the subject (the residual
+     chain mirrors the nested element chain under the style-owning entry). */
+  nsIDOMNode* commonAncestor = (nsIDOMNode*)dom.ElementAt(ei);
+  if (si > 0) {
+    /* The residual chain mirrors the element chain under the style-owning
+       entry; the furthest block may have been appended there afterwards,
+       so skip it when walking down. */
+    PRInt32 k;
+    for (k = 0; k < si; ++k) {
+      nsCOMPtr<nsIDOMNode> child;
+      nsCOMPtr<nsIDOMNode> pick;
+      nsCOMPtr<nsIDOMNode> cur;
+      commonAncestor->GetFirstChild(getter_AddRefs(child));
+      cur = child;
+      while (cur) {
+        PRUint16 nt = 0;
+        nsCOMPtr<nsIDOMNode> next;
+        cur->GetNodeType(&nt);
+        if (nt == nsIDOMNode::ELEMENT_NODE && cur != furthest) {
+          pick = cur;
+        }
+        cur->GetNextSibling(getter_AddRefs(next));
+        cur = next;
+      }
+      if (!pick) {
+        break;
+      }
+      commonAncestor = pick;
+    }
+  }
+  commonAncestor->AppendChild(lastNode, getter_AddRefs(rzTmp));
+  /* clone the subject into the furthest block */
+  nsCOMPtr<nsIDOMElement> cloneF;
+  if (NS_FAILED(RZCloneElement(doc, aSubject, styles->NodeAt(si),
+                               getter_AddRefs(cloneF)))) {
+    return NS_OK;
+  }
+  nsCOMPtr<nsIDOMNode> cloneFNode(do_QueryInterface(cloneF));
+  RZMoveChildrenInto(furthest, cloneFNode);
+  furthest->AppendChild(cloneFNode, getter_AddRefs(rzTmp));
+  /* drop the consumed residual styles */
+  for (j = styles->mCount - 1; j >= si; --j) {
+    aCtx->RemoveStyle(styles->TagAt(j));
+  }
+  /* re-sync the sink stack */
+  for (i = count - 1; i > bi; --i) {
+    aSink->CloseContainer(aCtx->TagAt(i));
+  }
+  *aDidRun = PR_TRUE;
+  return NS_OK;
+}
+
 /**
  *  Call this to see if you have a closeable peer on the stack that
  *  is ABOVE one of its root tags.
@@ -1974,6 +2328,17 @@ nsresult CNavDTD::HandleEndToken(CToken* aToken) {
 
     default:
      {
+        /* RetroZilla (card 151): HTML5 adoption agency algorithm.  A misnested
+           formatting end tag (<b><p></b> etc.) restructures the open elements;
+           if surgery ran, the token is fully handled here. */
+        if (RZIsFormattingTag(theChildTag)) {
+          PRBool rzDidRun = PR_FALSE;
+          result = RZAdoptionAgency(mBodyContext, mSink, theChildTag, &rzDidRun);
+          if (NS_SUCCEEDED(result) && rzDidRun) {
+            return result;
+          }
+        }
+
         //now check to see if this token should be omitted, or 
         //if it's gated from closing by the presence of another tag.
         if(gHTMLElements[theChildTag].CanOmitEndTag()) {
@@ -2238,6 +2603,57 @@ nsresult CNavDTD::HandleCommentToken(CToken* aToken) {
 
   nsCParserNode* theNode=mNodeAllocator.CreateNode(aToken, mTokenAllocator);
 
+  /* RetroZilla (card 151): a comment that arrives while only <html> is
+     open (before the head) belongs on the <html> element itself, per the
+     HTML5 'before head' insertion mode. */
+  if (theNode && mSink &&
+      mBodyContext->GetCount() > 0 &&
+      mBodyContext->Last() == eHTMLTag_html &&
+      !(mFlags & (NS_DTD_FLAG_HAD_BODY | NS_DTD_FLAG_HAD_FRAMESET))) {
+    nsIDOMDocument* rzDoc = RZSinkDOMDocument(mSink);
+    if (rzDoc) {
+      nsCOMPtr<nsIDOMElement> rootEl;
+      nsCOMPtr<nsIDOMComment> comment;
+      nsAutoString text(theNode->GetText());
+      rzDoc->GetDocumentElement(getter_AddRefs(rootEl));
+      rzDoc->CreateComment(text, getter_AddRefs(comment));
+      nsCOMPtr<nsIDOMNode> root(do_QueryInterface(rootEl));
+      nsCOMPtr<nsIDOMNode> commentNode(do_QueryInterface(comment));
+      if (root && commentNode) {
+        nsCOMPtr<nsIDOMNode> rzTmp;
+        /* keep the comment ahead of <head> if the sink already created it */
+        nsCOMPtr<nsIDOMNode> headNode;
+        nsCOMPtr<nsIDOMNode> kid;
+        root->GetFirstChild(getter_AddRefs(kid));
+        while (kid) {
+          PRUint16 nt = 0;
+          nsAutoString tagName;
+          nsCOMPtr<nsIDOMNode> next;
+          kid->GetNodeType(&nt);
+          if (nt == nsIDOMNode::ELEMENT_NODE) {
+            nsCOMPtr<nsIDOMElement> el(do_QueryInterface(kid));
+            if (el) {
+              el->GetTagName(tagName);
+            }
+            if (tagName.LowerCaseEqualsLiteral("head")) {
+              headNode = kid;
+              break;
+            }
+          }
+          kid->GetNextSibling(getter_AddRefs(next));
+          kid = next;
+        }
+        if (headNode) {
+          root->InsertBefore(commentNode, headNode, getter_AddRefs(rzTmp));
+        } else {
+          root->AppendChild(commentNode, getter_AddRefs(rzTmp));
+        }
+        IF_FREE(theNode, &mNodeAllocator);
+        return NS_OK;
+      }
+    }
+  }
+
   if(theNode) {
 
     STOP_TIMER();
@@ -2350,6 +2766,41 @@ nsresult CNavDTD::HandleDocTypeDeclToken(CToken* aToken){
     docTypeStr.Cut(pos,len-pos);// First remove '>' from the end.
   }
   docTypeStr.Cut(0,2); // Now remove "<!" from the begining
+
+  /* RetroZilla (card 151): HTML5 doctype rules -- a doctype that arrives
+     after the root <html> element is open is ignored, and the doctype name
+     is lowercased. */
+  if (mFlags & NS_DTD_FLAG_HAD_EXPLICIT_HTML) {
+    return NS_OK;
+  }
+  {
+    PRInt32 i = 0;
+    PRInt32 slen = docTypeStr.Length();
+    while (i < slen && (docTypeStr[i] == ' ' || docTypeStr[i] == '\t' ||
+                        docTypeStr[i] == '\n' || docTypeStr[i] == '\r')) {
+      ++i;
+    }
+    if (slen - i >= 7 &&
+        Substring(docTypeStr, i, 7).LowerCaseEqualsLiteral("doctype")) {
+      i += 7;
+    }
+    while (i < slen && (docTypeStr[i] == ' ' || docTypeStr[i] == '\t' ||
+                        docTypeStr[i] == '\n' || docTypeStr[i] == '\r')) {
+      ++i;
+    }
+    PRInt32 nameStart = i;
+    while (i < slen && docTypeStr[i] != ' ' && docTypeStr[i] != '\t' &&
+           docTypeStr[i] != '\n' && docTypeStr[i] != '\r') {
+      ++i;
+    }
+    PRInt32 j;
+    for (j = nameStart; j < i; ++j) {
+      PRUnichar ch = docTypeStr.CharAt(j);
+      if (ch >= 'A' && ch <= 'Z') {
+        docTypeStr.SetCharAt(PRUnichar(ch + 32), j);
+      }
+    }
+  }
   theToken->SetStringValue(docTypeStr);
 
   nsCParserNode* theNode=mNodeAllocator.CreateNode(aToken, mTokenAllocator);

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<!-- rz adoption comment before head -->
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla HTML5 Adoption Agency + Foster Parenting Test</title>
+	<style type="text/css">
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla HTML5 Adoption Agency / Foster Parenting Test Page</h1>
+
+	<table id="tbl"><span id="fost">x</span><tr><td id="cell">y</td></tr></table>
+
+	<table id="tbl2">A<td id="cell2">B</td>C</table>
+
+	<div id="c1"><a id="a1">1<p id="p1">2</a>3</p></div>
+
+	<div id="c2"><b><b><a id="a2"><p id="p2"></a></div>
+
+	<div id="c3"><a id="a3" href="/x">1<button id="btn">2</a>3</button></div>
+
+	<h2>Automated checks</h2>
+	<div id="results">running...</div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		try {
+			/* doctype: name lowercased, present for this page */
+			check('doctype present with lowercase name', !!document.doctype && document.doctype.name == 'html');
+
+			/* comment placed directly after <html> stays on the <html>
+			   element, ahead of <head> (HTML5 "before head" mode) */
+			var root = document.documentElement;
+			check('comment before head is child of html', !!root && root.firstChild && root.firstChild.nodeType == 8);
+			check('head follows the comment', !!root && root.childNodes.length > 1 && root.childNodes[1].nodeType == 1 && root.childNodes[1].tagName.toLowerCase() == 'head');
+
+			/* adoption agency: <a>1<p>2</a>3</p> inside #c1 */
+			var c1 = document.getElementById('c1');
+			var a1 = document.getElementById('a1');
+			var p1 = document.getElementById('p1');
+			check('case1: <a> stays child of #c1', !!c1 && !!a1 && a1.parentNode == c1);
+			check('case1: <p> fostered out of <a> as sibling', !!p1 && p1.parentNode == c1 && p1 != a1);
+			check('case1: <a> clone inserted into <p>', !!p1 && p1.firstChild && p1.firstChild.nodeType == 1 && p1.firstChild.tagName.toLowerCase() == 'a');
+			check('case1: clone holds "2", "3" follows in <p>', !!p1 && p1.firstChild && p1.firstChild.firstChild && p1.firstChild.firstChild.nodeValue == '2' && p1.lastChild.nodeValue == '3');
+			check('case1: original <a> holds "1"', !!a1 && a1.firstChild && a1.firstChild.nodeValue == '1');
+
+			/* adoption agency: <b><b><a><p></a> inside #c2 */
+			var c2 = document.getElementById('c2');
+			var p2 = document.getElementById('p2');
+			check('case2: <p> moved inside inner <b>', !!c2 && !!p2 && p2.parentNode && p2.parentNode.tagName.toLowerCase() == 'b' && p2.parentNode.parentNode && p2.parentNode.parentNode.tagName.toLowerCase() == 'b' && p2.parentNode.parentNode.parentNode == c2);
+			check('case2: <a> clone inside <p>', !!p2 && p2.firstChild && p2.firstChild.nodeType == 1 && p2.firstChild.tagName.toLowerCase() == 'a');
+
+			/* adoption agency with <button> as furthest block, #c3 */
+			var c3 = document.getElementById('c3');
+			var a3 = document.getElementById('a3');
+			var btn = document.getElementById('btn');
+			/* per HTML5 the still-active <b> formatting elements are
+			   reconstructed around #c3's content, so the button may be
+			   nested deeper; assert the adoption result inside it */
+			check('case3: button exists under #c3', !!c3 && !!btn && c3.getElementsByTagName('button').length == 1);
+			check('case3: <a> clone with href inside <button>', !!btn && btn.firstChild && btn.firstChild.nodeType == 1 && btn.firstChild.tagName.toLowerCase() == 'a' && btn.firstChild.getAttribute('href') == '/x');
+			check('case3: original <a> kept href', !!a3 && a3.getAttribute('href') == '/x');
+
+			/* foster parenting: <span> inside <table> goes before the table */
+			var tbl = document.getElementById('tbl');
+			var fost = document.getElementById('fost');
+			var cell = document.getElementById('cell');
+			check('fostered span is body child, not in table', !!tbl && !!fost && fost.parentNode == document.body);
+			check('fostered span precedes the table', !!tbl && !!fost && fost.parentNode == tbl.parentNode && fost.nextSibling == tbl);
+			check('table itself only holds tbody/tr/td', !!tbl && tbl.firstChild.nodeType == 1 && tbl.firstChild.tagName.toLowerCase() == 'tbody' && tbl.childNodes.length == 1);
+			check('cell content intact', !!cell && cell.firstChild && cell.firstChild.nodeValue == 'y');
+
+			/* foster parenting of character data: "A"/"C" before tbl2 */
+			var tbl2 = document.getElementById('tbl2');
+			var sawA = false, sawC = false;
+			if (tbl2 && tbl2.parentNode) {
+				var kids = tbl2.parentNode.childNodes;
+				var ki;
+				for (ki = 0; ki < kids.length; ++ki) {
+					if (kids[ki] == tbl2) break;
+					if (kids[ki].nodeType == 3 && kids[ki].nodeValue.indexOf('A') >= 0) sawA = true;
+					if (kids[ki].nodeType == 3 && kids[ki].nodeValue.indexOf('C') >= 0) sawC = true;
+				}
+			}
+			check('fostered text "A" precedes table', sawA);
+			check('fostered text "C" precedes table', sawC);
+			check('table2 has no direct text children', !!tbl2 && tbl2.childNodes.length == 1 && tbl2.firstChild.tagName.toLowerCase() == 'tbody');
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>
