@@ -1480,9 +1480,19 @@ nsRuleNode::CheckSpecifiedProperties(const nsStyleStructID aSID,
 const nsStyleStruct*
 nsRuleNode::GetDisplayData(nsStyleContext* aContext)
 {
-  nsRuleDataDisplay displayData; // Declare a struct with null CSS values.
+  /* RetroZilla (card 170): the individual transform properties
+     (translate/rotate/scale, see nsCSSPropList.h) carry the Display struct
+     id but are stored in the tail slots of nsRuleDataPosition, so walk the
+     tree with an nsRuleDataPosition-sized object and alias the Display
+     rule-data pointer onto it (the same trick GetBackgroundData uses for
+     the card 169 mask-* slots).  That way both the real Display slots and
+     the translate/rotate/scale tail slots land in the same object, and
+     CheckSpecifiedProperties sees every specified property at its listed
+     offset. */
+  nsRuleDataPosition displayData; // Declare a struct with null CSS values.
   nsRuleData ruleData(eStyleStruct_Display, mPresContext, aContext);
-  ruleData.mDisplayData = &displayData;
+  ruleData.mDisplayData = NS_REINTERPRET_CAST(nsRuleDataDisplay*, &displayData);
+  ruleData.mPositionData = &displayData;
 
   return WalkRuleTree(eStyleStruct_Display, aContext, &ruleData, &displayData);
 }
@@ -3163,6 +3173,58 @@ nsRuleNode::ComputeDisplayData(nsStyleStruct* aStartStruct,
   }
   if (eCSSUnit_Null != displayData.mTransformOrigin.GetUnit()) {
     display->mTransformOrigin = displayData.mTransformOrigin;
+  }
+  /* RetroZilla (card 170): compose the individual transform properties
+     translate -> rotate -> scale ahead of 'transform' (spec order) into
+     mTransform, so the existing transform paint path (nsFrame.cpp)
+     applies them and getComputedStyle('transform') reports the composed
+     list.  The individual values ride in the nsRuleDataPosition tail
+     slots (GetDisplayData aliases this struct onto that object); each is
+     an array holding a single transform-function array. */
+  {
+    const nsRuleDataPosition& posData =
+      NS_STATIC_CAST(const nsRuleDataPosition&, aData);
+    const nsCSSValue& translateVal = posData.mFlexGrow;   /* translate */
+    const nsCSSValue& rotateVal    = posData.mFlexShrink; /* rotate    */
+    const nsCSSValue& scaleVal     = posData.mFlexBasis;  /* scale     */
+    PRBool hasTranslate = (eCSSUnit_Array == translateVal.GetUnit());
+    PRBool hasRotate    = (eCSSUnit_Array == rotateVal.GetUnit());
+    PRBool hasScale     = (eCSSUnit_Array == scaleVal.GetUnit());
+    if (hasTranslate || hasRotate || hasScale) {
+      PRUint32 extra = (PRUint32)((hasTranslate ? 1 : 0) +
+                                  (hasRotate ? 1 : 0) +
+                                  (hasScale ? 1 : 0));
+      PRUint32 baseCount = 0;
+      nsCSSValue::Array* baseFns = nsnull;
+      if (eCSSUnit_Array == display->mTransform.GetUnit()) {
+        baseFns = display->mTransform.GetArrayValue();
+        if (baseFns) {
+          baseCount = baseFns->Count();
+        }
+      }
+      nsCSSValue::Array* arr =
+        nsCSSValue::Array::Create((PRUint16)(extra + baseCount));
+      if (arr) {
+        PRUint32 i = 0;
+        if (hasTranslate && translateVal.GetArrayValue() &&
+            translateVal.GetArrayValue()->Count() > 0) {
+          arr->Item((PRUint16)i++) = translateVal.GetArrayValue()->Item(0);
+        }
+        if (hasRotate && rotateVal.GetArrayValue() &&
+            rotateVal.GetArrayValue()->Count() > 0) {
+          arr->Item((PRUint16)i++) = rotateVal.GetArrayValue()->Item(0);
+        }
+        if (hasScale && scaleVal.GetArrayValue() &&
+            scaleVal.GetArrayValue()->Count() > 0) {
+          arr->Item((PRUint16)i++) = scaleVal.GetArrayValue()->Item(0);
+        }
+        PRUint32 j;
+        for (j = 0; j < baseCount; j++) {
+          arr->Item((PRUint16)i++) = baseFns->Item((PRUint16)j);
+        }
+        display->mTransform.SetArrayValue(arr, eCSSUnit_Array);
+      }
+    }
   }
   /* RetroZilla (card 036): object-fit */
   if (eCSSUnit_Null != displayData.mObjectFit.GetUnit()) {

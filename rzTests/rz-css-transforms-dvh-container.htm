@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 170: individual transforms, dvh/svh/lvh units, @container</title>
+<style>
+  body { margin: 0; }
+  #dvh-box { width: 50dvw; height: 100dvh; background: #eee; }
+  #svh-box { width: 50svw; height: 100svh; background: #eef; }
+  #lvh-box { width: 25lvw; height: 100lvh; background: #ffe; }
+  #dvmin-box { width: 50dvmin; height: 50dvmax; background: #efe; }
+  #t-indiv { width: 100px; height: 40px; background: #ccc; translate: 10px 20px; rotate: 15deg; scale: 1.5; }
+  #t-compose { width: 100px; height: 40px; background: #ccf; transform: translate(5px, 6px); rotate: 45deg; }
+  #t-none { width: 50px; height: 20px; rotate: none; }
+  @container (min-width: 1px) {
+    #c-match { color: green; }
+  }
+  @container (min-width: 99999px) {
+    #c-nomatch { color: green; }
+  }
+  @container sidebar (min-width: 1px) {
+    #c-named { color: green; }
+  }
+  @container (max-width: 99999px) {
+    #c-max { color: green; }
+  }
+  .container-el { container-type: inline-size; container-name: card; }
+</style>
+</head>
+<body>
+<div id="dvh-box"></div>
+<div id="svh-box"></div>
+<div id="lvh-box"></div>
+<div id="dvmin-box"></div>
+<div id="t-indiv"></div>
+<div id="t-compose"></div>
+<div id="t-none"></div>
+<div id="c-match">match</div>
+<div id="c-nomatch">nomatch</div>
+<div id="c-named">named</div>
+<div id="c-max">max</div>
+<div id="container-el" class="container-el">container</div>
+<div id="dyn"></div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+  function isGreen(v) {
+    return v == "green" || v.indexOf("0, 128, 0") != -1;
+  }
+  try {
+    var dyn = document.getElementById("dyn");
+
+    /* --- individual transform properties: parse + readback --- */
+    dyn.style.setProperty("translate", "10px 20px", "");
+    var tv = dyn.style.getPropertyValue("translate");
+    assert(tv.indexOf("translate") != -1 && tv.indexOf("10px") != -1 && tv.indexOf("20px") != -1,
+           "translate 10px 20px parses and reads back (" + tv + ")");
+    dyn.style.setProperty("rotate", "45deg", "");
+    var rv = dyn.style.getPropertyValue("rotate");
+    assert(rv.indexOf("rotate") != -1 && rv.indexOf("45deg") != -1,
+           "rotate 45deg parses and reads back (" + rv + ")");
+    dyn.style.setProperty("scale", "2", "");
+    var sv = dyn.style.getPropertyValue("scale");
+    assert(sv.indexOf("scale") != -1 && sv.indexOf("2") != -1,
+           "scale 2 parses and reads back (" + sv + ")");
+    dyn.style.setProperty("rotate", "none", "");
+    assert(dyn.style.getPropertyValue("rotate") === "none",
+           "rotate none reads back (" + dyn.style.getPropertyValue("rotate") + ")");
+    dyn.style.setProperty("rotate", "10px", "");
+    assert(dyn.style.getPropertyValue("rotate") === "none",
+           "rotate 10px (invalid angle) rejected, previous kept (" + dyn.style.getPropertyValue("rotate") + ")");
+    dyn.style.setProperty("translate", "10%", "");
+    var pv = dyn.style.getPropertyValue("translate");
+    assert(pv.indexOf("10%") != -1, "translate percent accepted (" + pv + ")");
+
+    /* --- composition into computed transform (spec order) --- */
+    var el = document.getElementById("t-indiv");
+    var tr = getComputedStyle(el, null).getPropertyValue("transform");
+    var iT = tr.indexOf("translate"), iR = tr.indexOf("rotate"), iS = tr.indexOf("scale");
+    assert(iT != -1 && iR != -1 && iS != -1 && iT < iR && iR < iS,
+           "computed transform composes translate -> rotate -> scale (" + tr + ")");
+    assert(tr.indexOf("10px") != -1 && tr.indexOf("15deg") != -1 && tr.indexOf("1.5") != -1,
+           "composed transform carries the values (" + tr + ")");
+    var el2 = document.getElementById("t-compose");
+    var tr2 = getComputedStyle(el2, null).getPropertyValue("transform");
+    assert(tr2.indexOf("rotate(45deg)") != -1,
+           "rotate from the same rule composes into computed transform (" + tr2 + ")");
+    var el3 = document.getElementById("t-none");
+    var tr3 = getComputedStyle(el3, null).getPropertyValue("transform");
+    assert(tr3 == "none" || tr3 == "", "rotate: none yields no transform (" + tr3 + ")");
+    /* transforms do not affect layout box */
+    assert(el.offsetWidth == 100 && el.offsetHeight == 40,
+           "layout box unchanged by individual transforms (" + el.offsetWidth + "x" + el.offsetHeight + ")");
+
+    /* --- dynamic/small/large viewport units resolve to viewport dims --- */
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var dcs = getComputedStyle(document.getElementById("dvh-box"), null);
+    assert(Math.abs(parseFloat(dcs.width) - vw * 0.5) <= 2,
+           "50dvw resolves to half viewport width (" + dcs.width + " vs " + (vw * 0.5) + ")");
+    assert(Math.abs(parseFloat(dcs.height) - vh) <= 2,
+           "100dvh resolves to viewport height (" + dcs.height + " vs " + vh + ")");
+    var scs = getComputedStyle(document.getElementById("svh-box"), null);
+    assert(Math.abs(parseFloat(scs.width) - vw * 0.5) <= 2,
+           "50svw resolves to half viewport width (" + scs.width + ")");
+    assert(Math.abs(parseFloat(scs.height) - vh) <= 2,
+           "100svh resolves to viewport height (" + scs.height + " vs " + vh + ")");
+    var lcs = getComputedStyle(document.getElementById("lvh-box"), null);
+    assert(Math.abs(parseFloat(lcs.width) - vw * 0.25) <= 2,
+           "25lvw resolves to quarter viewport width (" + lcs.width + ")");
+    assert(Math.abs(parseFloat(lcs.height) - vh) <= 2,
+           "100lvh resolves to viewport height (" + lcs.height + " vs " + vh + ")");
+    var mcs = getComputedStyle(document.getElementById("dvmin-box"), null);
+    var vmin = Math.min(vw, vh), vmax = Math.max(vw, vh);
+    assert(Math.abs(parseFloat(mcs.width) - vmin * 0.5) <= 2,
+           "50dvmin resolves (" + mcs.width + " vs " + (vmin * 0.5) + ")");
+    assert(Math.abs(parseFloat(mcs.height) - vmax * 0.5) <= 2,
+           "50dvmax resolves (" + mcs.height + " vs " + (vmax * 0.5) + ")");
+
+    /* --- @container size queries --- */
+    var cm = getComputedStyle(document.getElementById("c-match"), null).getPropertyValue("color");
+    assert(isGreen(cm), "@container (min-width: 1px) matches, inner rule applied (" + cm + ")");
+    var cn = getComputedStyle(document.getElementById("c-nomatch"), null).getPropertyValue("color");
+    assert(!isGreen(cn), "@container (min-width: 99999px) does not match (" + cn + ")");
+    var cd = getComputedStyle(document.getElementById("c-named"), null).getPropertyValue("color");
+    assert(isGreen(cd), "@container sidebar (min-width: 1px) named query matches (" + cd + ")");
+    var cx = getComputedStyle(document.getElementById("c-max"), null).getPropertyValue("color");
+    assert(isGreen(cx), "@container (max-width: 99999px) matches (" + cx + ")");
+
+    /* --- container-type / container-name / container shorthand --- */
+    dyn.style.setProperty("container-type", "inline-size", "");
+    assert(dyn.style.getPropertyValue("container-type") === "inline-size",
+           "container-type inline-size parses (" + dyn.style.getPropertyValue("container-type") + ")");
+    dyn.style.setProperty("container-name", "card", "");
+    assert(dyn.style.getPropertyValue("container-name") === "card",
+           "container-name card parses (" + dyn.style.getPropertyValue("container-name") + ")");
+    dyn.style.setProperty("container", "card / inline-size", "");
+    assert(dyn.style.getPropertyValue("container-name") === "card" &&
+           dyn.style.getPropertyValue("container-type") === "inline-size",
+           "container shorthand name / type (" + dyn.style.getPropertyValue("container-name") +
+           " / " + dyn.style.getPropertyValue("container-type") + ")");
+    dyn.style.setProperty("container", "none", "");
+    assert(dyn.style.getPropertyValue("container-name") === "none",
+           "container: none resets name (" + dyn.style.getPropertyValue("container-name") + ")");
+    assert(true, "container-type/name in stylesheet parsed without crashing");
+  } catch (ex) {
+    assert(false, "exception: " + ex);
+  }
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>
