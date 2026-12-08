@@ -67,38 +67,153 @@ struct RZGridItem {
   nscoord              prefISize;
 };
 
+/* Resolve a CSS length value (px, rem, em, fixed length, viewport, or 0)
+   into app units.  Returns PR_TRUE if resolved, PR_FALSE otherwise. */
+static PRBool
+RZResolveLength(nsPresContext* aPresContext, nsStyleContext* aStyleContext,
+                const nsCSSValue& aValue, nscoord& aOut)
+{
+  nsCSSUnit unit = aValue.GetUnit();
+  if (eCSSUnit_Pixel == unit) {
+    aOut = NSFloatPixelsToTwips(aValue.GetFloatValue(),
+                                aPresContext->ScaledPixelsToTwips());
+    return PR_TRUE;
+  }
+  if (eCSSUnit_Number == unit && aValue.GetFloatValue() == 0.0f) {
+    aOut = 0;
+    return PR_TRUE;
+  }
+  if (aValue.IsFixedLengthUnit()) {
+    aOut = aValue.GetLengthTwips();
+    return PR_TRUE;
+  }
+  if (eCSSUnit_RootEM == unit) {
+    nscoord rootSize = 0;
+    if (aStyleContext) {
+      nsStyleContext* root = aStyleContext;
+      while (root->GetParent()) {
+        root = root->GetParent();
+      }
+      rootSize = root->GetStyleFont()->mFont.size;
+    } else {
+      rootSize = aPresContext->GetDefaultFont(kPresContext_DefaultVariableFont_ID)->size;
+    }
+    aOut = NSToCoordRound(aValue.GetFloatValue() * (float)rootSize);
+    return PR_TRUE;
+  }
+  if (eCSSUnit_EM == unit || eCSSUnit_Char == unit ||
+      eCSSUnit_EN == unit || eCSSUnit_XHeight == unit) {
+    nscoord fontSize = aStyleContext
+      ? aStyleContext->GetStyleFont()->mFont.size
+      : aPresContext->GetDefaultFont(kPresContext_DefaultVariableFont_ID)->size;
+    float mult = (eCSSUnit_EN == unit || eCSSUnit_XHeight == unit) ? 0.5f : 1.0f;
+    aOut = NSToCoordRound(aValue.GetFloatValue() * (float)fontSize * mult);
+    return PR_TRUE;
+  }
+  if (eCSSUnit_ViewportWidth == unit) {
+    nsRect vis = aPresContext->GetVisibleArea();
+    aOut = NSToCoordRound((float)vis.width * (aValue.GetFloatValue() / 100.0f));
+    return PR_TRUE;
+  }
+  if (eCSSUnit_ViewportHeight == unit) {
+    nsRect vis = aPresContext->GetVisibleArea();
+    aOut = NSToCoordRound((float)vis.height * (aValue.GetFloatValue() / 100.0f));
+    return PR_TRUE;
+  }
+  if (eCSSUnit_ViewportMin == unit || eCSSUnit_ViewportMax == unit) {
+    nsRect vis = aPresContext->GetVisibleArea();
+    nscoord dim = (eCSSUnit_ViewportMin == unit)
+      ? PR_MIN(vis.width, vis.height)
+      : PR_MAX(vis.width, vis.height);
+    aOut = NSToCoordRound((float)dim * (aValue.GetFloatValue() / 100.0f));
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
+/* Parse a serialized "fit-content(<number><unit>)" string into app units.
+   Returns PR_TRUE if resolved, PR_FALSE otherwise. */
+static PRBool
+RZResolveFitContent(nsPresContext* aPresContext, nsStyleContext* aStyleContext,
+                    const nsAString& aStr, nscoord aAvailable,
+                    PRBool aAvailableDefinite, nscoord& aOut)
+{
+  if (!StringBeginsWith(aStr, NS_LITERAL_STRING("fit-content(")) ||
+      aStr.Length() < 14 ||
+      !StringEndsWith(aStr, NS_LITERAL_STRING(")"))) {
+    return PR_FALSE;
+  }
+  nsAutoString inner(Substring(aStr, 12, aStr.Length() - 13));
+  NS_ConvertUTF16toUTF8 utf8(inner);
+  const char* p = utf8.get();
+  char* endp = nsnull;
+  double num = strtod(p, &endp);
+  if (!endp || endp == p) {
+    return PR_FALSE;
+  }
+  nsCAutoString unitStr(endp);
+  if (unitStr.EqualsLiteral("%")) {
+    if (!aAvailableDefinite) {
+      return PR_FALSE;
+    }
+    aOut = (nscoord)((float)aAvailable * ((float)num / 100.0f));
+    return PR_TRUE;
+  }
+  nsCSSValue val;
+  if (unitStr.EqualsLiteral("px") || unitStr.IsEmpty()) {
+    val.SetFloatValue((float)num, eCSSUnit_Pixel);
+  } else if (unitStr.EqualsLiteral("rem")) {
+    val.SetFloatValue((float)num, eCSSUnit_RootEM);
+  } else if (unitStr.EqualsLiteral("em")) {
+    val.SetFloatValue((float)num, eCSSUnit_EM);
+  } else if (unitStr.EqualsLiteral("vw")) {
+    val.SetFloatValue((float)num, eCSSUnit_ViewportWidth);
+  } else if (unitStr.EqualsLiteral("vh")) {
+    val.SetFloatValue((float)num, eCSSUnit_ViewportHeight);
+  } else if (unitStr.EqualsLiteral("pt")) {
+    val.SetFloatValue((float)num, eCSSUnit_Point);
+  } else if (unitStr.EqualsLiteral("pc")) {
+    val.SetFloatValue((float)num, eCSSUnit_Pica);
+  } else if (unitStr.EqualsLiteral("in")) {
+    val.SetFloatValue((float)num, eCSSUnit_Inch);
+  } else if (unitStr.EqualsLiteral("cm")) {
+    val.SetFloatValue((float)num, eCSSUnit_Centimeter);
+  } else if (unitStr.EqualsLiteral("mm")) {
+    val.SetFloatValue((float)num, eCSSUnit_Millimeter);
+  } else {
+    return PR_FALSE;
+  }
+  return RZResolveLength(aPresContext, aStyleContext, val, aOut);
+}
+
 /* Resolve a gap value (length or percent) to app units; anything else
    (normal/auto keywords) is zero. */
 static nscoord
-RZResolveGap(nsPresContext* aPresContext, const nsCSSValue& aValue,
-             nscoord aAvailable, PRBool aAvailableDefinite)
+RZResolveGap(nsPresContext* aPresContext, nsStyleContext* aStyleContext,
+             const nsCSSValue& aValue, nscoord aAvailable,
+             PRBool aAvailableDefinite)
 {
-  float scale = aPresContext->ScaledPixelsToTwips();
-  if (eCSSUnit_Pixel == aValue.GetUnit()) {
-    return NSFloatPixelsToTwips(aValue.GetFloatValue(), scale);
-  }
   if (eCSSUnit_Percent == aValue.GetUnit() && aAvailableDefinite) {
     return (nscoord)((float)aAvailable * aValue.GetPercentValue());
   }
-  /* other length units (em etc.) are not resolved here */
-  if (aValue.IsLengthUnit()) {
-    return aValue.GetLengthTwips();
+  nscoord len = 0;
+  if (RZResolveLength(aPresContext, aStyleContext, aValue, len)) {
+    return len;
   }
   return 0;
 }
 
-/* Resolve one minmax() bound (px/percent/fr/keyword) to app units.
-   Returns -1 when the bound is content-based (auto, min-content,
-   max-content) or unresolvable (percent of an indefinite available size,
-   or an fr bound on the min side); a nonzero aFrOut marks an fr bound. */
+/* Resolve one minmax() bound (px/rem/length/percent/fr/fit-content/keyword)
+   to app units.  Returns -1 when the bound is content-based (auto,
+   min-content, max-content) or unresolvable (percent of an indefinite
+   available size, or an fr bound on the min side); a nonzero aFrOut marks
+   an fr bound. */
 static nscoord
-RZResolveMinmaxBound(const nsCSSValue& aValue, float aScale, nscoord aAvailable,
+RZResolveMinmaxBound(nsPresContext* aPresContext, nsStyleContext* aStyleContext,
+                     const nsCSSValue& aValue, nscoord aAvailable,
                      PRBool aAvailableDefinite, float& aFrOut)
 {
   aFrOut = 0.0f;
-  if (eCSSUnit_Pixel == aValue.GetUnit()) {
-    return NSFloatPixelsToTwips(aValue.GetFloatValue(), aScale);
-  }
   if (eCSSUnit_Percent == aValue.GetUnit() && aAvailableDefinite) {
     return (nscoord)((float)aAvailable * aValue.GetPercentValue());
   }
@@ -107,8 +222,17 @@ RZResolveMinmaxBound(const nsCSSValue& aValue, float aScale, nscoord aAvailable,
     if (aFrOut < 0.0f) aFrOut = 0.0f;
     return -1;
   }
-  if (aValue.IsLengthUnit()) {
-    return aValue.GetLengthTwips();
+  nscoord len = 0;
+  if (RZResolveLength(aPresContext, aStyleContext, aValue, len)) {
+    return len;
+  }
+  if (eCSSUnit_String == aValue.GetUnit()) {
+    nsAutoString s;
+    aValue.GetStringValue(s);
+    if (RZResolveFitContent(aPresContext, aStyleContext, s, aAvailable,
+                            aAvailableDefinite, len)) {
+      return len;
+    }
   }
   return -1;
 }
@@ -123,10 +247,10 @@ RZResolveMinmaxBound(const nsCSSValue& aValue, float aScale, nscoord aAvailable,
    by the parser.
    Returns nsnull when the property has no explicit track list. */
 static nscoord*
-RZResolveTracks(nsPresContext* aPresContext, const nsCSSValue& aValue,
-                nscoord aAvailable, PRBool aAvailableDefinite, nscoord aGap,
-                PRInt32& aCount, PRBool*& aIsAuto, float*& aFr,
-                nscoord*& aMin, nscoord*& aMax)
+RZResolveTracks(nsPresContext* aPresContext, nsStyleContext* aStyleContext,
+                const nsCSSValue& aValue, nscoord aAvailable,
+                PRBool aAvailableDefinite, nscoord aGap, PRInt32& aCount,
+                PRBool*& aIsAuto, float*& aFr, nscoord*& aMin, nscoord*& aMax)
 {
   aCount = 0;
   aIsAuto = nsnull;
@@ -250,10 +374,10 @@ RZResolveTracks(nsPresContext* aPresContext, const nsCSSValue& aValue,
       const nsCSSValue& minV = v.GetArrayValue()->Item(0);
       const nsCSSValue& maxV = v.GetArrayValue()->Item(1);
       float minFr = 0.0f, maxFr = 0.0f;
-      nscoord minB = RZResolveMinmaxBound(minV, scale, aAvailable,
-                                          aAvailableDefinite, minFr);
-      nscoord maxB = RZResolveMinmaxBound(maxV, scale, aAvailable,
-                                          aAvailableDefinite, maxFr);
+      nscoord minB = RZResolveMinmaxBound(aPresContext, aStyleContext, minV,
+                                          aAvailable, aAvailableDefinite, minFr);
+      nscoord maxB = RZResolveMinmaxBound(aPresContext, aStyleContext, maxV,
+                                          aAvailable, aAvailableDefinite, maxFr);
       sizes[i] = 0;
       autos[i] = PR_TRUE;
       frs[i] = maxFr;
@@ -261,12 +385,16 @@ RZResolveTracks(nsPresContext* aPresContext, const nsCSSValue& aValue,
       maxs[i] = maxFr > 0.0f ? -1 : maxB;
       continue;
     }
-    if (eCSSUnit_Pixel == v.GetUnit()) {
-      sizes[i] = NSFloatPixelsToTwips(v.GetFloatValue(), scale);
+    nscoord resolvedLen = 0;
+    if (RZResolveLength(aPresContext, aStyleContext, v, resolvedLen)) {
+      sizes[i] = resolvedLen;
       autos[i] = PR_FALSE;
       frs[i] = 0.0f;
+      mins[i] = -1;
+      maxs[i] = -1;
+      continue;
     }
-    else if (eCSSUnit_Percent == v.GetUnit()) {
+    if (eCSSUnit_Percent == v.GetUnit()) {
       if (aAvailableDefinite) {
         /* GetPercentValue() returns the fraction (e.g. 0.5 for 50%) */
         sizes[i] = (nscoord)((float)aAvailable * v.GetPercentValue());
@@ -285,8 +413,26 @@ RZResolveTracks(nsPresContext* aPresContext, const nsCSSValue& aValue,
       frs[i] = v.GetFloatValue();
       if (frs[i] < 0.0f) frs[i] = 0.0f;
     }
+    else if (eCSSUnit_String == v.GetUnit()) {
+      nsAutoString str;
+      v.GetStringValue(str);
+      nscoord fitCap = 0;
+      if (RZResolveFitContent(aPresContext, aStyleContext, str, aAvailable,
+                              aAvailableDefinite, fitCap)) {
+        sizes[i] = 0;
+        autos[i] = PR_TRUE;
+        frs[i] = 0.0f;
+        mins[i] = 0;
+        maxs[i] = fitCap;
+        continue;
+      }
+      /* min-content / max-content and other string tokens */
+      sizes[i] = 0;
+      autos[i] = PR_TRUE;
+      frs[i] = 0.0f;
+    }
     else {
-      /* auto / min-content / max-content and other keywords */
+      /* auto and other keywords */
       sizes[i] = 0;
       autos[i] = PR_TRUE;
       frs[i] = 0.0f;
@@ -672,8 +818,9 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   PRBool heightDefinite = (availH != NS_UNCONSTRAINEDSIZE);
 
   /* RetroZilla (card 032): row-gap / column-gap / grid-gap / gap */
-  nscoord colGap = RZResolveGap(aPresContext, posFG->mColumnGap, availW, widthDefinite);
-  nscoord rowGap = RZResolveGap(aPresContext, posFG->mRowGap, availH, heightDefinite);
+  nsStyleContext* sc = GetStyleContext();
+  nscoord colGap = RZResolveGap(aPresContext, sc, posFG->mColumnGap, availW, widthDefinite);
+  nscoord rowGap = RZResolveGap(aPresContext, sc, posFG->mRowGap, availH, heightDefinite);
   if (0 == colGap && 0 == rowGap) {
     const nsCSSValue& gapVal = (posFG->mGap.GetUnit() != eCSSUnit_Null)
                                  ? posFG->mGap : posFG->mGridGap;
@@ -681,13 +828,13 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       /* shorthand stored as a 1-2 item array: row then column */
       nsCSSValue::Array* g = gapVal.GetArrayValue();
       if (g && g->Count() >= 1) {
-        rowGap = RZResolveGap(aPresContext, g->Item(0), availH, heightDefinite);
-        colGap = g->Count() >= 2 ? RZResolveGap(aPresContext, g->Item(1), availW, widthDefinite)
+        rowGap = RZResolveGap(aPresContext, sc, g->Item(0), availH, heightDefinite);
+        colGap = g->Count() >= 2 ? RZResolveGap(aPresContext, sc, g->Item(1), availW, widthDefinite)
                                  : rowGap;
       }
     } else if (eCSSUnit_Null != gapVal.GetUnit()) {
-      rowGap = RZResolveGap(aPresContext, gapVal, availH, heightDefinite);
-      colGap = RZResolveGap(aPresContext, gapVal, availW, widthDefinite);
+      rowGap = RZResolveGap(aPresContext, sc, gapVal, availH, heightDefinite);
+      colGap = RZResolveGap(aPresContext, sc, gapVal, availW, widthDefinite);
     }
   }
 
@@ -700,10 +847,10 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   nscoord* colMax = nsnull;
   nscoord* rowMin = nsnull;
   nscoord* rowMax = nsnull;
-  nscoord* colW = RZResolveTracks(aPresContext, posFG->mGridTemplateColumns,
+  nscoord* colW = RZResolveTracks(aPresContext, sc, posFG->mGridTemplateColumns,
                                   availW, widthDefinite, colGap,
                                   colCount, colAuto, colFr, colMin, colMax);
-  nscoord* rowH = RZResolveTracks(aPresContext, posFG->mGridTemplateRows,
+  nscoord* rowH = RZResolveTracks(aPresContext, sc, posFG->mGridTemplateRows,
                                   availH, heightDefinite, rowGap,
                                   rowCount, rowAuto, rowFr, rowMin, rowMax);
   if (colCount < 1) {
@@ -980,24 +1127,50 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
 
     /* grow auto tracks to fit the measured child (single-track non-fr auto
        columns use cached intrinsic prefISize for flex/grid items or when
-       container width is indefinite) */
-    for (k = 0; k < it->colSpan; k++) {
-      PRInt32 c = it->colStart + k;
-      if (c >= colCount) break;
-      if (colAuto[c]) {
+       container width is indefinite; multi-span items do not dump their full
+       width into non-fr auto columns when a spanned fr track will absorb it) */
+    if (it->colSpan == 1) {
+      PRInt32 c = it->colStart;
+      if (c < colCount && colAuto[c]) {
         nscoord trackNeed = childMetrics->width;
         PRUint8 cDisp = child->GetStyleDisplay()->mDisplay;
         PRBool isChildFlexOrGrid =
           (cDisp == NS_STYLE_DISPLAY_FLEX || cDisp == NS_STYLE_DISPLAY_INLINE_FLEX ||
            cDisp == NS_STYLE_DISPLAY_GRID || cDisp == NS_STYLE_DISPLAY_INLINE_GRID);
-        if (it->colSpan == 1 && colFr[c] <= 0.0f && it->prefISize > 0 &&
-            (isChildFlexOrGrid || !widthDefinite)) {
+        PRBool isChildWidthAuto =
+          (eStyleUnit_Auto == cpos->mWidth.GetUnit());
+        if (colFr[c] <= 0.0f && it->prefISize > 0 &&
+            (isChildFlexOrGrid || isChildWidthAuto || !widthDefinite)) {
           trackNeed = it->prefISize;
           if (widthDefinite && trackNeed > availW) {
             trackNeed = PR_MAX(it->minISize, availW);
           }
         }
         if (trackNeed > colW[c]) colW[c] = trackNeed;
+      }
+    } else {
+      PRBool hasFrSpanned = PR_FALSE;
+      PRInt32 autoCount = 0;
+      nscoord knownW = (it->colSpan - 1) * colGap;
+      for (k = 0; k < it->colSpan; k++) {
+        PRInt32 c = it->colStart + k;
+        if (c >= colCount) break;
+        if (colFr[c] > 0.0f && widthDefinite) {
+          hasFrSpanned = PR_TRUE;
+        } else if (colAuto[c]) {
+          autoCount++;
+          knownW += colW[c];
+        } else {
+          knownW += colW[c];
+        }
+      }
+      if (!hasFrSpanned && autoCount > 0 && childMetrics->width > knownW) {
+        nscoord extra = (childMetrics->width - knownW) / autoCount;
+        for (k = 0; k < it->colSpan; k++) {
+          PRInt32 c = it->colStart + k;
+          if (c >= colCount) break;
+          if (colAuto[c]) colW[c] += extra;
+        }
       }
     }
     for (k = 0; k < it->rowSpan; k++) {
