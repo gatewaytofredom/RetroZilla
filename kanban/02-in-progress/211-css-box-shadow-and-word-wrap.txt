@@ -52,10 +52,10 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `box-shadow` parses single, multi-layer, spread, blur, color-first/color-last, `inset`, and `none` values and paints visibly around elements
-- [ ] `overflow-wrap: break-word`, `word-wrap: break-word`, and `word-break: break-all` wrap long unbroken words/URLs inside narrow containers without horizontal overflow
-- [ ] `rzTests/rz-css-boxshadow-wordwrap.htm` passes in browser testing (`python3 scripts/run_modern_tests.py --only boxshadow`)
-- [ ] `python3 scripts/gate.py --card 211` passes
+- [x] `box-shadow` parses single, multi-layer, spread, blur, color-first/color-last, `inset`, and `none` values and paints visibly around elements
+- [x] `overflow-wrap: break-word`, `word-wrap: break-word`, and `word-break: break-all` wrap long unbroken words/URLs inside narrow containers without horizontal overflow
+- [x] `rzTests/rz-css-boxshadow-wordwrap.htm` passes in browser testing (`python3 scripts/run_modern_tests.py --only boxshadow`)
+- [x] `python3 scripts/gate.py --card 211` passes
 
 NOTES:
 - Depends on Cards 193 (`nsCSSParserValues.cpp` / `nsRuleNodeModern.cpp`), 196 (`nsStyleStruct`), and 207 (`nsCSSRendering.cpp`).

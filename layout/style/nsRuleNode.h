@@ -456,6 +456,18 @@ protected:
                       nsStyleContext* aContext, nsRuleNode* aHighestNode,
                       const RuleDetail& aRuleDetail, PRBool aInherited);
 
+  void RZComputeBoxShadow(const struct nsCSSMargin& aMarginData,
+                          nsStyleBorder* aBorder,
+                          const nsStyleBorder* aParentBorder,
+                          nsStyleContext* aContext,
+                          PRBool& aInherited);
+
+  void RZComputeWordWrap(const struct nsCSSText& aTextData,
+                         nsStyleText* aText,
+                         const nsStyleText* aParentText,
+                         nsStyleContext* aContext,
+                         PRBool& aInherited);
+
   NS_HIDDEN_(const nsStyleStruct*)
     ComputePaddingData(nsStyleStruct* aStartPadding,
                        const nsRuleDataStruct& aMarginData, 

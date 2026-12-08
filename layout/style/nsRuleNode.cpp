@@ -2228,6 +2228,8 @@ nsRuleNode::ComputeTextData(nsStyleStruct* aStartStruct,
   SetCoord(textData.mWordSpacing, text->mWordSpacing, parentText->mWordSpacing,
            SETCOORD_LH | SETCOORD_NORMAL, aContext, mPresContext, inherited);
 
+  RZComputeWordWrap(textData, text, parentText, aContext, inherited);
+
   if (inherited)
     // We inherited, and therefore can't be cached in the rule node.  We have to be put right on the
     // style context.
@@ -3661,6 +3663,8 @@ nsRuleNode::ComputeBorderData(nsStyleStruct* aStartStruct,
     inherited = PR_TRUE;
     border->mFloatEdge = parentBorder->mFloatEdge;
   }
+
+  RZComputeBoxShadow(marginData, border, parentBorder, aContext, inherited);
 
   if (inherited)
     // We inherited, and therefore can't be cached in the rule node.  We have to be put right on the

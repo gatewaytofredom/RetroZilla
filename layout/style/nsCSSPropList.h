@@ -628,6 +628,16 @@ CSS_PROP_TABLE(container-name, container_name, ContainerName, Table, mCols, eCSS
 CSS_PROP_SHORTHAND(container, container, Container)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 
+/* RetroZilla (card 211): CSS box-shadow, word-break, overflow-wrap
+   (word-wrap is aliased to overflow-wrap in nsCSSProps.cpp gAliases).
+   Appended at the END of the list so existing eCSSProperty_* enums do not
+   shift. */
+#ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
+CSS_PROP_BORDER(box-shadow, box_shadow, BoxShadow, Margin, mBoxShadow, eCSSType_Value, nsnull)
+CSS_PROP_TEXT(word-break, word_break, WordBreak, Text, mWordBreak, eCSSType_Value, kWordBreakKTable)
+CSS_PROP_TEXT(overflow-wrap, overflow_wrap, OverflowWrap, Text, mOverflowWrap, eCSSType_Value, kOverflowWrapKTable)
+#endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
+
 // Callers that want information on the properties that are in
 // the style structs but not in the nsCSS* structs should define
 // |CSS_PROP_INCLUDE_NOT_CSS|.  (Some of these are also in nsRuleData*,

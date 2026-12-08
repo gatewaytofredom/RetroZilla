@@ -3419,6 +3419,317 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
   }
 }
 
+/* RetroZilla (card 211): fill a rectangle or rounded rectangle using
+   RoundedRect + FillPolygon, clamping corner radii so degenerate boxes
+   never produce invalid geometry. */
+static void
+RZFillRoundedOrRect(nsPresContext* aPresContext,
+                    nsIRenderingContext& aRenderingContext,
+                    const nsRect& aRect,
+                    const PRInt16 aRadii[4])
+{
+  if (aRect.width <= 0 || aRect.height <= 0) {
+    return;
+  }
+
+  PRBool hasRadius = PR_FALSE;
+  PRInt16 clamped[4];
+  nscoord maxR = PR_MIN(aRect.width, aRect.height) / 2;
+  PRInt32 i;
+  for (i = 0; i < 4; ++i) {
+    PRInt16 r = aRadii[i];
+    if (r < 0) {
+      r = 0;
+    }
+    if (r > maxR) {
+      r = (PRInt16)maxR;
+    }
+    clamped[i] = r;
+    if (r > 0) {
+      hasRadius = PR_TRUE;
+    }
+  }
+
+  if (!hasRadius) {
+    aRenderingContext.FillRect(aRect);
+    return;
+  }
+
+  RoundedRect outerPath;
+  QBCurve cr1, cr2, cr3, cr4;
+  QBCurve UL, UR, LL, LR;
+  PRInt32 curIndex, c1Index;
+  nsFloatPoint thePath[MAXPATHSIZE];
+  static nsPoint polyPath[MAXPOLYPATHSIZE];
+  PRInt16 np;
+  nscoord twipsPerPixel = NSToCoordRound(aPresContext->PixelsToTwips());
+
+  outerPath.Set(aRect.x, aRect.y, aRect.width, aRect.height,
+                clamped, twipsPerPixel);
+  outerPath.GetRoundedBorders(UL, UR, LL, LR);
+
+  UL.MidPointDivide(&cr1, &cr2);
+  UR.MidPointDivide(&cr3, &cr4);
+  np = 0;
+  thePath[np++].MoveTo(cr2.mAnc1.x, cr2.mAnc1.y);
+  thePath[np++].MoveTo(cr2.mCon.x, cr2.mCon.y);
+  thePath[np++].MoveTo(cr2.mAnc2.x, cr2.mAnc2.y);
+  thePath[np++].MoveTo(cr3.mAnc1.x, cr3.mAnc1.y);
+  thePath[np++].MoveTo(cr3.mCon.x, cr3.mCon.y);
+  thePath[np++].MoveTo(cr3.mAnc2.x, cr3.mAnc2.y);
+  polyPath[0].x = NSToCoordRound(thePath[0].x);
+  polyPath[0].y = NSToCoordRound(thePath[0].y);
+  curIndex = 1;
+  GetPath(thePath, polyPath, &curIndex, eOutside, c1Index);
+
+  LR.MidPointDivide(&cr2, &cr3);
+  np = 0;
+  thePath[np++].MoveTo(cr4.mAnc1.x, cr4.mAnc1.y);
+  thePath[np++].MoveTo(cr4.mCon.x, cr4.mCon.y);
+  thePath[np++].MoveTo(cr4.mAnc2.x, cr4.mAnc2.y);
+  thePath[np++].MoveTo(cr2.mAnc1.x, cr2.mAnc1.y);
+  thePath[np++].MoveTo(cr2.mCon.x, cr2.mCon.y);
+  thePath[np++].MoveTo(cr2.mAnc2.x, cr2.mAnc2.y);
+  GetPath(thePath, polyPath, &curIndex, eOutside, c1Index);
+
+  LL.MidPointDivide(&cr2, &cr4);
+  np = 0;
+  thePath[np++].MoveTo(cr3.mAnc1.x, cr3.mAnc1.y);
+  thePath[np++].MoveTo(cr3.mCon.x, cr3.mCon.y);
+  thePath[np++].MoveTo(cr3.mAnc2.x, cr3.mAnc2.y);
+  thePath[np++].MoveTo(cr2.mAnc1.x, cr2.mAnc1.y);
+  thePath[np++].MoveTo(cr2.mCon.x, cr2.mCon.y);
+  thePath[np++].MoveTo(cr2.mAnc2.x, cr2.mAnc2.y);
+  GetPath(thePath, polyPath, &curIndex, eOutside, c1Index);
+
+  np = 0;
+  thePath[np++].MoveTo(cr4.mAnc1.x, cr4.mAnc1.y);
+  thePath[np++].MoveTo(cr4.mCon.x, cr4.mCon.y);
+  thePath[np++].MoveTo(cr4.mAnc2.x, cr4.mAnc2.y);
+  thePath[np++].MoveTo(cr1.mAnc1.x, cr1.mAnc1.y);
+  thePath[np++].MoveTo(cr1.mCon.x, cr1.mCon.y);
+  thePath[np++].MoveTo(cr1.mAnc2.x, cr1.mAnc2.y);
+  GetPath(thePath, polyPath, &curIndex, eOutside, c1Index);
+
+  aRenderingContext.FillPolygon(polyPath, curIndex);
+}
+
+/* RetroZilla (card 211): paint outer or inset box-shadows in reverse
+   list order using a bounded multi-step alpha ring for blur radius. */
+static void
+RZPaintBoxShadows(nsPresContext* aPresContext,
+                  nsIRenderingContext& aRenderingContext,
+                  const nsRect& aBorderArea,
+                  const nsStyleBorder& aBorder,
+                  nsStyleContext* aStyleContext,
+                  PRBool aInset)
+{
+  if (!aBorder.mBoxShadow) {
+    return;
+  }
+
+  nsVoidArray items;
+  const nsRZBoxShadowItem* cur = aBorder.mBoxShadow;
+  while (cur) {
+    if (cur->mInset == aInset) {
+      items.AppendElement(NS_CONST_CAST(nsRZBoxShadowItem*, cur));
+    }
+    cur = cur->mNext;
+  }
+  if (0 == items.Count()) {
+    return;
+  }
+
+  nsStyleCoord bordStyleRadius[4];
+  PRInt16 baseRadii[4];
+  aBorder.mBorderRadius.GetTop(bordStyleRadius[NS_SIDE_TOP]);
+  aBorder.mBorderRadius.GetRight(bordStyleRadius[NS_SIDE_RIGHT]);
+  aBorder.mBorderRadius.GetBottom(bordStyleRadius[NS_SIDE_BOTTOM]);
+  aBorder.mBorderRadius.GetLeft(bordStyleRadius[NS_SIDE_LEFT]);
+  PRUint8 side;
+  for (side = 0; side < 4; ++side) {
+    nscoord r = 0;
+    if (eStyleUnit_Percent == bordStyleRadius[side].GetUnit()) {
+      r = nscoord(bordStyleRadius[side].GetPercentValue() * aBorderArea.width);
+    } else if (eStyleUnit_Coord == bordStyleRadius[side].GetUnit()) {
+      r = bordStyleRadius[side].GetCoordValue();
+    }
+    if (r < 0) {
+      r = 0;
+    }
+    if (r > 32767) {
+      r = 32767;
+    }
+    baseRadii[side] = (PRInt16)r;
+  }
+
+  nscolor currentColor = aStyleContext->GetStyleColor()->mColor;
+  const PRInt32 kBlurSteps = 6;
+  PRInt32 idx;
+  for (idx = items.Count() - 1; idx >= 0; --idx) {
+    const nsRZBoxShadowItem* item =
+      NS_STATIC_CAST(const nsRZBoxShadowItem*, items.ElementAt(idx));
+    nscolor shadowColor = item->mHasColor ? item->mColor : currentColor;
+    PRUint8 baseAlpha = NS_GET_A(shadowColor);
+    if (0 == baseAlpha) {
+      continue;
+    }
+
+    if (!aInset) {
+      nsRect shadowRect(aBorderArea);
+      shadowRect.MoveBy(item->mOffsetX, item->mOffsetY);
+      shadowRect.Inflate(item->mSpreadRadius, item->mSpreadRadius);
+
+      PRInt16 shadowRadii[4];
+      for (side = 0; side < 4; ++side) {
+        if (baseRadii[side] > 0) {
+          nscoord sr = baseRadii[side] + item->mSpreadRadius;
+          if (sr < 0) {
+            sr = 0;
+          }
+          if (sr > 32767) {
+            sr = 32767;
+          }
+          shadowRadii[side] = (PRInt16)sr;
+        } else {
+          shadowRadii[side] = 0;
+        }
+      }
+
+      if (item->mBlurRadius <= 0) {
+        aRenderingContext.SetColor(shadowColor);
+        RZFillRoundedOrRect(aPresContext, aRenderingContext,
+                            shadowRect, shadowRadii);
+      } else {
+        PRUint8 stepAlpha = (PRUint8)(baseAlpha / kBlurSteps);
+        if (0 == stepAlpha) {
+          stepAlpha = 1;
+        }
+        aRenderingContext.SetColor(NS_RGBA(NS_GET_R(shadowColor),
+                                           NS_GET_G(shadowColor),
+                                           NS_GET_B(shadowColor),
+                                           stepAlpha));
+        PRInt32 step;
+        for (step = kBlurSteps - 1; step >= 0; --step) {
+          nscoord inflate = NSToCoordRound(
+            ((float)item->mBlurRadius * (float)step) / (float)kBlurSteps);
+          nsRect r(shadowRect);
+          r.Inflate(inflate, inflate);
+          if (r.width > 0 && r.height > 0) {
+            PRInt16 stepRadii[4];
+            for (side = 0; side < 4; ++side) {
+              if (shadowRadii[side] > 0) {
+                nscoord sr = shadowRadii[side] + inflate;
+                stepRadii[side] = (PRInt16)(sr > 32767 ? 32767 : sr);
+              } else {
+                stepRadii[side] = 0;
+              }
+            }
+            RZFillRoundedOrRect(aPresContext, aRenderingContext, r, stepRadii);
+          }
+        }
+      }
+    } else {
+      nsRect paddingBox(aBorderArea);
+      paddingBox.Deflate(aBorder.GetBorder());
+      if (paddingBox.width <= 0 || paddingBox.height <= 0) {
+        continue;
+      }
+
+      aRenderingContext.PushState();
+      aRenderingContext.SetClipRect(paddingBox, nsClipCombine_kIntersect);
+
+      PRInt32 steps = (item->mBlurRadius > 0) ? kBlurSteps : 1;
+      PRUint8 stepAlpha = (steps > 1) ? (PRUint8)(baseAlpha / steps) : baseAlpha;
+      if (steps > 1 && 0 == stepAlpha) {
+        stepAlpha = 1;
+      }
+      aRenderingContext.SetColor(NS_RGBA(NS_GET_R(shadowColor),
+                                         NS_GET_G(shadowColor),
+                                         NS_GET_B(shadowColor),
+                                         stepAlpha));
+
+      PRInt32 step;
+      for (step = 0; step < steps; ++step) {
+        nscoord blurDeflate = (steps > 1) ? NSToCoordRound(
+          ((float)item->mBlurRadius * (float)step) / (float)steps) : 0;
+        nsRect inner(paddingBox);
+        inner.MoveBy(item->mOffsetX, item->mOffsetY);
+        inner.Deflate(item->mSpreadRadius + blurDeflate,
+                      item->mSpreadRadius + blurDeflate);
+
+        if (inner.width <= 0 || inner.height <= 0) {
+          aRenderingContext.FillRect(paddingBox);
+          continue;
+        }
+
+        nscoord px = paddingBox.x;
+        nscoord py = paddingBox.y;
+        nscoord px2 = paddingBox.XMost();
+        nscoord py2 = paddingBox.YMost();
+        nscoord ix = inner.x;
+        nscoord iy = inner.y;
+        nscoord ix2 = inner.XMost();
+        nscoord iy2 = inner.YMost();
+
+        if (iy > py) {
+          nscoord topH = PR_MIN(iy, py2) - py;
+          if (topH > 0) {
+            aRenderingContext.FillRect(px, py, paddingBox.width, topH);
+          }
+        }
+        if (iy2 < py2) {
+          nscoord botY = PR_MAX(iy2, py);
+          nscoord botH = py2 - botY;
+          if (botH > 0) {
+            aRenderingContext.FillRect(px, botY, paddingBox.width, botH);
+          }
+        }
+        nscoord midY = PR_MAX(py, iy);
+        nscoord midY2 = PR_MIN(py2, iy2);
+        nscoord midH = midY2 - midY;
+        if (midH > 0) {
+          if (ix > px) {
+            nscoord leftW = PR_MIN(ix, px2) - px;
+            if (leftW > 0) {
+              aRenderingContext.FillRect(px, midY, leftW, midH);
+            }
+          }
+          if (ix2 < px2) {
+            nscoord rightX = PR_MAX(ix2, px);
+            nscoord rightW = px2 - rightX;
+            if (rightW > 0) {
+              aRenderingContext.FillRect(rightX, midY, rightW, midH);
+            }
+          }
+        }
+      }
+
+      aRenderingContext.PopState();
+    }
+  }
+}
+
+struct RZInsetShadowGuard {
+  nsPresContext* mPresContext;
+  nsIRenderingContext& mRC;
+  const nsRect& mBorderArea;
+  const nsStyleBorder& mBorder;
+  nsStyleContext* mStyleContext;
+
+  RZInsetShadowGuard(nsPresContext* aPC, nsIRenderingContext& aRC,
+                     const nsRect& aBA, const nsStyleBorder& aB,
+                     nsStyleContext* aSC)
+    : mPresContext(aPC), mRC(aRC), mBorderArea(aBA),
+      mBorder(aB), mStyleContext(aSC) {}
+  ~RZInsetShadowGuard() {
+    if (mBorder.mBoxShadow) {
+      RZPaintBoxShadows(mPresContext, mRC, mBorderArea, mBorder,
+                        mStyleContext, PR_TRUE);
+    }
+  }
+};
+
 void
 nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
                                       nsIRenderingContext& aRenderingContext,
@@ -3470,6 +3781,14 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
 
   // The actual dirty rect is the intersection of the 'background-clip'
   // area and the dirty rect we were given
+  if (aBorder.mBoxShadow) {
+    RZPaintBoxShadows(aPresContext, aRenderingContext, aBorderArea,
+                      aBorder, aForFrame->GetStyleContext(), PR_FALSE);
+  }
+  RZInsetShadowGuard insetShadowGuard(aPresContext, aRenderingContext,
+                                      aBorderArea, aBorder,
+                                      aForFrame->GetStyleContext());
+
   nsRect dirtyRect;
   if (!dirtyRect.IntersectRect(bgClipArea, aDirtyRect)) {
     // Nothing to paint

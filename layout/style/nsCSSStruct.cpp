@@ -249,7 +249,9 @@ nsCSSText::nsCSSText(const nsCSSText& aCopy)
     mTextShadow(nsnull),
     mUnicodeBidi(aCopy.mUnicodeBidi),
     mLineHeight(aCopy.mLineHeight),
-    mWhiteSpace(aCopy.mWhiteSpace)
+    mWhiteSpace(aCopy.mWhiteSpace),
+    mWordBreak(aCopy.mWordBreak),
+    mOverflowWrap(aCopy.mOverflowWrap)
 {
   MOZ_COUNT_CTOR(nsCSSText);
 }
@@ -591,7 +593,8 @@ nsCSSMargin::nsCSSMargin(const nsCSSMargin& aCopy)
     mOutlineStyle(aCopy.mOutlineStyle),
     mOutlineOffset(aCopy.mOutlineOffset),
     mOutlineRadius(aCopy.mOutlineRadius),
-    mFloatEdge(aCopy.mFloatEdge)
+    mFloatEdge(aCopy.mFloatEdge),
+    mBoxShadow(aCopy.mBoxShadow)
 {
   MOZ_COUNT_CTOR(nsCSSMargin);
 }

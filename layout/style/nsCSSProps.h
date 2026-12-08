@@ -189,6 +189,8 @@ public:
   static const PRInt32 kVisibilityKTable[];
   static const PRInt32 kVolumeKTable[];
   static const PRInt32 kWhitespaceKTable[];
+  static const PRInt32 kWordBreakKTable[];
+  static const PRInt32 kOverflowWrapKTable[];
 };
 
 #endif /* nsCSSProps_h___ */

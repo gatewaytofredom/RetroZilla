@@ -3808,6 +3808,9 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
     return ParseIndividualTransform(aErrorCode, aPropID);
   case eCSSProperty_container:
     return ParseContainer(aErrorCode);
+  /* RetroZilla (card 211): box-shadow */
+  case eCSSProperty_box_shadow:
+    return ParseBoxShadow(aErrorCode, aPropID);
   /* RetroZilla (card 036) */
   case eCSSProperty_background_size:
     return ParseBackgroundSize(aErrorCode, aPropID);
@@ -4034,6 +4037,7 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_place_items:
   case eCSSProperty_place_content:
   case eCSSProperty_place_self:
+  case eCSSProperty_box_shadow:
   case eCSSProperty_COUNT:
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:
@@ -4489,6 +4493,12 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_white_space:
     return ParseVariant(aErrorCode, aValue, VARIANT_HMK,
                         nsCSSProps::kWhitespaceKTable);
+  case eCSSProperty_word_break:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kWordBreakKTable);
+  case eCSSProperty_overflow_wrap:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kOverflowWrapKTable);
   case eCSSProperty_z_index:
     return ParseVariant(aErrorCode, aValue, VARIANT_AHI, nsnull);
   }

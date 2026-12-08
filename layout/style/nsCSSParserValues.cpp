@@ -1973,3 +1973,166 @@ PRBool CSSParserImpl::ParseFlexFlow(nsresult& aErrorCode)
   return PR_TRUE;
 }
 
+/* RetroZilla (card 211): parse box-shadow:
+   none | <shadow> [ , <shadow> ]*
+   where <shadow> = inset? && <length>{2,4} && <color>? */
+PRBool
+CSSParserImpl::ParseBoxShadow(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  nsCSSValue singleVal;
+  if (ParseVariant(aErrorCode, singleVal, VARIANT_NONE | VARIANT_INHERIT,
+                   nsnull)) {
+    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      AppendValue(aPropID, singleVal);
+      aErrorCode = NS_OK;
+      return PR_TRUE;
+    }
+    return PR_FALSE;
+  }
+
+  nsVoidArray shadows;
+  PRBool ok = PR_TRUE;
+  for (;;) {
+    PRBool haveInset = PR_FALSE;
+    PRBool haveColor = PR_FALSE;
+    PRBool haveLengths = PR_FALSE;
+    nsCSSValue lengths[4];
+    PRInt32 numLengths = 0;
+    nsCSSValue colorVal;
+
+    for (;;) {
+      if (!haveInset) {
+        if (!GetToken(aErrorCode, PR_TRUE)) {
+          break;
+        }
+        if (mToken.mType == eCSSToken_Ident &&
+            mToken.mIdent.LowerCaseEqualsLiteral("inset")) {
+          haveInset = PR_TRUE;
+          continue;
+        }
+        UngetToken();
+      }
+      if (!haveLengths) {
+        nsCSSValue firstLen;
+        if (ParseVariant(aErrorCode, firstLen, VARIANT_LENGTH, nsnull)) {
+          lengths[0] = firstLen;
+          numLengths = 1;
+          while (numLengths < 4) {
+            nsCSSValue nextLen;
+            if (!ParseVariant(aErrorCode, nextLen, VARIANT_LENGTH, nsnull)) {
+              break;
+            }
+            lengths[numLengths++] = nextLen;
+          }
+          if (numLengths < 2) {
+            ok = PR_FALSE;
+            break;
+          }
+          /* blur-radius (3rd length) must be >= 0 */
+          if (numLengths >= 3 && lengths[2].IsLengthUnit()) {
+            if ((lengths[2].IsFixedLengthUnit() &&
+                 lengths[2].GetLengthTwips() < 0) ||
+                (!lengths[2].IsFixedLengthUnit() &&
+                 lengths[2].GetFloatValue() < 0.0f)) {
+              ok = PR_FALSE;
+              break;
+            }
+          }
+          haveLengths = PR_TRUE;
+          continue;
+        }
+      }
+      if (!haveColor) {
+        if (ParseVariant(aErrorCode, colorVal, VARIANT_COLOR, nsnull)) {
+          haveColor = PR_TRUE;
+          continue;
+        }
+      }
+      break;
+    }
+
+    if (!ok || !haveLengths) {
+      ok = PR_FALSE;
+      break;
+    }
+
+    nsCSSValue::Array* itemArr = nsCSSValue::Array::Create(6);
+    if (!itemArr) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    if (haveInset) {
+      itemArr->Item(0).SetStringValue(NS_LITERAL_STRING("inset"),
+                                      eCSSUnit_String);
+    }
+    itemArr->Item(1) = lengths[0];
+    itemArr->Item(2) = lengths[1];
+    if (numLengths >= 3) {
+      itemArr->Item(3) = lengths[2];
+    }
+    if (numLengths >= 4) {
+      itemArr->Item(4) = lengths[3];
+    }
+    if (haveColor) {
+      itemArr->Item(5) = colorVal;
+    }
+
+    nsCSSValue* itemVal = new nsCSSValue();
+    if (!itemVal) {
+      itemArr->AddRef();
+      itemArr->Release();
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    itemVal->SetArrayValue(itemArr, eCSSUnit_Array);
+    shadows.AppendElement(itemVal);
+
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      break;
+    }
+    if (eCSSToken_Symbol == mToken.mType && ',' == mToken.mSymbol) {
+      continue;
+    }
+    UngetToken();
+    break;
+  }
+
+  if (ok && !ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    ok = PR_FALSE;
+  }
+
+  PRInt32 count = shadows.Count();
+  if (!ok || 0 == count) {
+    PRInt32 j;
+    for (j = 0; j < count; j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, shadows.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+
+  nsCSSValue::Array* outerArr = nsCSSValue::Array::Create((PRUint16)count);
+  if (!outerArr) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    PRInt32 j;
+    for (j = 0; j < count; j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, shadows.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+
+  PRInt32 i;
+  for (i = 0; i < count; i++) {
+    nsCSSValue* elem = NS_STATIC_CAST(nsCSSValue*, shadows.ElementAt(i));
+    outerArr->Item((PRUint16)i) = *elem;
+    delete elem;
+  }
+
+  nsCSSValue listValue;
+  listValue.SetArrayValue(outerArr, eCSSUnit_Array);
+  AppendValue(aPropID, listValue);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+

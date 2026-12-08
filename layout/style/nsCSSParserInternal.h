@@ -391,6 +391,7 @@ protected:
   /* RetroZilla (card 170): individual transforms (translate/rotate/scale),
      container-type / container-name / container, @container rules */
   PRBool ParseIndividualTransform(nsresult& aErrorCode, nsCSSProperty aPropID);
+  PRBool ParseBoxShadow(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseContainerTypeOrName(nsresult& aErrorCode, nsCSSProperty aPropID,
                                   nsCSSValue& aValue);
   PRBool ParseContainer(nsresult& aErrorCode);
