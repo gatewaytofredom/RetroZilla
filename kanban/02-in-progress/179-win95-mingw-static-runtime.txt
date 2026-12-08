@@ -2,8 +2,8 @@ ID: 179
 TITLE: Statically link libgcc/libstdc++ in mozconfig-win32-pentium2.txt for stock Windows 95 boot
 PRIORITY: P0
 AREA: build+release
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-179
 DEPENDS_ON: 153, 158, 205
 BASE: nightly
 BRANCH: none
