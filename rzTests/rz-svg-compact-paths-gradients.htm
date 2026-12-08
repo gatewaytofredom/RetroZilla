@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200" viewBox="0 0 200 200">
+  <defs>
+    <linearGradient id="lg1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff0000"/>
+      <stop offset="100%" stop-color="#0000ff"/>
+    </linearGradient>
+    <linearGradient id="lgUser" gradientUnits="userSpaceOnUse" x1="105" y1="55" x2="105" y2="95">
+      <stop offset="0" stop-color="#00ff00"/>
+      <stop offset="1" stop-color="#ffff00"/>
+    </linearGradient>
+    <linearGradient id="lgHref" xlink:href="#lg1" gradientTransform="rotate(90 0.5 0.5)"/>
+    <radialGradient id="rg1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </radialGradient>
+    <radialGradient id="rgFocal" cx="0.5" cy="0.5" r="0.5" fx="0.2" fy="0.5">
+      <stop offset="0" stop-color="#ff0000"/>
+      <stop offset="1" stop-color="#0000ff"/>
+    </radialGradient>
+    <linearGradient id="lgDegen" x1="0" y1="0" x2="1" y2="0" gradientTransform="scale(0)">
+      <stop offset="0" stop-color="#00ffff"/>
+      <stop offset="1" stop-color="#ff00ff"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(5,5) scale(40)">
+    <path d="M.03.5a.47.47 0 1 1 .94 0a.47.47 0 1 1-.94 0z" fill="#00ff00"/>
+  </g>
+  <g transform="translate(50,0)">
+    <path d="M10 10m10 10-.5.5q.002.187 20 0l0 15l-20 0z" fill="#0000ff"/>
+  </g>
+  <path d="M105 10l25.578-.822.218 25.218-25 0z" fill="#ff00ff"/>
+  <rect x="5" y="55" width="90" height="40" fill="url(#lg1)"/>
+  <rect x="105" y="55" width="40" height="40" fill="url(#lgUser)"/>
+  <rect x="155" y="55" width="40" height="40" fill="url(#lgHref)"/>
+  <rect x="5" y="105" width="50" height="50" fill="url(#rg1)"/>
+  <rect x="65" y="105" width="50" height="50" fill="url(#rgFocal)"/>
+  <rect x="125" y="110" width="30" height="40" fill="none" stroke="url(#lg1)" stroke-width="6"/>
+  <rect x="165" y="105" width="30" height="30" fill="url(#lgDegen)"/>
+</svg>
+<head>
+<meta charset="utf-8">
+<title>Card 206: SVG compact decimals and gradients</title>
+<style>
+  body { margin: 0; font: 14px/1.2 sans-serif; }
+</style>
+</head>
+<h1>SVG compact decimals &amp; gradients (card 206)</h1>
+<div id="out"></div>
+<script type="text/javascript">
+var results = [];
+function report(cond, msg) {
+  var el = document.getElementById("out");
+  var line = document.createElement("div");
+  line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+  if (!cond) line.style.color = "red";
+  el.appendChild(line);
+  results.push(cond);
+}
+function pixel(img, x, y) {
+  var c = document.createElement("canvas");
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  var ctx = c.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  var d = ctx.getImageData(x, y, 1, 1).data;
+  return { r: d[0], g: d[1], b: d[2], a: d[3] };
+}
+function near(px, r, g, b, a, tol) {
+  return Math.abs(px.r - r) <= tol && Math.abs(px.g - g) <= tol &&
+         Math.abs(px.b - b) <= tol && Math.abs(px.a - a) <= tol;
+}
+function runTests() {
+  var img = new Image();
+  img.onload = function() {
+    report(img.naturalWidth === 200 && img.naturalHeight === 200,
+           "natural size 200x200 (got " + img.naturalWidth + "x" + img.naturalHeight + ")");
+    report(near(pixel(img, 25, 25), 0, 255, 0, 255, 20), "compact arc a.47.47 center green");
+    report(pixel(img, 6, 6).a < 30, "compact arc a.47.47 outside transparent");
+    report(near(pixel(img, 79, 28), 0, 0, 255, 255, 20), "compact m10 10-.5.5q.002.187 inside blue");
+    report(pixel(img, 65, 28).a < 30, "compact m10 10-.5.5 outside transparent");
+    report(near(pixel(img, 118, 22), 255, 0, 255, 255, 20), "compact 5.578-.822.218 inside magenta");
+    report(pixel(img, 140, 22).a < 30, "compact 5.578-.822.218 outside transparent");
+    report(near(pixel(img, 6, 75), 255, 0, 0, 255, 25), "linearGradient OBB left red");
+    report(near(pixel(img, 50, 75), 128, 0, 128, 255, 25), "linearGradient OBB middle purple");
+    report(near(pixel(img, 94, 75), 0, 0, 255, 255, 25), "linearGradient OBB right blue");
+    report(near(pixel(img, 125, 56), 0, 255, 0, 255, 25), "linearGradient userSpaceOnUse top green");
+    report(near(pixel(img, 125, 94), 255, 255, 0, 255, 25), "linearGradient userSpaceOnUse bottom yellow");
+    report(near(pixel(img, 175, 56), 255, 0, 0, 255, 25), "linearGradient xlink:href+gradientTransform top red");
+    report(near(pixel(img, 175, 94), 0, 0, 255, 255, 25), "linearGradient xlink:href+gradientTransform bottom blue");
+    report(near(pixel(img, 30, 130), 255, 255, 255, 255, 25), "radialGradient center white");
+    report(near(pixel(img, 6, 106), 0, 0, 0, 255, 25), "radialGradient corner black");
+    report(near(pixel(img, 75, 130), 255, 0, 0, 255, 25), "radialGradient focal point red");
+    report(near(pixel(img, 114, 130), 0, 0, 255, 255, 25), "radialGradient edge blue");
+    report(near(pixel(img, 125, 130), 255, 0, 0, 255, 25), "stroke linearGradient left red");
+    report(near(pixel(img, 155, 130), 0, 0, 255, 255, 25), "stroke linearGradient right blue");
+    report(near(pixel(img, 180, 120), 0, 255, 255, 255, 25), "degenerate gradient fallback to first stop");
+    var passed = 0;
+    for (var i = 0; i < results.length; i++) if (results[i]) passed++;
+    report(passed === results.length, "summary: " + passed + "/" + results.length + " passed");
+  };
+  img.onerror = function() {
+    report(false, "self-image failed to load");
+  };
+  img.src = "rz-svg-compact-paths-gradients.htm";
+}
+window.onload = runTests;
+</script>
