@@ -2,13 +2,13 @@ ID: 219
 TITLE: Restore import of legacy RC2-40 / RC4-40 / DES encrypted .p12 and .pfx client certificates
 PRIORITY: P0
 AREA: security/manager
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-dom
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: fix/219-sec-pkcs12-restore-legacy-cert-import
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 Card 199's SSL hardening disables the weak PKCS#12 ciphers in `security/manager/ssl/src/nsNSSComponent.cpp:1563-1569` (`SEC_PKCS12EnableCipher(PKCS12_RC4_40, 0)`, `PKCS12_RC2_CBC_40, 0`, `PKCS12_DES_56, 0`). In NSS these switches gate decryption as well as export: `SEC_PKCS12DecryptionAllowed()` in `security/nss/lib/pkcs12/p12plcy.c:36` refuses any algorithm whose suite is not enabled. Certificates exported by OpenSSL 1.x (`openssl pkcs12 -export` default), Windows XP to 7, and many older smart-card tools encrypt the cert bag with `pbeWithSHA1And40BitRC2-CBC`, so they can no longer be imported through Certificate Manager.
