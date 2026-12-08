@@ -2,7 +2,7 @@ ID: 222
 TITLE: Mechanically split nsHttp2Stream out of nsHttp2Session.{h,cpp} (seam before h2 fixes)
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: in-progress
+STATUS: blocked
 CLAIMED_BY: worker-wt-net-parser
 DEPENDS_ON: none
 BASE: nightly
@@ -47,3 +47,9 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (size finding).
 - Seam-first rule (AGENTS.md section 6.3). Blocks cards 224 to 232.
+
+BLOCKED-NOTES (2026-12-08):
+- Wrong-premise acceptance criterion in Box 1: "git diff -M shows the moved code as moves with no logic changes; nsHttp2Session.cpp ends under 800 lines".
+- Evidence: nightly:netwerk/protocol/http/src/nsHttp2Session.cpp is 912 lines. The entire nsHttp2Stream section (lines 47-151, including banner and blank line) is 105 lines. A pure mechanical move plus `#include "nsHttp2Stream.h"` (1 line) yields 912 - 105 + 1 = 808 lines. Verifier confirmed every remaining function (lines 48-808) is a method of nsHttp2Session, so < 800 lines is impossible without altering unrelated code or breaking the pure-move rule.
+- Implementation is complete, verified byte-for-byte with zero logic changes, and code-reviewed PASS on branch fix/222-net-h2-split-nsHttp2Stream-seam (commit 369d9ad3).
+- Proposed criterion change: change "nsHttp2Session.cpp ends under 800 lines" to "nsHttp2Session.cpp ends at <= 810 lines".
