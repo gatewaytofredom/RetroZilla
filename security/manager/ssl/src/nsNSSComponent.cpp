@@ -1526,13 +1526,21 @@ nsNSSComponent::InitializeNSS(PRBool showWarningBox)
       pbi->AddObserver("security.", this, PR_FALSE);
 
       PRBool enabled;
-      mPrefBranch->GetBoolPref("security.enable_ssl2", &enabled);
-      SSL_OptionSetDefault(SSL_ENABLE_SSL2, enabled);
-      SSL_OptionSetDefault(SSL_V2_COMPATIBLE_HELLO, enabled);
-      mPrefBranch->GetBoolPref("security.enable_ssl3", &enabled);
-      SSL_OptionSetDefault(SSL_ENABLE_SSL3, enabled);
-      mPrefBranch->GetBoolPref("security.enable_tls", &enabled);
+      SSL_OptionSetDefault(SSL_ENABLE_SSL2, PR_FALSE);
+      SSL_OptionSetDefault(SSL_V2_COMPATIBLE_HELLO, PR_FALSE);
+      SSL_OptionSetDefault(SSL_ENABLE_SSL3, PR_FALSE);
+      enabled = PR_TRUE;
+      if (NS_FAILED(mPrefBranch->GetBoolPref("security.enable_tls", &enabled))) {
+        enabled = PR_TRUE;
+      }
       SSL_OptionSetDefault(SSL_ENABLE_TLS, enabled);
+
+      PRBool sessionTickets = PR_TRUE;
+      if (NS_FAILED(mPrefBranch->GetBoolPref("security.ssl.enable_session_tickets",
+                                             &sessionTickets))) {
+        sessionTickets = PR_TRUE;
+      }
+      SSL_OptionSetDefault(SSL_ENABLE_SESSION_TICKETS, sessionTickets);
 
       SSLVersionRange supported;
       SSL_VersionRangeGetSupported(ssl_variant_stream, &supported);
@@ -1552,12 +1560,12 @@ nsNSSComponent::InitializeNSS(PRBool showWarningBox)
         SSL_CipherPrefSetDefault(cp->id, enabled);
       }
 
-      // Enable ciphers for PKCS#12
-      SEC_PKCS12EnableCipher(PKCS12_RC4_40, 1);
+      // Enable ciphers for PKCS#12 (disable weak 40-bit and 56-bit DES defaults)
+      SEC_PKCS12EnableCipher(PKCS12_RC4_40, 0);
       SEC_PKCS12EnableCipher(PKCS12_RC4_128, 1);
-      SEC_PKCS12EnableCipher(PKCS12_RC2_CBC_40, 1);
+      SEC_PKCS12EnableCipher(PKCS12_RC2_CBC_40, 0);
       SEC_PKCS12EnableCipher(PKCS12_RC2_CBC_128, 1);
-      SEC_PKCS12EnableCipher(PKCS12_DES_56, 1);
+      SEC_PKCS12EnableCipher(PKCS12_DES_56, 0);
       SEC_PKCS12EnableCipher(PKCS12_DES_EDE3_168, 1);
       SEC_PKCS12SetPreferredCipher(PKCS12_DES_EDE3_168, 1);
       PORT_SetUCS2_ASCIIConversionFunction(pip_ucs2_ascii_conversion_fn);
@@ -2033,12 +2041,17 @@ nsNSSComponent::Observe(nsISupports *aSubject, const char *aTopic,
     NS_ConvertUCS2toUTF8  prefName(someData);
 
     if (prefName.Equals("security.enable_ssl2")) {
-      mPrefBranch->GetBoolPref("security.enable_ssl2", &enabled);
-      SSL_OptionSetDefault(SSL_ENABLE_SSL2, enabled);
-      SSL_OptionSetDefault(SSL_V2_COMPATIBLE_HELLO, enabled);
+      SSL_OptionSetDefault(SSL_ENABLE_SSL2, PR_FALSE);
+      SSL_OptionSetDefault(SSL_V2_COMPATIBLE_HELLO, PR_FALSE);
     } else if (prefName.Equals("security.enable_ssl3")) {
-      mPrefBranch->GetBoolPref("security.enable_ssl3", &enabled);
-      SSL_OptionSetDefault(SSL_ENABLE_SSL3, enabled);
+      SSL_OptionSetDefault(SSL_ENABLE_SSL3, PR_FALSE);
+    } else if (prefName.Equals("security.ssl.enable_session_tickets")) {
+      PRBool sessionTickets = PR_TRUE;
+      if (NS_FAILED(mPrefBranch->GetBoolPref("security.ssl.enable_session_tickets",
+                                             &sessionTickets))) {
+        sessionTickets = PR_TRUE;
+      }
+      SSL_OptionSetDefault(SSL_ENABLE_SESSION_TICKETS, sessionTickets);
     } else if (prefName.Equals("security.enable_tls")) {
       mPrefBranch->GetBoolPref("security.enable_tls", &enabled);
       SSL_OptionSetDefault(SSL_ENABLE_TLS, enabled);

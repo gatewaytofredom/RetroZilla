@@ -45,11 +45,11 @@ VC6 / PORTABILITY NOTES:
 - `scripts/update_nssckbi.py` must use Python 3 standard library only and contain zero em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] `nsNSSComponent.cpp` enables `SSL_ENABLE_SESSION_TICKETS` (pref-gated) and hard-disables SSL 2.0 / SSL 3.0
-- [ ] `scripts/update_nssckbi.py` reproducibly updates `certdata.txt`, regenerates `certdata.c`, bumps `NSS_BUILTINS_LIBRARY_VERSION_MINOR` (even), and validates SHA-256 + root count
-- [ ] Built `libnssckbi.so` / `nssckbi.dll` loads cleanly and validates modern CA chains
-- [ ] Local TLS loopback verification confirms session ticket resumption across sequential connections
-- [ ] python3 scripts/gate.py --card 199 exits 0 (no FAIL, no unchecked boxes above)
+- [x] `nsNSSComponent.cpp` enables `SSL_ENABLE_SESSION_TICKETS` (pref-gated) and hard-disables SSL 2.0 / SSL 3.0
+- [x] `scripts/update_nssckbi.py` reproducibly updates `certdata.txt`, regenerates `certdata.c`, bumps `NSS_BUILTINS_LIBRARY_VERSION_MINOR` (even), and validates SHA-256 + root count
+- [x] Built `libnssckbi.so` / `nssckbi.dll` loads cleanly and validates modern CA chains
+- [x] Local TLS loopback verification confirms session ticket resumption across sequential connections
+- [x] python3 scripts/gate.py --card 199 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 186 (VC6 compatibility check) and Card 190 (`all.js` / platform profile baseline).
