@@ -2,6 +2,44 @@
 # Host-compiler shim for mingw-on-linux cross builds: host tools run on the
 # build machine, so drop -mno-cygwin and the target's WIN32 defines, and
 # neutralize __declspec from target NSPR headers.
+self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+
+resolve_tool() {
+  _rt_override=$1
+  _rt_name=$2
+  if [ -n "$_rt_override" ]; then
+    printf '%s\n' "$_rt_override"
+    return 0
+  fi
+  _rt_old_ifs=$IFS
+  IFS=:
+  for _rt_dir in $PATH; do
+    IFS=$_rt_old_ifs
+    [ -z "$_rt_dir" ] && _rt_dir=.
+    case "$_rt_dir" in
+      */) _rt_dir=${_rt_dir%/} ;;
+    esac
+    [ -z "$_rt_dir" ] && _rt_dir=/
+    if [ -d "$_rt_dir" ]; then
+      _rt_canon=$(CDPATH= cd -- "$_rt_dir" 2>/dev/null && pwd -P)
+      if [ "$_rt_canon" = "$self_dir" ]; then
+        continue
+      fi
+    fi
+    if [ -x "$_rt_dir/$_rt_name" ] && [ ! -d "$_rt_dir/$_rt_name" ]; then
+      printf '%s\n' "$_rt_dir/$_rt_name"
+      return 0
+    fi
+  done
+  IFS=$_rt_old_ifs
+  return 1
+}
+
+real_cxx=$(resolve_tool "${RZ_REAL_CXX:-}" g++) || {
+  printf '%s: unable to locate g++ in PATH (or RZ_REAL_CXX)\n' "$0" >&2
+  exit 127
+}
+
 n=0
 for a in "$@"; do
   case "$a" in
@@ -17,4 +55,4 @@ while [ $j -le $n ]; do
   eval "set -- \"\$@\" \"\$arg$j\""
   j=$((j + 1))
 done
-exec /usr/bin/g++ "$@" -DXP_UNIX '-D__declspec(x)='
+exec "$real_cxx" "$@" -DXP_UNIX '-D__declspec(x)='
