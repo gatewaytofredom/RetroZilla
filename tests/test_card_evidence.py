@@ -299,6 +299,98 @@ class CardEvidenceVerificationTests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertTrue(any("multiple annotations" in p for p in res["problems"]), res["problems"])
 
+    def test_real_unittest_runner_pass_skip_fail_and_method_lookup(self):
+        pass_skip_src = (
+            "import unittest\n"
+            "class RealCases(unittest.TestCase):\n"
+            "    def test_ok(self):\n"
+            "        self.assertEqual(2 + 2, 4)\n"
+            "    @unittest.skip('skipped on purpose')\n"
+            "    def test_skipped(self):\n"
+            "        pass\n"
+            "    @unittest.expectedFailure\n"
+            "    def test_xfail(self):\n"
+            "        self.assertEqual(1, 2)\n"
+        )
+        fail_src = (
+            "import unittest\n"
+            "class FailCases(unittest.TestCase):\n"
+            "    def test_passes(self):\n"
+            "        self.assertTrue(True)\n"
+            "    def test_fails(self):\n"
+            "        self.assertEqual(1, 2)\n"
+        )
+        all_skip_src = (
+            "import unittest\n"
+            "class AllSkipCases(unittest.TestCase):\n"
+            "    @unittest.skip('all skipped')\n"
+            "    def test_only_skip(self):\n"
+            "        pass\n"
+        )
+        with open(os.path.join(self.tests_dir, "test_real_pass_and_skip.py"), "w", encoding="utf-8") as fh:
+            fh.write(pass_skip_src)
+        with open(os.path.join(self.tests_dir, "test_real_fail.py"), "w", encoding="utf-8") as fh:
+            fh.write(fail_src)
+        with open(os.path.join(self.tests_dir, "test_real_all_skipped.py"), "w", encoding="utf-8") as fh:
+            fh.write(all_skip_src)
+
+        # Direct unmocked run_unittest_file assertions
+        r_ps = ce.run_unittest_file(self.repo_root, "tests/test_real_pass_and_skip.py")
+        self.assertEqual(r_ps["status"], "PASS", r_ps)
+        self.assertNotIn("None", r_ps["assertions"])
+        self.assertEqual(r_ps["assertions"].get("test_ok"), "PASS")
+        self.assertEqual(r_ps["assertions"].get("RealCases.test_ok"), "PASS")
+        self.assertEqual(r_ps["assertions"].get("test_skipped"), "SKIP")
+        self.assertEqual(r_ps["assertions"].get("RealCases.test_skipped"), "SKIP")
+        self.assertEqual(r_ps["assertions"].get("test_xfail"), "XFAIL")
+
+        r_fail = ce.run_unittest_file(self.repo_root, "tests/test_real_fail.py")
+        self.assertEqual(r_fail["status"], "FAIL", r_fail)
+        self.assertEqual(r_fail["assertions"].get("test_passes"), "PASS")
+        self.assertEqual(r_fail["assertions"].get("test_fails"), "FAIL")
+
+        r_all_skip = ce.run_unittest_file(self.repo_root, "tests/test_real_all_skipped.py")
+        self.assertEqual(r_all_skip["status"], "FAIL", r_all_skip)
+        self.assertEqual(r_all_skip["assertions"].get("test_only_skip"), "SKIP")
+
+        # End-to-end card verification using the real unmocked runner
+        card_ok = make_card("240", "2026-12-08", [
+            "- [x] Passing method by short name (test: tests/test_real_pass_and_skip.py#test_ok)",
+            "- [x] Passing method by qualified name (test: tests/test_real_pass_and_skip.py#RealCases.test_ok)",
+        ])
+        res_ok = self._verify(card_ok, unittest_runner=None)
+        self.assertTrue(res_ok["ok"], res_ok["problems"])
+
+        card_skip = make_card("240", "2026-12-08", [
+            "- [x] Skipped method must fail (test: tests/test_real_pass_and_skip.py#test_skipped)",
+            "- [x] Expected-fail method must fail (test: tests/test_real_pass_and_skip.py#test_xfail)",
+        ])
+        res_skip = self._verify(card_skip, unittest_runner=None)
+        self.assertFalse(res_skip["ok"])
+        self.assertTrue(
+            any("test_skipped" in p and "status=SKIP" in p for p in res_skip["problems"]),
+            res_skip["problems"],
+        )
+        self.assertTrue(
+            any("test_xfail" in p and "status=XFAIL" in p for p in res_skip["problems"]),
+            res_skip["problems"],
+        )
+
+        card_fail = make_card("240", "2026-12-08", [
+            "- [x] Failing method must fail (test: tests/test_real_fail.py#test_fails)",
+            "- [x] All-skipped file must fail (test: tests/test_real_all_skipped.py)",
+        ])
+        res_fail = self._verify(card_fail, unittest_runner=None)
+        self.assertFalse(res_fail["ok"])
+        self.assertTrue(
+            any("test_fails" in p and "status=FAIL" in p for p in res_fail["problems"]),
+            res_fail["problems"],
+        )
+        self.assertTrue(
+            any("test_real_all_skipped.py" in p and "status=FAIL" in p for p in res_fail["problems"]),
+            res_fail["problems"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
