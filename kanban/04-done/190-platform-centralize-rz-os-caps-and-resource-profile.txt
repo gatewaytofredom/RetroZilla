@@ -2,7 +2,7 @@ ID: 190
 TITLE: Centralize OS-API capability dispatch (rz_os_caps.h) and 4-tier adaptive resource profile
 PRIORITY: P0
 AREA: config+gfx+xpcom
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-190
 DEPENDS_ON: 185
 BASE: nightly
@@ -65,3 +65,6 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Depends on Card 185 (shares `config/Makefile.in`, `gfx/src/Makefile.in`, `modules/libpref/src/init/all.js` and consumes `RZCpuProfile`).
 - Wave 2 foundation card from architectural review (Pillar 5). Blocks Cards 191, 195, 199, 200.
+
+DONE-NOTES:
+- Gate PASS (178.4s): vc6/build/tests/reftests/win95/no_sse all PASS; rz_os_caps.h + nsRZOsCaps + 4-tier RZResourceProfile.
