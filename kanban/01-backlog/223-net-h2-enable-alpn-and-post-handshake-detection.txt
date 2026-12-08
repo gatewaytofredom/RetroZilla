@@ -1,0 +1,58 @@
+ID: 223
+TITLE: Actually negotiate HTTP/2: enable NSS ALPN and detect h2 after the TLS handshake (opt-in pref)
+PRIORITY: P1
+AREA: netwerk+security
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 243
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Card 203's HTTP/2 stack never runs. Two independent bugs keep every connection on HTTP/1.1:
+
+1. ALPN is never sent. `security/manager/ssl/src/nsNSSIOLayer.cpp:2882-2887` calls `SSL_SetNextProtoNego()` but never `SSL_OptionSet(fd, SSL_ENABLE_ALPN, PR_TRUE)`. This NSS defaults `enableALPN` to `PR_FALSE` (`security/nss/lib/ssl/sslsock.c:78`) and `ssl3exthandle.c:473` skips the ALPN extension when it is off.
+2. The h2 check runs before the handshake. `nsHttpConnection::EnsureNPNChecked()` (`netwerk/protocol/http/src/nsHttpConnection.cpp:255-296`) is called at the top of the first `OnSocketWritable` (line 633), before any bytes are written, so the handshake (started on first write) has not happened. It latches `mNPNChecked = PR_TRUE` at line 269 regardless, so it never re-checks.
+
+Fix:
+- Set `SSL_ENABLE_ALPN` alongside the protocol list, only when `network.http.spdy.enabled.http2` is true.
+- Only latch `mNPNChecked` once the handshake has completed (for example force the handshake via `nsISSLSocketControl` before the first request write, or re-check on later writable/readable callbacks until the security info reports a finished handshake).
+- Because cards 224 to 233 are latent bugs that become live as soon as h2 negotiates, add `pref("network.http.spdy.enabled.http2", false);` to `all.js` (currently absent; code default is true at `nsHttpConnectionMgr.cpp:55`). Card 234 flips it back on.
+- `rzTests/rz-net-http2-mux.htm` today passes 5/5 over HTTP/1.1 because h2 never negotiates. Card 243 retrofits it to assert `[h2-negotiated]` from the h2 server's log and files it as known_fail against this card; make it pass here (with the pref on for the test via its sidecar prefs) and remove the known_fail entry.
+
+CONTEXT / FILES:
+- security/manager/ssl/src/nsNSSIOLayer.cpp (lines 380-400, 2876-2890)
+- security/nss/lib/ssl/sslsock.c, ssl3exthandle.c
+- netwerk/protocol/http/src/nsHttpConnection.cpp (lines 255-296, 620-640, 735-765)
+- netwerk/protocol/http/src/nsHttpConnectionMgr.cpp (lines 55-92)
+- modules/libpref/src/init/all.js
+- rzTests/rz-net-http2-mux.htm
+
+OWNS:
+- security/manager/ssl/src/nsNSSIOLayer.cpp
+- netwerk/protocol/http/src/nsHttpConnection.h
+- netwerk/protocol/http/src/nsHttpConnection.cpp
+- modules/libpref/src/init/all.js
+- rzTests/rz-net-http2-mux.htm
+- rzTests/expectations/rz-net-http2-mux.json
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+- Preserve non-blocking `NS_BASE_STREAM_WOULD_BLOCK` handling on Win95 Winsock; forcing the handshake must not block the socket thread.
+
+ACCEPTANCE CRITERIA:
+- [ ] With the pref on, a ClientHello captured against a loopback TLS server contains the ALPN extension listing h2 and http/1.1
+- [ ] With the pref on, an h2-capable loopback server sees an HTTP/2 connection preface (not an HTTP/1.1 request line), and rz-net-http2-mux.htm asserts h2 was negotiated
+- [ ] With the pref on and an http/1.1-only server, pages load normally over HTTP/1.1
+- [ ] With the default pref (off), no ALPN extension is sent and behavior matches nightly today
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 223 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Both causes re-verified on nightly cbc064be by reading code.
+- Card 203 was marked done with ALPN boxes ticked, but h2 has never been exercised end to end.
+- Do NOT flip the pref default to true here; that is card 234, after the hardening cards land.
+- Depends on card 243 for the h2 loopback server: the ALPN, preface and fallback criteria above cannot be checked without it. When this card lands, remove the rz-net-http2-mux.htm known_fail entry that card 243 filed against 223.

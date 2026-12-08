@@ -1,0 +1,40 @@
+ID: 224
+TITLE: Fix null-pointer crash when the last HTTP/2 stream finishes during a socket read
+PRIORITY: P1
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 222, 223
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+`nsHttp2Session::WriteSegments` (`netwerk/protocol/http/src/nsHttp2Session.cpp:475-523`) clears `mInWriteSegments` at line 515 and then calls `MaybeReclaimIfIdle()` at line 521. When the last stream has just ended, that calls `conn->CloseTransaction(this, ...)` (line 793), and `nsHttpConnection::CloseTransaction` releases and nulls `mTransaction` (`nsHttpConnection.cpp:576-577`). `WriteSegments` then returns `NS_OK`, so `nsHttpConnection::OnSocketReadable`'s `do { ... } while (again)` loop (`nsHttpConnection.cpp:745-763`) calls `mTransaction->WriteSegments` again on a null pointer. The same re-entrancy exists via `ResumeRecv` and `CloseTransaction` (line 873).
+
+Fix: never call `CloseTransaction` on the owning connection from inside a call that the connection itself made. Report "session idle" through the return value or `IsDone()` and let `nsHttpConnection` close the transaction after the call returns, or post the reclaim as an event. Also make the read loop in `OnSocketReadable` stop if `mTransaction` became null.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttp2Session.cpp (lines 475-523, 785-797, 835-875)
+- netwerk/protocol/http/src/nsHttpConnection.cpp (lines 560-580, 735-765)
+
+OWNS:
+- netwerk/protocol/http/src/nsHttp2Session.h
+- netwerk/protocol/http/src/nsHttp2Session.cpp
+- netwerk/protocol/http/src/nsHttpConnection.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] With h2 enabled (card 223), loading a page whose final response ends with DATA + END_STREAM does not crash; run the loopback suite 50 times without a crash
+- [ ] A debug build with an assertion that `mTransaction` is non-null at the top of each read-loop iteration never fires during the h2 tests
+- [ ] HTTP/1.1 behavior is unchanged (`rz-net-many-assets-load.htm` passes)
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 224 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Call path re-verified on nightly cbc064be by reading; not yet reproduced (h2 never negotiates until card 223).
+- Highest-severity h2 bug; do it first in the nsHttp2Session chain (224, 225, 226, 228, 229, 230, 231, 232).

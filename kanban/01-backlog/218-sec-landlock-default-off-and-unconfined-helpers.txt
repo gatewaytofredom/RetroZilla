@@ -1,0 +1,45 @@
+ID: 218
+TITLE: Default Linux Landlock confinement to off and stop confining spawned helper apps
+PRIORITY: P0
+AREA: xpfe+security
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Card 200 shipped Linux Landlock confinement that is ON by default and silently breaks ordinary file access. `xpfe/bootstrap/nsRZConfinement.cpp:628` initializes `useLandlock = PR_TRUE`, and `modules/libpref/src/init/all.js` defines no `security.sandbox.linux.landlock` default, so every Linux user on a Landlock-capable kernel (5.13+) gets an allow-list limited to the profile, `~/.mozilla`, `~/.retrozilla`, `~/Downloads`, `/tmp`, `/dev` and system dirs (`nsRZConfinement.cpp:488-525`). Anything else in `$HOME` (for example `~/Pictures`, `~/Documents`, `~/.fonts`) is unreadable and unwritable. `PR_SET_NO_NEW_PRIVS` (`nsRZConfinement.cpp:635`) and the Landlock domain are inherited by every helper app launched for downloads.
+
+1. Make Landlock opt-in: add `pref("security.sandbox.linux.landlock", false);` to `all.js` and change the code default at `nsRZConfinement.cpp:628` to `PR_FALSE` so a missing pref is also off.
+2. Only call `prctl(PR_SET_NO_NEW_PRIVS)` when Landlock or seccomp is actually going to be applied (it is a prerequisite for both, not a standalone hardening step), so a default install leaves helper apps unaffected.
+3. Add a short comment block above the Linux confinement entry point documenting the opt-in pref and what the allow-list does not cover.
+
+CONTEXT / FILES:
+- xpfe/bootstrap/nsRZConfinement.cpp (lines 480-530 allow-list, 628-660 pref read and apply)
+- modules/libpref/src/init/all.js
+- kanban/04-done/200-sec-progressive-os-confinement-win-and-linux.txt
+
+OWNS:
+- xpfe/bootstrap/nsRZConfinement.cpp
+- modules/libpref/src/init/all.js
+
+VC6 / PORTABILITY NOTES:
+- Linux-only logic stays under `#ifdef XP_LINUX`; Win32 and Win95 paths must be untouched.
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] With a fresh profile on a Landlock-capable kernel, `<input type=file>` can upload a file from `~/Pictures`, and Save Page As can write to `~/Documents`
+- [ ] With `RZ_CONFINEMENT_LOG=1` and default prefs, the log shows Landlock and `PR_SET_NO_NEW_PRIVS` were skipped
+- [ ] Setting `security.sandbox.linux.landlock=true` still enables the existing allow-list (log confirms) and `scripts/run_modern_tests.py` still passes
+- [ ] A download handed to an external helper (for example `xdg-open` on a .odt) launches and can write its own config
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 218 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Code paths re-verified on nightly cbc064be.
+- User-facing regression on nightly today, hence P0.
+- Cards 235 and 236 also own nsRZConfinement.cpp and depend on this card.

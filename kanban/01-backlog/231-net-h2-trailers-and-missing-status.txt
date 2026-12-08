@@ -1,0 +1,42 @@
+ID: 231
+TITLE: Handle HTTP/2 trailers correctly and reject responses without :status
+PRIORITY: P1
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 230, 227
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+A second HEADERS block on a stream (trailers, sent after DATA) goes through `nsHttp2Hpack::DecodeResponse`, which defaults a missing `:status` to `200` (`nsHttp2Hpack.cpp:561-563`). `HandleHeadersOrContinuation` (`nsHttp2Session.cpp:675-722`) then appends the resulting `HTTP/1.1 200 OK\r\n...` text to `RespBuf()` after the body (line 716). Pages and JSON from servers that send trailers (server-timing, grpc-status) without content-length end with a fake HTTP response.
+
+Fix:
+1. If `RespHeadersDone()` is already set, treat the block as trailers: decode it (to keep HPACK state consistent), discard the fields, and only honor END_STREAM.
+2. A first (non-1xx) header block with no `:status` is a malformed response: reset the stream with PROTOCOL_ERROR instead of inventing 200. Remove the default in `DecodeResponse` and return an error instead.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttp2Session.cpp (lines 675-722)
+- netwerk/protocol/http/src/nsHttp2Hpack.cpp (lines 488-575)
+
+OWNS:
+- netwerk/protocol/http/src/nsHttp2Session.cpp
+- netwerk/protocol/http/src/nsHttp2Hpack.h
+- netwerk/protocol/http/src/nsHttp2Hpack.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] Loopback h2 server sending a body plus a server-timing trailer and no content-length: the received document is byte-identical to the body
+- [ ] A response whose first header block has no :status shows a network error, not a 200 page
+- [ ] 1xx informational responses are still skipped
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 231 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. The :status default and the append path re-verified on nightly cbc064be.
+- Depends on card 227 because both own nsHttp2Hpack.cpp.

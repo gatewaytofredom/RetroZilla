@@ -1,0 +1,59 @@
+ID: 241
+TITLE: Require each feature card to have a proof test that fails when the feature is switched off
+PRIORITY: P1
+AREA: scripts+tests
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 240
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+A test that passes whether or not the feature exists proves nothing. `rz-net-http2-mux.htm` passes 5/5 over plain HTTP/1.1 because nothing in it depends on h2. Add a negative control: the gate reruns a card's proof test with the feature's off-switch and requires it to fail.
+
+1. Per-test prefs. `run_modern_tests.py` launches the browser with a throwaway HOME (`launch_browser`, line 284) but has no way to set prefs. Add a sidecar key `"prefs": {"name": value}` and apply it by seeding the throwaway profile with a `user.js` before launch. First confirm the profile directory layout RetroZilla creates under a fresh HOME (or create the profile explicitly), and document it in the runner's docstring.
+2. Proof spec in the sidecar:
+   ```json
+   {"file": "rz-net-http2-mux.htm", "min_pass": 6,
+    "proof": {"prefs": {"network.http.spdy.enabled.http2": false},
+              "expect_fail": ["h2-negotiated"]}}
+   ```
+   `expect_fail` lists assertion IDs (from card 240) that must report FAIL in the proof run. A crash, timeout or "page never reported" does not count as a proof failure; it is a FAIL of the proof run itself.
+3. Runner: `run_modern_tests.py --proof --only <file>` runs the file with the proof prefs and judges it against `expect_fail`. Results go into the same `--results-json` under a `proof` entry.
+4. Gate: for `gate.py --card NNN`, every `(test: ...)` link in a box whose card AREA is a feature area (not `scripts`, `docs`, `build`) must point at at least one test with a `proof` block, and that proof run must succeed. Cards that change no runtime behavior (pure refactors, seam extractions such as card 222) declare `PROOF: none (<reason>)` in their header and are exempt; the gate prints the reason.
+5. Seed the first real proof: tag the h2 assertion and add the proof block when card 223 lands. Until then, add `rzTests/rz-proof-selftest.htm` that exercises the mechanism with an existing pref-gated feature: `dom.storage.enabled` (`all.js:458`, default true). Tag an assertion `[storage-on]` that writes and reads back `window.sessionStorage`; its proof block sets `dom.storage.enabled=false` and expects `storage-on` to FAIL. This proves the machinery before it gates real cards.
+
+CONTEXT / FILES:
+- scripts/run_modern_tests.py (launch_browser at 284, assert_page at 507, suite_rztests at 523, load_expected_results at 79)
+- scripts/gate.py and scripts/card_evidence.py (from card 240)
+- rzTests/expectations/*.json
+- kanban/TEMPLATE.txt (optional `PROOF:` header line)
+
+OWNS:
+- scripts/run_modern_tests.py
+- scripts/card_evidence.py
+- scripts/gate.py
+- kanban/TEMPLATE.txt
+- kanban/README.md
+- rzTests/rz-proof-selftest.htm (new)
+- rzTests/expectations/rz-proof-selftest.json (new)
+- tests/test_card_evidence.py
+
+VC6 / PORTABILITY NOTES:
+- Python 3 standard library only. Scratch profiles stay in the system temp dir, never in the repo.
+- No em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] A sidecar `prefs` value demonstrably reaches the browser (self-test asserts the pref's effect with and without it)
+- [ ] `rz-proof-selftest.htm` passes normally, and its proof run reports the listed IDs as FAIL, so `--proof` succeeds
+- [ ] A deliberately useless proof (a test that still passes with the feature off) makes `gate.py --card` fail with a clear message
+- [ ] A proof run that crashes or times out is reported as a proof FAIL, not a success
+- [ ] Cards with `PROOF: none (...)` are accepted and the reason is printed
+- [ ] python3 scripts/gate.py --card 241 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: test-process recommendations after the 2026-12-07 review of review/wave9-slice1 (idea 1: tests that must fail without the feature).
+- Cost: one extra browser run per linked proof test, only under `--card`; the plain gate is unchanged.
+- Card 243's proxy tests need the per-test prefs from this card.

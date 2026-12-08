@@ -1,0 +1,44 @@
+ID: 233
+TITLE: Route new and queued transactions onto an existing HTTP/2 session instead of one per event
+PRIORITY: P2
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 224, 228
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Card 203's goal of "one TLS connection per HTTPS origin" is not met even once h2 negotiates:
+
+1. `nsHttpConnectionMgr::ProcessNewTransaction` (`nsHttpConnectionMgr.cpp:843+`) never checks for an active h2 connection; new transactions go through `GetConnection` and open or queue for new sockets.
+2. `ProcessPendingQForEntry` (lines 520-545) moves only `mPendingQ[0]` onto an h2 session and immediately `return PR_TRUE`, so the queue drains one transaction per event.
+
+Fix: in `ProcessNewTransaction`, if an active connection for the entry `CanAcceptHttp2Stream()`, add the transaction as a stream before considering new sockets. In `ProcessPendingQForEntry`, keep adding pending transactions while the session can accept streams (respecting SETTINGS_MAX_CONCURRENT_STREAMS), then fall through.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttpConnectionMgr.cpp (lines 520-560, 843-940)
+- netwerk/protocol/http/src/nsHttpConnection.cpp (lines 150-165, 238-252)
+
+OWNS:
+- netwerk/protocol/http/src/nsHttpConnectionMgr.h
+- netwerk/protocol/http/src/nsHttpConnectionMgr.cpp
+- netwerk/protocol/http/src/nsHttpConnection.h
+- netwerk/protocol/http/src/nsHttpConnection.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014). No duplicate `for (PRInt32 i ...)` loops in one block.
+
+ACCEPTANCE CRITERIA:
+- [ ] rz-net-http2-mux.htm: 30 concurrent subresources to an h2 loopback origin use exactly 1 TLS connection (server-side connection count asserted)
+- [ ] With SETTINGS_MAX_CONCURRENT_STREAMS=4, the remaining requests queue and complete without opening extra sockets
+- [ ] HTTP/1.1 per-host connection limits are unchanged with h2 off
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 233 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). Re-verified on nightly cbc064be.
+- Does not own nsHttp2Session.cpp, so it can run in parallel with cards 229 to 232 once 224 and 228 are done.

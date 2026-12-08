@@ -1,0 +1,36 @@
+ID: 237
+TITLE: Fix divide-by-zero in MinGW compat strtoull/wcstoull when base is 0
+PRIORITY: P2
+AREA: build
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+`build/mingw32-cross/mingw_crt_compat.c` computes `cutoff = RZ_ULLONG_MAX / (rz_ull) base` in the declaration of `strtoull` (line 114) and `wcstoull` (line 202), before validating `base` and before resolving `base == 0` to 8, 10 or 16. Any caller using `strtoull(s, &end, 0)` (the common "auto-detect" form) divides by zero and crashes the Win32 build at runtime. `strtoll` (lines 69-88) already does this correctly and can serve as the model.
+
+Fix: declare `cutoff` at block top without an initializer and compute it after base validation and auto-detection, in both functions. Add a small host-side test harness (compiled with the host compiler) covering bases 0, 8, 10, 16, 36, invalid bases, overflow and leading whitespace/sign.
+
+CONTEXT / FILES:
+- build/mingw32-cross/mingw_crt_compat.c (lines 60-130, 190-230)
+
+OWNS:
+- build/mingw32-cross/mingw_crt_compat.c
+- build/mingw32-cross/test_mingw_crt_compat.c (new)
+
+VC6 / PORTABILITY NOTES:
+- Strict C89: declarations at block top, `/* */` comments only, no `<stdint.h>`.
+- Compiled with `-march=pentium2 -mno-sse -mno-sse2`; no new instructions.
+
+ACCEPTANCE CRITERIA:
+- [ ] `strtoull("0x1F", &e, 0) == 31`, `strtoull("017", &e, 0) == 15`, `strtoull("42", &e, 0) == 42`; same for `wcstoull`
+- [ ] Invalid base returns 0 with errno EINVAL and `*endptr == nptr`; overflow returns ULLONG_MAX with ERANGE
+- [ ] MinGW Win32 build links cleanly and `check_no_sse.py` PASS
+- [ ] python3 scripts/gate.py --card 237 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). Re-verified on nightly cbc064be.

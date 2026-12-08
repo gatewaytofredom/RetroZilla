@@ -1,0 +1,49 @@
+ID: 222
+TITLE: Mechanically split nsHttp2Stream out of nsHttp2Session.{h,cpp} (seam before h2 fixes)
+PRIORITY: P1
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+`netwerk/protocol/http/src/nsHttp2Session.cpp` is 912 lines, over the 600 LOC target for new feature TUs in AGENTS.md section 6, and cards 224 to 232 all need to edit it. Land a pure mechanical seam first so those fixes stay small and reviewable:
+
+1. Move `class nsHttp2Stream` (declared at `nsHttp2Session.h:52`) into a new `nsHttp2Stream.h`, and its method bodies (`nsHttp2Session.cpp:51-160`: constructor, destructor, `OnReadSegment`, `OnWriteSegment`, `CompactRespBuf`, `Close`) into a new `nsHttp2Stream.cpp`.
+2. Add `nsHttp2Stream.cpp` to `CPPSRCS` in `netwerk/protocol/http/src/Makefile.in` next to the other nsHttp2 entries (lines 80-82).
+3. Update `netwerk/protocol/http/src/MODULE_MAP.md` (line 14 still says ~520 LOC) with the new file and accurate sizes, keeping the map <= 120 lines.
+4. No behavior change: no logic edits, no renames beyond the move.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttp2Session.h
+- netwerk/protocol/http/src/nsHttp2Session.cpp
+- netwerk/protocol/http/src/Makefile.in
+- netwerk/protocol/http/src/MODULE_MAP.md
+
+OWNS:
+- netwerk/protocol/http/src/nsHttp2Session.h
+- netwerk/protocol/http/src/nsHttp2Session.cpp
+- netwerk/protocol/http/src/nsHttp2Stream.h (new)
+- netwerk/protocol/http/src/nsHttp2Stream.cpp (new)
+- netwerk/protocol/http/src/Makefile.in
+- netwerk/protocol/http/src/MODULE_MAP.md
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; keep `nsresult` (not `NS_METHOD`) on the segment methods, per nightly commit cbc064be's Win32 fix.
+- No em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] `git diff -M` shows the moved code as moves with no logic changes; nsHttp2Session.cpp ends under 800 lines
+- [ ] Linux and MinGW Win32 builds both link `nsHttp2Stream.o`
+- [ ] `python3 scripts/run_modern_tests.py --only http2` passes as before
+- [ ] MODULE_MAP.md updated and <= 120 lines
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 222 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (size finding).
+- Seam-first rule (AGENTS.md section 6.3). Blocks cards 224 to 232.

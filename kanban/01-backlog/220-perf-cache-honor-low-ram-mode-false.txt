@@ -1,0 +1,42 @@
+ID: 220
+TITLE: Make memory.low_ram_mode=false lift the TINY 4 MB memory-cache cap again
+PRIORITY: P1
+AREA: netwerk/cache
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Card 190 rewired `nsCacheService` memory-cache sizing to `rz_os_compute_resource_profile()` (`netwerk/cache/src/nsCacheService.cpp:1355-1380`). The tri-state `memory.low_ram_mode` pref is still parsed into `lowRamPref` (1 = false, 2 = true, 0 = auto), but only `lowRamPref == 2` is used afterwards. `lowRamPref == 1` is ignored, so a Pentium II with 512 MB, which the profile always classifies as TINY via `rz_os_cpu_is_p5_or_pii()`, is forced to a 4 MB memory cache even when the user explicitly set `memory.low_ram_mode=false`. The old code gave about 14 MB in that case.
+
+1. When `lowRamPref == 1` and `browser.resource.profile` is `auto`, pass a tier override (or a flag) so the profile skips the CPU-only TINY downgrade and sizes by RAM instead.
+2. Align the semantics with the other consumers of the same pref (`gfx/src/nsHardwareCaps.cpp`, session history) so all three read it the same way.
+
+CONTEXT / FILES:
+- netwerk/cache/src/nsCacheService.cpp (lines 1330-1382)
+- config/rz_os_caps.h (rz_os_compute_resource_profile, rz_os_parse_resource_tier)
+- gfx/src/nsHardwareCaps.cpp
+- gfx/tests/test_os_caps.cpp
+
+OWNS:
+- netwerk/cache/src/nsCacheService.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+- Do not change the profile tables in config/rz_os_caps.h here (card 221 owns that file).
+
+ACCEPTANCE CRITERIA:
+- [ ] On a simulated PII with 512 MB and `memory.low_ram_mode=false`, the memory cache capacity is the RAM-based value, not 4096 KB (log or about:cache shows it)
+- [ ] `memory.low_ram_mode=true` still caps at 4096 KB; `auto` keeps the current profile result
+- [ ] `browser.resource.profile` set explicitly still wins over `memory.low_ram_mode`
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 220 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Re-verified on nightly cbc064be.
+- Independent of card 221, but both change what TINY machines get; land in either order.

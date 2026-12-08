@@ -1,0 +1,45 @@
+ID: 236
+TITLE: Make Win32 sandbox level 2 actually apply its Job Object and restricted token (or remove it)
+PRIORITY: P2
+AREA: xpfe+security
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 235
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+`security.sandbox.win32.level=2` currently has no effect beyond log lines. `RZ_ApplyWin32Level2` (`xpfe/bootstrap/nsRZConfinement.cpp:232-290`) creates a Job Object (`gRZJobObject`, line 236) but never sets limits on it or calls `AssignProcessToJobObject`, and it creates a restricted token (lines 273-279) and then immediately `CloseHandle(hRestricted)` without ever using it. Users who opt in get a false sense of protection.
+
+Decide and implement one:
+- (a) Apply it: set job limits (for example `JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION`, UI restrictions as appropriate) via `SetInformationJobObject` and `AssignProcessToJobObject(GetCurrentProcess())`; for the token, a running process cannot swap its primary token, so either relaunch under it or use it for child processes only; or
+- (b) Remove the no-op level 2 code and document that level 2 is not implemented.
+Option (a) needs `SetInformationJobObject` and `AssignProcessToJobObject` added to `RZOsProcTable` in `gfx/src/nsRZOsCaps.{h,cpp}` (Win2K+ only, resolved via GetProcAddress).
+
+CONTEXT / FILES:
+- xpfe/bootstrap/nsRZConfinement.cpp (lines 225-300)
+- gfx/src/nsRZOsCaps.h, gfx/src/nsRZOsCaps.cpp
+- config/rz_os_caps.h
+
+OWNS:
+- xpfe/bootstrap/nsRZConfinement.cpp
+- gfx/src/nsRZOsCaps.h
+- gfx/src/nsRZOsCaps.cpp
+
+VC6 / PORTABILITY NOTES:
+- Zero new static Win2K+ imports; every new API through `RZOsProcTable`/GetProcAddress. Must pass `scripts/check_win95_imports.py`.
+- On Win95/98/ME/NT4 the routine must remain a guaranteed no-op (`api_flags` bits are 0).
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] (a) On Windows 10, Process Explorer shows the browser in a job with the configured limits at level 2; or (b) the level 2 code path is gone and the pref documentation says so
+- [ ] Simulated Win95 `RZOsCaps` (api_flags == 0) makes zero post-Win95 calls
+- [ ] `check_win95_imports.py` and `check_no_sse.py` PASS on a fresh Win32 tree
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 236 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). Re-verified on nightly cbc064be.
+- Opt-in (default level is 1), hence P2.

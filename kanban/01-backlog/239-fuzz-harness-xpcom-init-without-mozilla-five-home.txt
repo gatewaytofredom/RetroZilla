@@ -1,0 +1,44 @@
+ID: 239
+TITLE: Make fuzz harnesses initialize XPCOM without MOZILLA_FIVE_HOME, and fail loudly if they cannot
+PRIORITY: P2
+AREA: fuzz
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+`fuzz/fuzz_cssparser.cpp`, `fuzz/fuzz_htmlparser.cpp` and `fuzz/fuzz_image_decoders.cpp` call `NS_InitXPCOM2(nsnull, nsnull, nsnull)` (for example `fuzz_cssparser.cpp:115-125`). With a null bin directory XPCOM locates components through `MOZILLA_FIVE_HOME`; when it is unset, component lookups fail and `LLVMFuzzerTestOneInput` returns 0 on every input. The fuzzer then runs at full speed reporting coverage of nothing, which looks like a clean run.
+
+Fix:
+1. Pass an explicit bin directory to `NS_InitXPCOM2`: from `MOZILLA_FIVE_HOME` if set, else derived from the fuzz binary's location (`/proc/self/exe` on Linux) or a compile-time default of `$(DIST)/bin`.
+2. If XPCOM init or the required service lookup fails, print one clear message to stderr and `abort()` in `LLVMFuzzerInitialize` (or on first input) rather than returning 0 forever.
+3. Update `fuzz/README.md` with how the bin dir is found.
+
+CONTEXT / FILES:
+- fuzz/fuzz_cssparser.cpp, fuzz/fuzz_htmlparser.cpp, fuzz/fuzz_image_decoders.cpp
+- fuzz/Makefile.in, fuzz/README.md
+- kanban/04-done/201-sec-linux-asan-ubsan-fuzz-targets-and-arena-poison.txt
+
+OWNS:
+- fuzz/fuzz_cssparser.cpp
+- fuzz/fuzz_htmlparser.cpp
+- fuzz/fuzz_image_decoders.cpp
+- fuzz/README.md
+- fuzz/Makefile.in
+
+VC6 / PORTABILITY NOTES:
+- Fuzz targets are Linux/Clang-only and must not be built for Win32; keep `/proc/self/exe` use under `#ifdef XP_LINUX`.
+- No em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] With MOZILLA_FIVE_HOME unset, each harness run on fuzz/seeds/ reaches the parser or decoder (coverage on nsCSSParser / nsParser / image decoders is non-zero)
+- [ ] With a deliberately broken bin dir, each harness aborts with a clear message instead of running silently
+- [ ] fuzz/README.md documents the lookup order
+- [ ] python3 scripts/gate.py --card 239 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). The null-bin-dir init and silent return re-verified on nightly cbc064be; the no-op run has not been reproduced.

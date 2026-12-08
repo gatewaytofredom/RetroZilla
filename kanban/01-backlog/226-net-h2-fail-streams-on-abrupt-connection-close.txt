@@ -1,0 +1,39 @@
+ID: 226
+TITLE: Fail outstanding HTTP/2 streams when the server drops the connection without GOAWAY
+PRIORITY: P1
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 225
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+When the server closes the TCP/TLS connection without GOAWAY while streams are open, `OnSocketReadable` returns `NS_BASE_STREAM_CLOSED`, `nsHttpConnection::CloseTransaction` masks that to `NS_OK` (`nsHttpConnection.cpp:571`), and `nsHttp2Session::Close(NS_OK)` (`nsHttp2Session.cpp:798-809`) only tears down streams when the reason is a failure or `mGoAwayReceived` is set. No stream transaction is closed: channels never get `OnStopRequest`, the throbber spins forever, and the session, stream and transaction objects keep each other alive (the session is set as each transaction's connection in `AddStream`).
+
+Fix: in `Close()`, if any streams remain, close each with `NS_ERROR_NET_RESET` (so unstarted idempotent requests restart over a new connection) whatever the incoming reason, then release `mConnection`. Confirm the reference cycle is broken by clearing each transaction's connection when its stream is removed.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttp2Session.cpp (lines 205-256, 798-809)
+- netwerk/protocol/http/src/nsHttpConnection.cpp (lines 560-580)
+- netwerk/protocol/http/src/nsHttpTransaction.cpp (Close, Restart)
+
+OWNS:
+- netwerk/protocol/http/src/nsHttp2Session.cpp
+- netwerk/protocol/http/src/nsHttp2Stream.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] Loopback h2 server that closes the socket mid-response (no GOAWAY): every affected request either completes via retry or fails with an error page; none hang
+- [ ] XPCOM leak log (`XPCOM_MEM_LEAK_LOG`) shows no leaked nsHttp2Session or nsHttpTransaction after that test
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 226 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Close() and the NS_OK masking re-verified on nightly cbc064be; the hang is not yet reproduced.
+- Line numbers refer to nightly cbc064be, before card 222's split.

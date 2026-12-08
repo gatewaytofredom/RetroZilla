@@ -1,0 +1,43 @@
+ID: 232
+TITLE: Bound inbound HTTP/2 frame size and CONTINUATION header-block buffering
+PRIORITY: P1
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 231
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Two unbounded-memory paths a hostile or broken server can trigger:
+
+1. Wrong frame-size limit. On SETTINGS_MAX_FRAME_SIZE from the peer, `HandleSettingsFrame` sets both `mPeerMaxFrameSize` and the inbound parser limit (`nsHttp2Session.cpp:583-588`, `mFrameParser.SetMaxFrameSize(settings[i].value)`). The peer's value only limits what we send. Inbound frames must be limited by what we advertised (16384 unless we send a larger value), so a server can currently raise our receive limit to 16 MB per frame.
+2. Unlimited CONTINUATION. `HandleHeadersOrContinuation` appends every HEADERS/CONTINUATION payload to `mHeaderBlockBuf` (line 687) with no cap, so an endless CONTINUATION sequence (the 2024 "CONTINUATION flood" class) grows memory until OOM.
+
+Fix: keep the parser limit at our own advertised max; reply FRAME_SIZE_ERROR (connection error) for larger frames. Cap the accumulated header block (for example 64 KB, matching a sensible SETTINGS_MAX_HEADER_LIST_SIZE we advertise) and send GOAWAY(ENHANCE_YOUR_CALM or PROTOCOL_ERROR) when exceeded. Also cap the number of CONTINUATION frames per block.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttp2Session.cpp (lines 555-598, 675-722)
+- netwerk/protocol/http/src/nsHttp2Frame.h (lines 40-150), nsHttp2Frame.cpp
+
+OWNS:
+- netwerk/protocol/http/src/nsHttp2Session.cpp
+- netwerk/protocol/http/src/nsHttp2Frame.h
+- netwerk/protocol/http/src/nsHttp2Frame.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014). Use PRUint32 arithmetic with explicit overflow checks on accumulated lengths.
+
+ACCEPTANCE CRITERIA:
+- [ ] Peer SETTINGS_MAX_FRAME_SIZE=16777215 followed by a 1 MB DATA frame: the client sends GOAWAY(FRAME_SIZE_ERROR) and does not allocate the frame
+- [ ] Peer sending HEADERS followed by 10,000 CONTINUATION frames: the client sends GOAWAY and memory stays under the cap
+- [ ] Normal pages with large cookies/headers under the cap still load
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 232 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). Both paths re-verified on nightly cbc064be.
+- Consider adding a frame-parser fuzz target under fuzz/ as a follow-up card.

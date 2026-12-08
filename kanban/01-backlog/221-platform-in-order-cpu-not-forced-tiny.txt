@@ -1,0 +1,44 @@
+ID: 221
+TITLE: Stop classifying every in-order-quirk CPU (Atom, VIA Nano, Zhaoxin) as Pentium-class TINY
+PRIORITY: P1
+AREA: config
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+`rz_os_cpu_is_p5_or_pii()` (`config/rz_os_caps.h:200-215`) returns 1 for any CPU carrying `RZ_CPU_QUIRK_IN_ORDER`, and `rz_os_compute_resource_profile()` (`rz_os_caps.h:254`) then forces the TINY tier (4 MB memory cache, 32 MB JS GC cap) regardless of RAM. `config/rz_cpu_caps.h` sets IN_ORDER for all Centaur and Cyrix vendors (`rz_cpu_caps.h:236-240`), which includes out-of-order SSE2/SSE3 parts such as VIA Nano and Zhaoxin "CentaurHauls", and for Bonnell/Saltwell Atom (`rz_cpu_caps.h:190-194`). An Atom N270 netbook with 2 GB or a VIA Nano box with 8 GB is treated like a 200 MHz Pentium.
+
+1. Drop `RZ_CPU_QUIRK_IN_ORDER` from the `rz_os_cpu_is_p5_or_pii()` test; keep `RZ_CPU_QUIRK_NO_CPUID` and the explicit Intel/AMD family/model checks so the function matches its "no SSE, <= PII" contract.
+2. In `rz_cpu_caps.h`, classify Centaur by family/model: C3/C7 (family 6, models 6 to 13) keep IN_ORDER; Nano (family 6 model 15+) and Zhaoxin (family 7) do not.
+3. Extend `gfx/tests/test_os_caps.cpp` with synthetic Atom N270 2 GB, VIA Nano 8 GB, VIA C3 256 MB and Pentium MMX 128 MB cases.
+
+CONTEXT / FILES:
+- config/rz_os_caps.h (lines 195-260)
+- config/rz_cpu_caps.h (lines 130-245)
+- gfx/tests/test_os_caps.cpp
+- gfx/tests/test_cpu_dispatch.cpp
+
+OWNS:
+- config/rz_os_caps.h
+- config/rz_cpu_caps.h
+- gfx/tests/test_os_caps.cpp
+
+VC6 / PORTABILITY NOTES:
+- Both headers are strict C89 with zero external dependencies; keep declarations at block top.
+- No CPU-dispatch kernel selection may change for Pentium II builds; this is a profile-classification fix only. Must still pass `scripts/check_no_sse.py`.
+
+ACCEPTANCE CRITERIA:
+- [ ] test_os_caps: Atom N270 2 GB and VIA Nano 8 GB resolve to a RAM-based tier (not TINY); VIA C3 256 MB and Pentium MMX 128 MB stay TINY
+- [ ] test_cpu_dispatch results are unchanged for every existing case
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings, and in strict C89 mode
+- [ ] Passes VC6/C++98 portability audit and `check_no_sse.py`
+- [ ] python3 scripts/gate.py --card 221 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Re-verified on nightly cbc064be.
+- Policy question for the claimer: whether a genuinely in-order Atom with 2 GB should be RETRO or STANDARD. Size by RAM unless a measurement says otherwise.

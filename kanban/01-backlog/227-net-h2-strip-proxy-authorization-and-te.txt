@@ -1,0 +1,38 @@
+ID: 227
+TITLE: Never send Proxy-Authorization (or non-trailers TE) in HTTP/2 request headers
+PRIORITY: P1
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 223
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Credential leak. For https through an authenticating HTTP proxy, `nsHttpChannel` puts `Proxy-Authorization` in the request head, and HTTP/1 strips it before sending to the origin (`nsHttpTransaction.cpp:220-223`, `Flatten(..., pruneProxyHeaders)`). `nsHttp2Hpack::EncodeRequest` (`netwerk/protocol/http/src/nsHttp2Hpack.cpp:470-482`) walks the raw header array and only skips Host, Connection, Proxy-Connection, Keep-Alive, Transfer-Encoding and Upgrade, so the proxy's Basic/NTLM credentials are sent to the origin server inside the tunnel.
+
+Fix: skip `nsHttp::Proxy_Authorization` whenever the HTTP/1 path would prune proxy headers (simplest: always, since h2 is only used for origin-direct TLS or CONNECT tunnels), and drop `TE` unless its value is exactly `trailers` (RFC 9113 section 8.2.2). Add an encoder unit check.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttp2Hpack.cpp (lines 440-485)
+- netwerk/protocol/http/src/nsHttpTransaction.cpp (lines 215-225)
+- netwerk/protocol/http/src/nsHttpRequestHead.cpp (Flatten)
+
+OWNS:
+- netwerk/protocol/http/src/nsHttp2Hpack.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] Through a local authenticating proxy to an h2 loopback origin, the origin's received header list has no proxy-authorization field
+- [ ] A request with `TE: gzip` sends no te field; `TE: trailers` is preserved
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 227 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Skip list and HTTP/1 prune re-verified on nightly cbc064be.
+- Security-relevant; only file owned is nsHttp2Hpack.cpp, so it can run in parallel with the nsHttp2Session chain. Card 231 depends on this card (shares the file).

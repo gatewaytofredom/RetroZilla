@@ -1,0 +1,38 @@
+ID: 229
+TITLE: Only auto-restart HTTP/2 requests on REFUSED_STREAM, never resubmit POSTs on other RST_STREAM codes
+PRIORITY: P1
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 228
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+`nsHttp2Session::HandleRstStreamFrame` (`nsHttp2Session.cpp:634-650`) closes the stream with `NS_ERROR_NET_RESET` for every error code, and `nsHttp2Session::IsReused()` (line 903) always returns `PR_TRUE`. Together that makes `nsHttpTransaction::Close` restart any transaction that has not received response data, including a POST the server already processed. Per RFC 9113 section 8.7, only `REFUSED_STREAM`, or a stream above the GOAWAY last-stream-id, guarantees the request was not processed.
+
+Fix: map `REFUSED_STREAM` (and GOAWAY streams above last-stream-id in `HandleGoAwayFrame`, lines 651-673) to `NS_ERROR_NET_RESET`; map every other code to an error that does not trigger a restart (for example `NS_ERROR_NET_INTERRUPT`). Review whether `IsReused()` should reflect real reuse.
+
+CONTEXT / FILES:
+- netwerk/protocol/http/src/nsHttp2Session.cpp (lines 634-673, 900-906)
+- netwerk/protocol/http/src/nsHttpTransaction.cpp (Close, Restart conditions)
+
+OWNS:
+- netwerk/protocol/http/src/nsHttp2Session.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] Loopback server that sends RST_STREAM(INTERNAL_ERROR) after reading a POST body: the server sees exactly one POST and the page shows a network error
+- [ ] RST_STREAM(REFUSED_STREAM) on a GET: the request is retried and succeeds
+- [ ] GOAWAY with last-stream-id below an in-flight stream: that stream is retried; streams at or below it are not
+- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [ ] Passes VC6/C++98 portability audit
+- [ ] python3 scripts/gate.py --card 229 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. RST mapping and IsReused() re-verified on nightly cbc064be.
+- Line numbers refer to nightly cbc064be, before card 222's split.

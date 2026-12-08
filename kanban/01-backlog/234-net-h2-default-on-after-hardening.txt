@@ -1,0 +1,38 @@
+ID: 234
+TITLE: Turn HTTP/2 back on by default once the hardening cards land
+PRIORITY: P2
+AREA: netwerk/protocol
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Card 223 makes h2 actually negotiate but sets `network.http.spdy.enabled.http2` to false until the latent bugs found in the Wave 9 review are fixed. Once cards 224 to 233 are in `04-done/`, flip the default to true in `modules/libpref/src/init/all.js` and prove it end to end:
+
+1. Run the full h2 loopback suite (mux, POST, trailers, RST/GOAWAY, abrupt close, auth, flow control, frame bounds) with the default prefs.
+2. Run the opt-in live-site scoreboard (`python3 scripts/site_scoreboard.py`) against a handful of large h2 sites and record results in NOTES (informational, does not gate).
+3. Confirm Win32 MinGW build behavior on the Win95/NT4 targets is unchanged apart from h2 (`check_win95_imports.py`, `check_no_sse.py`).
+
+CONTEXT / FILES:
+- modules/libpref/src/init/all.js
+- rzTests/rz-net-http2-*.htm
+
+OWNS:
+- modules/libpref/src/init/all.js
+
+VC6 / PORTABILITY NOTES:
+- Pref change only; no code.
+
+ACCEPTANCE CRITERIA:
+- [ ] All rz-net-http2-* tests pass with default prefs and assert h2 was negotiated
+- [ ] rz-net-many-assets-load.htm passes
+- [ ] Full `python3 scripts/gate.py` PASS including win95 and no_sse stages on a fresh Win32 tree
+- [ ] python3 scripts/gate.py --card 234 exits 0 (no FAIL, no unchecked boxes above)
+
+NOTES:
+- Source: follow-up from the 2026-12-07 review of review/wave9-slice1 (1bc89d39).
+- all.js is also owned by cards 218 and 223 (one-line pref edits each). Rebase on nightly before flipping the default.
