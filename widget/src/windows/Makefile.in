@@ -73,6 +73,7 @@ REQUIRES	= xpcom \
 CPPSRCS		= \
 	L_Ienumfe.cpp  \
 	nsWindow.cpp         \
+	nsWindowPerfWin.cpp  \
 	nsAppShell.cpp       \
 	nsLookAndFeel.cpp    \
 	nsToolkit.cpp        \

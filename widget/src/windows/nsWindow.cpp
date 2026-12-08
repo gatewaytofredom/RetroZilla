@@ -75,6 +75,7 @@
 #include "imgIContainer.h"
 #include "gfxIImageFrame.h"
 #include "nsHardwareCaps.h"
+#include "nsWindowPerfWin.h"
 #include "nsNativeCharsetUtils.h"
 #include <windows.h>
 #include <process.h>
@@ -196,23 +197,10 @@ static const char kMozHeapDumpMessageString[] = "MOZ_HeapDump";
 #endif
 
 
-typedef BOOL WINAPI UpdateLayeredWindowProc (HWND hWnd, HDC hdcDst, POINT *pptDst,
-                                             SIZE *psize, HDC hdcSrc, POINT *pptSrc,
-                                             COLORREF crKey, BLENDFUNCTION *pblend,
-                                             DWORD dwFlags);
-
-
-static UpdateLayeredWindowProc* GetUpdateLayeredWindowProc()
+static inline PRBool IsAlphaTranslucencySupported()
 {
-  HMODULE user32 = ::GetModuleHandle("user32.dll");
-
-  return NS_REINTERPRET_CAST(UpdateLayeredWindowProc*,
-    (user32) ? ::GetProcAddress(user32, "UpdateLayeredWindow") : nsnull);
+  return RZ_WinPerf_IsAlphaTranslucencySupported();
 }
-
-static UpdateLayeredWindowProc* pUpdateLayeredWindow = GetUpdateLayeredWindowProc();
-
-static inline PRBool IsAlphaTranslucencySupported() { return pUpdateLayeredWindow != nsnull; }
 
 #endif
 
@@ -294,40 +282,13 @@ void CreateSoftKeyMenuBar(HWND wnd)
 #endif
 
 static PRBool IsCursorTranslucencySupported() {
-  static PRBool didCheck = PR_FALSE;
-  static PRBool isSupported = PR_FALSE;
-  if (!didCheck) {
-    didCheck = PR_TRUE;
-    // Cursor translucency is supported on Windows XP and newer
-    OSVERSIONINFO osversion;
-    memset(&osversion, 0, sizeof(OSVERSIONINFO));
-    osversion.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
-    if (GetVersionEx(&osversion))
-      isSupported = osversion.dwMajorVersion > 5 || // Newer Windows versions
-                    osversion.dwMajorVersion == 5 &&
-                       osversion.dwMinorVersion >= 1; // WinXP, Server 2003
-  }
-
-  return isSupported;
+  return RZ_WinPerf_IsCursorTranslucencySupported();
 }
 
 
 static PRBool IsWin2k()
 {
-  static PRBool didCheck = PR_FALSE;
-  static PRBool isWin2k = PR_FALSE;
-
-  if (!didCheck) {
-    didCheck = PR_TRUE;
-    OSVERSIONINFO versionInfo;
-  
-    versionInfo.dwOSVersionInfoSize = sizeof(versionInfo);
-    if (::GetVersionEx(&versionInfo))
-      isWin2k = versionInfo.dwMajorVersion == 5 &&
-                versionInfo.dwMinorVersion == 0;
-  }
-
-  return isWin2k;
+  return RZ_WinPerf_IsWin2k();
 }
 
 
@@ -464,84 +425,20 @@ static BYTE  gLastMouseButton = 0;
 static PRUint32 gLastInputEventTime = 0;
 
 static int gTrimOnMinimize = 2; // uninitialized, but still true
-static int gTrimOnIdle = 2;     // uninitialized, defaults to true (memory.trim_on_idle)
-static int gScrollCoalesce = 1; // defaults to true (gfx.win32.scroll_coalesce.enabled)
-static PRBool gIdleTrimPending = PR_FALSE;
-static DWORD gLastUserActivityTick = 0;
-static DWORD gLastTrimTick = 0;
-
-static PRBool HasQueuedScrollInput(void)
-{
-  if (!gScrollCoalesce)
-    return PR_FALSE;
-  MSG peekMsg;
-  if (::PeekMessage(&peekMsg, NULL, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_NOREMOVE) &&
-      (peekMsg.wParam & MK_LBUTTON)) {
-    return PR_TRUE;
-  }
-  if (::PeekMessage(&peekMsg, NULL, WM_MOUSEWHEEL, WM_MOUSEWHEEL, PM_NOREMOVE)) {
-    return PR_TRUE;
-  }
-  return PR_FALSE;
-}
-
-typedef BOOL (WINAPI *RZSetProcessWorkingSetSizeProc)(HANDLE, DWORD, DWORD);
 
 void nsWindow::NoteUserActivity(void)
 {
-  gLastUserActivityTick = ::GetTickCount();
-  gIdleTrimPending = PR_TRUE;
+  RZ_WinPerf_NoteUserActivity();
 }
 
 PRBool nsWindow::HasPendingIdleTrim(void)
 {
-  return (gTrimOnIdle != 0 && gIdleTrimPending) ? PR_TRUE : PR_FALSE;
+  return RZ_WinPerf_HasPendingIdleTrim();
 }
 
 void nsWindow::MaybeTrimWorkingSet(PRBool aOnClose)
 {
-#ifdef XP_WIN
-  static PRBool sResolved = PR_FALSE;
-  static RZSetProcessWorkingSetSizeProc sSetWS = nsnull;
-
-  if (gTrimOnIdle == 0) {
-    gIdleTrimPending = PR_FALSE;
-    return;
-  }
-
-  DWORD now = ::GetTickCount();
-  if (!aOnClose) {
-    if (!gIdleTrimPending) {
-      return;
-    }
-    if (gLastUserActivityTick != 0 && (now - gLastUserActivityTick) < 10000) {
-      return;
-    }
-  }
-  if (gLastTrimTick != 0 && (now - gLastTrimTick) < 10000) {
-    if (!aOnClose) {
-      gIdleTrimPending = PR_FALSE;
-    }
-    return;
-  }
-
-  if (!sResolved) {
-    HMODULE hKernel = ::GetModuleHandleA("kernel32.dll");
-    if (hKernel) {
-      sSetWS = (RZSetProcessWorkingSetSizeProc)::GetProcAddress(
-                  hKernel, "SetProcessWorkingSetSize");
-    }
-    sResolved = PR_TRUE;
-  }
-
-  if (sSetWS) {
-    sSetWS(::GetCurrentProcess(), (DWORD)-1, (DWORD)-1);
-  }
-  gLastTrimTick = now;
-  gIdleTrimPending = PR_FALSE;
-#else
-  (void)aOnClose;
-#endif
+  RZ_WinPerf_MaybeTrimWorkingSet(aOnClose);
 }
 
 #if 0
@@ -1782,7 +1679,10 @@ nsWindow::StandardWindowCreate(nsIWidget *aParent,
        will have that entire bug tattooed on their backside. */
 
     gTrimOnMinimize = 0;
-    gTrimOnIdle = 1;
+    PRBool hasTrimOnIdlePref = PR_FALSE;
+    PRBool trimOnIdle = PR_TRUE;
+    PRBool hasScrollCoalescePref = PR_FALSE;
+    PRBool scrollCoalesce = PR_TRUE;
     nsCOMPtr<nsIPrefService> prefs = do_GetService(NS_PREFSERVICE_CONTRACTID);
     if (prefs) {
       nsCOMPtr<nsIPrefBranch> prefBranch;
@@ -1794,17 +1694,13 @@ nsWindow::StandardWindowCreate(nsIWidget *aParent,
             && trimOnMinimize)
           gTrimOnMinimize = 1;
 
-        PRBool trimOnIdle;
         if (NS_SUCCEEDED(prefBranch->GetBoolPref("memory.trim_on_idle",
                                                  &trimOnIdle)))
-          gTrimOnIdle = trimOnIdle ? 1 : 0;
+          hasTrimOnIdlePref = PR_TRUE;
 
-        PRBool scrollCoalesce;
         if (NS_SUCCEEDED(prefBranch->GetBoolPref("gfx.win32.scroll_coalesce.enabled",
                                                  &scrollCoalesce)))
-          gScrollCoalesce = scrollCoalesce ? 1 : 0;
-        if (RZ_IsRDPOptimizeEnabled())
-          gScrollCoalesce = 1;
+          hasScrollCoalescePref = PR_TRUE;
 
         PRBool switchKeyboardLayout;
         if (NS_SUCCEEDED(prefBranch->GetBoolPref("intl.keyboard.per_window_layout",
@@ -1812,6 +1708,8 @@ nsWindow::StandardWindowCreate(nsIWidget *aParent,
           gSwitchKeyboardLayout = switchKeyboardLayout;
       }
     }
+    RZ_WinPerf_ConfigurePrefs(hasTrimOnIdlePref, trimOnIdle,
+                              hasScrollCoalescePref, scrollCoalesce);
   }
 #ifdef WINCE
   if (mWindowType == eWindowType_dialog || 
@@ -3542,17 +3440,8 @@ NS_METHOD nsWindow::Scroll(PRInt32 aDx, PRInt32 aDy, nsRect *aClipRect)
     trect.bottom = aClipRect->YMost();
   }
 
-  PRBool fullInvalidate = PR_FALSE;
-  if (gScrollCoalesce && nsnull == aClipRect) {
-    RECT clientRect;
-    if (::GetClientRect(mWnd, &clientRect)) {
-      PRInt32 cw = clientRect.right - clientRect.left;
-      PRInt32 ch = clientRect.bottom - clientRect.top;
-      if ((ch > 0 && PR_ABS(aDy) >= ch) || (cw > 0 && PR_ABS(aDx) >= cw)) {
-        fullInvalidate = PR_TRUE;
-      }
-    }
-  }
+  PRBool fullInvalidate =
+    RZ_WinPerf_ShouldFullInvalidateOnScroll(mWnd, aDx, aDy, nsnull != aClipRect);
 
   if (fullInvalidate) {
     ::InvalidateRect(mWnd, NULL, FALSE);
@@ -3561,7 +3450,7 @@ NS_METHOD nsWindow::Scroll(PRInt32 aDx, PRInt32 aDy, nsRect *aClipRect)
                      NULL, NULL, SW_INVALIDATE | SW_SCROLLCHILDREN);
   }
 
-  if (!HasQueuedScrollInput()) {
+  if (!RZ_WinPerf_HasQueuedScrollInput()) {
     ::UpdateWindow(mWnd);
   }
   return NS_OK;
@@ -3572,7 +3461,7 @@ NS_IMETHODIMP nsWindow::ScrollWidgets(PRInt32 aDx, PRInt32 aDy)
   // Scroll the entire contents of the window + change the offset of any child windows
   ::ScrollWindowEx(mWnd, aDx, aDy, NULL, NULL, NULL,
                    NULL, SW_INVALIDATE | SW_SCROLLCHILDREN);
-  if (!HasQueuedScrollInput()) {
+  if (!RZ_WinPerf_HasQueuedScrollInput()) {
     ::UpdateWindow(mWnd); // Force synchronous generation of NS_PAINT
   }
   return NS_OK;
@@ -3591,7 +3480,7 @@ NS_IMETHODIMP nsWindow::ScrollRect(nsRect &aRect, PRInt32 aDx, PRInt32 aDy)
   // Child windows are not scrolled.
   ::ScrollWindowEx(mWnd, aDx, aDy, &trect, NULL, NULL,
                    NULL, SW_INVALIDATE);
-  if (!HasQueuedScrollInput()) {
+  if (!RZ_WinPerf_HasQueuedScrollInput()) {
     ::UpdateWindow(mWnd); // Force synchronous generation of NS_PAINT
   }
   return NS_OK;
@@ -4945,17 +4834,7 @@ PRBool nsWindow::ProcessMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT 
       // creation instead of user input.
     {
       POINT mp;
-      PRBool coalesced = PR_FALSE;
-      if (gScrollCoalesce && (wParam & MK_LBUTTON)) {
-        MSG nextMsg;
-        while (::PeekMessage(&nextMsg, mWnd, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_NOREMOVE) &&
-               nextMsg.wParam == wParam) {
-          ::PeekMessage(&nextMsg, mWnd, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_REMOVE);
-          lParam = nextMsg.lParam;
-          mp = nextMsg.pt;
-          coalesced = PR_TRUE;
-        }
-      }
+      PRBool coalesced = RZ_WinPerf_CoalesceDragMouseMove(mWnd, wParam, &lParam, &mp);
       if (!coalesced) {
         DWORD pos = ::GetMessagePos();
         mp.x      = GET_X_LPARAM(pos);
@@ -5552,14 +5431,7 @@ PRBool nsWindow::ProcessMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT 
           // Taken from sample code in MS Intellimouse SDK
           // http://www.microsoft.com/Mouse/intellimouse/sdk/sdkmessaging.htm
 
-          OSVERSIONINFO osversion;
-          memset(&osversion, 0, sizeof(OSVERSIONINFO));
-          osversion.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
-          GetVersionEx(&osversion);
-
-          if ((osversion.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS) &&
-              (osversion.dwMajorVersion == 4) &&
-              (osversion.dwMinorVersion == 0))
+          if (RZ_WinPerf_IsWin95())
           {
 #ifndef __MINGW32__
             // This is the Windows 95 case
@@ -5572,7 +5444,7 @@ PRBool nsWindow::ProcessMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT 
             }
 #endif // __MINGW32__
           }
-          else if (osversion.dwMajorVersion >= 4) {
+          else if (RZ_WinPerf_IsOsMajorAtLeast4()) {
             // This is the Win98/NT4/Win2K case
             SystemParametersInfo (SPI_GETWHEELSCROLLLINES, 0, &ulScrollLines, 0);
           }
@@ -8947,7 +8819,8 @@ nsresult nsWindow::UpdateTranslucentWindow()
     ::GetWindowRect(hWnd, &winRect);
 
     // perform the alpha blend
-    if (!pUpdateLayeredWindow(hWnd, NULL, (POINT*)&winRect, &winSize, hMemoryDC, &srcPos, 0, &bf, ULW_ALPHA))
+    if (!RZ_WinPerf_UpdateLayeredWindow(hWnd, NULL, (POINT*)&winRect, &winSize,
+                                        hMemoryDC, &srcPos, 0, &bf, ULW_ALPHA))
       rv = NS_ERROR_FAILURE;
   }
 

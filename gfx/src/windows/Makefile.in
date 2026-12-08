@@ -75,6 +75,7 @@ CPPSRCS		= \
 		nsRenderingContextWin.cpp \
 		nsFontMetricsWin.cpp \
 		nsImageWin.cpp \
+		nsImageWinCompositor.cpp \
 		nsRegionWin.cpp \
 		nsDeviceContextSpecWin.cpp \
 		nsDeviceContextSpecFactoryW.cpp \
