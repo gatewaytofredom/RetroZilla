@@ -84,10 +84,27 @@ static PRBool svgParseNum(const char *s, PRUint32 len, PRUint32 *i, double *out)
   PRUint32 j;
   char buf[64];
   PRUint32 n;
+  PRBool seenDot = PR_FALSE;
+  PRBool seenDigit = PR_FALSE;
   while (*i < len && (svgIsSpace(s[*i]) || s[*i] == ',')) (*i)++;
   start = *i;
   if (*i < len && (s[*i] == '-' || s[*i] == '+')) (*i)++;
-  while (*i < len && (svgIsDigit(s[*i]) || s[*i] == '.')) (*i)++;
+  while (*i < len) {
+    char c = s[*i];
+    if (svgIsDigit(c)) {
+      seenDigit = PR_TRUE;
+      (*i)++;
+    } else if (c == '.' && !seenDot) {
+      seenDot = PR_TRUE;
+      (*i)++;
+    } else {
+      break;
+    }
+  }
+  if (!seenDigit) {
+    *i = start;
+    return PR_FALSE;
+  }
   if (*i < len && (s[*i] == 'e' || s[*i] == 'E')) {
     j = *i + 1;
     if (j < len && (s[j] == '-' || s[j] == '+')) j++;
@@ -97,7 +114,10 @@ static PRBool svgParseNum(const char *s, PRUint32 len, PRUint32 *i, double *out)
     }
   }
   n = *i - start;
-  if (n == 0 || n >= sizeof(buf)) return PR_FALSE;
+  if (n == 0 || n >= sizeof(buf)) {
+    *i = start;
+    return PR_FALSE;
+  }
   memcpy(buf, s + start, n);
   buf[n] = '\0';
   *out = strtod(buf, nsnull);
@@ -295,6 +315,19 @@ static void svgMatrixApply(const SVGMatrix &m, double x, double y,
   *oy = m.b * x + m.d * y + m.f;
 }
 
+static PRBool svgMatrixInvert(const SVGMatrix &m, SVGMatrix *out)
+{
+  double det = m.a * m.d - m.b * m.c;
+  if (fabs(det) < 1e-12) return PR_FALSE;
+  out->a =  m.d / det;
+  out->b = -m.b / det;
+  out->c = -m.c / det;
+  out->d =  m.a / det;
+  out->e = (m.c * m.f - m.d * m.e) / det;
+  out->f = (m.b * m.e - m.a * m.f) / det;
+  return PR_TRUE;
+}
+
 static SVGMatrix svgMatrixTranslate(double tx, double ty)
 {
   SVGMatrix m = svgMatrixIdentity();
@@ -440,6 +473,26 @@ public:
     PRInt32 i;
     for (i = 0; i < mCount; i++)
       svgMatrixApply(m, mX[i], mY[i], &mX[i], &mY[i]);
+  }
+
+  PRBool Bounds(double *minX, double *minY, double *maxX, double *maxY) const
+  {
+    PRInt32 i;
+    double x0, y0, x1, y1;
+    if (mCount <= 0) return PR_FALSE;
+    x0 = x1 = mX[0];
+    y0 = y1 = mY[0];
+    for (i = 1; i < mCount; i++) {
+      if (mX[i] < x0) x0 = mX[i];
+      if (mX[i] > x1) x1 = mX[i];
+      if (mY[i] < y0) y0 = mY[i];
+      if (mY[i] > y1) y1 = mY[i];
+    }
+    *minX = x0;
+    *minY = y0;
+    *maxX = x1;
+    *maxY = y1;
+    return PR_TRUE;
   }
 
   PRInt32 Count() const { return mCount; }
@@ -1043,6 +1096,174 @@ static int svgCmpEdge(const void *pa, const void *pb)
   return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* gradients                                                           */
+/* ------------------------------------------------------------------ */
+
+enum SVGGradType {
+  SVG_GRAD_LINEAR = 0,
+  SVG_GRAD_RADIAL = 1
+};
+
+enum SVGGradSpread {
+  SVG_SPREAD_PAD = 0,
+  SVG_SPREAD_REFLECT = 1,
+  SVG_SPREAD_REPEAT = 2
+};
+
+struct SVGGradStop {
+  double offset;
+  PRUint8 r, g, b;
+  double opacity;
+};
+
+struct SVGGradient {
+  nsCString id;
+  SVGGradType type;
+  PRBool userSpaceOnUse;
+  SVGGradSpread spread;
+  SVGMatrix gradTransform;
+  double x1, y1, x2, y2;
+  double cx, cy, r, fx, fy;
+  nsVoidArray stops; /* SVGGradStop* */
+
+  SVGGradient()
+    : type(SVG_GRAD_LINEAR), userSpaceOnUse(PR_FALSE), spread(SVG_SPREAD_PAD),
+      x1(0.0), y1(0.0), x2(1.0), y2(0.0),
+      cx(0.5), cy(0.5), r(0.5), fx(0.5), fy(0.5)
+  {
+    gradTransform = svgMatrixIdentity();
+  }
+
+  ~SVGGradient()
+  {
+    PRInt32 i;
+    for (i = 0; i < stops.Count(); i++)
+      delete (SVGGradStop *)stops.ElementAt(i);
+  }
+};
+
+struct SVGPaint {
+  PRUint8 r, g, b;
+  double alpha;
+  const SVGGradient *grad;
+  SVGMatrix deviceToGrad;
+  PRBool validGrad;
+  PRBool valid;
+};
+
+static void svgEvalGradient(const SVGGradient *grad, const SVGMatrix &inv,
+                            double px, double py,
+                            PRUint8 *outR, PRUint8 *outG, PRUint8 *outB,
+                            double *outA)
+{
+  double gx, gy;
+  double t = 0.0;
+  PRInt32 nStops = grad->stops.Count();
+  PRInt32 k;
+
+  if (nStops <= 0) {
+    *outR = 0; *outG = 0; *outB = 0; *outA = 0.0;
+    return;
+  }
+
+  svgMatrixApply(inv, px, py, &gx, &gy);
+
+  if (grad->type == SVG_GRAD_LINEAR) {
+    double dx = grad->x2 - grad->x1;
+    double dy = grad->y2 - grad->y1;
+    double len2 = dx * dx + dy * dy;
+    if (len2 < 1e-12) {
+      const SVGGradStop *last = (const SVGGradStop *)grad->stops.ElementAt(nStops - 1);
+      *outR = last->r; *outG = last->g; *outB = last->b; *outA = last->opacity;
+      return;
+    }
+    t = ((gx - grad->x1) * dx + (gy - grad->y1) * dy) / len2;
+  } else {
+    double rad = grad->r;
+    if (rad <= 1e-12) {
+      const SVGGradStop *last = (const SVGGradStop *)grad->stops.ElementAt(nStops - 1);
+      *outR = last->r; *outG = last->g; *outB = last->b; *outA = last->opacity;
+      return;
+    }
+    {
+      double cdx = grad->cx - grad->fx;
+      double cdy = grad->cy - grad->fy;
+      if (fabs(cdx) < 1e-12 && fabs(cdy) < 1e-12) {
+        double dx = gx - grad->cx;
+        double dy = gy - grad->cy;
+        t = sqrt(dx * dx + dy * dy) / rad;
+      } else {
+        double ox = gx - grad->fx;
+        double oy = gy - grad->fy;
+        double qa = cdx * cdx + cdy * cdy - rad * rad;
+        double qb = ox * cdx + oy * cdy;
+        double qc = ox * ox + oy * oy;
+        if (fabs(qa) < 1e-12) {
+          t = (fabs(qb) > 1e-12) ? (qc / (2.0 * qb)) : 0.0;
+        } else {
+          double disc = qb * qb - qa * qc;
+          if (disc < 0.0) {
+            t = 1.0;
+          } else {
+            double sq = sqrt(disc);
+            if (qa < 0.0) {
+              t = (qb - sq) / qa;
+            } else {
+              double t1 = (qb + sq) / qa;
+              double t2 = (qb - sq) / qa;
+              t = (t1 >= t2) ? t1 : t2;
+            }
+          }
+        }
+        if (t < 0.0) t = 0.0;
+      }
+    }
+  }
+
+  if (grad->spread == SVG_SPREAD_REPEAT) {
+    t = t - floor(t);
+  } else if (grad->spread == SVG_SPREAD_REFLECT) {
+    t = fmod(fabs(t), 2.0);
+    if (t > 1.0) t = 2.0 - t;
+  } else {
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+  }
+
+  {
+    const SVGGradStop *s0 = (const SVGGradStop *)grad->stops.ElementAt(0);
+    const SVGGradStop *sLast = (const SVGGradStop *)grad->stops.ElementAt(nStops - 1);
+    if (t <= s0->offset) {
+      *outR = s0->r; *outG = s0->g; *outB = s0->b; *outA = s0->opacity;
+      return;
+    }
+    if (t >= sLast->offset) {
+      *outR = sLast->r; *outG = sLast->g; *outB = sLast->b; *outA = sLast->opacity;
+      return;
+    }
+    for (k = 0; k < nStops - 1; k++) {
+      const SVGGradStop *a = (const SVGGradStop *)grad->stops.ElementAt(k);
+      const SVGGradStop *b = (const SVGGradStop *)grad->stops.ElementAt(k + 1);
+      if (t <= b->offset) {
+        double span = b->offset - a->offset;
+        double u;
+        if (span <= 1e-12) {
+          *outR = b->r; *outG = b->g; *outB = b->b; *outA = b->opacity;
+          return;
+        }
+        u = (t - a->offset) / span;
+        *outR = (PRUint8)(a->r + (b->r - a->r) * u + 0.5);
+        *outG = (PRUint8)(a->g + (b->g - a->g) * u + 0.5);
+        *outB = (PRUint8)(a->b + (b->b - a->b) * u + 0.5);
+        *outA = a->opacity + (b->opacity - a->opacity) * u;
+        return;
+      }
+    }
+    *outR = sLast->r; *outG = sLast->g; *outB = sLast->b; *outA = sLast->opacity;
+  }
+}
+
 class SVGRaster {
 public:
   SVGRaster(PRInt32 w, PRInt32 h) : mW(w), mH(h), mBuf(nsnull)
@@ -1062,7 +1283,7 @@ public:
 
   /* fill a polygon soup (already in device space); open subpaths are
    * implicitly closed for filling, per the SVG spec */
-  void Fill(const SVGPath &path, PRUint8 r, PRUint8 g, PRUint8 b,
+  void Fill(const SVGPath &path, const SVGPaint &paint,
             double opacity, PRBool evenOdd)
   {
     PRInt32 n = path.Count();
@@ -1075,7 +1296,7 @@ public:
     double miny = 0, maxy = 0;
     PRInt32 i;
 
-    if (n < 2 || opacity <= 0 || !mBuf) return;
+    if (n < 2 || opacity <= 0 || !mBuf || !paint.valid) return;
 
     miny = ys[0]; maxy = ys[0];
     for (i = 1; i < n; i++) {
@@ -1137,17 +1358,38 @@ public:
       }
       /* blend the row once with the accumulated coverage (2x2 supersampling) */
       for (i = 0; i < mW; i++) {
-        if (cov[i] > 0)
-          BlendPixel(py, i, r, g, b, opacity * (cov[i] > 1 ? 1 : cov[i]));
+        if (cov[i] > 0) {
+          double c = (cov[i] > 1.0) ? 1.0 : cov[i];
+          if (paint.validGrad) {
+            PRUint8 gr, gg, gb;
+            double ga;
+            svgEvalGradient(paint.grad, paint.deviceToGrad,
+                            (double)i + 0.5, (double)py + 0.5,
+                            &gr, &gg, &gb, &ga);
+            BlendPixel(py, i, gr, gg, gb, opacity * ga * c);
+          } else {
+            BlendPixel(py, i, paint.r, paint.g, paint.b,
+                       opacity * paint.alpha * c);
+          }
+        }
       }
     }
     nsMemory::Free(cov);
     nsMemory::Free(edges);
   }
 
+  void Fill(const SVGPath &path, PRUint8 r, PRUint8 g, PRUint8 b,
+            double opacity, PRBool evenOdd)
+  {
+    SVGPaint p;
+    p.r = r; p.g = g; p.b = b; p.alpha = 1.0;
+    p.grad = nsnull; p.validGrad = PR_FALSE; p.valid = PR_TRUE;
+    Fill(path, p, opacity, evenOdd);
+  }
+
   /* stroke: build a coverage mask from a quad per segment plus a round
-   * disc at every vertex (union semantics), then composite the color once */
-  void Stroke(const SVGPath &path, PRUint8 r, PRUint8 g, PRUint8 b,
+   * disc at every vertex (union semantics), then composite the paint once */
+  void Stroke(const SVGPath &path, const SVGPaint &paint,
               double width, double opacity)
   {
     PRInt32 n = path.Count();
@@ -1159,7 +1401,9 @@ public:
     SVGPath prim;
     PRInt32 i;
 
-    if (n < 1 || width <= 0 || opacity <= 0 || !mBuf || !mask.Buf()) return;
+    if (n < 1 || width <= 0 || opacity <= 0 || !mBuf || !mask.Buf() ||
+        !paint.valid)
+      return;
 
     for (i = 0; i < n; i++) {
       PRInt32 j = i + 1;
@@ -1205,15 +1449,28 @@ public:
       if (lastOfSub) break;
     }
 
-    /* composite the stroke color through the coverage mask */
+    /* composite the stroke paint through the coverage mask */
     {
       const PRUint8 *mb = mask.Buf();
       PRInt32 total = mW * mH;
       PRInt32 p;
       for (p = 0; p < total; p++) {
         PRUint8 ma = mb[p * 4 + 3];
+        PRInt32 py, px;
         if (ma == 0) continue;
-        BlendPixel(p / mW, p % mW, r, g, b, opacity * (ma / 255.0));
+        py = p / mW;
+        px = p % mW;
+        if (paint.validGrad) {
+          PRUint8 gr, gg, gb;
+          double ga;
+          svgEvalGradient(paint.grad, paint.deviceToGrad,
+                          (double)px + 0.5, (double)py + 0.5,
+                          &gr, &gg, &gb, &ga);
+          BlendPixel(py, px, gr, gg, gb, opacity * ga * (ma / 255.0));
+        } else {
+          BlendPixel(py, px, paint.r, paint.g, paint.b,
+                     opacity * paint.alpha * (ma / 255.0));
+        }
       }
     }
   }
@@ -1266,8 +1523,10 @@ private:
 
 struct SVGStyle {
   SVGColor fill;
+  nsCString fillUrl;
   double fillOpacity;
   SVGColor stroke;
+  nsCString strokeUrl;
   double strokeWidth;
   double strokeOpacity;
   double opacity;
@@ -1277,9 +1536,11 @@ struct SVGStyle {
 static void svgDefaultStyle(SVGStyle *st)
 {
   st->fill.r = 0; st->fill.g = 0; st->fill.b = 0; st->fill.isNone = PR_FALSE;
+  st->fillUrl.Truncate();
   st->fillOpacity = 1.0;
   st->stroke.isNone = PR_TRUE;
   st->stroke.r = st->stroke.g = st->stroke.b = 0;
+  st->strokeUrl.Truncate();
   st->strokeWidth = 1.0;
   st->strokeOpacity = 1.0;
   st->opacity = 1.0;
@@ -1313,15 +1574,56 @@ static PRBool svgParseLength(const char *s, double *out, PRBool *isPercent)
   return PR_TRUE;
 }
 
+static PRBool svgParsePaint(const char *str, SVGColor *col, nsCString *urlId)
+{
+  PRUint32 len;
+  PRUint32 i = 0;
+  if (!str) return PR_FALSE;
+  len = (PRUint32)strlen(str);
+  while (i < len && svgIsSpace(str[i])) i++;
+  if (i + 4 <= len && svgIEqual(str + i, 3, "url") && str[i + 3] == '(') {
+    PRUint32 p = i + 4;
+    PRUint32 closeParen;
+    PRUint32 hashPos;
+    while (p < len && (svgIsSpace(str[p]) || str[p] == '"' || str[p] == '\'')) p++;
+    closeParen = p;
+    while (closeParen < len && str[closeParen] != ')') closeParen++;
+    hashPos = p;
+    while (hashPos < closeParen && str[hashPos] != '#') hashPos++;
+    if (hashPos < closeParen) {
+      PRUint32 idStart = hashPos + 1;
+      PRUint32 idEnd = idStart;
+      while (idEnd < closeParen && !svgIsSpace(str[idEnd]) &&
+             str[idEnd] != '"' && str[idEnd] != '\'') {
+        idEnd++;
+      }
+      if (idEnd > idStart) {
+        urlId->Assign(str + idStart, idEnd - idStart);
+        col->isNone = PR_TRUE;
+        col->r = col->g = col->b = 0;
+        if (closeParen + 1 < len) {
+          svgParseColor(str + closeParen + 1, col);
+        }
+        return PR_TRUE;
+      }
+    }
+  }
+  if (svgParseColor(str, col)) {
+    urlId->Truncate();
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
 static void svgApplyStyleDecl(SVGStyle *st, const nsCString &name,
                               const char *vp)
 {
   if (name.EqualsLiteral("fill")) {
-    svgParseColor(vp, &st->fill);
+    svgParsePaint(vp, &st->fill, &st->fillUrl);
   } else if (name.EqualsLiteral("fill-opacity")) {
     st->fillOpacity = svgParseOpacity(vp);
   } else if (name.EqualsLiteral("stroke")) {
-    svgParseColor(vp, &st->stroke);
+    svgParsePaint(vp, &st->stroke, &st->strokeUrl);
   } else if (name.EqualsLiteral("stroke-width")) {
     double w;
     if (svgParseLength(vp, &w, nsnull) && w > 0) st->strokeWidth = w;
@@ -1339,9 +1641,9 @@ static void svgApplyStyleAttr(SVGNode *node, SVGStyle *st)
   const char *s;
 
   /* presentation attributes */
-  if ((s = node->Attr("fill"))) svgParseColor(s, &st->fill);
+  if ((s = node->Attr("fill"))) svgParsePaint(s, &st->fill, &st->fillUrl);
   if ((s = node->Attr("fill-opacity"))) st->fillOpacity = svgParseOpacity(s);
-  if ((s = node->Attr("stroke"))) svgParseColor(s, &st->stroke);
+  if ((s = node->Attr("stroke"))) svgParsePaint(s, &st->stroke, &st->strokeUrl);
   if ((s = node->Attr("stroke-width"))) {
     double w;
     if (svgParseLength(s, &w, nsnull) && w > 0) st->strokeWidth = w;
@@ -1387,11 +1689,312 @@ static void svgApplyStyleAttr(SVGNode *node, SVGStyle *st)
   }
 }
 
+static void svgCollectGradNodes(SVGNode *node, nsVoidArray *gradNodes)
+{
+  char tag[32];
+  PRInt32 i;
+  if (!node) return;
+  node->LocalName(tag, sizeof(tag));
+  if ((strcmp(tag, "lineargradient") == 0 ||
+       strcmp(tag, "radialgradient") == 0) &&
+      node->Attr("id")) {
+    gradNodes->AppendElement(node);
+  }
+  for (i = 0; i < node->mChildren.Count(); i++)
+    svgCollectGradNodes((SVGNode *)node->mChildren.ElementAt(i), gradNodes);
+}
+
+static SVGNode *svgFindGradNode(const nsVoidArray &gradNodes, const char *id)
+{
+  PRInt32 i;
+  if (!id || !*id) return nsnull;
+  for (i = 0; i < gradNodes.Count(); i++) {
+    SVGNode *n = (SVGNode *)gradNodes.ElementAt(i);
+    const char *nid = n->Attr("id");
+    if (nid && strcmp(nid, id) == 0) return n;
+  }
+  return nsnull;
+}
+
+static void svgParseStop(SVGNode *stopNode, SVGGradStop *out, double prevOff)
+{
+  const char *s;
+  double off = 0.0;
+  PRBool isPct = PR_FALSE;
+  SVGColor col;
+  double op = 1.0;
+
+  col.r = 0; col.g = 0; col.b = 0; col.isNone = PR_FALSE;
+  if ((s = stopNode->Attr("offset"))) {
+    if (svgParseLength(s, &off, &isPct)) {
+      if (isPct) off /= 100.0;
+    }
+  }
+  off = svgClamp(off, prevOff, 1.0);
+  if ((s = stopNode->Attr("stop-color"))) {
+    svgParseColor(s, &col);
+  }
+  if ((s = stopNode->Attr("stop-opacity"))) {
+    op = svgParseOpacity(s);
+  }
+  if ((s = stopNode->Attr("style"))) {
+    PRUint32 len = (PRUint32)strlen(s);
+    PRUint32 i = 0;
+    while (i < len) {
+      PRUint32 nstart, nend, vstart, vend;
+      nsCString name;
+      nsCString val;
+      PRUint32 k;
+      while (i < len && (svgIsSpace(s[i]) || s[i] == ';')) i++;
+      if (i >= len) break;
+      nstart = i;
+      while (i < len && s[i] != ':' && s[i] != ';') i++;
+      nend = i;
+      if (i < len && s[i] == ':') i++;
+      vstart = i;
+      while (i < len && s[i] != ';') i++;
+      vend = i;
+      for (k = nstart; k < nend; k++) {
+        char c = s[k];
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (!svgIsSpace(c)) name.Append(c);
+      }
+      {
+        PRUint32 vs = vstart, ve = vend;
+        while (vs < ve && svgIsSpace(s[vs])) vs++;
+        while (ve > vs && svgIsSpace(s[ve - 1])) ve--;
+        svgDecodeEntities(s + vs, ve - vs, val);
+      }
+      if (name.EqualsLiteral("stop-color")) {
+        svgParseColor(val.get(), &col);
+      } else if (name.EqualsLiteral("stop-opacity")) {
+        op = svgParseOpacity(val.get());
+      }
+      if (i < len) i++;
+    }
+  }
+  if (col.isNone) op = 0.0;
+  out->offset = off;
+  out->r = col.r;
+  out->g = col.g;
+  out->b = col.b;
+  out->opacity = op;
+}
+
+static void svgParseGradCoord(const char *s, PRBool userSpace, double vpDim,
+                              double *out)
+{
+  double v;
+  PRBool isPct = PR_FALSE;
+  if (!s || !svgParseLength(s, &v, &isPct)) return;
+  if (userSpace) {
+    *out = isPct ? (v / 100.0 * vpDim) : v;
+  } else {
+    *out = isPct ? (v / 100.0) : v;
+  }
+}
+
+static const char *svgGradAttrChain(SVGNode *const *chain, PRInt32 depth,
+                                    const char *name)
+{
+  PRInt32 k;
+  for (k = 0; k < depth; k++) {
+    const char *v = chain[k]->Attr(name);
+    if (v) return v;
+  }
+  return nsnull;
+}
+
+static void svgResolveGradients(SVGNode *doc, double vpW, double vpH,
+                                nsVoidArray *outGrads)
+{
+  nsVoidArray gradNodes;
+  PRInt32 i;
+  svgCollectGradNodes(doc, &gradNodes);
+  for (i = 0; i < gradNodes.Count(); i++) {
+    SVGNode *node = (SVGNode *)gradNodes.ElementAt(i);
+    SVGNode *chain[16];
+    PRInt32 depth = 0;
+    SVGNode *cur = node;
+    SVGGradient *grad = new SVGGradient();
+    char tag[32];
+    const char *s;
+    PRInt32 k;
+    SVGNode *stopParent = nsnull;
+
+    grad->id.Assign(node->Attr("id"));
+    node->LocalName(tag, sizeof(tag));
+    grad->type = (strcmp(tag, "radialgradient") == 0)
+                   ? SVG_GRAD_RADIAL : SVG_GRAD_LINEAR;
+
+    while (cur && depth < 16) {
+      PRBool seen = PR_FALSE;
+      const char *href;
+      chain[depth++] = cur;
+      href = cur->Attr("href");
+      if (!href) href = cur->Attr("xlink:href");
+      if (!href || href[0] != '#') break;
+      cur = svgFindGradNode(gradNodes, href + 1);
+      for (k = 0; k < depth; k++) {
+        if (chain[k] == cur) { seen = PR_TRUE; break; }
+      }
+      if (seen) break;
+    }
+
+    if ((s = svgGradAttrChain(chain, depth, "gradientUnits"))) {
+      grad->userSpaceOnUse = svgIEqual(s, (PRUint32)strlen(s), "userSpaceOnUse");
+    }
+    if ((s = svgGradAttrChain(chain, depth, "spreadMethod"))) {
+      PRUint32 sl = (PRUint32)strlen(s);
+      if (svgIEqual(s, sl, "reflect")) grad->spread = SVG_SPREAD_REFLECT;
+      else if (svgIEqual(s, sl, "repeat")) grad->spread = SVG_SPREAD_REPEAT;
+      else grad->spread = SVG_SPREAD_PAD;
+    }
+    if ((s = svgGradAttrChain(chain, depth, "gradientTransform"))) {
+      grad->gradTransform = svgParseTransformList(s);
+    }
+
+    if (grad->type == SVG_GRAD_LINEAR) {
+      grad->x1 = 0.0;
+      grad->y1 = 0.0;
+      grad->x2 = grad->userSpaceOnUse ? vpW : 1.0;
+      grad->y2 = 0.0;
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "x1"),
+                        grad->userSpaceOnUse, vpW, &grad->x1);
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "y1"),
+                        grad->userSpaceOnUse, vpH, &grad->y1);
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "x2"),
+                        grad->userSpaceOnUse, vpW, &grad->x2);
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "y2"),
+                        grad->userSpaceOnUse, vpH, &grad->y2);
+    } else {
+      double vpDiag = sqrt((vpW * vpW + vpH * vpH) / 2.0);
+      grad->cx = grad->userSpaceOnUse ? (0.5 * vpW) : 0.5;
+      grad->cy = grad->userSpaceOnUse ? (0.5 * vpH) : 0.5;
+      grad->r  = grad->userSpaceOnUse ? (0.5 * vpDiag) : 0.5;
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "cx"),
+                        grad->userSpaceOnUse, vpW, &grad->cx);
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "cy"),
+                        grad->userSpaceOnUse, vpH, &grad->cy);
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "r"),
+                        grad->userSpaceOnUse, vpDiag, &grad->r);
+      grad->fx = grad->cx;
+      grad->fy = grad->cy;
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "fx"),
+                        grad->userSpaceOnUse, vpW, &grad->fx);
+      svgParseGradCoord(svgGradAttrChain(chain, depth, "fy"),
+                        grad->userSpaceOnUse, vpH, &grad->fy);
+    }
+
+    for (k = 0; k < depth && !stopParent; k++) {
+      PRInt32 c;
+      for (c = 0; c < chain[k]->mChildren.Count(); c++) {
+        SVGNode *ch = (SVGNode *)chain[k]->mChildren.ElementAt(c);
+        char ctag[32];
+        ch->LocalName(ctag, sizeof(ctag));
+        if (strcmp(ctag, "stop") == 0) {
+          stopParent = chain[k];
+          break;
+        }
+      }
+    }
+    if (stopParent) {
+      double prevOff = 0.0;
+      PRInt32 c;
+      for (c = 0; c < stopParent->mChildren.Count(); c++) {
+        SVGNode *ch = (SVGNode *)stopParent->mChildren.ElementAt(c);
+        char ctag[32];
+        ch->LocalName(ctag, sizeof(ctag));
+        if (strcmp(ctag, "stop") == 0) {
+          SVGGradStop *st = new SVGGradStop();
+          svgParseStop(ch, st, prevOff);
+          prevOff = st->offset;
+          grad->stops.AppendElement(st);
+        }
+      }
+    }
+
+    outGrads->AppendElement(grad);
+  }
+}
+
+static void svgFreeGradients(nsVoidArray *grads)
+{
+  PRInt32 i;
+  for (i = 0; i < grads->Count(); i++)
+    delete (SVGGradient *)grads->ElementAt(i);
+  grads->Clear();
+}
+
+static const SVGGradient *svgFindGradient(const nsVoidArray &grads,
+                                          const nsCString &id)
+{
+  PRInt32 i;
+  if (id.IsEmpty()) return nsnull;
+  for (i = 0; i < grads.Count(); i++) {
+    const SVGGradient *g = (const SVGGradient *)grads.ElementAt(i);
+    if (g->id.Equals(id)) return g;
+  }
+  return nsnull;
+}
+
+static void svgResolvePaint(const SVGColor &col, const nsCString &urlId,
+                            const nsVoidArray &grads, const SVGMatrix &ctm,
+                            PRBool haveBounds, double minX, double minY,
+                            double maxX, double maxY, SVGPaint *out)
+{
+  out->r = 0; out->g = 0; out->b = 0; out->alpha = 1.0;
+  out->grad = nsnull; out->validGrad = PR_FALSE; out->valid = PR_FALSE;
+
+  if (!urlId.IsEmpty()) {
+    const SVGGradient *grad = svgFindGradient(grads, urlId);
+    if (grad && grad->stops.Count() > 0) {
+      const SVGGradStop *first = (const SVGGradStop *)grad->stops.ElementAt(0);
+      SVGMatrix gradToDev;
+      PRBool canEval = PR_FALSE;
+      out->r = first->r;
+      out->g = first->g;
+      out->b = first->b;
+      out->alpha = first->opacity;
+      out->grad = grad;
+      out->valid = PR_TRUE;
+
+      if (grad->userSpaceOnUse) {
+        gradToDev = svgMatrixMul(ctm, grad->gradTransform);
+        canEval = svgMatrixInvert(gradToDev, &out->deviceToGrad);
+      } else if (haveBounds) {
+        double bw = maxX - minX;
+        double bh = maxY - minY;
+        if (bw > 1e-9 && bh > 1e-9) {
+          SVGMatrix bbox = svgMatrixMul(svgMatrixTranslate(minX, minY),
+                                        svgMatrixScale(bw, bh));
+          gradToDev = svgMatrixMul(ctm, svgMatrixMul(bbox, grad->gradTransform));
+          canEval = svgMatrixInvert(gradToDev, &out->deviceToGrad);
+        }
+      }
+      if (canEval) {
+        out->validGrad = PR_TRUE;
+      }
+      return;
+    }
+  }
+
+  if (!col.isNone) {
+    out->r = col.r;
+    out->g = col.g;
+    out->b = col.b;
+    out->alpha = 1.0;
+    out->valid = PR_TRUE;
+  }
+}
+
 static void svgRenderChildren(SVGNode *node, const SVGMatrix &ctm,
-                              const SVGStyle &parent, SVGRaster &rast);
+                              const SVGStyle &parent,
+                              const nsVoidArray &grads, SVGRaster &rast);
 
 static void svgRenderNode(SVGNode *node, const SVGMatrix &ctm,
-                          const SVGStyle &parent, SVGRaster &rast)
+                          const SVGStyle &parent,
+                          const nsVoidArray &grads, SVGRaster &rast)
 {
   char tag[32];
   SVGStyle st = parent;
@@ -1482,26 +2085,38 @@ static void svgRenderNode(SVGNode *node, const SVGMatrix &ctm,
   }
 
   if (isShape) {
+    double minX = 0, minY = 0, maxX = 0, maxY = 0;
+    PRBool haveBounds = path.Bounds(&minX, &minY, &maxX, &maxY);
     path.Transform(m);
-    if (!st.fill.isNone)
-      rast.Fill(path, st.fill.r, st.fill.g, st.fill.b,
-                st.fillOpacity * st.opacity, st.evenOdd);
-    if (!st.stroke.isNone && st.strokeWidth > 0)
-      rast.Stroke(path, st.stroke.r, st.stroke.g, st.stroke.b,
-                  st.strokeWidth, st.strokeOpacity * st.opacity);
+    if (!st.fill.isNone || !st.fillUrl.IsEmpty()) {
+      SVGPaint paint;
+      svgResolvePaint(st.fill, st.fillUrl, grads, m,
+                      haveBounds, minX, minY, maxX, maxY, &paint);
+      if (paint.valid)
+        rast.Fill(path, paint, st.fillOpacity * st.opacity, st.evenOdd);
+    }
+    if ((!st.stroke.isNone || !st.strokeUrl.IsEmpty()) && st.strokeWidth > 0) {
+      SVGPaint paint;
+      svgResolvePaint(st.stroke, st.strokeUrl, grads, m,
+                      haveBounds, minX, minY, maxX, maxY, &paint);
+      if (paint.valid)
+        rast.Stroke(path, paint, st.strokeWidth, st.strokeOpacity * st.opacity);
+    }
     return;
   }
 
   if (isContainer)
-    svgRenderChildren(node, m, st, rast);
+    svgRenderChildren(node, m, st, grads, rast);
 }
 
 static void svgRenderChildren(SVGNode *node, const SVGMatrix &ctm,
-                              const SVGStyle &parent, SVGRaster &rast)
+                              const SVGStyle &parent,
+                              const nsVoidArray &grads, SVGRaster &rast)
 {
   PRInt32 i;
   for (i = 0; i < node->mChildren.Count(); i++)
-    svgRenderNode((SVGNode *)node->mChildren.ElementAt(i), ctm, parent, rast);
+    svgRenderNode((SVGNode *)node->mChildren.ElementAt(i), ctm, parent,
+                  grads, rast);
 }
 
 static SVGNode *svgFindRoot(SVGNode *node)
@@ -1625,9 +2240,16 @@ nsresult nsSVGRenderer::Rasterize(const char *aData, PRUint32 aLength,
                          svgMatrixScale(sx, sy));
   }
 
-  svgDefaultStyle(&st);
-  svgApplyStyleAttr(root, &st);
-  svgRenderChildren(root, rootM, st, *rast);
+  {
+    nsVoidArray grads;
+    double vpW = haveVB ? vbw : (double)pw;
+    double vpH = haveVB ? vbh : (double)ph;
+    svgResolveGradients(doc, vpW, vpH, &grads);
+    svgDefaultStyle(&st);
+    svgApplyStyleAttr(root, &st);
+    svgRenderChildren(root, rootM, st, grads, *rast);
+    svgFreeGradients(&grads);
+  }
 
   *aPixels = rast->Detach();
   *aWidth = pw;
