@@ -2,8 +2,8 @@ ID: 200
 TITLE: Add progressive single-process OS confinement for Vista+/XP SP3 and Linux (100% inert on Win95)
 PRIORITY: P1
 AREA: xpfe+security
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-200
 DEPENDS_ON: 190
 BASE: nightly
 BRANCH: none
