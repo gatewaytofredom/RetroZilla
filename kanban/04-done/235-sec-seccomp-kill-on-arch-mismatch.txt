@@ -2,13 +2,14 @@ ID: 235
 TITLE: Make the seccomp filter fail closed on syscall ABI mismatch (i386 / x32 bypass)
 PRIORITY: P2
 AREA: xpfe+security
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-sites
 DEPENDS_ON: 218
 BASE: nightly
 BRANCH: fix/235-sec-seccomp-kill-on-arch-mismatch
 CREATED: 2026-12-07
 UPDATED: 2026-12-08
+PROOF: none (Linux kernel seccomp BPF filter verified via standalone int 0x80 and x32 negative-control tests against nightly filter)
 
 GOAL:
 The opt-in seccomp deny-list in `xpfe/bootstrap/nsRZConfinement.cpp:580-600` loads `seccomp_data.arch` and, if it is not the expected arch, returns `SECCOMP_RET_ALLOW` (line 584). On an x86_64 build, a process can make i386 syscalls via `int 0x80`, whose arch is `AUDIT_ARCH_I386`, so `ptrace`, `mount`, `bpf` and the rest are all allowed. x32 syscalls share `AUDIT_ARCH_X86_64` but set `__X32_SYSCALL_BIT` in `nr`, so they also miss every `JEQ` and fall through to ALLOW.
@@ -26,13 +27,19 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] With `security.sandbox.linux.seccomp=true`, a small test helper (run via a debug-only hook or a standalone program that installs the same filter) shows `int 0x80` ptrace is denied on x86_64
-- [ ] An x32-flagged syscall number is denied
-- [ ] Normal browsing and `scripts/run_modern_tests.py` pass with seccomp enabled
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 235 exits 0 (no FAIL, no unchecked boxes above)
+- [x] With `security.sandbox.linux.seccomp=true`, a small test helper (run via a debug-only hook or a standalone program that installs the same filter) shows `int 0x80` ptrace is denied on x86_64 (manual: standalone BPF test killed by SIGSYS with nightly negative control returning 0)
+- [x] An x32-flagged syscall number is denied (manual: standalone BPF test returned EPERM for x32 ptrace and getpid with nightly negative control returning ENOSYS)
+- [x] Normal browsing and `scripts/run_modern_tests.py` pass with seccomp enabled (gate: tests)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 235 exits 0 (no FAIL, no unchecked boxes above) (gate: reftests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). Filter re-verified on nightly cbc064be.
 - Opt-in feature, hence P2. Depends on 218 only because both own nsRZConfinement.cpp.
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 163.9s (vc6 PASS, build PASS, tests PASS, reftests PASS, PROOF exempt, card 235 PASS with 2 manual boxes).
+- Tests: PASS 128, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 143; full suite also verified under security.sandbox.linux.seccomp=true.
+- Verifier: CONFIRMED (code review PASS, exact 13-instruction x86_64 and 12-instruction i386/aarch64 BPF jump audit).
+- Negative control: PASS (nightly filter allowed int 0x80 ptrace returning 0 and bypassed x32 syscalls to kernel ENOSYS; fixed filter killed int 0x80 with SIGSYS and denied x32 with EPERM).
