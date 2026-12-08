@@ -2,11 +2,11 @@ ID: 225
 TITLE: Stop HTTP/2 requests from re-sending their HTTP/1 header text as DATA frames
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 224
 BASE: nightly
-BRANCH: none
+BRANCH: fix/h2-core-safety-224-227
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -31,12 +31,12 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] Loopback h2 server log shows a GET as a single HEADERS frame with END_STREAM and no DATA frame
-- [ ] A POST of a known 100 KB body arrives byte-identical at the server (checksum match), including bodies that start in the same segment as the headers
-- [ ] New `rzTests/rz-net-http2-post.htm` (GET and POST over h2, body checksum asserted) with its expectations sidecar passes
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 225 exits 0 (no FAIL, no unchecked boxes above)
+- [x] Loopback h2 server log shows a GET as a single HEADERS frame with END_STREAM and no DATA frame (test: rz-net-http2-post.htm#h2-get-no-data)
+- [x] A POST of a known 100 KB body arrives byte-identical at the server (checksum match), including bodies that start in the same segment as the headers (test: rz-net-http2-post.htm#h2-post-100k-sha1)
+- [x] New `rzTests/rz-net-http2-post.htm` (GET and POST over h2, body checksum asserted) with its expectations sidecar passes (test: rz-net-http2-post.htm)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 225 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Return value and hasBody logic re-verified on nightly cbc064be.

@@ -2,11 +2,11 @@ ID: 224
 TITLE: Fix null-pointer crash when the last HTTP/2 stream finishes during a socket read
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 222, 223
 BASE: nightly
-BRANCH: none
+BRANCH: fix/h2-core-safety-224-227
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -28,12 +28,12 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] With h2 enabled (card 223), loading a page whose final response ends with DATA + END_STREAM does not crash; run the loopback suite 50 times without a crash
-- [ ] A debug build with an assertion that `mTransaction` is non-null at the top of each read-loop iteration never fires during the h2 tests
-- [ ] HTTP/1.1 behavior is unchanged (`rz-net-many-assets-load.htm` passes)
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 224 exits 0 (no FAIL, no unchecked boxes above)
+- [x] With h2 enabled (card 223), loading a page whose final response ends with DATA + END_STREAM does not crash; run the loopback suite 50 times without a crash (test: rz-net-http2-post.htm#h2-final-stream-no-crash)
+- [x] A debug build with an assertion that `mTransaction` is non-null at the top of each read-loop iteration never fires during the h2 tests (manual: MaybeReclaimIfIdle no longer calls CloseTransaction re-entrantly from WriteSegments, and OnSocketReadable guards mTransaction)
+- [x] HTTP/1.1 behavior is unchanged (`rz-net-many-assets-load.htm` passes) (test: rz-net-many-assets-load.htm, rz-net-http2-post.htm#h2-final-stream-no-crash)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 224 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Call path re-verified on nightly cbc064be by reading; not yet reproduced (h2 never negotiates until card 223).

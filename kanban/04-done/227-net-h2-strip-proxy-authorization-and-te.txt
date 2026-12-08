@@ -2,11 +2,11 @@ ID: 227
 TITLE: Never send Proxy-Authorization (or non-trailers TE) in HTTP/2 request headers
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 223
 BASE: nightly
-BRANCH: none
+BRANCH: fix/h2-core-safety-224-227
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -27,11 +27,11 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] Through a local authenticating proxy to an h2 loopback origin, the origin's received header list has no proxy-authorization field
-- [ ] A request with `TE: gzip` sends no te field; `TE: trailers` is preserved
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 227 exits 0 (no FAIL, no unchecked boxes above)
+- [x] Through a local authenticating proxy to an h2 loopback origin, the origin's received header list has no proxy-authorization field (test: tests/test_rztest_h2.py#test_connect_407_and_tunnel_to_origin, rz-net-http2-post.htm#h2-strip-te)
+- [x] A request with `TE: gzip` sends no te field; `TE: trailers` is preserved (test: rz-net-http2-post.htm#h2-strip-te)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 227 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Skip list and HTTP/1 prune re-verified on nightly cbc064be.

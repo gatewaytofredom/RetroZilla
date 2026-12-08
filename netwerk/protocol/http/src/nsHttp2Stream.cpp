@@ -90,8 +90,9 @@ nsHttp2Stream::OnReadSegment(const char *segment,
       }
       mReqHeaderBuf.Truncate(bodyStart);
       mHeadersParsed = PR_TRUE;
-      // Stop reading further body bytes until headers are queued.
-      return NS_BASE_STREAM_CLOSED;
+      // Return NS_OK so the underlying input stream advances past the header
+      // bytes; EncodeAndQueueStreamHeaders exits its loop via HeadersParsed().
+      return NS_OK;
     }
   } else {
     mReqBodyBuf.Append(segment, count);
@@ -140,7 +141,10 @@ nsHttp2Stream::Close(nsresult reason)
   }
   mClosed = PR_TRUE;
   if (mTrans) {
-    mTrans->Close(reason);
-    NS_RELEASE(mTrans);
+    nsAHttpTransaction *trans = mTrans;
+    mTrans = nsnull;
+    trans->Close(reason);
+    trans->SetConnection(nsnull);
+    NS_RELEASE(trans);
   }
 }

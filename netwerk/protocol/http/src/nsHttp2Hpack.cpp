@@ -473,9 +473,13 @@ nsHttp2Hpack::EncodeRequest(nsHttpRequestHead *reqHead,
     if (atom == nsHttp::Host ||
         atom == nsHttp::Connection ||
         atom == nsHttp::Proxy_Connection ||
+        atom == nsHttp::Proxy_Authorization ||
         atom == nsHttp::Keep_Alive ||
         atom == nsHttp::Transfer_Encoding ||
         atom == nsHttp::Upgrade) {
+      continue;
+    }
+    if (atom == nsHttp::TE && PL_strcasecmp(val, "trailers") != 0) {
       continue;
     }
     PRUint32 idx = FindStaticNameIndex(atom);
