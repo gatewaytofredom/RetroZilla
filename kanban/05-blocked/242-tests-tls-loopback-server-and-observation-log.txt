@@ -2,7 +2,7 @@ ID: 242
 TITLE: Add a TLS loopback test server and a server-side observation log tests can assert on
 PRIORITY: P1
 AREA: scripts+tests
-STATUS: in-progress
+STATUS: blocked
 CLAIMED_BY: worker-wt-js
 DEPENDS_ON: 241
 BASE: nightly
@@ -54,3 +54,11 @@ NOTES:
 - Source: test-process recommendations after the 2026-12-07 review of review/wave9-slice1 (idea 3, part 1 of 2).
 - Depends on 241 only because both edit scripts/run_modern_tests.py; the rztest package and fixtures can be written in parallel.
 - Also useful for later TLS cards (session tickets, PKCS#12 client certs in card 219).
+
+BLOCKED-NOTES (2026-12-08):
+- Wrong-premise acceptance criterion in Box 2: "Its proof run (TLS disabled by pref) reports `tls-used` as FAIL" (GOAL step 5 specifies `security.enable_tls=false` on an `"scheme": "https"` page).
+- Independently verified by both builder and verifier on commit 926c6f6a (and bugfix 4c251056) for two reasons:
+  1. Product bug outside Card 242 OWNS: `security/manager/ssl/src/nsNSSComponent.cpp:1533-1547` (and Observe at 2063-2069) calls `SSL_OptionSetDefault(SSL_ENABLE_TLS, enabled)` and then unconditionally overwrites `versions_defaults_stream` with `SSL_VersionRangeSetDefault(ssl_variant_stream, &supported)`. Empirically, `user_pref("security.enable_tls", false);` still negotiates TLSv1.3 (`useless proof: assertion(s) still PASSED`).
+  2. Architectural contradiction with `"scheme": "https"` + Card 241 `judge_proof`: even when all TLS ciphers are disabled by pref so the TLS handshake genuinely fails, an `"scheme": "https"` page cannot load at all, so JS never executes and never POSTs to `/__rz_report`; `judge_proof()` rightly rejects `report is None` as a proof FAIL ("proof run timed out or page never reported"), never a PASS.
+- Implementation of all other boxes (1, 3, 4, 5, 6) is complete, bug-free (including verifier-caught `next_conn_id()` monotonic connection ID fix), and verified with 29/29 unit tests + full `--jobs 4` suite (129 PASS, 0 FAIL, 144 TOTAL) on preserved branch `feat/242-tests-tls-loopback-server-and-observation-log` (commit `4c251056`).
+- Proposed criterion change: either (a) allow `"scheme": "http"` inside a sidecar `"proof"` block so `--proof` serves `rz-net-tls-loopback.htm` over plain HTTP and verifies `FAIL [tls-used]` (already verified to report `FAIL [tls-used]: connections=1 tls_versions=none`), or (b) load `rz-net-tls-loopback.htm` over HTTP with an HTTPS subresource (after fixing `nsNSSComponent.cpp:1547` in a separate security card).
