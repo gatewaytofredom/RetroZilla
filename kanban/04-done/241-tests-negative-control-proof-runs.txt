@@ -2,7 +2,7 @@ ID: 241
 TITLE: Require each feature card to have a proof test that fails when the feature is switched off
 PRIORITY: P1
 AREA: scripts+tests
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-js
 DEPENDS_ON: 240
 BASE: nightly
@@ -46,14 +46,20 @@ VC6 / PORTABILITY NOTES:
 - No em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] A sidecar `prefs` value demonstrably reaches the browser (self-test asserts the pref's effect with and without it)
-- [ ] `rz-proof-selftest.htm` passes normally, and its proof run reports the listed IDs as FAIL, so `--proof` succeeds
-- [ ] A deliberately useless proof (a test that still passes with the feature off) makes `gate.py --card` fail with a clear message
-- [ ] A proof run that crashes or times out is reported as a proof FAIL, not a success
-- [ ] Cards with `PROOF: none (...)` are accepted and the reason is printed
-- [ ] python3 scripts/gate.py --card 241 exits 0 (no FAIL, no unchecked boxes above)
+- [x] A sidecar `prefs` value demonstrably reaches the browser (self-test asserts the pref's effect with and without it) (test: rz-proof-selftest.htm#storage-on)
+- [x] `rz-proof-selftest.htm` passes normally, and its proof run reports the listed IDs as FAIL, so `--proof` succeeds (test: rz-proof-selftest.htm#storage-on)
+- [x] A deliberately useless proof (a test that still passes with the feature off) makes `gate.py --card` fail with a clear message (test: tests/test_card_evidence.py#test_feature_area_card_proof_pass_useless_crash_and_missing)
+- [x] A proof run that crashes or times out is reported as a proof FAIL, not a success (test: tests/test_card_evidence.py#test_judge_proof_pass_useless_crash_and_timeout)
+- [x] Cards with `PROOF: none (...)` are accepted and the reason is printed (test: tests/test_card_evidence.py#test_proof_none_exemption_and_malformed_header)
+- [x] python3 scripts/gate.py --card 241 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: test-process recommendations after the 2026-12-07 review of review/wave9-slice1 (idea 1: tests that must fail without the feature).
 - Cost: one extra browser run per linked proof test, only under `--card`; the plain gate is unchanged.
 - Card 243's proxy tests need the per-test prefs from this card.
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 174.7s (vc6 PASS, build PASS, tests PASS, reftests PASS, win95 PASS, no_sse PASS, proof rz-proof-selftest.htm PASS, card 241 PASS with 0 manual boxes).
+- Tests: PASS 128, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 143 (+1 rz-proof-selftest.htm); tests/test_card_evidence.py 22/22 PASS.
+- Verifier: CONFIRMED (code review PASS).
+- Negative control: PASS (sidecar prefs dom.storage.enabled=false failed storage-on in normal run; useless proof with dom.storage.enabled=true failed gate.py --card).
