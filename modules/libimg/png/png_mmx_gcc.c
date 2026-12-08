@@ -29,6 +29,7 @@
 
 #define PNG_INTERNAL
 #include "png.h"
+#include "rz_cpu_caps.h"
 
 static int gRzPngHasMMX = -1;
 static int gRzPngMMXPref = 1;
@@ -47,48 +48,9 @@ rz_png_mmx_enabled(void)
   }
   if (gRzPngHasMMX < 0) {
 #if defined(__GNUC__) && defined(__i386__) && defined(__MMX__)
-    unsigned int fl1 = 0;
-    unsigned int fl2 = 0;
-    unsigned int edx = 0;
-    __asm__ __volatile__(
-      "pushfl\n\t"
-      "popl %0\n\t"
-      "movl %0, %1\n\t"
-      "xorl $0x00200000, %0\n\t"
-      "pushl %0\n\t"
-      "popfl\n\t"
-      "pushfl\n\t"
-      "popl %0\n\t"
-      "pushl %1\n\t"
-      "popfl\n\t"
-      : "=&r"(fl1), "=&r"(fl2)
-      :
-      : "cc"
-    );
-    if ((fl1 ^ fl2) & 0x00200000u) {
-      unsigned int maxLeaf = 0;
-      unsigned int b = 0;
-      unsigned int c = 0;
-      unsigned int d = 0;
-      __asm__ __volatile__(
-        "xchgl %%ebx, %1\n\t"
-        "cpuid\n\t"
-        "xchgl %%ebx, %1\n\t"
-        : "=a"(maxLeaf), "=&r"(b), "=c"(c), "=d"(d)
-        : "0"(0)
-      );
-      if (maxLeaf >= 1) {
-        unsigned int a = 1;
-        __asm__ __volatile__(
-          "xchgl %%ebx, %1\n\t"
-          "cpuid\n\t"
-          "xchgl %%ebx, %1\n\t"
-          : "=a"(a), "=&r"(b), "=c"(c), "=d"(edx)
-          : "0"(1)
-        );
-      }
-    }
-    gRzPngHasMMX = (edx & (1u << 23)) ? 1 : 0;
+    RZCpuProfile prof;
+    rz_cpu_probe_raw(&prof);
+    gRzPngHasMMX = (prof.isa_usable & RZ_CPU_ISA_MMX) ? 1 : 0;
 #else
     gRzPngHasMMX = 0;
 #endif

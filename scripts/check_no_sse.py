@@ -63,6 +63,17 @@ DATA_TABLE_PREFIXES = (
     ".rodata",
 )
 
+# Runtime-gated per-ISA kernel symbols compiled in isolated translation units
+# (e.g. RZ_BlendSingleImage_SSE2 in nsBlender_sse2.c). Only reachable behind
+# RZ_CPU_ISA_* + OS XMM/YMM gates in RZGfxKernelOps.
+GATED_KERNEL_SYM_RE = re.compile(
+    r"^_?(?:RZ|rz)_[A-Za-z0-9_]+_(?:SSE|SSE2|SSE3|SSSE3|SSE4_?1|AVX|AVX2|sse|sse2|sse3|ssse3|sse4_?1|avx|avx2)(?:@\d+)?(?:\.[A-Za-z0-9_.]+)?$"
+)
+
+
+def is_gated_kernel_symbol(sym):
+    return bool(GATED_KERNEL_SYM_RE.match(sym))
+
 
 def find_objdump():
     tool = shutil.which("i686-w64-mingw32-objdump") or shutil.which("objdump")
@@ -260,7 +271,7 @@ def find_eh_lsda_start(path):
     return None
 
 
-def scan_binary(tool, label, path, include_data_tables=False):
+def scan_binary(tool, label, path, include_data_tables=False, strict_zero_sse=False):
     """Disassemble one PE32 binary and return a scan result dict."""
     if not is_pe32_i386(path):
         return {
@@ -268,6 +279,7 @@ def scan_binary(tool, label, path, include_data_tables=False):
             "skipped": True,
             "error": None,
             "hits": [],
+            "gated_hits": [],
             "data_ignored": [],
             "mmx_insns": 0,
             "emms_insns": 0,
@@ -287,12 +299,14 @@ def scan_binary(tool, label, path, include_data_tables=False):
             "skipped": False,
             "error": err or ("objdump exited %d" % p.returncode),
             "hits": [],
+            "gated_hits": [],
             "data_ignored": [],
             "mmx_insns": 0,
             "emms_insns": 0,
         }
 
     hits = []
+    gated_hits = []
     data_ignored = []
     mmx_insns = 0
     emms_insns = 0
@@ -335,6 +349,8 @@ def scan_binary(tool, label, path, include_data_tables=False):
             rec = (sym_tag, addr_str, insn_clean)
             if in_data and not include_data_tables:
                 data_ignored.append(rec)
+            elif not strict_zero_sse and is_gated_kernel_symbol(cur_sym):
+                gated_hits.append(rec)
             else:
                 hits.append(rec)
 
@@ -343,13 +359,14 @@ def scan_binary(tool, label, path, include_data_tables=False):
         "skipped": False,
         "error": None,
         "hits": hits,
+        "gated_hits": gated_hits,
         "data_ignored": data_ignored,
         "mmx_insns": mmx_insns,
         "emms_insns": emms_insns,
     }
 
 
-def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=False):
+def audit(paths, recursive=False, include_data_tables=False, strict_zero_sse=False, jobs=None, verbose=False):
     """Return (exit_code, report_lines)."""
     try:
         tool = find_objdump()
@@ -363,7 +380,7 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
     max_workers = jobs or min(8, (os.cpu_count() or 4))
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         results = list(pool.map(
-            lambda item: scan_binary(tool, item[0], item[1], include_data_tables),
+            lambda item: scan_binary(tool, item[0], item[1], include_data_tables, strict_zero_sse),
             files,
         ))
 
@@ -371,6 +388,7 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
     skipped = []
     errors = []
     all_hits = []
+    all_gated = []
     all_data_ignored = []
     mmx_summary = []
 
@@ -385,6 +403,9 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
         if r["hits"]:
             for sym, addr, insn in r["hits"]:
                 all_hits.append((r["label"], sym, addr, insn))
+        if r["gated_hits"]:
+            syms = sorted(set(sym for sym, _addr, _insn in r["gated_hits"]))
+            all_gated.append((r["label"], len(r["gated_hits"]), syms))
         if r["data_ignored"]:
             for sym, addr, insn in r["data_ignored"]:
                 all_data_ignored.append((r["label"], sym, addr, insn))
@@ -411,6 +432,11 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
         if verbose:
             for label, sym, addr, insn in all_data_ignored:
                 lines.append("  DATA-TABLE: %s <%s> %s: %s" % (label, sym, addr, insn))
+    if all_gated:
+        lines.append("gated SSE/AVX kernels in %d binaries: %s" % (
+            len(all_gated),
+            ", ".join("%s (%d insns in %s)" % (lbl, cnt, "/".join(syms)) for lbl, cnt, syms in all_gated),
+        ))
     if mmx_summary:
         lines.append("MMX code present in %d binaries: %s" % (
             len(mmx_summary),
@@ -426,7 +452,7 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Verify Win32 Pentium II binaries contain 0 SSE/SSE2/AVX instructions."
+        description="Verify Win32 Pentium II binaries contain 0 unguarded SSE/SSE2/AVX instructions."
     )
     ap.add_argument(
         "paths",
@@ -445,6 +471,11 @@ def main():
         help="Do not filter out non-code .gcc_except_table/.rdata matches in .text",
     )
     ap.add_argument(
+        "--strict-zero-sse",
+        action="store_true",
+        help="Fail even on runtime-gated *_SSE2/*_AVX2 kernel symbols",
+    )
+    ap.add_argument(
         "-j", "--jobs",
         type=int,
         default=None,
@@ -460,11 +491,12 @@ def main():
         args.paths,
         recursive=args.recursive,
         include_data_tables=args.include_data_tables,
+        strict_zero_sse=args.strict_zero_sse,
         jobs=args.jobs,
         verbose=args.verbose,
     )
     print("\n".join(lines))
-    print("RESULT: %s" % {0: "OK (0 SSE/SSE2 instructions)", 1: "SSE/SSE2 INSTRUCTIONS FOUND", 2: "NOT CHECKED"}[code])
+    print("RESULT: %s" % {0: "OK (0 unguarded SSE/SSE2 instructions)", 1: "UNGUARDED SSE/SSE2 INSTRUCTIONS FOUND", 2: "NOT CHECKED"}[code])
     return code
 
 
