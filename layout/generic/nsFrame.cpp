@@ -86,6 +86,7 @@
 #include "nsHTMLAtoms.h"
 #include "nsIHTMLContentSink.h" 
 #include "nsCSSFrameConstructor.h"
+#include "nsRZIntrinsicSize.h"
 
 #include "nsFrameTraversal.h"
 #include "nsStyleChangeList.h"
@@ -625,6 +626,11 @@ nsFrame::Destroy(nsPresContext* aPresContext)
   // Get the view pointer now before the frame properties disappear
   // when we call NotifyDestroyingFrame()
   nsIView* view = GetView();
+
+  if (mState & NS_FRAME_HAS_INTRINSIC_CACHE) {
+    RZ_RemoveIntrinsicISizes(aPresContext, this);
+    mState &= ~NS_FRAME_HAS_INTRINSIC_CACHE;
+  }
 
   nsIPresShell *shell = aPresContext->GetPresShell();
   if (shell) {

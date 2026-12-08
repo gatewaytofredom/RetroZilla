@@ -139,6 +139,10 @@ typedef PRUint32 nsFrameState;
 // cleared.
 #define NS_FRAME_FIRST_REFLOW                         0x00000002
 
+// If this bit is set, this frame has an entry in the pres context's
+// intrinsic size side-table (opt-in cache for Flex/Grid/intrinsic sizing).
+#define NS_FRAME_HAS_INTRINSIC_CACHE                  0x00000004
+
 // If this bit is set, then there is a child frame in the frame that
 // extends outside this frame's bounding box. The implication is that
 // the frame's rect does not completely cover its children and

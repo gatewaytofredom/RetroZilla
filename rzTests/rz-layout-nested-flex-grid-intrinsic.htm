@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 195: Opt-in side-table intrinsic sizing for nested Flex and Grid</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  .box { height: 24px; background: #4a90d9; }
+</style>
+</head>
+<body>
+
+<!-- 1. Deeply nested flex containers (depth 8) -->
+<div id="deepHost" style="display: flex; align-items: flex-start;"></div>
+
+<!-- 2. Grid inside Flex (auto-width grid exports intrinsic width to flex parent) -->
+<div id="flexWithGrid" style="display: flex; width: 400px;">
+  <div id="innerGrid" style="display: grid; grid-template-columns: minmax(0px, auto) minmax(60px, 120px); column-gap: 10px;">
+    <div id="ig1" style="width: 80px; height: 20px;"></div>
+    <div id="ig2" style="width: 100px; height: 20px;"></div>
+  </div>
+  <div id="flexSibling" style="flex: 1 1 0px; height: 20px;"></div>
+</div>
+
+<!-- 3. Flex inside Grid (auto-width column sizes to flex child intrinsic width) -->
+<div id="gridWithFlex" style="display: grid; grid-template-columns: minmax(0px, auto) 1fr; column-gap: 12px; width: 360px;">
+  <div id="innerFlex" style="display: flex; gap: 8px;">
+    <div style="width: 50px; height: 20px;"></div>
+    <div style="width: 70px; height: 20px;"></div>
+  </div>
+  <div id="gridSibling" style="height: 20px;"></div>
+</div>
+
+<!-- 4. display: contents inside Flex and Grid -->
+<div id="flexContents" style="display: flex; gap: 10px; width: 300px;">
+  <div style="display: contents;">
+    <div id="fc1" style="width: 60px; height: 20px;"></div>
+    <div id="fc2" style="width: 80px; height: 20px;"></div>
+  </div>
+  <div id="fc3" style="width: 40px; height: 20px;"></div>
+</div>
+
+<div id="gridContents" style="display: grid; grid-template-columns: 70px 90px; column-gap: 10px; width: 200px;">
+  <div style="display: contents;">
+    <div id="gc1" style="height: 20px;"></div>
+    <div id="gc2" style="height: 20px;"></div>
+  </div>
+</div>
+
+<!-- 5. aspect-ratio on flex item -->
+<div id="flexAspect" style="display: flex; width: 400px;">
+  <div id="arItem" style="height: 80px; aspect-ratio: 3 / 2;"></div>
+</div>
+
+<!-- 6. Dynamic mutation invalidates intrinsic cache -->
+<div id="dynFlex" style="display: flex; align-items: flex-start;">
+  <div id="dynInner" style="display: flex;">
+    <div id="dynA" style="width: 50px; height: 20px;"></div>
+  </div>
+</div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS " : "FAIL ") + msg);
+  }
+  function near(a, b) {
+    return Math.abs(a - b) <= 2;
+  }
+
+  /* 1. Build 8-deep nested flex tree and measure time + intrinsic width */
+  var t0 = Date.now();
+  var host = document.getElementById("deepHost");
+  var cur = document.createElement("div");
+  cur.id = "deepRoot";
+  cur.style.display = "flex";
+  host.appendChild(cur);
+  for (var d = 0; d < 8; d++) {
+    var next = document.createElement("div");
+    next.style.display = "flex";
+    cur.appendChild(next);
+    cur = next;
+  }
+  var leaf = document.createElement("div");
+  leaf.style.width = "120px";
+  leaf.style.height = "24px";
+  cur.appendChild(leaf);
+
+  var deepW = document.getElementById("deepRoot").getBoundingClientRect().width;
+  var elapsed = Date.now() - t0;
+  assert(near(deepW, 120), "deep nested flex (depth 8) intrinsic width = 120 (got " + deepW + ")");
+  assert(elapsed < 1000, "deep nested flex layout completed quickly (" + elapsed + "ms)");
+
+  /* 2. Grid inside Flex */
+  var igRect = document.getElementById("innerGrid").getBoundingClientRect();
+  var sibRect = document.getElementById("flexSibling").getBoundingClientRect();
+  assert(near(igRect.width, 190), "grid inside flex width = 80 + 10 + 100 = 190 (got " + igRect.width + ")");
+  assert(near(sibRect.width, 210), "flex sibling gets remaining 400 - 190 = 210 (got " + sibRect.width + ")");
+
+  /* 3. Flex inside Grid */
+  var ifRect = document.getElementById("innerFlex").getBoundingClientRect();
+  var gsRect = document.getElementById("gridSibling").getBoundingClientRect();
+  assert(near(ifRect.width, 128), "flex inside grid auto column = 50 + 8 + 70 = 128 (got " + ifRect.width + ")");
+  assert(near(gsRect.width, 220), "grid 1fr column gets 360 - 128 - 12 = 220 (got " + gsRect.width + ")");
+
+  /* 4. display: contents inside Flex and Grid */
+  var fc1 = document.getElementById("fc1").getBoundingClientRect();
+  var fc2 = document.getElementById("fc2").getBoundingClientRect();
+  var fc3 = document.getElementById("fc3").getBoundingClientRect();
+  assert(near(fc1.left, 0) && near(fc2.left, 70) && near(fc3.left, 160),
+         "flex display:contents flattens items with gap (" + fc1.left + "," + fc2.left + "," + fc3.left + ")");
+
+  var gc1 = document.getElementById("gc1").getBoundingClientRect();
+  var gc2 = document.getElementById("gc2").getBoundingClientRect();
+  assert(near(gc1.width, 70) && near(gc2.left, 80) && near(gc2.width, 90),
+         "grid display:contents places items in tracks (" + gc1.width + "," + gc2.left + "," + gc2.width + ")");
+
+  /* 5. aspect-ratio on flex item */
+  var arRect = document.getElementById("arItem").getBoundingClientRect();
+  assert(near(arRect.width, 120) && near(arRect.height, 80),
+         "flex item aspect-ratio 3/2 with height 80px -> width 120px (got " + arRect.width + "x" + arRect.height + ")");
+
+  /* 6. Dynamic mutation invalidates intrinsic cache */
+  var dynInner = document.getElementById("dynInner");
+  var wBefore = dynInner.getBoundingClientRect().width;
+  var extra = document.createElement("div");
+  extra.style.width = "40px";
+  extra.style.height = "20px";
+  dynInner.appendChild(extra);
+  var wAfter = dynInner.getBoundingClientRect().width;
+  assert(near(wBefore, 50) && near(wAfter, 90),
+         "dynamic append updates cached intrinsic width 50 -> 90 (got " + wBefore + " -> " + wAfter + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

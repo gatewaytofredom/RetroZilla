@@ -86,6 +86,7 @@
 //needed for resetting of image service color
 #include "nsLayoutCID.h"
 #include "nsISelectionImageService.h"
+#include "pldhash.h"
 
 static nscolor
 MakeColorPref(const char *colstr)
@@ -199,6 +200,7 @@ nsPresContext::nsPresContext(nsPresContextType aType)
   mFocusRingWidth = 1;
 
   mLanguageSpecificTransformType = eLanguageSpecificTransformType_Unknown;
+  mIntrinsicCacheGeneration = 1;
   if (aType == eContext_Galley) {
     mMedium = nsLayoutAtoms::screen;
     mImageAnimationMode = imgIContainer::kNormalAnimMode;
@@ -232,6 +234,11 @@ nsPresContext::~nsPresContext()
   {
     mPrefChangedTimer->Cancel();
     mPrefChangedTimer = nsnull;
+  }
+
+  if (mIntrinsicSizeTable) {
+    PL_DHashTableDestroy(mIntrinsicSizeTable);
+    mIntrinsicSizeTable = nsnull;
   }
 
   // Unregister preference callbacks
@@ -612,6 +619,7 @@ nsPresContext::GetUserPreferences()
 void
 nsPresContext::ClearStyleDataAndReflow()
 {
+  BumpIntrinsicCacheGeneration();
   if (mShell) {
     // Clear out all our style data.
     mShell->StyleSet()->ClearStyleData(this);
