@@ -2,13 +2,14 @@ ID: 239
 TITLE: Make fuzz harnesses initialize XPCOM without MOZILLA_FIVE_HOME, and fail loudly if they cannot
 PRIORITY: P2
 AREA: fuzz
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-net-parser
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: fix/239-fuzz-harness-xpcom-init-without-mozilla-five-home
 CREATED: 2026-12-07
 UPDATED: 2026-12-08
+PROOF: none (standalone Linux/Clang libFuzzer harnesses outside rzTests; negative control verified by builder and verifier)
 
 GOAL:
 `fuzz/fuzz_cssparser.cpp`, `fuzz/fuzz_htmlparser.cpp` and `fuzz/fuzz_image_decoders.cpp` call `NS_InitXPCOM2(nsnull, nsnull, nsnull)` (for example `fuzz_cssparser.cpp:115-125`). With a null bin directory XPCOM locates components through `MOZILLA_FIVE_HOME`; when it is unset, component lookups fail and `LLVMFuzzerTestOneInput` returns 0 on every input. The fuzzer then runs at full speed reporting coverage of nothing, which looks like a clean run.
@@ -35,10 +36,16 @@ VC6 / PORTABILITY NOTES:
 - No em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] With MOZILLA_FIVE_HOME unset, each harness run on fuzz/seeds/ reaches the parser or decoder (coverage on nsCSSParser / nsParser / image decoders is non-zero)
-- [ ] With a deliberately broken bin dir, each harness aborts with a clear message instead of running silently
-- [ ] fuzz/README.md documents the lookup order
-- [ ] python3 scripts/gate.py --card 239 exits 0 (no FAIL, no unchecked boxes above)
+- [x] With MOZILLA_FIVE_HOME unset, each harness run on fuzz/seeds/ reaches the parser or decoder (coverage on nsCSSParser / nsParser / image decoders is non-zero) (manual: libFuzzer and gdb runs on all 3 harnesses verified by builder and verifier)
+- [x] With a deliberately broken bin dir, each harness aborts with a clear message instead of running silently (manual: SIGABRT exit 134 on broken MOZILLA_FIVE_HOME verified with nightly negative control)
+- [x] fuzz/README.md documents the lookup order (gate: vc6)
+- [x] python3 scripts/gate.py --card 239 exits 0 (no FAIL, no unchecked boxes above) (gate: build)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). The null-bin-dir init and silent return re-verified on nightly cbc064be; the no-op run has not been reproduced.
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 161.8s (vc6 PASS, build PASS, tests PASS, reftests PASS, PROOF exempt, card 239 PASS with 2 manual boxes).
+- Tests: PASS 128, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 143; all 3 libFuzzer harnesses hit parser/decoder with MOZILLA_FIVE_HOME unset and SIGABRT (exit 134) on broken bin dir.
+- Verifier: CONFIRMED (code review PASS).
+- Negative control: PASS (nightly harnesses silently exited 0 with cov=5 and zero stderr on broken MOZILLA_FIVE_HOME and never reached nsParser::Parse / CSSParserImpl::Parse / nsGIFDecoder2::WriteFrom).
