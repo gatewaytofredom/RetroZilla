@@ -45,6 +45,51 @@
 #include "nsCOMPtr.h"
 
 #include "nsIServiceManager.h"
+#include "nsIPrefService.h"
+#include "nsIPrefBranch.h"
+#include "nsIPrefBranch2.h"
+#include "nsIObserver.h"
+#include "nsWeakReference.h"
+#include "pratom.h"
+
+static PRInt32 gHttp2Enabled = 1;
+
+class nsHttp2PrefObserver : public nsIObserver,
+                            public nsSupportsWeakReference
+{
+public:
+    NS_DECL_ISUPPORTS
+    NS_DECL_NSIOBSERVER
+    nsHttp2PrefObserver() {}
+    virtual ~nsHttp2PrefObserver() {}
+};
+
+NS_IMPL_ISUPPORTS2(nsHttp2PrefObserver, nsIObserver, nsISupportsWeakReference)
+
+NS_IMETHODIMP
+nsHttp2PrefObserver::Observe(nsISupports *aSubject, const char *aTopic,
+                             const PRUnichar *aData)
+{
+    nsCOMPtr<nsIPrefBranch> pref = do_QueryInterface(aSubject);
+    if (!pref)
+        pref = do_GetService(NS_PREFSERVICE_CONTRACTID);
+    if (pref) {
+        PRBool enabled = PR_TRUE;
+        if (NS_SUCCEEDED(pref->GetBoolPref("network.http.spdy.enabled.http2", &enabled)))
+            PR_AtomicSet(&gHttp2Enabled, enabled ? 1 : 0);
+        else
+            PR_AtomicSet(&gHttp2Enabled, 1);
+    }
+    return NS_OK;
+}
+
+static nsHttp2PrefObserver *gHttp2PrefObserver = nsnull;
+
+PRBool
+nsHttpConnectionMgr::Http2Enabled()
+{
+    return gHttp2Enabled != 0;
+}
 
 // defined by the socket transport service while active
 extern PRThread *gSocketThread;
@@ -131,6 +176,28 @@ nsHttpConnectionMgr::Init(PRUint16 maxConns,
     mMaxPipelinedRequests = maxPipelinedRequests;
 
     mSTEventTarget = sts;
+
+    {
+        nsCOMPtr<nsIPrefBranch> pref = do_GetService(NS_PREFSERVICE_CONTRACTID);
+        if (pref) {
+            PRBool enabled = PR_TRUE;
+            if (NS_SUCCEEDED(pref->GetBoolPref("network.http.spdy.enabled.http2", &enabled)))
+                PR_AtomicSet(&gHttp2Enabled, enabled ? 1 : 0);
+            else
+                PR_AtomicSet(&gHttp2Enabled, 1);
+
+            nsCOMPtr<nsIPrefBranch2> pbi = do_QueryInterface(pref);
+            if (pbi && !gHttp2PrefObserver) {
+                gHttp2PrefObserver = new nsHttp2PrefObserver();
+                if (gHttp2PrefObserver) {
+                    NS_ADDREF(gHttp2PrefObserver);
+                    pbi->AddObserver("network.http.spdy.enabled.http2",
+                                     gHttp2PrefObserver, PR_TRUE);
+                }
+            }
+        }
+    }
+
     return rv;
 }
 
@@ -138,6 +205,14 @@ nsresult
 nsHttpConnectionMgr::Shutdown()
 {
     LOG(("nsHttpConnectionMgr::Shutdown\n"));
+
+    if (gHttp2PrefObserver) {
+        nsCOMPtr<nsIPrefBranch2> pbi = do_GetService(NS_PREFSERVICE_CONTRACTID);
+        if (pbi)
+            pbi->RemoveObserver("network.http.spdy.enabled.http2",
+                                gHttp2PrefObserver);
+        NS_RELEASE(gHttp2PrefObserver);
+    }
 
     nsAutoMonitor mon(mMonitor);
 
@@ -450,6 +525,24 @@ nsHttpConnectionMgr::ProcessPendingQForEntry(nsConnectionEntry *ent)
     PRInt32 i, count = ent->mPendingQ.Count();
     if (count > 0) {
         LOG(("  pending-count=%u\n", count));
+
+        // Multiplex pending transactions onto an active HTTP/2 session when
+        // available, respecting SETTINGS_MAX_CONCURRENT_STREAMS.
+        if (Http2Enabled() && ent->mActiveConns.Count() > 0) {
+            PRInt32 c;
+            for (c = 0; c < ent->mActiveConns.Count(); ++c) {
+                nsHttpConnection *h2Conn = (nsHttpConnection *) ent->mActiveConns[c];
+                if (h2Conn->CanAcceptHttp2Stream()) {
+                    nsHttpTransaction *h2Trans = (nsHttpTransaction *) ent->mPendingQ[0];
+                    if (NS_SUCCEEDED(h2Conn->AddHttp2Stream(h2Trans, h2Trans->Caps()))) {
+                        ent->mPendingQ.RemoveElementAt(0);
+                        NS_RELEASE(h2Trans);
+                        return PR_TRUE;
+                    }
+                }
+            }
+        }
+
         nsHttpTransaction *trans = nsnull;
         nsHttpConnection *conn = nsnull;
         for (i=0; i<count; ++i) {

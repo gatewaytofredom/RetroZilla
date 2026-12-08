@@ -54,6 +54,8 @@
 #include "nsIAsyncOutputStream.h"
 #include "nsIInterfaceRequestor.h"
 
+class nsHttp2Session;
+
 //-----------------------------------------------------------------------------
 // nsHttpConnection - represents a connection to a HTTP server (or proxy)
 //
@@ -105,6 +107,10 @@ public:
                              mIdleTimeout = 0; }
     void     DropTransport() { DontReuse(); mSocketTransport = 0; }
 
+    PRBool   CanAcceptHttp2Stream();
+    nsresult AddHttp2Stream(nsAHttpTransaction *trans, PRUint8 caps);
+    PRBool   UsingHttp2() const { return mHttp2Session != nsnull; }
+
     nsAHttpTransaction   *Transaction()    { return mTransaction; }
     nsHttpConnectionInfo *ConnectionInfo() { return mConnInfo; }
 
@@ -135,6 +141,7 @@ private:
 
     PRBool   IsAlive();
     PRBool   SupportsPipelining(nsHttpResponseHead *);
+    void     EnsureNPNChecked();
     
 private:
     nsCOMPtr<nsISocketTransport>    mSocketTransport;
@@ -149,18 +156,22 @@ private:
 
     nsAHttpTransaction             *mTransaction; // hard ref
     nsHttpConnectionInfo           *mConnInfo;    // hard ref
+    nsHttp2Session                 *mHttp2Session; // hard ref
 
     PRLock                         *mLock;
 
     PRUint32                        mLastReadTime;
     PRUint16                        mMaxHangTime;    // max download time before dropping keep-alive status
     PRUint16                        mIdleTimeout;    // value of keep-alive: timeout=
+    PRUint8                         mTransactionCaps;
 
     PRPackedBool                    mKeepAlive;
     PRPackedBool                    mKeepAliveMask;
     PRPackedBool                    mSupportsPipelining;
     PRPackedBool                    mIsReused;
     PRPackedBool                    mCompletedSSLConnect;
+    PRPackedBool                    mNPNChecked;
+    PRPackedBool                    mUsingHttp2;
 };
 
 #endif // nsHttpConnection_h__

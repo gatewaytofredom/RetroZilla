@@ -138,6 +138,8 @@ public:
     // preference to the specified connection.
     nsresult ProcessPendingQ(nsHttpConnectionInfo *);
 
+    static PRBool Http2Enabled();
+
 private:
     virtual ~nsHttpConnectionMgr();
 

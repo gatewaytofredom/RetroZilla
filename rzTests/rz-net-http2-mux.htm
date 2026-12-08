@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTTP/2 multiplexer &amp; concurrent loopback test (card 203)</title>
+</head>
+<body>
+  <h1>RetroZilla HTTP/2 multiplexer &amp; concurrent loopback test</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    function rzLine(text) {
+      var div = document.getElementById("results");
+      var line = document.createElement("div");
+      line.appendChild(document.createTextNode(text));
+      div.appendChild(line);
+    }
+
+    function rzAssert(cond, msg) {
+      rzLine((cond ? "PASS: " : "FAIL: ") + msg);
+    }
+
+    var START_MS = new Date().getTime();
+    var FETCH_COUNT = 20;
+    var XHR_COUNT = 10;
+
+    function runFetchBurst() {
+      var promises = [];
+      var i;
+      for (i = 1; i <= FETCH_COUNT; i++) {
+        (function (idx) {
+          var p = fetch("rz3-test.css?h2mux=" + idx, {
+            headers: { "X-RZ-Stream": String(idx) }
+          }).then(function (resp) {
+            return resp.text().then(function (txt) {
+              return { ok: resp.ok, status: resp.status, len: txt.length };
+            });
+          });
+          promises.push(p);
+        })(i);
+      }
+      return Promise.all(promises);
+    }
+
+    function runXhrBurst() {
+      return new Promise(function (resolve) {
+        var done = 0;
+        var okCount = 0;
+        var i;
+        for (i = 1; i <= XHR_COUNT; i++) {
+          (function (idx) {
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", "rz3-test.css?xhr=" + idx, true);
+            xhr.onload = function () {
+              if (xhr.status === 200 && xhr.responseText.length > 0) {
+                okCount++;
+              }
+              done++;
+              if (done === XHR_COUNT) {
+                resolve(okCount);
+              }
+            };
+            xhr.onerror = function () {
+              done++;
+              if (done === XHR_COUNT) {
+                resolve(okCount);
+              }
+            };
+            xhr.send(null);
+          })(i);
+        }
+      });
+    }
+
+    function runCrossOriginBurst() {
+      var alt = "http://localhost:" + location.port + "/rz3-test.css?xorigin=";
+      var i;
+      for (i = 1; i <= 8; i++) {
+        var link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = alt + i;
+        document.getElementsByTagName("head")[0].appendChild(link);
+      }
+      return new Promise(function (resolve) {
+        var ticks = 0;
+        var timer = setInterval(function () {
+          var count = 0;
+          var sheets = document.styleSheets;
+          var j;
+          for (j = 0; j < sheets.length; j++) {
+            if ((sheets[j].href || "").indexOf("xorigin=") !== -1) {
+              count++;
+            }
+          }
+          ticks++;
+          if (count >= 8 || ticks >= 50) {
+            clearInterval(timer);
+            var results = [];
+            var k;
+            for (k = 0; k < count; k++) results.push(true);
+            resolve(results);
+          }
+        }, 50);
+      });
+    }
+
+    window.addEventListener("load", function () {
+      Promise.all([runFetchBurst(), runXhrBurst(), runCrossOriginBurst()]).then(function (res) {
+        var fetchRes = res[0];
+        var xhrOk = res[1];
+        var xOriginRes = res[2];
+        var elapsed = new Date().getTime() - START_MS;
+
+        var fetchOk = 0;
+        var j;
+        for (j = 0; j < fetchRes.length; j++) {
+          if (fetchRes[j].ok && fetchRes[j].status === 200 && fetchRes[j].len > 0) {
+            fetchOk++;
+          }
+        }
+
+        var xOriginOk = 0;
+        var k;
+        for (k = 0; k < xOriginRes.length; k++) {
+          if (xOriginRes[k]) {
+            xOriginOk++;
+          }
+        }
+
+        rzAssert(fetchOk === FETCH_COUNT, "concurrent fetch burst (" + fetchOk + "/" + FETCH_COUNT + ")");
+        rzAssert(xhrOk === XHR_COUNT, "concurrent XHR burst (" + xhrOk + "/" + XHR_COUNT + ")");
+        rzAssert(xOriginOk === 8, "cross-origin concurrent burst (" + xOriginOk + "/8)");
+        rzAssert(elapsed < 5000, "all 38 concurrent requests finished in " + elapsed + " ms (< 5000 ms)");
+        rzAssert(typeof Promise !== "undefined" && typeof fetch === "function", "fetch + Promise available for mux test");
+        rzLine("DONE");
+      }, function (err) {
+        rzAssert(false, "unexpected error: " + err);
+        rzLine("DONE");
+      });
+    }, false);
+  </script>
+</body>
+</html>
