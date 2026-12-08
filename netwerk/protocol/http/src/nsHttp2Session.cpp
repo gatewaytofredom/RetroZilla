@@ -36,6 +36,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsHttp2Session.h"
+#include "nsHttp2Stream.h"
 #include "nsHttp2Hpack.h"
 #include "nsHttpTransaction.h"
 #include "nsHttpConnectionInfo.h"
@@ -43,111 +44,6 @@
 #include "nsNetError.h"
 #include "nsIInterfaceRequestor.h"
 #include <string.h>
-
-//-----------------------------------------------------------------------------
-// nsHttp2Stream
-//-----------------------------------------------------------------------------
-
-nsHttp2Stream::nsHttp2Stream(nsHttp2Session *session,
-                             nsAHttpTransaction *trans,
-                             PRUint32 streamId,
-                             PRInt32 initialSendWindow)
-  : mSession(session)
-  , mTrans(trans)
-  , mStreamId(streamId)
-  , mSendWindow(initialSendWindow)
-  , mRecvWindow(NS_HTTP2_DEFAULT_WINDOW_SIZE)
-  , mRespOffset(0)
-  , mHeadersParsed(PR_FALSE)
-  , mHeadersSent(PR_FALSE)
-  , mReqBodyDone(PR_FALSE)
-  , mRespHeadersDone(PR_FALSE)
-  , mRemoteEndStream(PR_FALSE)
-  , mClosed(PR_FALSE)
-{
-  NS_IF_ADDREF(mTrans);
-}
-
-nsHttp2Stream::~nsHttp2Stream()
-{
-  NS_IF_RELEASE(mTrans);
-}
-
-nsresult
-nsHttp2Stream::OnReadSegment(const char *segment,
-                             PRUint32 count,
-                             PRUint32 *countRead)
-{
-  *countRead = count;
-  if (count == 0) {
-    return NS_OK;
-  }
-
-  if (!mHeadersParsed) {
-    mReqHeaderBuf.Append(segment, count);
-    PRInt32 sep = mReqHeaderBuf.Find("\r\n\r\n");
-    if (sep >= 0) {
-      PRUint32 bodyStart = PRUint32(sep) + 4;
-      if (bodyStart < mReqHeaderBuf.Length()) {
-        mReqBodyBuf.Append(mReqHeaderBuf.get() + bodyStart,
-                           mReqHeaderBuf.Length() - bodyStart);
-      }
-      mReqHeaderBuf.Truncate(bodyStart);
-      mHeadersParsed = PR_TRUE;
-      // Stop reading further body bytes until headers are queued.
-      return NS_BASE_STREAM_CLOSED;
-    }
-  } else {
-    mReqBodyBuf.Append(segment, count);
-  }
-  return NS_OK;
-}
-
-nsresult
-nsHttp2Stream::OnWriteSegment(char *segment,
-                              PRUint32 count,
-                              PRUint32 *countWritten)
-{
-  PRUint32 avail = mRespBuf.Length() - mRespOffset;
-  if (avail == 0) {
-    *countWritten = 0;
-    return mRemoteEndStream ? NS_BASE_STREAM_CLOSED : NS_BASE_STREAM_WOULD_BLOCK;
-  }
-
-  PRUint32 toCopy = (avail < count) ? avail : count;
-  memcpy(segment, mRespBuf.get() + mRespOffset, toCopy);
-  mRespOffset += toCopy;
-  *countWritten = toCopy;
-  return NS_OK;
-}
-
-void
-nsHttp2Stream::CompactRespBuf()
-{
-  if (mRespOffset == 0) {
-    return;
-  }
-  if (mRespOffset >= mRespBuf.Length()) {
-    mRespBuf.Truncate();
-    mRespOffset = 0;
-  } else if (mRespOffset > 8192) {
-    mRespBuf.Cut(0, mRespOffset);
-    mRespOffset = 0;
-  }
-}
-
-void
-nsHttp2Stream::Close(nsresult reason)
-{
-  if (mClosed) {
-    return;
-  }
-  mClosed = PR_TRUE;
-  if (mTrans) {
-    mTrans->Close(reason);
-    NS_RELEASE(mTrans);
-  }
-}
 
 //-----------------------------------------------------------------------------
 // nsHttp2Session
