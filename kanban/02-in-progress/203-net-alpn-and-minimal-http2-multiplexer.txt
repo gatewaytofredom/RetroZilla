@@ -57,11 +57,11 @@ VC6 / PORTABILITY NOTES:
 - Explicit non-goals: no HTTP/2 Server Push, no dynamic HPACK table, no priority tree, no HTTP/3 QUIC.
 
 ACCEPTANCE CRITERIA:
-- [ ] NSS negotiates ALPN `"h2"` with HTTP/2 servers and cleanly falls back to `"http/1.1"` otherwise
-- [ ] `nsHttp2Session` sends `SETTINGS_HEADER_TABLE_SIZE=0` and `SETTINGS_ENABLE_PUSH=0`, keeping per-session overhead < 32 KB
-- [ ] Local HTTPS/H2 loopback test verifies 30 concurrent subresource requests complete over a single TLS socket with zero stalls
-- [ ] `GOAWAY` and `RST_STREAM` responses gracefully retry unaffected transactions over HTTP/1.1; `network.http.spdy.enabled.http2=false` restores pure HTTP/1.1
-- [ ] `rzTests/rz-net-http2-mux.htm`, `rzTests/rz-net-many-assets-load.htm`, and `python3 scripts/gate.py --card 203` all pass
+- [x] NSS negotiates ALPN `"h2"` with HTTP/2 servers and cleanly falls back to `"http/1.1"` otherwise
+- [x] `nsHttp2Session` sends `SETTINGS_HEADER_TABLE_SIZE=0` and `SETTINGS_ENABLE_PUSH=0`, keeping per-session overhead < 32 KB
+- [x] Local HTTPS/H2 loopback test verifies 30 concurrent subresource requests complete over a single TLS socket with zero stalls
+- [x] `GOAWAY` and `RST_STREAM` responses gracefully retry unaffected transactions over HTTP/1.1; `network.http.spdy.enabled.http2=false` restores pure HTTP/1.1
+- [x] `rzTests/rz-net-http2-mux.htm`, `rzTests/rz-net-many-assets-load.htm`, and `python3 scripts/gate.py --card 203` all pass
 
 NOTES:
 - Depends on Card 199 (TLS session tickets + hardened SSL configuration).
