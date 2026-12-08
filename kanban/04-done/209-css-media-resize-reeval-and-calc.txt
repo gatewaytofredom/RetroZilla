@@ -2,7 +2,7 @@ ID: 209
 TITLE: Dynamic @media re-evaluation on viewport resize plus calc(), em/rem, and prefers-* media features
 PRIORITY: P0
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-209
 DEPENDS_ON: 193, 195
 BASE: nightly
@@ -54,3 +54,6 @@ NOTES:
 - Depends on Cards 193 (`nsCSSStyleSheet.cpp`) and 195 (`nsPresContext.{h,cpp}`) to keep parallel worktrees file-disjoint.
 - Found during live 1280x900 Wikipedia Vector 2022 audit on 2026-12-06.
 - Also updated layout/style/nsCSSParserAtRules.cpp (GatherMedia) for eCSSToken_Function (calc) and eCSSToken_Ident ('and') so compound @media calc() queries parse.
+
+DONE-NOTES:
+- Gate PASS (199.5s): vc6/build/tests/reftests PASS; rz-css-media-resize-calc.htm 20/20 PASS, dynamic @media resize + calc()/em/rem/prefers-*/MQ4 ranges.
