@@ -2,8 +2,8 @@ ID: 202
 TITLE: Graduate URL, ResizeObserver, IntersectionObserver, and MutationObserver shims to native C++98
 PRIORITY: P1
 AREA: dom+layout+content
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-202
 DEPENDS_ON: 192, 195
 BASE: nightly
 BRANCH: none
