@@ -22,214 +22,1233 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsDOMURL.h"
-#include "nsRZShimRegistry.h"
+#include "nsGlobalWindow.h"
+#include "nsIScriptContext.h"
+#include "nsCOMPtr.h"
+#include "nsComponentManagerUtils.h"
+#include "nsServiceManagerUtils.h"
+#include "nsString.h"
+#include "nsVoidArray.h"
+#include "nsIStandardURL.h"
+#include "nsIURL.h"
+#include "nsIURI.h"
+#include "nsIIOService.h"
+#include "nsNetCID.h"
+#include "prprf.h"
 #include "jsapi.h"
+#include <stdlib.h>
 
-class nsGlobalWindow;
+/* RetroZilla (card 202): native C++98 URL and URLSearchParams backed by
+   Necko nsIStandardURL (@mozilla.org/network/standard-url;1).
+   Strict VC6-safe C++98. */
 
-/* RetroZilla (card 050): built-in URL / URLSearchParams implementation.
-   Self-contained ES5-era JS (JS 1.8 compatible: no let/const/arrow).
-   URL parsing/resolution follows RFC 3986 section 5 (simplified merge);
-   URLSearchParams implements the standard query-param API with
-   percent-encoding. */
+static PRBool
+JSValToUTF8(JSContext* aCx, jsval aVal, nsCAutoString& aOut)
+{
+  JSString* str = JS_ValueToString(aCx, aVal);
+  if (!str) {
+    return PR_FALSE;
+  }
+  const PRUnichar* chars =
+    NS_REINTERPRET_CAST(const PRUnichar*, JS_GetStringChars(str));
+  size_t len = JS_GetStringLength(str);
+  if (!chars || len == 0) {
+    aOut.Truncate();
+    return PR_TRUE;
+  }
+  CopyUTF16toUTF8(nsDependentString(chars, len), aOut);
+  return PR_TRUE;
+}
 
+static JSString*
+UTF8ToJSString(JSContext* aCx, const nsACString& aStr)
+{
+  NS_ConvertUTF8toUTF16 u16(aStr);
+  return JS_NewUCStringCopyN(aCx,
+                             NS_REINTERPRET_CAST(const jschar*, u16.get()),
+                             u16.Length());
+}
 
-/* RetroZilla (card 192): JS source chunks, each strictly under the
-   VC6 2,048-byte single string literal limit (target <= 1,800 bytes). */
-static const char* const kURLBuiltinsJSChunks[] = {
-  "if (typeof this.URL === 'undefined') {\n",
-  "(function(g) {\n",
-  "  function _enc(s) {\n",
-  "    return encodeURIComponent(s).replace(/%20/g, '+');\n",
-  "  }\n",
-  "  function _dec(s) {\n",
-  "    try { return decodeURIComponent(s.replace(/\\+/g, ' ')); } catch (e) { return s; }\n",
-  "  }\n",
-  "  /* RFC 3986 section 5.2.4 remove_dot_segments */\n",
-  "  function _removeDotSegments(path) {\n",
-  "    var out = '';\n",
-  "    while (path.length > 0) {\n",
-  "      if (path.substring(0, 3) === '../') path = path.substring(3);\n",
-  "      else if (path.substring(0, 2) === './') path = path.substring(2);\n",
-  "      else if (path.substring(0, 3) === '/./') path = '/' + path.substring(3);\n",
-  "      else if (path === '/.') path = '/';\n",
-  "      else if (path.substring(0, 4) === '/../') { path = '/' + path.substring(4); var c = out.lastIndexOf('/'); out = c >= 0 ? out.substring(0, c) : ''; }\n",
-  "      else if (path === '/..') { path = '/'; var c2 = out.lastIndexOf('/'); out = c2 >= 0 ? out.substring(0, c2) : ''; }\n",
-  "      else if (path === '.' || path === '..') path = '';\n",
-  "      else { var s = path.indexOf('/', 1); if (s < 0) { out += path; path = ''; } else { out += path.substring(0, s); path = path.substring(s); } }\n",
-  "    }\n",
-  "    return out;\n",
-  "  }\n",
-  "  function URLSearchParams(init, owner) {\n",
-  "    if (!(this instanceof URLSearchParams)) throw new TypeError('URLSearchParams constructor requires new');\n",
-  "    this._pairs = [];\n",
-  "    this._owner = owner || null;\n",
-  "    if (init == null) return;\n",
-  "    if (typeof init === 'string') {\n",
-  "      var q = init.charAt(0) === '?' ? init.substring(1) : init;\n",
-  "      if (q.length === 0) return;\n",
-  "      var parts = q.split('&');\n",
-  "      for (var i = 0; i < parts.length; i++) {\n",
-  "        if (parts[i].length === 0) continue;\n",
-  "        var eq = parts[i].indexOf('=');\n",
-  "        if (eq < 0) this._pairs.push([_dec(parts[i]), '']);\n",
-  "        else this._pairs.push([_dec(parts[i].substring(0, eq)), _dec(parts[i].substring(eq + 1))]);\n",
-  "      }\n",
-  "    } else if (typeof init.length === 'number') {\n",
-  "      for (var j = 0; j < init.length; j++) {\n",
-  "        var p = init[j];\n",
-  "        if (p && p.length >= 2) this._pairs.push([String(p[0]), String(p[1])]);\n",
-  "      }\n",
-  "    } else {\n",
-  "      for (var k in init) {\n",
-  "        if (Object.prototype.hasOwnProperty.call(init, k)) this._pairs.push([k, String(init[k])]);\n",
-  "      }\n",
-  "    }\n",
-  "  }\n",
-  "  URLSearchParams.prototype.get = function(n) {\n",
-  "    n = String(n);\n",
-  "    for (var i = 0; i < this._pairs.length; i++) if (this._pairs[i][0] === n) return this._pairs[i][1];\n",
-  "    return null;\n",
-  "  };\n",
-  "  URLSearchParams.prototype.getAll = function(n) {\n",
-  "    n = String(n); var r = [];\n",
-  "    for (var i = 0; i < this._pairs.length; i++) if (this._pairs[i][0] === n) r.push(this._pairs[i][1]);\n",
-  "    return r;\n",
-  "  };\n",
-  "  URLSearchParams.prototype.has = function(n) {\n",
-  "    n = String(n);\n",
-  "    for (var i = 0; i < this._pairs.length; i++) if (this._pairs[i][0] === n) return true;\n",
-  "    return false;\n",
-  "  };\n",
-  "  URLSearchParams.prototype.set = function(n, v) {\n",
-  "    n = String(n); v = String(v);\n",
-  "    var found = false;\n",
-  "    for (var i = 0; i < this._pairs.length; i++) {\n",
-  "      if (this._pairs[i][0] === n) { if (!found) { this._pairs[i][1] = v; found = true; } else { this._pairs.splice(i, 1); i--; } }\n",
-  "    }\n",
-  "    if (!found) this._pairs.push([n, v]);\n",
-  "    this._sync();\n",
-  "  };\n",
-  "  URLSearchParams.prototype.append = function(n, v) {\n",
-  "    this._pairs.push([String(n), String(v)]);\n",
-  "    this._sync();\n",
-  "  };\n",
-  "  URLSearchParams.prototype.delete = function(n) {\n",
-  "    n = String(n);\n",
-  "    for (var i = this._pairs.length - 1; i >= 0; i--) if (this._pairs[i][0] === n) this._pairs.splice(i, 1);\n",
-  "    this._sync();\n",
-  "  };\n",
-  "  URLSearchParams.prototype.toString = function() {\n",
-  "    var s = '';\n",
-  "    for (var i = 0; i < this._pairs.length; i++) {\n",
-  "      if (i > 0) s += '&';\n",
-  "      s += _enc(this._pairs[i][0]) + '=' + _enc(this._pairs[i][1]);\n",
-  "    }\n",
-  "    return s;\n",
-  "  };\n",
-  "  URLSearchParams.prototype._sync = function() {\n",
-  "    if (this._owner) this._owner.search = this.toString();\n",
-  "  };\n",
-  "  function URL(url, base) {\n",
-  "    if (!(this instanceof URL)) throw new TypeError('URL constructor requires new');\n",
-  "    this._scheme = ''; this._host = ''; this._port = ''; this._path = ''; this._query = ''; this._frag = '';\n",
-  "    this._parse(String(url), base == null ? null : String(base));\n",
-  "  }\n",
-  "  URL.prototype._parse = function(url, base) {\n",
-  "    var b = null;\n",
-  "    if (base) { b = new URL(base); }\n",
-  "    var rest = url;\n",
-  "    var m = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(rest);\n",
-  "    if (m) {\n",
-  "      this._scheme = m[1].toLowerCase();\n",
-  "      rest = rest.substring(m[0].length);\n",
-  "    } else if (b) {\n",
-  "      this._scheme = b._scheme;\n",
-  "    } else {\n",
-  "      throw new TypeError('Invalid URL: ' + url);\n",
-  "    }\n",
-  "    var auth = '';\n",
-  "    if (rest.substring(0, 2) === '//') {\n",
-  "      rest = rest.substring(2);\n",
-  "      var slash = rest.search(/[\\/?#]/);\n",
-  "      if (slash < 0) { auth = rest; rest = ''; } else { auth = rest.substring(0, slash); rest = rest.substring(slash); }\n",
-  "      var at = auth.lastIndexOf('@');\n",
-  "      if (at >= 0) auth = auth.substring(at + 1);\n",
-  "      var colon = auth.indexOf(':');\n",
-  "      if (colon >= 0) { this._host = auth.substring(0, colon); this._port = auth.substring(colon + 1); }\n",
-  "      else this._host = auth;\n",
-  "    } else if (b && rest.length > 0 && rest.charAt(0) !== '/' ) {\n",
-  "      auth = b._host ? (b._host + (b._port ? ':' + b._port : '')) : '';\n",
-  "    } else if (b) {\n",
-  "      auth = b._host ? (b._host + (b._port ? ':' + b._port : '')) : '';\n",
-  "    }\n",
-  "    if (!m && b) { this._host = b._host; this._port = b._port; }\n",
-  "    if (m && auth) { this._host = this._host; }\n",
-  "    if (auth && m) { /* already set above */ }\n",
-  "    if (b && !m && rest.length === 0) { this._path = b._path; this._query = b._query; }\n",
-  "    var hash = rest.indexOf('#');\n",
-  "    if (hash >= 0) { this._frag = rest.substring(hash + 1); rest = rest.substring(0, hash); }\n",
-  "    var q = rest.indexOf('?');\n",
-  "    if (q >= 0) { this._query = rest.substring(q + 1); rest = rest.substring(0, q); }\n",
-  "    if (rest.length > 0) {\n",
-  "      if (rest.charAt(0) === '/') this._path = rest;\n",
-  "      else if (b && this._path === '') { var bp = b._path || '/'; var cut = bp.lastIndexOf('/'); this._path = bp.substring(0, cut + 1) + rest; }\n",
-  "      else this._path = rest;\n",
-  "    } else if (b && !m) { this._path = b._path; }\n",
-  "    this._path = _removeDotSegments(this._path);\n",
-  "    if (this._host) this._host = this._host.toLowerCase();\n",
-  "  };\n",
-  "  URL.prototype.toString = function() { return this.href; };\n",
-  "  URL.prototype._recompute = function() {\n",
-  "    var s = this._scheme + ':';\n",
-  "    if (this._host) s += '//' + this._host + (this._port ? ':' + this._port : '');\n",
-  "    s += this._path || (this._host ? '' : '/');\n",
-  "    if (this._query) s += '?' + this._query;\n",
-  "    if (this._frag) s += '#' + this._frag;\n",
-  "    return s;\n",
-  "  };\n",
-  "  URL.prototype.__defineGetter__('href', function() { return this._recompute(); });\n",
-  "  URL.prototype.__defineSetter__('href', function(v) { this._parse(String(v), null); });\n",
-  "  URL.prototype.__defineGetter__('protocol', function() { return this._scheme + ':'; });\n",
-  "  URL.prototype.__defineSetter__('protocol', function(v) { this._scheme = String(v).replace(/:$/, '').toLowerCase(); });\n",
-  "  URL.prototype.__defineGetter__('host', function() { return this._host + (this._port ? ':' + this._port : ''); });\n",
-  "  URL.prototype.__defineSetter__('host', function(v) { v = String(v); var c = v.indexOf(':'); if (c >= 0) { this._host = v.substring(0, c); this._port = v.substring(c + 1); } else { this._host = v; this._port = ''; } });\n",
-  "  URL.prototype.__defineGetter__('hostname', function() { return this._host; });\n",
-  "  URL.prototype.__defineSetter__('hostname', function(v) { this._host = String(v).toLowerCase(); });\n",
-  "  URL.prototype.__defineGetter__('port', function() { return this._port; });\n",
-  "  URL.prototype.__defineSetter__('port', function(v) { this._port = String(v); });\n",
-  "  URL.prototype.__defineGetter__('pathname', function() { return this._path || '/'; });\n",
-  "  URL.prototype.__defineSetter__('pathname', function(v) { this._path = String(v); });\n",
-  "  URL.prototype.__defineGetter__('search', function() { return this._query ? '?' + this._query : ''; });\n",
-  "  URL.prototype.__defineSetter__('search', function(v) { v = String(v); this._query = v.charAt(0) === '?' ? v.substring(1) : v; if (this._query === '') this._query = ''; });\n",
-  "  URL.prototype.__defineGetter__('hash', function() { return this._frag ? '#' + this._frag : ''; });\n",
-  "  URL.prototype.__defineSetter__('hash', function(v) { v = String(v); this._frag = v.charAt(0) === '#' ? v.substring(1) : v; });\n",
-  "  URL.prototype.__defineGetter__('origin', function() { return this._host ? (this._scheme + '://' + this._host + (this._port ? ':' + this._port : '')) : 'null'; });\n",
-  "  URL.prototype.__defineGetter__('searchParams', function() { return new URLSearchParams(this._query, this); });\n",
-  "  g.URL = URL;\n",
-  "  g.URLSearchParams = URLSearchParams;\n",
-  "})(this);\n",
-  "}\n",
+static PRInt32
+HexVal(char aCh)
+{
+  if (aCh >= '0' && aCh <= '9') return aCh - '0';
+  if (aCh >= 'A' && aCh <= 'F') return aCh - 'A' + 10;
+  if (aCh >= 'a' && aCh <= 'f') return aCh - 'a' + 10;
+  return -1;
+}
+
+static void
+DecodeFormComponent(const nsACString& aIn, nsCString& aOut)
+{
+  aOut.Truncate();
+  const char* p = aIn.BeginReading();
+  const char* end = aIn.EndReading();
+  while (p < end) {
+    char c = *p;
+    if (c == '+') {
+      aOut.Append(' ');
+      p++;
+    } else if (c == '%' && (p + 2) < end) {
+      PRInt32 hi = HexVal(p[1]);
+      PRInt32 lo = HexVal(p[2]);
+      if (hi >= 0 && lo >= 0) {
+        aOut.Append((char)((hi << 4) | lo));
+        p += 3;
+      } else {
+        aOut.Append(c);
+        p++;
+      }
+    } else {
+      aOut.Append(c);
+      p++;
+    }
+  }
+}
+
+static void
+EncodeFormComponent(const nsACString& aIn, nsCString& aOut)
+{
+  static const char kHex[] = "0123456789ABCDEF";
+  aOut.Truncate();
+  const unsigned char* p = (const unsigned char*)aIn.BeginReading();
+  const unsigned char* end = (const unsigned char*)aIn.EndReading();
+  while (p < end) {
+    unsigned char c = *p;
+    if ((c >= 'A' && c <= 'Z') ||
+        (c >= 'a' && c <= 'z') ||
+        (c >= '0' && c <= '9') ||
+        c == '*' || c == '-' || c == '.' || c == '_') {
+      aOut.Append((char)c);
+    } else if (c == ' ') {
+      aOut.Append('+');
+    } else {
+      aOut.Append('%');
+      aOut.Append(kHex[(c >> 4) & 0xF]);
+      aOut.Append(kHex[c & 0xF]);
+    }
+    p++;
+  }
+}
+
+/* ===================================================================== *
+ * URLSearchParams & URLSearchParamsIterator                           *
+ * ===================================================================== */
+
+struct RZSearchParamPair {
+  nsCString name;
+  nsCString value;
 };
 
-static const char* const kRZURLShimDGlobals[] = {
+struct RZURLSearchParamsData {
+  nsVoidArray pairs;
+  ~RZURLSearchParamsData() {
+    Clear();
+  }
+  void Clear() {
+    PRInt32 i;
+    for (i = 0; i < pairs.Count(); i++) {
+      delete (RZSearchParamPair*)pairs.ElementAt(i);
+    }
+    pairs.Clear();
+  }
+  void AppendPair(const nsACString& aName, const nsACString& aValue) {
+    RZSearchParamPair* p = new RZSearchParamPair();
+    if (p) {
+      p->name = aName;
+      p->value = aValue;
+      pairs.AppendElement(p);
+    }
+  }
+  void ParseQuery(const nsACString& aQuery) {
+    Clear();
+    const char* start = aQuery.BeginReading();
+    const char* end = aQuery.EndReading();
+    if (start < end && *start == '?') {
+      start++;
+    }
+    while (start < end) {
+      const char* amp = start;
+      while (amp < end && *amp != '&') {
+        amp++;
+      }
+      if (amp > start) {
+        const char* eq = start;
+        while (eq < amp && *eq != '=') {
+          eq++;
+        }
+        nsCAutoString k, v;
+        if (eq < amp) {
+          DecodeFormComponent(Substring(start, eq), k);
+          DecodeFormComponent(Substring(eq + 1, amp), v);
+        } else {
+          DecodeFormComponent(Substring(start, amp), k);
+        }
+        AppendPair(k, v);
+      }
+      start = (amp < end) ? (amp + 1) : end;
+    }
+  }
+  void Serialize(nsCString& aOut) {
+    aOut.Truncate();
+    PRInt32 i;
+    for (i = 0; i < pairs.Count(); i++) {
+      RZSearchParamPair* p = (RZSearchParamPair*)pairs.ElementAt(i);
+      if (i > 0) {
+        aOut.Append('&');
+      }
+      nsCAutoString ek, ev;
+      EncodeFormComponent(p->name, ek);
+      EncodeFormComponent(p->value, ev);
+      aOut.Append(ek);
+      aOut.Append('=');
+      aOut.Append(ev);
+    }
+  }
+};
+
+struct RZURLData {
+  nsCOMPtr<nsIURI> uri;
+};
+
+static void URL_Finalize(JSContext* aCx, JSObject* aObj);
+static void USP_Finalize(JSContext* aCx, JSObject* aObj);
+static void USPIter_Finalize(JSContext* aCx, JSObject* aObj);
+
+static JSClass sURLClass = {
   "URL",
-  "URLSearchParams",
-  nsnull
+  JSCLASS_HAS_PRIVATE | JSCLASS_HAS_RESERVED_SLOTS(1),
+  JS_PropertyStub, JS_PropertyStub, JS_PropertyStub, JS_PropertyStub,
+  JS_EnumerateStub, JS_ResolveStub, JS_ConvertStub, URL_Finalize,
+  JSCLASS_NO_OPTIONAL_MEMBERS
 };
 
-const RZShimDescriptor gRZURLShimDescriptor = {
-  "rz-dom-url",
-  "rz-dom-url",
-  kURLBuiltinsJSChunks,
-  NS_ARRAY_LENGTH(kURLBuiltinsJSChunks),
-  kRZURLShimDGlobals,
-  NS_ARRAY_LENGTH(kRZURLShimDGlobals) - 1,
-  RZ_SHIM_FLAG_LAZY
+static JSClass sUSPClass = {
+  "URLSearchParams",
+  JSCLASS_HAS_PRIVATE | JSCLASS_HAS_RESERVED_SLOTS(1),
+  JS_PropertyStub, JS_PropertyStub, JS_PropertyStub, JS_PropertyStub,
+  JS_EnumerateStub, JS_ResolveStub, JS_ConvertStub, USP_Finalize,
+  JSCLASS_NO_OPTIONAL_MEMBERS
+};
+
+static JSClass sUSPIterClass = {
+  "URLSearchParamsIterator",
+  JSCLASS_HAS_PRIVATE | JSCLASS_HAS_RESERVED_SLOTS(1),
+  JS_PropertyStub, JS_PropertyStub, JS_PropertyStub, JS_PropertyStub,
+  JS_EnumerateStub, JS_ResolveStub, JS_ConvertStub, USPIter_Finalize,
+  JSCLASS_NO_OPTIONAL_MEMBERS
+};
+
+static void
+SyncURLFromSearchParams(JSContext* aCx, JSObject* aUspObj,
+                        RZURLSearchParamsData* aData)
+{
+  jsval ownerVal = JSVAL_VOID;
+  if (!JS_GetReservedSlot(aCx, aUspObj, 0, &ownerVal) ||
+      !JSVAL_IS_OBJECT(ownerVal) || JSVAL_IS_NULL(ownerVal)) {
+    return;
+  }
+  JSObject* urlObj = JSVAL_TO_OBJECT(ownerVal);
+  RZURLData* urlData = (RZURLData*)JS_GetInstancePrivate(aCx, urlObj, &sURLClass, nsnull);
+  if (!urlData || !urlData->uri) {
+    return;
+  }
+  nsCOMPtr<nsIURL> url(do_QueryInterface(urlData->uri));
+  if (url) {
+    nsCAutoString q;
+    aData->Serialize(q);
+    url->SetQuery(q);
+  }
+}
+
+static void
+USP_Finalize(JSContext* aCx, JSObject* aObj)
+{
+  RZURLSearchParamsData* data = (RZURLSearchParamsData*)JS_GetPrivate(aCx, aObj);
+  if (data) {
+    delete data;
+  }
+}
+
+static JSBool
+USP_Ctor(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  if (!JS_IsConstructing(aCx)) {
+    JS_ReportError(aCx, "TypeError: URLSearchParams constructor requires new");
+    return JS_FALSE;
+  }
+  RZURLSearchParamsData* data = new RZURLSearchParamsData();
+  if (!data) {
+    JS_ReportOutOfMemory(aCx);
+    return JS_FALSE;
+  }
+  JS_SetPrivate(aCx, aObj, data);
+  JS_SetReservedSlot(aCx, aObj, 0, JSVAL_NULL);
+
+  if (aArgc > 0 && !JSVAL_IS_VOID(aArgv[0]) && !JSVAL_IS_NULL(aArgv[0])) {
+    jsval init = aArgv[0];
+    if (JSVAL_IS_STRING(init)) {
+      nsCAutoString q;
+      if (!JSValToUTF8(aCx, init, q)) {
+        return JS_FALSE;
+      }
+      data->ParseQuery(q);
+    } else if (JSVAL_IS_OBJECT(init)) {
+      JSObject* initObj = JSVAL_TO_OBJECT(init);
+      RZURLSearchParamsData* other =
+        (RZURLSearchParamsData*)JS_GetInstancePrivate(aCx, initObj, &sUSPClass, nsnull);
+      if (other) {
+        PRInt32 i;
+        for (i = 0; i < other->pairs.Count(); i++) {
+          RZSearchParamPair* p = (RZSearchParamPair*)other->pairs.ElementAt(i);
+          data->AppendPair(p->name, p->value);
+        }
+      } else {
+        jsval lenVal = JSVAL_VOID;
+        jsuint len = 0;
+        if (JS_IsArrayObject(aCx, initObj) ||
+            (JS_GetProperty(aCx, initObj, "length", &lenVal) &&
+             JSVAL_IS_NUMBER(lenVal))) {
+          if (!JS_GetArrayLength(aCx, initObj, &len)) {
+            jsdouble d = 0;
+            if (JS_ValueToNumber(aCx, lenVal, &d) && d >= 0) {
+              len = (jsuint)d;
+            }
+          }
+          jsuint i;
+          for (i = 0; i < len; i++) {
+            jsval elem = JSVAL_VOID;
+            if (!JS_GetElement(aCx, initObj, (jsint)i, &elem) ||
+                !JSVAL_IS_OBJECT(elem) || JSVAL_IS_NULL(elem)) {
+              continue;
+            }
+            JSObject* pairObj = JSVAL_TO_OBJECT(elem);
+            jsval kVal = JSVAL_VOID, vVal = JSVAL_VOID;
+            if (!JS_GetElement(aCx, pairObj, 0, &kVal) ||
+                !JS_GetElement(aCx, pairObj, 1, &vVal)) {
+              return JS_FALSE;
+            }
+            nsCAutoString k, v;
+            if (!JSValToUTF8(aCx, kVal, k) || !JSValToUTF8(aCx, vVal, v)) {
+              return JS_FALSE;
+            }
+            data->AppendPair(k, v);
+          }
+        } else {
+          JSIdArray* ids = JS_Enumerate(aCx, initObj);
+          if (ids) {
+            jsint i;
+            for (i = 0; i < ids->length; i++) {
+              jsval keyVal = JSVAL_VOID, propVal = JSVAL_VOID;
+              if (!JS_IdToValue(aCx, ids->vector[i], &keyVal)) {
+                continue;
+              }
+              nsCAutoString k, v;
+              if (!JSValToUTF8(aCx, keyVal, k)) {
+                JS_DestroyIdArray(aCx, ids);
+                return JS_FALSE;
+              }
+              if (!JS_GetProperty(aCx, initObj, k.get(), &propVal)) {
+                JS_DestroyIdArray(aCx, ids);
+                return JS_FALSE;
+              }
+              if (!JSValToUTF8(aCx, propVal, v)) {
+                JS_DestroyIdArray(aCx, ids);
+                return JS_FALSE;
+              }
+              data->AppendPair(k, v);
+            }
+            JS_DestroyIdArray(aCx, ids);
+          }
+        }
+      }
+    } else {
+      nsCAutoString q;
+      if (!JSValToUTF8(aCx, init, q)) {
+        return JS_FALSE;
+      }
+      data->ParseQuery(q);
+    }
+  }
+
+  *aRval = OBJECT_TO_JSVAL(aObj);
+  return JS_TRUE;
+}
+
+static RZURLSearchParamsData*
+GetUSPData(JSContext* aCx, JSObject* aObj)
+{
+  RZURLSearchParamsData* data =
+    (RZURLSearchParamsData*)JS_GetInstancePrivate(aCx, aObj, &sUSPClass, nsnull);
+  if (!data) {
+    JS_ReportError(aCx, "TypeError: illegal invocation on URLSearchParams");
+  }
+  return data;
+}
+
+static JSBool
+USP_Get(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString name;
+  if (!JSValToUTF8(aCx, aArgc > 0 ? aArgv[0] : JSVAL_VOID, name)) {
+    return JS_FALSE;
+  }
+  PRInt32 i;
+  for (i = 0; i < data->pairs.Count(); i++) {
+    RZSearchParamPair* p = (RZSearchParamPair*)data->pairs.ElementAt(i);
+    if (p->name.Equals(name)) {
+      JSString* s = UTF8ToJSString(aCx, p->value);
+      if (!s) return JS_FALSE;
+      *aRval = STRING_TO_JSVAL(s);
+      return JS_TRUE;
+    }
+  }
+  *aRval = JSVAL_NULL;
+  return JS_TRUE;
+}
+
+static JSBool
+USP_GetAll(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString name;
+  if (!JSValToUTF8(aCx, aArgc > 0 ? aArgv[0] : JSVAL_VOID, name)) {
+    return JS_FALSE;
+  }
+  JSObject* arr = JS_NewArrayObject(aCx, 0, nsnull);
+  if (!arr) return JS_FALSE;
+  jsuint outIdx = 0;
+  PRInt32 i;
+  for (i = 0; i < data->pairs.Count(); i++) {
+    RZSearchParamPair* p = (RZSearchParamPair*)data->pairs.ElementAt(i);
+    if (p->name.Equals(name)) {
+      JSString* s = UTF8ToJSString(aCx, p->value);
+      if (!s) return JS_FALSE;
+      jsval sv = STRING_TO_JSVAL(s);
+      if (!JS_SetElement(aCx, arr, (jsint)outIdx++, &sv)) {
+        return JS_FALSE;
+      }
+    }
+  }
+  *aRval = OBJECT_TO_JSVAL(arr);
+  return JS_TRUE;
+}
+
+static JSBool
+USP_Has(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString name;
+  if (!JSValToUTF8(aCx, aArgc > 0 ? aArgv[0] : JSVAL_VOID, name)) {
+    return JS_FALSE;
+  }
+  PRInt32 i;
+  for (i = 0; i < data->pairs.Count(); i++) {
+    RZSearchParamPair* p = (RZSearchParamPair*)data->pairs.ElementAt(i);
+    if (p->name.Equals(name)) {
+      *aRval = JSVAL_TRUE;
+      return JS_TRUE;
+    }
+  }
+  *aRval = JSVAL_FALSE;
+  return JS_TRUE;
+}
+
+static JSBool
+USP_Set(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString name, value;
+  if (!JSValToUTF8(aCx, aArgc > 0 ? aArgv[0] : JSVAL_VOID, name) ||
+      !JSValToUTF8(aCx, aArgc > 1 ? aArgv[1] : JSVAL_VOID, value)) {
+    return JS_FALSE;
+  }
+  PRBool found = PR_FALSE;
+  PRInt32 i;
+  for (i = 0; i < data->pairs.Count(); i++) {
+    RZSearchParamPair* p = (RZSearchParamPair*)data->pairs.ElementAt(i);
+    if (p->name.Equals(name)) {
+      if (!found) {
+        p->value = value;
+        found = PR_TRUE;
+      } else {
+        data->pairs.RemoveElementAt(i);
+        delete p;
+        i--;
+      }
+    }
+  }
+  if (!found) {
+    data->AppendPair(name, value);
+  }
+  SyncURLFromSearchParams(aCx, aObj, data);
+  *aRval = JSVAL_VOID;
+  return JS_TRUE;
+}
+
+static JSBool
+USP_Append(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString name, value;
+  if (!JSValToUTF8(aCx, aArgc > 0 ? aArgv[0] : JSVAL_VOID, name) ||
+      !JSValToUTF8(aCx, aArgc > 1 ? aArgv[1] : JSVAL_VOID, value)) {
+    return JS_FALSE;
+  }
+  data->AppendPair(name, value);
+  SyncURLFromSearchParams(aCx, aObj, data);
+  *aRval = JSVAL_VOID;
+  return JS_TRUE;
+}
+
+static JSBool
+USP_Delete(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString name;
+  if (!JSValToUTF8(aCx, aArgc > 0 ? aArgv[0] : JSVAL_VOID, name)) {
+    return JS_FALSE;
+  }
+  PRInt32 i;
+  for (i = data->pairs.Count() - 1; i >= 0; i--) {
+    RZSearchParamPair* p = (RZSearchParamPair*)data->pairs.ElementAt(i);
+    if (p->name.Equals(name)) {
+      data->pairs.RemoveElementAt(i);
+      delete p;
+    }
+  }
+  SyncURLFromSearchParams(aCx, aObj, data);
+  *aRval = JSVAL_VOID;
+  return JS_TRUE;
+}
+
+static JSBool
+USP_Sort(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  PRInt32 n = data->pairs.Count();
+  PRInt32 i, j;
+  for (i = 1; i < n; i++) {
+    RZSearchParamPair* cur = (RZSearchParamPair*)data->pairs.ElementAt(i);
+    j = i - 1;
+    while (j >= 0) {
+      RZSearchParamPair* prev = (RZSearchParamPair*)data->pairs.ElementAt(j);
+      if (strcmp(prev->name.get(), cur->name.get()) <= 0) {
+        break;
+      }
+      data->pairs.ReplaceElementAt(prev, j + 1);
+      j--;
+    }
+    data->pairs.ReplaceElementAt(cur, j + 1);
+  }
+  SyncURLFromSearchParams(aCx, aObj, data);
+  *aRval = JSVAL_VOID;
+  return JS_TRUE;
+}
+
+static JSBool
+USP_ToString(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString s;
+  data->Serialize(s);
+  JSString* str = UTF8ToJSString(aCx, s);
+  if (!str) return JS_FALSE;
+  *aRval = STRING_TO_JSVAL(str);
+  return JS_TRUE;
+}
+
+static JSBool
+USP_ForEach(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZURLSearchParamsData* data = GetUSPData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  if (aArgc < 1 || !JS_ObjectIsFunction(aCx, JSVAL_IS_OBJECT(aArgv[0]) ? JSVAL_TO_OBJECT(aArgv[0]) : nsnull)) {
+    JS_ReportError(aCx, "TypeError: URLSearchParams.forEach callback must be a function");
+    return JS_FALSE;
+  }
+  JSObject* thisObj = (aArgc > 1 && JSVAL_IS_OBJECT(aArgv[1]) && !JSVAL_IS_NULL(aArgv[1]))
+                    ? JSVAL_TO_OBJECT(aArgv[1]) : JS_GetGlobalObject(aCx);
+  PRInt32 i;
+  for (i = 0; i < data->pairs.Count(); i++) {
+    RZSearchParamPair* p = (RZSearchParamPair*)data->pairs.ElementAt(i);
+    JSString* vStr = UTF8ToJSString(aCx, p->value);
+    JSString* kStr = UTF8ToJSString(aCx, p->name);
+    if (!vStr || !kStr) return JS_FALSE;
+    jsval args[3];
+    args[0] = STRING_TO_JSVAL(vStr);
+    args[1] = STRING_TO_JSVAL(kStr);
+    args[2] = OBJECT_TO_JSVAL(aObj);
+    jsval rval = JSVAL_VOID;
+    if (!JS_CallFunctionValue(aCx, thisObj, aArgv[0], 3, args, &rval)) {
+      return JS_FALSE;
+    }
+  }
+  *aRval = JSVAL_VOID;
+  return JS_TRUE;
+}
+
+/* ---- URLSearchParamsIterator ---- */
+
+struct RZUSPIterData {
+  PRInt32 index;
+  PRUint8 kind; /* 0=entries, 1=keys, 2=values */
+};
+
+static void
+USPIter_Finalize(JSContext* aCx, JSObject* aObj)
+{
+  RZUSPIterData* it = (RZUSPIterData*)JS_GetPrivate(aCx, aObj);
+  if (it) {
+    delete it;
+  }
+}
+
+static JSBool
+USPIter_Self(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  *aRval = OBJECT_TO_JSVAL(aObj);
+  return JS_TRUE;
+}
+
+static JSBool
+USPIter_Next(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  RZUSPIterData* it = (RZUSPIterData*)JS_GetInstancePrivate(aCx, aObj, &sUSPIterClass, nsnull);
+  if (!it) {
+    JS_ReportError(aCx, "TypeError: illegal invocation on URLSearchParamsIterator");
+    return JS_FALSE;
+  }
+  jsval uspVal = JSVAL_VOID;
+  RZURLSearchParamsData* data = nsnull;
+  if (JS_GetReservedSlot(aCx, aObj, 0, &uspVal) &&
+      JSVAL_IS_OBJECT(uspVal) && !JSVAL_IS_NULL(uspVal)) {
+    data = (RZURLSearchParamsData*)JS_GetInstancePrivate(
+      aCx, JSVAL_TO_OBJECT(uspVal), &sUSPClass, nsnull);
+  }
+  JSObject* res = JS_NewObject(aCx, nsnull, nsnull, nsnull);
+  if (!res) return JS_FALSE;
+
+  jsval val = JSVAL_VOID;
+  JSBool done = JS_TRUE;
+  if (data && it->index < data->pairs.Count()) {
+    RZSearchParamPair* p = (RZSearchParamPair*)data->pairs.ElementAt(it->index++);
+    done = JS_FALSE;
+    if (it->kind == 1) {
+      JSString* ks = UTF8ToJSString(aCx, p->name);
+      if (!ks) return JS_FALSE;
+      val = STRING_TO_JSVAL(ks);
+    } else if (it->kind == 2) {
+      JSString* vs = UTF8ToJSString(aCx, p->value);
+      if (!vs) return JS_FALSE;
+      val = STRING_TO_JSVAL(vs);
+    } else {
+      JSString* ks = UTF8ToJSString(aCx, p->name);
+      JSString* vs = UTF8ToJSString(aCx, p->value);
+      if (!ks || !vs) return JS_FALSE;
+      jsval pairVals[2];
+      pairVals[0] = STRING_TO_JSVAL(ks);
+      pairVals[1] = STRING_TO_JSVAL(vs);
+      JSObject* pairArr = JS_NewArrayObject(aCx, 2, pairVals);
+      if (!pairArr) return JS_FALSE;
+      val = OBJECT_TO_JSVAL(pairArr);
+    }
+  }
+  jsval doneVal = done ? JSVAL_TRUE : JSVAL_FALSE;
+  if (!JS_SetProperty(aCx, res, "value", &val) ||
+      !JS_SetProperty(aCx, res, "done", &doneVal)) {
+    return JS_FALSE;
+  }
+  *aRval = OBJECT_TO_JSVAL(res);
+  return JS_TRUE;
+}
+
+static JSFunctionSpec sUSPIterFuncs[] = {
+  { "next",       USPIter_Next, 0, 0, 0 },
+  { "@@iterator", USPIter_Self, 0, 0, 0 },
+  { nsnull, nsnull, 0, 0, 0 }
+};
+
+static JSBool
+USP_MakeIter(JSContext* aCx, JSObject* aObj, PRUint8 aKind, jsval* aRval)
+{
+  if (!GetUSPData(aCx, aObj)) return JS_FALSE;
+  JSObject* iterObj = JS_NewObject(aCx, &sUSPIterClass, nsnull, nsnull);
+  if (!iterObj) return JS_FALSE;
+  RZUSPIterData* it = new RZUSPIterData();
+  if (!it) {
+    JS_ReportOutOfMemory(aCx);
+    return JS_FALSE;
+  }
+  it->index = 0;
+  it->kind = aKind;
+  JS_SetPrivate(aCx, iterObj, it);
+  JS_SetReservedSlot(aCx, iterObj, 0, OBJECT_TO_JSVAL(aObj));
+  if (!JS_DefineFunctions(aCx, iterObj, sUSPIterFuncs)) {
+    return JS_FALSE;
+  }
+  *aRval = OBJECT_TO_JSVAL(iterObj);
+  return JS_TRUE;
+}
+
+static JSBool
+USP_Entries(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  return USP_MakeIter(aCx, aObj, 0, aRval);
+}
+
+static JSBool
+USP_Keys(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  return USP_MakeIter(aCx, aObj, 1, aRval);
+}
+
+static JSBool
+USP_Values(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  return USP_MakeIter(aCx, aObj, 2, aRval);
+}
+
+static JSFunctionSpec sUSPFuncs[] = {
+  { "get",        USP_Get,      1, 0, 0 },
+  { "getAll",     USP_GetAll,   1, 0, 0 },
+  { "has",        USP_Has,      1, 0, 0 },
+  { "set",        USP_Set,      2, 0, 0 },
+  { "append",     USP_Append,   2, 0, 0 },
+  { "delete",     USP_Delete,   1, 0, 0 },
+  { "sort",       USP_Sort,     0, 0, 0 },
+  { "toString",   USP_ToString, 0, 0, 0 },
+  { "entries",    USP_Entries,  0, 0, 0 },
+  { "keys",       USP_Keys,     0, 0, 0 },
+  { "values",     USP_Values,   0, 0, 0 },
+  { "forEach",    USP_ForEach,  1, 0, 0 },
+  { "@@iterator", USP_Entries,  0, 0, 0 },
+  { nsnull, nsnull, 0, 0, 0 }
+};
+
+/* ===================================================================== *
+ * URL (backed by Necko nsIStandardURL)                                  *
+ * ===================================================================== */
+
+static nsresult
+ParseNeckoURL(const nsACString& aSpec, nsIURI* aBase, nsIURI** aOut)
+{
+  *aOut = nsnull;
+  nsresult rv;
+  nsCOMPtr<nsIStandardURL> stdURL =
+    do_CreateInstance("@mozilla.org/network/standard-url;1", &rv);
+  if (NS_SUCCEEDED(rv) && stdURL) {
+    rv = stdURL->Init(nsIStandardURL::URLTYPE_STANDARD, -1,
+                      aSpec, "UTF-8", aBase);
+    if (NS_SUCCEEDED(rv)) {
+      return CallQueryInterface(stdURL, aOut);
+    }
+  }
+  /* Fallback via IOService for non-authority schemes (e.g. data:, about:). */
+  nsCOMPtr<nsIIOService> ios = do_GetService("@mozilla.org/network/io-service;1");
+  if (ios) {
+    rv = ios->NewURI(aSpec, "UTF-8", aBase, aOut);
+    if (NS_SUCCEEDED(rv)) {
+      return NS_OK;
+    }
+  }
+  return NS_ERROR_MALFORMED_URI;
+}
+
+static void
+URL_Finalize(JSContext* aCx, JSObject* aObj)
+{
+  RZURLData* data = (RZURLData*)JS_GetPrivate(aCx, aObj);
+  if (data) {
+    delete data;
+  }
+}
+
+static JSBool
+URL_Ctor(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  if (!JS_IsConstructing(aCx)) {
+    JS_ReportError(aCx, "TypeError: URL constructor requires new");
+    return JS_FALSE;
+  }
+  if (aArgc < 1) {
+    JS_ReportError(aCx, "TypeError: URL requires at least 1 argument");
+    return JS_FALSE;
+  }
+  nsCAutoString urlStr;
+  if (!JSValToUTF8(aCx, aArgv[0], urlStr)) {
+    return JS_FALSE;
+  }
+  nsCOMPtr<nsIURI> baseURI;
+  if (aArgc >= 2 && !JSVAL_IS_VOID(aArgv[1]) && !JSVAL_IS_NULL(aArgv[1])) {
+    nsCAutoString baseStr;
+    if (!JSValToUTF8(aCx, aArgv[1], baseStr)) {
+      return JS_FALSE;
+    }
+    if (NS_FAILED(ParseNeckoURL(baseStr, nsnull, getter_AddRefs(baseURI)))) {
+      JS_ReportError(aCx, "TypeError: Invalid base URL");
+      return JS_FALSE;
+    }
+  }
+
+  nsCOMPtr<nsIURI> uri;
+  if (NS_FAILED(ParseNeckoURL(urlStr, baseURI, getter_AddRefs(uri))) || !uri) {
+    JS_ReportError(aCx, "TypeError: Invalid URL");
+    return JS_FALSE;
+  }
+
+  RZURLData* data = new RZURLData();
+  if (!data) {
+    JS_ReportOutOfMemory(aCx);
+    return JS_FALSE;
+  }
+  data->uri = uri;
+  JS_SetPrivate(aCx, aObj, data);
+  JS_SetReservedSlot(aCx, aObj, 0, JSVAL_NULL);
+  *aRval = OBJECT_TO_JSVAL(aObj);
+  return JS_TRUE;
+}
+
+static RZURLData*
+GetURLData(JSContext* aCx, JSObject* aObj)
+{
+  RZURLData* data =
+    (RZURLData*)JS_GetInstancePrivate(aCx, aObj, &sURLClass, nsnull);
+  if (!data || !data->uri) {
+    JS_ReportError(aCx, "TypeError: illegal invocation on URL");
+    return nsnull;
+  }
+  return data;
+}
+
+static void
+SyncSearchParamsFromURL(JSContext* aCx, JSObject* aUrlObj, nsIURI* aURI)
+{
+  jsval spVal = JSVAL_VOID;
+  if (!JS_GetReservedSlot(aCx, aUrlObj, 0, &spVal) ||
+      !JSVAL_IS_OBJECT(spVal) || JSVAL_IS_NULL(spVal)) {
+    return;
+  }
+  RZURLSearchParamsData* spData =
+    (RZURLSearchParamsData*)JS_GetInstancePrivate(aCx, JSVAL_TO_OBJECT(spVal), &sUSPClass, nsnull);
+  if (!spData) {
+    return;
+  }
+  nsCOMPtr<nsIURL> url(do_QueryInterface(aURI));
+  nsCAutoString q;
+  if (url) {
+    url->GetQuery(q);
+  }
+  spData->ParseQuery(q);
+}
+
+static JSBool
+URL_GetHref(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString spec;
+  data->uri->GetSpec(spec);
+  JSString* s = UTF8ToJSString(aCx, spec);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_SetHref(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString spec;
+  if (!JSValToUTF8(aCx, *aVp, spec)) return JS_FALSE;
+  nsCOMPtr<nsIURI> newURI;
+  if (NS_FAILED(ParseNeckoURL(spec, nsnull, getter_AddRefs(newURI))) || !newURI) {
+    JS_ReportError(aCx, "TypeError: Invalid URL");
+    return JS_FALSE;
+  }
+  data->uri = newURI;
+  SyncSearchParamsFromURL(aCx, aObj, data->uri);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetOrigin(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString scheme, hostPort, origin;
+  data->uri->GetScheme(scheme);
+  data->uri->GetHostPort(hostPort);
+  if (!hostPort.IsEmpty()) {
+    origin = scheme + NS_LITERAL_CSTRING("://") + hostPort;
+  } else {
+    origin.AssignLiteral("null");
+  }
+  JSString* s = UTF8ToJSString(aCx, origin);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetProtocol(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString scheme;
+  data->uri->GetScheme(scheme);
+  scheme.Append(':');
+  JSString* s = UTF8ToJSString(aCx, scheme);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_SetProtocol(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString scheme;
+  if (!JSValToUTF8(aCx, *aVp, scheme)) return JS_FALSE;
+  PRInt32 colon = scheme.FindChar(':');
+  if (colon >= 0) {
+    scheme.Truncate(colon);
+  }
+  data->uri->SetScheme(scheme);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetHost(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString hostPort;
+  data->uri->GetHostPort(hostPort);
+  JSString* s = UTF8ToJSString(aCx, hostPort);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_SetHost(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString hostPort;
+  if (!JSValToUTF8(aCx, *aVp, hostPort)) return JS_FALSE;
+  data->uri->SetHostPort(hostPort);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetHostname(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString host;
+  data->uri->GetHost(host);
+  JSString* s = UTF8ToJSString(aCx, host);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_SetHostname(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString host;
+  if (!JSValToUTF8(aCx, *aVp, host)) return JS_FALSE;
+  data->uri->SetHost(host);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetPort(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  PRInt32 port = -1;
+  data->uri->GetPort(&port);
+  nsCAutoString portStr;
+  if (port >= 0) {
+    char buf[32];
+    PR_snprintf(buf, sizeof(buf), "%d", port);
+    portStr.Assign(buf);
+  }
+  JSString* s = UTF8ToJSString(aCx, portStr);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_SetPort(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString portStr;
+  if (!JSValToUTF8(aCx, *aVp, portStr)) return JS_FALSE;
+  if (portStr.IsEmpty()) {
+    data->uri->SetPort(-1);
+  } else {
+    data->uri->SetPort(atoi(portStr.get()));
+  }
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetPathname(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString path;
+  nsCOMPtr<nsIURL> url(do_QueryInterface(data->uri));
+  if (url) {
+    url->GetFilePath(path);
+  } else {
+    data->uri->GetPath(path);
+  }
+  if (path.IsEmpty()) {
+    path.AssignLiteral("/");
+  }
+  JSString* s = UTF8ToJSString(aCx, path);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_SetPathname(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString path;
+  if (!JSValToUTF8(aCx, *aVp, path)) return JS_FALSE;
+  nsCOMPtr<nsIURL> url(do_QueryInterface(data->uri));
+  if (url) {
+    url->SetFilePath(path);
+  } else {
+    data->uri->SetPath(path);
+  }
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetSearch(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString q;
+  nsCOMPtr<nsIURL> url(do_QueryInterface(data->uri));
+  if (url) {
+    url->GetQuery(q);
+  }
+  if (!q.IsEmpty()) {
+    q.Insert('?', 0);
+  }
+  JSString* s = UTF8ToJSString(aCx, q);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_SetSearch(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString q;
+  if (!JSValToUTF8(aCx, *aVp, q)) return JS_FALSE;
+  if (!q.IsEmpty() && q.CharAt(0) == '?') {
+    q.Cut(0, 1);
+  }
+  nsCOMPtr<nsIURL> url(do_QueryInterface(data->uri));
+  if (url) {
+    url->SetQuery(q);
+  }
+  SyncSearchParamsFromURL(aCx, aObj, data->uri);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetHash(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString r;
+  nsCOMPtr<nsIURL> url(do_QueryInterface(data->uri));
+  if (url) {
+    url->GetRef(r);
+  }
+  if (!r.IsEmpty()) {
+    r.Insert('#', 0);
+  }
+  JSString* s = UTF8ToJSString(aCx, r);
+  if (!s) return JS_FALSE;
+  *aVp = STRING_TO_JSVAL(s);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_SetHash(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+  nsCAutoString r;
+  if (!JSValToUTF8(aCx, *aVp, r)) return JS_FALSE;
+  if (!r.IsEmpty() && r.CharAt(0) == '#') {
+    r.Cut(0, 1);
+  }
+  nsCOMPtr<nsIURL> url(do_QueryInterface(data->uri));
+  if (url) {
+    url->SetRef(r);
+  }
+  return JS_TRUE;
+}
+
+static JSBool
+URL_GetSearchParams(JSContext* aCx, JSObject* aObj, jsval aId, jsval* aVp)
+{
+  RZURLData* data = GetURLData(aCx, aObj);
+  if (!data) return JS_FALSE;
+
+  jsval cached = JSVAL_VOID;
+  if (JS_GetReservedSlot(aCx, aObj, 0, &cached) &&
+      JSVAL_IS_OBJECT(cached) && !JSVAL_IS_NULL(cached)) {
+    *aVp = cached;
+    return JS_TRUE;
+  }
+
+  JSObject* global = JS_GetGlobalForObject(aCx, aObj);
+  JSObject* uspProto = nsnull;
+  jsval ctorVal = JSVAL_VOID;
+  if (JS_GetProperty(aCx, global, "URLSearchParams", &ctorVal) &&
+      JSVAL_IS_OBJECT(ctorVal) && !JSVAL_IS_NULL(ctorVal)) {
+    jsval protoVal = JSVAL_VOID;
+    if (JS_GetProperty(aCx, JSVAL_TO_OBJECT(ctorVal), "prototype", &protoVal) &&
+        JSVAL_IS_OBJECT(protoVal) && !JSVAL_IS_NULL(protoVal)) {
+      uspProto = JSVAL_TO_OBJECT(protoVal);
+    }
+  }
+
+  JSObject* spObj = JS_NewObject(aCx, &sUSPClass, uspProto, global);
+  if (!spObj) return JS_FALSE;
+  RZURLSearchParamsData* spData = new RZURLSearchParamsData();
+  if (!spData) {
+    JS_ReportOutOfMemory(aCx);
+    return JS_FALSE;
+  }
+  nsCAutoString q;
+  nsCOMPtr<nsIURL> url(do_QueryInterface(data->uri));
+  if (url) {
+    url->GetQuery(q);
+  }
+  spData->ParseQuery(q);
+  JS_SetPrivate(aCx, spObj, spData);
+  JS_SetReservedSlot(aCx, spObj, 0, OBJECT_TO_JSVAL(aObj));
+  JS_SetReservedSlot(aCx, aObj, 0, OBJECT_TO_JSVAL(spObj));
+  *aVp = OBJECT_TO_JSVAL(spObj);
+  return JS_TRUE;
+}
+
+static JSBool
+URL_ToString(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  return URL_GetHref(aCx, aObj, JSVAL_VOID, aRval);
+}
+
+static JSBool
+URL_CanParse(JSContext* aCx, JSObject* aObj, uintN aArgc, jsval* aArgv, jsval* aRval)
+{
+  if (aArgc < 1) {
+    *aRval = JSVAL_FALSE;
+    return JS_TRUE;
+  }
+  nsCAutoString urlStr;
+  if (!JSValToUTF8(aCx, aArgv[0], urlStr)) return JS_FALSE;
+  nsCOMPtr<nsIURI> baseURI;
+  if (aArgc >= 2 && !JSVAL_IS_VOID(aArgv[1]) && !JSVAL_IS_NULL(aArgv[1])) {
+    nsCAutoString baseStr;
+    if (!JSValToUTF8(aCx, aArgv[1], baseStr)) return JS_FALSE;
+    if (NS_FAILED(ParseNeckoURL(baseStr, nsnull, getter_AddRefs(baseURI)))) {
+      *aRval = JSVAL_FALSE;
+      return JS_TRUE;
+    }
+  }
+  nsCOMPtr<nsIURI> uri;
+  *aRval = NS_SUCCEEDED(ParseNeckoURL(urlStr, baseURI, getter_AddRefs(uri)))
+         ? JSVAL_TRUE : JSVAL_FALSE;
+  return JS_TRUE;
+}
+
+static JSPropertySpec sURLProps[] = {
+  { "href",         0, JSPROP_ENUMERATE | JSPROP_SHARED, URL_GetHref,         URL_SetHref },
+  { "origin",       0, JSPROP_ENUMERATE | JSPROP_SHARED | JSPROP_READONLY, URL_GetOrigin, nsnull },
+  { "protocol",     0, JSPROP_ENUMERATE | JSPROP_SHARED, URL_GetProtocol,     URL_SetProtocol },
+  { "host",         0, JSPROP_ENUMERATE | JSPROP_SHARED, URL_GetHost,         URL_SetHost },
+  { "hostname",     0, JSPROP_ENUMERATE | JSPROP_SHARED, URL_GetHostname,     URL_SetHostname },
+  { "port",         0, JSPROP_ENUMERATE | JSPROP_SHARED, URL_GetPort,         URL_SetPort },
+  { "pathname",     0, JSPROP_ENUMERATE | JSPROP_SHARED, URL_GetPathname,     URL_SetPathname },
+  { "search",       0, JSPROP_ENUMERATE | JSPROP_SHARED, URL_GetSearch,       URL_SetSearch },
+  { "hash",         0, JSPROP_ENUMERATE | JSPROP_SHARED, URL_GetHash,         URL_SetHash },
+  { "searchParams", 0, JSPROP_ENUMERATE | JSPROP_SHARED | JSPROP_READONLY, URL_GetSearchParams, nsnull },
+  { nsnull, 0, 0, nsnull, nsnull }
+};
+
+static JSFunctionSpec sURLFuncs[] = {
+  { "toString", URL_ToString, 0, 0, 0 },
+  { "toJSON",   URL_ToString, 0, 0, 0 },
+  { nsnull, nsnull, 0, 0, 0 }
+};
+
+static JSFunctionSpec sURLStaticFuncs[] = {
+  { "canParse", URL_CanParse, 1, 0, 0 },
+  { nsnull, nsnull, 0, 0, 0 }
 };
 
 PRBool
 nsDOMURL::InstallBuiltins(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
-  return RZRunShimDescriptor(aWin, aGlobal, &gRZURLShimDescriptor);
+  nsIScriptContext* scx = aWin ? aWin->GetContextInternal() : nsnull;
+  JSContext* cx = scx ? (JSContext*)scx->GetNativeContext() : nsnull;
+  if (!cx || !aGlobal) {
+    return PR_FALSE;
+  }
+
+  jsval existing = JSVAL_VOID;
+  if (JS_GetProperty(cx, aGlobal, "URL", &existing) &&
+      JSVAL_IS_OBJECT(existing) && !JSVAL_IS_NULL(existing)) {
+    return PR_TRUE;
+  }
+
+  JSObject* uspProto = JS_InitClass(cx, aGlobal, nsnull, &sUSPClass,
+                                    USP_Ctor, 1, nsnull, sUSPFuncs,
+                                    nsnull, nsnull);
+  if (!uspProto) {
+    return PR_FALSE;
+  }
+
+  JSObject* urlProto = JS_InitClass(cx, aGlobal, nsnull, &sURLClass,
+                                    URL_Ctor, 1, sURLProps, sURLFuncs,
+                                    nsnull, sURLStaticFuncs);
+  if (!urlProto) {
+    return PR_FALSE;
+  }
+
+  return PR_TRUE;
 }
