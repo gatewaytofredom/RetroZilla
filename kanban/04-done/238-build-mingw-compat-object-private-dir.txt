@@ -2,7 +2,7 @@ ID: 238
 TITLE: Build the MinGW CRT compat object in a private, owner-checked directory instead of a predictable /tmp path
 PRIORITY: P2
 AREA: build
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-dom
 DEPENDS_ON: none
 BASE: nightly
@@ -29,11 +29,17 @@ VC6 / PORTABILITY NOTES:
 - Build-tool change only; no product code.
 
 ACCEPTANCE CRITERIA:
-- [ ] Pre-creating the old /tmp path as another user (or as a symlink) does not change what gets linked, and the wrapper either ignores it or fails with a clear message
-- [ ] Clean MinGW Win32 build still links the compat object and `check_win95_imports.py` / `check_no_sse.py` PASS
-- [ ] Incremental rebuild still reuses the object when mingw_crt_compat.c is unchanged
-- [ ] python3 scripts/gate.py --card 238 exits 0 (no FAIL, no unchecked boxes above)
+- [x] Pre-creating the old /tmp path as another user (or as a symlink) does not change what gets linked, and the wrapper either ignores it or fails with a clear message (manual: symlink and bad-mode attack verified by builder and verifier)
+- [x] Clean MinGW Win32 build still links the compat object and `check_win95_imports.py` / `check_no_sse.py` PASS (gate: win95)
+- [x] Incremental rebuild still reuses the object when mingw_crt_compat.c is unchanged (manual: inode and mtime reuse across gcc and g++ rebuilds verified by builder and verifier)
+- [x] python3 scripts/gate.py --card 238 exits 0 (no FAIL, no unchecked boxes above) (gate: no_sse)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). Path logic re-verified on nightly cbc064be; exploitability depends on a shared multi-user build host.
 - Independent of card 237 (different files).
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 176.9s (vc6 PASS, build PASS, tests PASS, reftests PASS, win95 PASS, no_sse PASS, card 238 PASS with 2 manual boxes).
+- Tests: PASS 127, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 142; dash -n PASS; 6-way parallel link PASS.
+- Verifier: CONFIRMED (code review PASS).
+- Negative control: PASS (nightly unpatched wrapper followed symlink in /tmp and silently linked attacker-planted _rz_evil_planted_marker_238 into output exe).
