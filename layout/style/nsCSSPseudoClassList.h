@@ -84,6 +84,8 @@ CSS_PSEUDO_CLASS(nthLastOfType, ":nth-last-of-type")
 CSS_PSEUDO_CLASS(focusWithin, ":focus-within")
 CSS_PSEUDO_CLASS(is, ":is")
 CSS_PSEUDO_CLASS(where, ":where")
+CSS_PSEUDO_CLASS(host, ":host")
+CSS_PSEUDO_CLASS(hostContext, ":host-context")
 
 // Match nodes that are HTML but not XHTML
 CSS_PSEUDO_CLASS(mozIsHTML, ":-moz-is-html")

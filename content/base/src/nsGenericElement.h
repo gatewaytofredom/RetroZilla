@@ -97,8 +97,14 @@ typedef unsigned long PtrBits;
 /** Three bits are element type specific. */
 #define ELEMENT_TYPE_SPECIFIC_BITS_OFFSET      6
 
+/** Whether this element is a Shadow DOM host with an attached ShadowRoot */
+#define GENERIC_ELEMENT_HAS_SHADOW_ROOT        0x00000200U
+
+/** Whether this element is a light-DOM node projected into a Shadow DOM slot */
+#define GENERIC_ELEMENT_IS_SLOTTED             0x00000400U
+
 /** The number of bits to shift the bit field to get at the content ID */
-#define GENERIC_ELEMENT_CONTENT_ID_BITS_OFFSET 9
+#define GENERIC_ELEMENT_CONTENT_ID_BITS_OFFSET 11
 
 /** This mask masks out the bits that are used for the content ID */
 #define GENERIC_ELEMENT_CONTENT_ID_MASK \
@@ -443,6 +449,34 @@ public:
   // nsIDOMGCParticipant interface methods
   virtual nsIDOMGCParticipant* GetSCCIndex();
   virtual void AppendReachableList(nsCOMArray<nsIDOMGCParticipant>& aArray);
+
+  PRBool HasShadowRoot() const
+  {
+    return (GetFlags() & GENERIC_ELEMENT_HAS_SHADOW_ROOT) != 0;
+  }
+
+  void SetHasShadowRoot(PRBool aHasShadow)
+  {
+    if (aHasShadow) {
+      SetFlags(GENERIC_ELEMENT_HAS_SHADOW_ROOT);
+    } else {
+      UnsetFlags(GENERIC_ELEMENT_HAS_SHADOW_ROOT);
+    }
+  }
+
+  PRBool IsSlotted() const
+  {
+    return (GetFlags() & GENERIC_ELEMENT_IS_SLOTTED) != 0;
+  }
+
+  void SetIsSlotted(PRBool aSlotted)
+  {
+    if (aSlotted) {
+      SetFlags(GENERIC_ELEMENT_IS_SLOTTED);
+    } else {
+      UnsetFlags(GENERIC_ELEMENT_IS_SLOTTED);
+    }
+  }
 
   // nsIContent interface methods
   nsIDocument* GetDocument() const

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla Native Shadow DOM Scoping Test</title>
+  <style>
+    .btn { color: rgb(255, 0, 0); }
+    .slotted-item { font-weight: bold; }
+    .inheritable { color: rgb(0, 128, 0); }
+  </style>
+</head>
+<body>
+  <button id="outer-btn" class="btn">Outer</button>
+
+  <div id="host-a"></div>
+  <div id="host-b"></div>
+  <div id="host-inherit" class="inheritable"></div>
+
+  <div class="theme-dark">
+    <div id="host-ctx"></div>
+  </div>
+
+  <div id="host-slot"><span id="slotted-span" class="slotted-item">Slotted</span></div>
+
+  <div id="host-closed"></div>
+
+  <pre id="out">running...</pre>
+
+  <script>
+    var log = [];
+    function check(name, cond) {
+      log.push((cond ? "PASS: " : "FAIL: ") + name);
+    }
+    function cs(el, prop) {
+      var v = window.getComputedStyle(el, null);
+      return v ? v.getPropertyValue(prop) : "";
+    }
+
+    // 1. CSS Isolation: outer .btn (red) vs shadow .btn (blue)
+    var hostA = document.getElementById("host-a");
+    var srA = hostA.attachShadow({ mode: "open" });
+    srA.innerHTML =
+      "<style>" +
+      "  .btn { color: rgb(0, 0, 255); }" +
+      "  .only-shadow { color: rgb(0, 0, 255); }" +
+      "  .tag { background-color: rgb(255, 255, 0); }" +
+      "  :host { display: block; border-top: 1px solid black; }" +
+      "  :host(.active) { border-top-width: 4px; }" +
+      "</style>" +
+      "<button id='shadow-btn' class='btn'>Shadow</button>" +
+      "<span id='shadow-only' class='only-shadow'>Only</span>" +
+      "<span id='shadow-tag-a' class='tag'>TagA</span>";
+
+    var hostB = document.getElementById("host-b");
+    var srB = hostB.attachShadow({ mode: "open" });
+    srB.innerHTML =
+      "<style>.other { color: rgb(1, 2, 3); }</style>" +
+      "<span id='shadow-btn-b' class='btn'>NoOuterRed</span>" +
+      "<span id='shadow-tag-b' class='tag'>TagB</span>";
+
+    var outerBtn = document.getElementById("outer-btn");
+    var shadowBtn = srA.getElementById("shadow-btn");
+    var shadowBtnB = srB.getElementById("shadow-btn-b");
+    var shadowTagA = srA.getElementById("shadow-tag-a");
+    var shadowTagB = srB.getElementById("shadow-tag-b");
+
+    check("outer_btn_is_red", cs(outerBtn, "color") === "rgb(255, 0, 0)");
+    check("shadow_btn_is_blue", cs(shadowBtn, "color") === "rgb(0, 0, 255)");
+    check("outer_btn_not_leaked_into_b", cs(shadowBtnB, "color") !== "rgb(255, 0, 0)");
+    check("sibling_shadow_tag_isolated",
+          cs(shadowTagA, "background-color") === "rgb(255, 255, 0)" &&
+          cs(shadowTagB, "background-color") !== "rgb(255, 255, 0)");
+
+    // 2. Dynamic :host(...)
+    check("host_bare_display", cs(hostA, "display") === "block");
+    check("host_not_active_yet", cs(hostA, "border-top-width") === "1px");
+    hostA.className = "active";
+    check("host_dynamic_active", cs(hostA, "border-top-width") === "4px");
+
+    // 3. Inherited property crosses shadow boundary
+    var hostInh = document.getElementById("host-inherit");
+    var srInh = hostInh.attachShadow({ mode: "open" });
+    srInh.innerHTML = "<span id='inh-child'>Inherited</span>";
+    check("inherited_color_crosses_boundary",
+          cs(srInh.getElementById("inh-child"), "color") === "rgb(0, 128, 0)");
+
+    // 4. :host-context(...)
+    var hostCtx = document.getElementById("host-ctx");
+    var srCtx = hostCtx.attachShadow({ mode: "open" });
+    srCtx.innerHTML =
+      "<style>:host-context(.theme-dark) { background-color: rgb(10, 20, 30); }</style>" +
+      "<span>ctx</span>";
+    check("host_context_matches", cs(hostCtx, "background-color") === "rgb(10, 20, 30)");
+
+    // 5. <slot> and ::slotted(...)
+    var hostSlot = document.getElementById("host-slot");
+    var srSlot = hostSlot.attachShadow({ mode: "open" });
+    srSlot.innerHTML =
+      "<style>" +
+      "  .slotted-item { color: rgb(0, 0, 255); }" +
+      "  ::slotted(.slotted-item) { color: rgb(128, 0, 128); }" +
+      "</style>" +
+      "<slot id='the-slot'>Fallback</slot>";
+    var slottedSpan = document.getElementById("slotted-span");
+    var slotEl = srSlot.querySelector("slot");
+    check("slotted_outer_rule_applies", cs(slottedSpan, "font-weight") === "700" || cs(slottedSpan, "font-weight") === "bold");
+    check("slotted_pseudo_applies", cs(slottedSpan, "color") === "rgb(128, 0, 128)");
+    check("slot_assigned_nodes", !!slotEl && slotEl.assignedNodes().length === 1);
+    check("slot_assigned_elements", !!slotEl && slotEl.assignedElements().length === 1);
+
+    // 6. Closed shadowRoot + duplicate attachShadow throws
+    var hostClosed = document.getElementById("host-closed");
+    var srClosed = hostClosed.attachShadow({ mode: "closed" });
+    srClosed.innerHTML = "<style>.btn { color: rgb(0, 0, 255); }</style><span class='btn'>secret</span>";
+    check("closed_shadow_root_hidden", hostClosed.shadowRoot === null && srClosed.mode === "closed");
+
+    var dupThrew = false;
+    try {
+      hostClosed.attachShadow({ mode: "open" });
+    } catch (e) {
+      dupThrew = true;
+    }
+    check("duplicate_attachShadow_throws", dupThrew);
+
+    document.getElementById("out").textContent = log.join("\n");
+  </script>
+</body>
+</html>

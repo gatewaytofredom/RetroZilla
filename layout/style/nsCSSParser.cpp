@@ -1216,7 +1216,8 @@ PRBool CSSParserImpl::ParseSelectorGroup(nsresult& aErrorCode,
     nsAtomStringList* prevList = nsnull;
     nsAtomStringList* pseudoClassList = listSel->mPseudoClassList;
     while (nsnull != pseudoClassList) {
-      if (! nsCSSPseudoClasses::IsPseudoClass(pseudoClassList->mAtom)) {
+      if (! nsCSSPseudoClasses::IsPseudoClass(pseudoClassList->mAtom) &&
+          nsCSSPseudoElements::slotted != pseudoClassList->mAtom) {
         havePseudoElement = PR_TRUE;
         if (IsSinglePseudoClass(*listSel)) {  // convert to pseudo element selector
           nsIAtom* pseudoElement = pseudoClassList->mAtom;  // steal ref count
@@ -1840,8 +1841,10 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
     (mUnsafeRulesEnabled || isTreePseudo);
 
   // If it's a function token, it better be on our "ok" list, and if the name
-  // is that of a function pseudo it better be a function token
-  if ((eCSSToken_Function == mToken.mType) !=
+  // is that of a function pseudo it better be a function token.
+  // :host is valid both as bare :host and as functional :host(...).
+  if (nsCSSPseudoClasses::host != pseudo &&
+      (eCSSToken_Function == mToken.mType) !=
       (
 #ifdef MOZ_XUL
        isTree ||
@@ -1853,7 +1856,9 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
        nsCSSPseudoClasses::nthOfType == pseudo ||
        nsCSSPseudoClasses::nthLastOfType == pseudo ||
        nsCSSPseudoClasses::is == pseudo ||
-       nsCSSPseudoClasses::where == pseudo)) { // There are no other function pseudos
+       nsCSSPseudoClasses::where == pseudo ||
+       nsCSSPseudoClasses::hostContext == pseudo ||
+       nsCSSPseudoElements::slotted == pseudo)) { // There are no other function pseudos
     REPORT_UNEXPECTED_TOKEN(PEPseudoSelNonFunc);
     UngetToken();
     return eSelectorParsingStatus_Error;
@@ -1881,8 +1886,10 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
       return parsingStatus;
     }
   }    
-  else if (!parsingPseudoElement &&
-           nsCSSPseudoClasses::IsPseudoClass(pseudo)) {
+  else if ((!parsingPseudoElement &&
+            nsCSSPseudoClasses::IsPseudoClass(pseudo)) ||
+           (parsingPseudoElement &&
+            nsCSSPseudoElements::slotted == pseudo)) {
     aDataMask |= SEL_MASK_PCLASS;
     if (nsCSSPseudoClasses::lang == pseudo) {
       nsSelectorParsingStatus parsingStatus = ParseLangSelector(aSelector, aErrorCode);
@@ -1957,7 +1964,11 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
       aSelector.AddPseudoClass(pseudo, NS_ConvertASCIItoUTF16(buf).get());
     }
     else if (nsCSSPseudoClasses::is == pseudo ||
-             nsCSSPseudoClasses::where == pseudo) {
+             nsCSSPseudoClasses::where == pseudo ||
+             (nsCSSPseudoClasses::host == pseudo &&
+              eCSSToken_Function == mToken.mType) ||
+             nsCSSPseudoClasses::hostContext == pseudo ||
+             nsCSSPseudoElements::slotted == pseudo) {
       // :is() / :where() take a comma-separated list of compound selectors.
       // The list is stored in mNegations (chained through mNext) and matched
       // positively (match if ANY item matches); :where() is identical except
@@ -2004,7 +2015,7 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
             gotAny = PR_TRUE;
           }
           else if (mToken.IsSymbol(':')) { // :pseudo
-            parsingStatus = ParsePseudoSelector(aDataMask, *newSel, aErrorCode, PR_TRUE);
+            parsingStatus = ParsePseudoSelector(aDataMask, *newSel, aErrorCode, aIsNegated);
             gotAny = PR_TRUE;
           }
           else if (eCSSToken_Ident == mToken.mType || mToken.IsSymbol('*')) {

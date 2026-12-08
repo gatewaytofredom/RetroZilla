@@ -47,11 +47,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `sizeof(nsGenericElement)` is unchanged (0-byte growth) and `ShadowRoot` cleans up cleanly on element destruction
-- [ ] Outer author rules do not leak into Shadow DOM trees and shadow `<style>` rules do not leak into the outer document
-- [ ] `:host`, `:host(...)`, `:host-context(...)`, `<slot>` projection, and Declarative Shadow DOM continue passing all existing Web Components tests (`rz-web-components-test.htm`, `rz-shadow-host-functional.htm`, `rz-html-template-inert.htm`)
-- [ ] `nsRZWebComponentsShim.cpp` drops the 12 KB `scopeCSS` JS payload
-- [ ] `rzTests/rz-shadow-native-scoping.htm` and `python3 scripts/gate.py --card 204` pass
+- [x] `sizeof(nsGenericElement)` is unchanged (0-byte growth) and `ShadowRoot` cleans up cleanly on element destruction
+- [x] Outer author rules do not leak into Shadow DOM trees and shadow `<style>` rules do not leak into the outer document
+- [x] `:host`, `:host(...)`, `:host-context(...)`, `<slot>` projection, and Declarative Shadow DOM continue passing all existing Web Components tests (`rz-web-components-test.htm`, `rz-shadow-host-functional.htm`, `rz-html-template-inert.htm`)
+- [x] `nsRZWebComponentsShim.cpp` drops the 12 KB `scopeCSS` JS payload
+- [x] `rzTests/rz-shadow-native-scoping.htm` and `python3 scripts/gate.py --card 204` pass
 
 NOTES:
 - Depends on Cards 192 (lazy shim registry), 193 (CSS stylesheet cascade split), and 202 (DOM native graduation pattern).
