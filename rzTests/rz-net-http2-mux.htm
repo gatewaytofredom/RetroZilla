@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>RetroZilla HTTP/2 multiplexer &amp; concurrent loopback test (card 203)</title>
+  <title>RetroZilla HTTP/2 multiplexer &amp; concurrent loopback test (cards 203, 243, 223)</title>
 </head>
 <body>
   <h1>RetroZilla HTTP/2 multiplexer &amp; concurrent loopback test</h1>
@@ -17,6 +17,10 @@
 
     function rzAssert(cond, msg) {
       rzLine((cond ? "PASS: " : "FAIL: ") + msg);
+    }
+
+    function rzAssertTag(cond, id, msg) {
+      rzLine((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
     }
 
     var START_MS = new Date().getTime();
@@ -71,8 +75,26 @@
       });
     }
 
+    function fetchObsLog() {
+      return new Promise(function (resolve) {
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", "/__rz/log", true);
+        xhr.onload = function () {
+          try {
+            resolve(JSON.parse(xhr.responseText));
+          } catch (e) {
+            resolve(null);
+          }
+        };
+        xhr.onerror = function () {
+          resolve(null);
+        };
+        xhr.send(null);
+      });
+    }
+
     function runCrossOriginBurst() {
-      var alt = "http://localhost:" + location.port + "/rz3-test.css?xorigin=";
+      var alt = location.protocol + "//localhost:" + location.port + "/rz3-test.css?xorigin=";
       var i;
       for (i = 1; i <= 8; i++) {
         var link = document.createElement("link");
@@ -104,34 +126,53 @@
     }
 
     window.addEventListener("load", function () {
-      Promise.all([runFetchBurst(), runXhrBurst(), runCrossOriginBurst()]).then(function (res) {
-        var fetchRes = res[0];
-        var xhrOk = res[1];
-        var xOriginRes = res[2];
-        var elapsed = new Date().getTime() - START_MS;
+      Promise.all([runFetchBurst(), runXhrBurst()]).then(function (sameOriginRes) {
+        var fetchRes = sameOriginRes[0];
+        var xhrOk = sameOriginRes[1];
+        return fetchObsLog().then(function (logData) {
+          return runCrossOriginBurst().then(function (xOriginRes) {
+            var elapsed = new Date().getTime() - START_MS;
 
-        var fetchOk = 0;
-        var j;
-        for (j = 0; j < fetchRes.length; j++) {
-          if (fetchRes[j].ok && fetchRes[j].status === 200 && fetchRes[j].len > 0) {
-            fetchOk++;
-          }
-        }
+            var fetchOk = 0;
+            var j;
+            for (j = 0; j < fetchRes.length; j++) {
+              if (fetchRes[j].ok && fetchRes[j].status === 200 && fetchRes[j].len > 0) {
+                fetchOk++;
+              }
+            }
 
-        var xOriginOk = 0;
-        var k;
-        for (k = 0; k < xOriginRes.length; k++) {
-          if (xOriginRes[k]) {
-            xOriginOk++;
-          }
-        }
+            var xOriginOk = 0;
+            var k;
+            for (k = 0; k < xOriginRes.length; k++) {
+              if (xOriginRes[k]) {
+                xOriginOk++;
+              }
+            }
 
-        rzAssert(fetchOk === FETCH_COUNT, "concurrent fetch burst (" + fetchOk + "/" + FETCH_COUNT + ")");
-        rzAssert(xhrOk === XHR_COUNT, "concurrent XHR burst (" + xhrOk + "/" + XHR_COUNT + ")");
-        rzAssert(xOriginOk === 8, "cross-origin concurrent burst (" + xOriginOk + "/8)");
-        rzAssert(elapsed < 5000, "all 38 concurrent requests finished in " + elapsed + " ms (< 5000 ms)");
-        rzAssert(typeof Promise !== "undefined" && typeof fetch === "function", "fetch + Promise available for mux test");
-        rzLine("DONE");
+            var conns = (logData && logData.connections) ? logData.connections : [];
+            var alpnList = [];
+            var h2Negotiated = false;
+            var ci;
+            for (ci = 0; ci < conns.length; ci++) {
+              if (conns[ci] && conns[ci].alpn) {
+                alpnList.push(conns[ci].alpn);
+              }
+              if (conns[ci] && conns[ci].alpn === "h2") {
+                h2Negotiated = true;
+              }
+            }
+            var connCount = logData ? logData.connection_count : 0;
+
+            rzAssert(fetchOk === FETCH_COUNT, "concurrent fetch burst (" + fetchOk + "/" + FETCH_COUNT + ")");
+            rzAssert(xhrOk === XHR_COUNT, "concurrent XHR burst (" + xhrOk + "/" + XHR_COUNT + ")");
+            rzAssert(xOriginOk === 8, "cross-origin concurrent burst (" + xOriginOk + "/8)");
+            rzAssert(elapsed < 5000, "all 38 concurrent requests finished in " + elapsed + " ms (< 5000 ms)");
+            rzAssert(typeof Promise !== "undefined" && typeof fetch === "function", "fetch + Promise available for mux test");
+            rzAssertTag(h2Negotiated, "h2-negotiated", "alpn=" + (alpnList.join(",") || "none"));
+            rzAssertTag(h2Negotiated && connCount === 1, "single-connection", "connections=" + connCount);
+            rzLine("DONE");
+          });
+        });
       }, function (err) {
         rzAssert(false, "unexpected error: " + err);
         rzLine("DONE");

@@ -90,29 +90,42 @@ class ObservationLog:
             b["seen_conns"].add(conn_id)
             b["connections"].append(
                 {
+                    "conn_id": conn_id,
                     "tls": bool(tls),
                     "tls_version": tls_version,
                     "alpn": alpn,
                     "cipher": cipher,
+                    "window_update_total": 0,
                 }
             )
 
-    def record_request(self, token, method, path, headers, body_bytes=b""):
+    def record_window_update(self, token, conn_id, increment, stream_id=0):
+        """Accumulate received HTTP/2 WINDOW_UPDATE bytes for a connection."""
+        with self._lock:
+            _, b = self._bucket(token)
+            for c in b["connections"]:
+                if c.get("conn_id") == conn_id:
+                    c["window_update_total"] = c.get("window_update_total", 0) + int(increment)
+                    break
+
+    def record_request(self, token, method, path, headers, body_bytes=b"", extra=None):
         """Record a single HTTP request with full headers and body SHA-1."""
         raw = body_bytes if isinstance(body_bytes, (bytes, bytearray)) else bytes(body_bytes or b"")
         sha1_hex = hashlib.sha1(raw).hexdigest()
         header_list = [[str(k), str(v)] for k, v in (headers or ())]
+        entry = {
+            "method": str(method),
+            "path": str(path),
+            "headers": header_list,
+            "body_length": len(raw),
+            "body_sha1": sha1_hex,
+        }
+        if extra:
+            for k, v in extra.items():
+                entry[k] = v
         with self._lock:
             _, b = self._bucket(token)
-            b["requests"].append(
-                {
-                    "method": str(method),
-                    "path": str(path),
-                    "headers": header_list,
-                    "body_length": len(raw),
-                    "body_sha1": sha1_hex,
-                }
-            )
+            b["requests"].append(entry)
 
     def snapshot(self, token=None):
         """Return a JSON-serializable snapshot for token."""
@@ -127,16 +140,11 @@ class ObservationLog:
                     "requests": [],
                 }
             conns = [dict(c) for c in b["connections"]]
-            reqs = [
-                {
-                    "method": r["method"],
-                    "path": r["path"],
-                    "headers": [list(h) for h in r["headers"]],
-                    "body_length": r["body_length"],
-                    "body_sha1": r["body_sha1"],
-                }
-                for r in b["requests"]
-            ]
+            reqs = []
+            for r in b["requests"]:
+                item = dict(r)
+                item["headers"] = [list(h) for h in r["headers"]]
+                reqs.append(item)
             return {
                 "token": tok,
                 "connection_count": len(conns),
