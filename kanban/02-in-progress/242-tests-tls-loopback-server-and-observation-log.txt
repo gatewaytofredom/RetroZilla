@@ -2,13 +2,13 @@ ID: 242
 TITLE: Add a TLS loopback test server and a server-side observation log tests can assert on
 PRIORITY: P1
 AREA: scripts+tests
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-js
 DEPENDS_ON: 241
 BASE: nightly
-BRANCH: none
+BRANCH: feat/242-tests-tls-loopback-server-and-observation-log
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 Every rzTests page is served over plain loopback HTTP (`ReportHandler`, `scripts/run_modern_tests.py:368-420`), so nothing in the suite can exercise TLS, ALPN, session tickets, client certs or HTTP/2, and tests can only assert what the page sees, not what actually went over the wire. Add the first half of the missing network test infrastructure (card 243 adds the HTTP/2 server and proxy on top of it).
