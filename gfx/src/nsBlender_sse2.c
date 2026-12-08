@@ -48,10 +48,16 @@ extern void RZ_BlendDualImage_Scalar(PRUint32 aOpacity256,
                                      PRInt32 aSLSpan,
                                      PRInt32 aDLSpan);
 
+#if defined(_WIN32) || defined(__MINGW32__) || defined(_MSC_VER)
+#define RZ_SSE2_EXPORT __declspec(dllexport)
+#else
+#define RZ_SSE2_EXPORT
+#endif
+
 #if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__)) && defined(__SSE2__)
 #include <emmintrin.h>
 
-void
+RZ_SSE2_EXPORT void
 RZ_BlendSingleImage_SSE2(PRUint32 aOpacity256,
                          PRInt32 aNumLines,
                          PRInt32 aNumBytes,
@@ -131,7 +137,7 @@ RZ_BlendSingleImage_SSE2(PRUint32 aOpacity256,
   }
 }
 
-void
+RZ_SSE2_EXPORT void
 RZ_BlendDualImage_SSE2(PRUint32 aOpacity256,
                        PRInt32 aNumLines,
                        PRInt32 aNumBytes,
@@ -266,7 +272,7 @@ RZ_BlendSingleImage_SSE2(PRUint32 aOpacity256,
                              aSImage, aDImage, aSLSpan, aDLSpan);
 }
 
-void
+RZ_SSE2_EXPORT void
 RZ_BlendDualImage_SSE2(PRUint32 aOpacity256,
                        PRInt32 aNumLines,
                        PRInt32 aNumBytes,
