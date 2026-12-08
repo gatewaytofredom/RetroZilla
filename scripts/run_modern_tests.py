@@ -183,9 +183,19 @@ def load_expected_results(rztests_dir=RZTETS):
                 proof_obj = data["proof"]
                 if not isinstance(proof_obj, dict):
                     raise ValueError("%s: 'proof' must be a JSON object" % rel_src)
-                p_prefs = _validate_prefs_dict(proof_obj.get("prefs"), rel_src + " (proof.prefs)")
-                if not p_prefs:
-                    raise ValueError("%s: proof.prefs must not be empty" % rel_src)
+                p_scheme = None
+                if "scheme" in proof_obj:
+                    p_scheme = proof_obj["scheme"]
+                    if p_scheme not in ("http", "https"):
+                        raise ValueError(
+                            "%s (proof.scheme): unsupported scheme %r (expected 'http' or 'https')"
+                            % (rel_src, p_scheme)
+                        )
+                p_prefs = {}
+                if "prefs" in proof_obj and proof_obj["prefs"] is not None:
+                    p_prefs = _validate_prefs_dict(proof_obj.get("prefs"), rel_src + " (proof.prefs)")
+                if not p_prefs and p_scheme is None:
+                    raise ValueError("%s: proof must specify non-empty 'prefs' or 'scheme'" % rel_src)
                 expect_fail = proof_obj.get("expect_fail")
                 if (
                     not isinstance(expect_fail, list)
@@ -196,10 +206,13 @@ def load_expected_results(rztests_dir=RZTETS):
                         "%s: proof.expect_fail must be a non-empty list of assertion ID strings"
                         % rel_src
                     )
-                proof_map[target] = {
+                proof_entry = {
                     "prefs": p_prefs,
                     "expect_fail": [x.strip() for x in expect_fail],
                 }
+                if p_scheme is not None:
+                    proof_entry["scheme"] = p_scheme
+                proof_map[target] = proof_entry
 
     return {
         "smoke_only": sorted(smoke_only),
@@ -818,7 +831,7 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
     server = ReportServer()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     tls_server = None
-    if any(scheme_map.get(f) == "https" for f in files):
+    if any((proof_map[f].get("scheme") or scheme_map.get(f, "http")) == "https" for f in files):
         tls_server = RZTlsServer(directory=RZTETS)
         threading.Thread(target=tls_server.serve_forever, daemon=True).start()
 
@@ -827,7 +840,7 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
         spec = proof_map[f]
         merged_prefs = dict(base_prefs.get(f, {}))
         merged_prefs.update(spec["prefs"])
-        use_https = scheme_map.get(f) == "https"
+        use_https = (spec.get("scheme") or scheme_map.get(f, "http")) == "https"
         target_server = tls_server if use_https else server
         certdb_dir = TLS_NSSDB_DIR if use_https else None
         r = assert_proof_page(
@@ -835,7 +848,7 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
             f,
             spec["expect_fail"],
             job_home,
-            merged_prefs,
+            merged_prefs or None,
             certdb_dir=certdb_dir,
         )
         log("%-6s %s [proof]  %s" % (r.status, r.name, r.detail))

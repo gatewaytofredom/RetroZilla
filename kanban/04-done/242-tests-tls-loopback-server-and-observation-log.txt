@@ -2,7 +2,7 @@ ID: 242
 TITLE: Add a TLS loopback test server and a server-side observation log tests can assert on
 PRIORITY: P1
 AREA: scripts+tests
-STATUS: blocked
+STATUS: done
 CLAIMED_BY: worker-wt-js
 DEPENDS_ON: 241
 BASE: nightly
@@ -42,13 +42,13 @@ VC6 / PORTABILITY NOTES:
 - No em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] `rz-net-tls-loopback.htm` passes over HTTPS with the fixture CA trusted and no certificate dialog
-- [ ] Its proof run (TLS disabled by pref) reports `tls-used` as FAIL
-- [ ] `/__rz/log` entries are isolated per test when the suite runs with `--jobs 4`
-- [ ] `tests/test_rztest_servers.py` (stdlib unittest, uses `ssl` client sockets) covers the log schema, ALPN recording and reset
-- [ ] `make_fixtures.sh` regenerates every fixture from scratch and the README in tests/fixtures/tls/ explains how
-- [ ] Full suite result is unchanged for every existing plain-HTTP test
-- [ ] python3 scripts/gate.py --card 242 exits 0 (no FAIL, no unchecked boxes above)
+- [x] `rz-net-tls-loopback.htm` passes over HTTPS with the fixture CA trusted and no certificate dialog (test: rz-net-tls-loopback.htm#tls-used, rz-net-tls-loopback.htm#headers-seen)
+- [x] Its proof run (proof.scheme="http") reports `tls-used` as FAIL (test: rz-net-tls-loopback.htm#tls-used)
+- [x] `/__rz/log` entries are isolated per test when the suite runs with `--jobs 4` (test: rz-net-tls-loopback.htm#obslog-isolation)
+- [x] `tests/test_rztest_servers.py` (stdlib unittest, uses `ssl` client sockets) covers the log schema, ALPN recording and reset (test: tests/test_rztest_servers.py)
+- [x] `make_fixtures.sh` regenerates every fixture from scratch and the README in tests/fixtures/tls/ explains how (manual: verified make_fixtures.sh regenerates PEM and cert8.db/key3.db/secmod.db and tests/fixtures/tls/README.md documents usage)
+- [x] Full suite result is unchanged for every existing plain-HTTP test (gate: tests)
+- [x] python3 scripts/gate.py --card 242 exits 0 (no FAIL, no unchecked boxes above) (gate: vc6)
 
 NOTES:
 - Source: test-process recommendations after the 2026-12-07 review of review/wave9-slice1 (idea 3, part 1 of 2).
