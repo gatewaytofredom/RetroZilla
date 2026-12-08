@@ -42,11 +42,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] Fresh `MOZCONFIG="$PWD/mozconfig-win32-pentium2.txt" make -f client.mk build` succeeds (and `.mozconfig.mk` / `.mozconfig.out` are cleaned afterward)
-- [ ] Zero binaries in `obj-win32-pentium2/dist/bin` dynamically import `libstdc++-6.dll` or `libgcc_s_dw2-1.dll`
-- [ ] `python3 scripts/check_win95_imports.py obj-win32-pentium2/dist/bin` exits 0
-- [ ] `python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin` exits 0 (0 SSE/%xmm instructions)
-- [ ] `docs/win95-cross-audit.md` updated and `python3 scripts/gate.py --card 179` exits 0
+- [x] Fresh `MOZCONFIG="$PWD/mozconfig-win32-pentium2.txt" make -f client.mk build` succeeds (and `.mozconfig.mk` / `.mozconfig.out` are cleaned afterward)
+- [x] Zero binaries in `obj-win32-pentium2/dist/bin` dynamically import `libstdc++-6.dll` or `libgcc_s_dw2-1.dll`
+- [x] `python3 scripts/check_win95_imports.py obj-win32-pentium2/dist/bin` exits 0
+- [x] `python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin` exits 0 (0 SSE/%xmm instructions)
+- [x] `docs/win95-cross-audit.md` updated and `python3 scripts/gate.py --card 179` exits 0
 
 NOTES:
 - UNBLOCKED 2026-12-07: Previously blocked because static `libgcc.a` (`gthr-win32.o`) imported `kernel32!TryEnterCriticalSection` and the shim files under `build/mingw32-cross/` were outside `OWNS`. Card 205 has now landed the Win95-floor `gthr-win32` shims in `build/mingw32-cross/mingw_crt_compat.c`, and `OWNS` has been expanded to include `build/mingw32-cross/*` so linker ordering / `--wrap` / any remaining static libstdc++ shims can be completed cleanly in one card.
