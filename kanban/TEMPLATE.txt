@@ -9,6 +9,7 @@ BASE: nightly
 BRANCH: none
 CREATED: 2026-12-03
 UPDATED: 2026-12-03
+# PROOF: none (<reason>)  (optional: only for non-runtime refactors or seam extractions)
 
 GOAL:
 Describe what web feature or fix is needed and why it helps retro users.

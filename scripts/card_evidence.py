@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Acceptance box evidence parsing and verification for gate.py --card (Card 240).
+"""Acceptance box evidence and proof verification for gate.py --card (Cards 240, 241).
 
 Enforces that every ticked acceptance box on cards with ID >= 218 or
 CREATED >= 2026-12-08 ends with a verifiable evidence annotation:
   - (test: <file>[#<assertion-id>], ...)
   - (gate: <stage>)
   - (manual: <why it cannot be automated>)
+
+For cards in feature areas (AREA other than scripts/docs/build), also verifies
+that every (test: ...) box points at at least one test with a sidecar 'proof'
+block whose negative-control proof run PASSes, unless the card header declares
+'PROOF: none (<reason>)'.
 
 Python 3 standard library only.
 """
@@ -17,16 +22,23 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 CUTOFF_CARD_ID = 218
 CUTOFF_CREATED_DATE = "2026-12-08"
 
 VALID_GATE_STAGES = ("vc6", "build", "tests", "reftests", "win95", "no_sse")
+NON_FEATURE_AREA_TOKENS = frozenset((
+    "scripts", "docs", "build", "tests", "testing", "tools", "rztests", "ci",
+))
 
 BOX_LINE_RE = re.compile(r"^\s*-\s+\[([ xX])\]\s*(.*)$")
 ANNOTATION_INNER_RE = re.compile(r"^(test|gate|manual)\s*:\s*(.*)$", re.S)
 HEADER_ID_RE = re.compile(r"^ID:\s*(\d+)\s*$", re.M)
 HEADER_CREATED_RE = re.compile(r"^CREATED:\s*(\d{4}-\d{2}-\d{2})\s*$", re.M)
+HEADER_AREA_RE = re.compile(r"^AREA:\s*(.+?)\s*$", re.M)
+HEADER_PROOF_RE = re.compile(r"^PROOF:\s*(.+?)\s*$", re.M)
+PROOF_NONE_RE = re.compile(r"^none\s*\((.+)\)\s*$", re.I)
 
 _UNITTEST_MARKER = "__RZ_UNITTEST_JSON__"
 _UNITTEST_HARNESS = (
@@ -79,13 +91,48 @@ _UNITTEST_HARNESS = (
 
 
 def parse_card_header(text):
-    """Extract numeric ID and CREATED date (YYYY-MM-DD) from card header."""
+    """Extract numeric ID, CREATED date, AREA, and optional PROOF header."""
     m_id = HEADER_ID_RE.search(text)
     m_created = HEADER_CREATED_RE.search(text)
+    m_area = HEADER_AREA_RE.search(text)
+    m_proof = HEADER_PROOF_RE.search(text)
     return {
         "id": int(m_id.group(1)) if m_id else None,
         "created": m_created.group(1) if m_created else None,
+        "area": m_area.group(1).strip() if m_area else None,
+        "proof_raw": m_proof.group(1).strip() if m_proof else None,
     }
+
+
+def is_feature_area(area):
+    """Return True if AREA names a runtime/feature area (not scripts/docs/build)."""
+    if not area:
+        return False
+    tokens = []
+    for part in re.split(r"[+,]", area):
+        lead = part.strip().split("/", 1)[0].strip().lower()
+        if lead:
+            tokens.append(lead)
+    if not tokens:
+        return False
+    return any(tok not in NON_FEATURE_AREA_TOKENS for tok in tokens)
+
+
+def parse_proof_header(proof_raw):
+    """Parse optional 'PROOF: none (<reason>)' card header.
+
+    Returns (exempt, reason, error).
+    """
+    if proof_raw is None:
+        return False, None, None
+    m = PROOF_NONE_RE.match(proof_raw.strip())
+    if m and m.group(1).strip():
+        return True, m.group(1).strip(), None
+    return (
+        False,
+        None,
+        "malformed PROOF header '%s' (expected 'PROOF: none (<reason>)')" % proof_raw,
+    )
 
 
 def requires_evidence(card_id_int, created_date):
@@ -226,6 +273,79 @@ def _is_unittest_ref(file_ref):
     return norm.startswith("tests/") and norm.endswith(".py")
 
 
+def _load_proof_specs(rztests_dir):
+    """Load sidecar 'proof' definitions keyed by rzTests filename."""
+    if not rztests_dir or not os.path.isdir(rztests_dir):
+        return {}
+    expected_path = os.path.join(rztests_dir, "expected-results.json")
+    if os.path.isfile(expected_path):
+        import run_modern_tests
+        return run_modern_tests.load_expected_results(rztests_dir).get("proof", {})
+    exp_dir = os.path.join(rztests_dir, "expectations")
+    if not os.path.isdir(exp_dir):
+        return {}
+    specs = {}
+    for fn in sorted(os.listdir(exp_dir)):
+        if not fn.endswith(".json"):
+            continue
+        full = os.path.join(exp_dir, fn)
+        with open(full, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and "proof" in data:
+            target = data.get("file") or (fn[:-5] + ".htm")
+            specs[target] = data["proof"]
+    return specs
+
+
+def run_proof_test(repo_root, test_name, rztests_dir=None, timeout=180):
+    """Run run_modern_tests.py --proof --only <test_name> and return its proof entry."""
+    script = os.path.join(repo_root, "scripts", "run_modern_tests.py")
+    env = dict(os.environ)
+    if rztests_dir:
+        env["RZ_RZTESTS_DIR"] = rztests_dir
+    with tempfile.TemporaryDirectory(prefix="rz_proof_gate_") as tmp:
+        json_path = os.path.join(tmp, "proof.json")
+        cmd = [
+            sys.executable,
+            script,
+            "--proof",
+            "--only",
+            test_name,
+            "--results-json",
+            json_path,
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=repo_root,
+                env=env,
+                timeout=timeout,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            out = proc.stdout.decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            return {"status": "FAIL", "detail": "proof runner timed out", "assertions": {}}
+        except OSError as exc:
+            return {"status": "FAIL", "detail": "proof runner launch error: %s" % exc, "assertions": {}}
+
+        if os.path.isfile(json_path):
+            try:
+                with open(json_path, encoding="utf-8") as fh:
+                    payload = json.load(fh)
+                entry = payload.get("proof", {}).get(test_name)
+                if isinstance(entry, dict):
+                    return entry
+            except (OSError, ValueError):
+                pass
+        tail = out.strip().splitlines()[-1] if out.strip() else "no output"
+        return {
+            "status": "FAIL",
+            "detail": "proof runner produced no result (rc=%s: %s)" % (proc.returncode, tail),
+            "assertions": {},
+        }
+
+
 def verify_card_evidence(
     card_text,
     card_id,
@@ -234,8 +354,10 @@ def verify_card_evidence(
     repo_root,
     rztests_dir,
     unittest_runner=None,
+    proof_runner=None,
+    expectations=None,
 ):
-    """Verify acceptance boxes in a card against gate stage and test results.
+    """Verify acceptance boxes and proof runs in a card against gate results.
 
     Returns a dict:
       {
@@ -245,6 +367,8 @@ def verify_card_evidence(
         "manual_boxes": list[{"text": str, "reason": str, "raw": str}],
         "enforced": bool,
         "total_boxes": int,
+        "proof_exempt_reason": str | None,
+        "proof_results": dict[str, dict],
       }
     """
     header = parse_card_header(card_text)
@@ -254,11 +378,17 @@ def verify_card_evidence(
         if digits:
             card_id_int = int(digits.group(1))
     created = header["created"]
+    area = header["area"]
 
     boxes = parse_acceptance_boxes(card_text)
     problems = []
     warnings = []
     manual_boxes = []
+    proof_results = {}
+
+    proof_exempt, proof_exempt_reason, proof_hdr_err = parse_proof_header(header["proof_raw"])
+    if proof_hdr_err:
+        problems.append(proof_hdr_err)
 
     for box in boxes:
         if not box["checked"]:
@@ -277,11 +407,26 @@ def verify_card_evidence(
             "manual_boxes": manual_boxes,
             "enforced": False,
             "total_boxes": len(boxes),
+            "proof_exempt_reason": proof_exempt_reason,
+            "proof_results": proof_results,
         }
 
+    if expectations is not None:
+        proof_specs = expectations.get("proof", {})
+    else:
+        try:
+            proof_specs = _load_proof_specs(rztests_dir)
+        except ValueError as exc:
+            problems.append("expectations error: %s" % exc)
+            proof_specs = {}
+
+    feature_area = is_feature_area(area)
     runner = unittest_runner or run_unittest_file
+    p_runner = proof_runner or run_proof_test
     unittest_cache = {}
+    proof_cache = {}
     results_tests = (results_data or {}).get("tests", {})
+    results_proof = (results_data or {}).get("proof", {})
     stage_map = stage_results or {}
 
     for box in boxes:
@@ -322,6 +467,7 @@ def verify_card_evidence(
             refs, parse_errs = parse_test_refs(payload)
             for err in parse_errs:
                 problems.append("%s: %s" % (err, box["raw"]))
+            box_has_proof_test = False
             for file_ref, aid in refs:
                 if _is_unittest_ref(file_ref):
                     norm_ref = file_ref.replace("\\", "/")
@@ -369,6 +515,33 @@ def verify_card_evidence(
                                 "linked assertion '%s#%s' did not PASS (status=%s): %s"
                                 % (test_name, aid, aid_st or "MISSING", box["raw"])
                             )
+                    if test_name in proof_specs:
+                        box_has_proof_test = True
+                        if not proof_exempt:
+                            p_entry = results_proof.get(test_name)
+                            if p_entry is None:
+                                if test_name not in proof_cache:
+                                    proof_cache[test_name] = p_runner(
+                                        repo_root, test_name, rztests_dir=rztests_dir
+                                    )
+                                p_entry = proof_cache[test_name]
+                            proof_results[test_name] = p_entry
+                            if p_entry.get("status") != "PASS":
+                                problems.append(
+                                    "proof run for '%s' did not PASS (status=%s: %s): %s"
+                                    % (
+                                        test_name,
+                                        p_entry.get("status", "UNKNOWN"),
+                                        p_entry.get("detail", "no detail"),
+                                        box["raw"],
+                                    )
+                                )
+            if feature_area and not proof_exempt and refs and not box_has_proof_test:
+                problems.append(
+                    "feature-area card (AREA=%s) requires at least one linked test with a "
+                    "'proof' sidecar block (or 'PROOF: none (<reason>)' in card header): %s"
+                    % (area, box["raw"])
+                )
 
     total_boxes = len(boxes)
     if total_boxes > 0 and len(manual_boxes) * 2 > total_boxes:
@@ -384,4 +557,6 @@ def verify_card_evidence(
         "manual_boxes": manual_boxes,
         "enforced": True,
         "total_boxes": total_boxes,
+        "proof_exempt_reason": proof_exempt_reason,
+        "proof_results": proof_results,
     }

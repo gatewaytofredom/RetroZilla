@@ -23,6 +23,13 @@ Runs, in one command:
                           -> headless xvfb-run smoke (crash = FAIL, clean = PASS-SMOKE)
 
 Browsers run with a throwaway HOME so the developer's profile is never used.
+Under a fresh HOME on Linux, RetroZilla's XPFE profile manager creates:
+  $HOME/.retrozilla/appreg                     (binary profile registry)
+  $HOME/.retrozilla/default/<8-char-salt>.slt/ (prefs.js, user.js, etc.)
+When a test sidecar specifies "prefs" or runs under --proof, this runner runs
+`retrozilla -CreateProfile default` in the throwaway HOME, writes `user.js`
+into `$HOME/.retrozilla/default/<salt>.slt/user.js`, and launches
+`retrozilla -P default <url>`.
 
 xvfb/GTK bus errors are intermittent on this stack, so each browser smoke test is
 retried; a timeout kill (exit 124) means the browser stayed alive = pass.
@@ -31,6 +38,7 @@ Usage:
   python3 scripts/run_modern_tests.py              # quick: rzTests only
   python3 scripts/run_modern_tests.py --full       # everything
   python3 scripts/run_modern_tests.py --suite rz --suite pjs --suite pbrowser
+  python3 scripts/run_modern_tests.py --proof --only rz-proof-selftest.htm
   python3 scripts/run_modern_tests.py --list
 
 Env overrides: RZ_BIN_DIR (build bin dir, default obj-linux-release/dist/bin),
@@ -44,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import glob
 import http.server
 import json
 import os
@@ -76,15 +85,33 @@ EXPECTATIONS_DIR = os.path.join(RZTETS, "expectations")
 REPORT_PATH = "/__rz_report"
 
 
+def _validate_prefs_dict(obj, label):
+    """Validate a sidecar prefs mapping {pref_name: bool|int|str}."""
+    if not isinstance(obj, dict):
+        raise ValueError("%s: expected JSON object for prefs" % label)
+    out = {}
+    for k, v in obj.items():
+        if not isinstance(k, str) or not k:
+            raise ValueError("%s: pref name must be a non-empty string" % label)
+        if not isinstance(v, (bool, int, str)):
+            raise ValueError(
+                "%s: unsupported pref value for %r (expected bool, int, or str)" % (label, k)
+            )
+        out[k] = v
+    return out
+
+
 def load_expected_results(rztests_dir=RZTETS):
     """Load rzTests/expected-results.json and overlay per-test sidecars in
-    rzTests/expectations/*.json (card 141). Fails fast on duplicate entries."""
+    rzTests/expectations/*.json (card 141, card 241). Fails fast on duplicate entries."""
     expected_path = os.path.join(rztests_dir, "expected-results.json")
     with open(expected_path, encoding="utf-8") as fh:
         base = json.load(fh)
     smoke_only = set(base.get("smoke_only", []))
     min_pass = dict(base.get("min_pass", {}))
     known_fail = dict(base.get("known_fail", {}))
+    prefs_map = {}
+    proof_map = {}
 
     seen_sources = {}
     for name in smoke_only:
@@ -130,11 +157,36 @@ def load_expected_results(rztests_dir=RZTETS):
                 min_pass[target] = data["min_pass"]
             if "known_fail" in data:
                 known_fail[target] = str(data["known_fail"])
+            if "prefs" in data:
+                prefs_map[target] = _validate_prefs_dict(data["prefs"], rel_src)
+            if "proof" in data:
+                proof_obj = data["proof"]
+                if not isinstance(proof_obj, dict):
+                    raise ValueError("%s: 'proof' must be a JSON object" % rel_src)
+                p_prefs = _validate_prefs_dict(proof_obj.get("prefs"), rel_src + " (proof.prefs)")
+                if not p_prefs:
+                    raise ValueError("%s: proof.prefs must not be empty" % rel_src)
+                expect_fail = proof_obj.get("expect_fail")
+                if (
+                    not isinstance(expect_fail, list)
+                    or not expect_fail
+                    or not all(isinstance(x, str) and x.strip() for x in expect_fail)
+                ):
+                    raise ValueError(
+                        "%s: proof.expect_fail must be a non-empty list of assertion ID strings"
+                        % rel_src
+                    )
+                proof_map[target] = {
+                    "prefs": p_prefs,
+                    "expect_fail": [x.strip() for x in expect_fail],
+                }
 
     return {
         "smoke_only": sorted(smoke_only),
         "min_pass": min_pass,
         "known_fail": known_fail,
+        "prefs": prefs_map,
+        "proof": proof_map,
     }
 
 # Injected at the top of <head> (so that errors in the page's own scripts are
@@ -303,17 +355,75 @@ def kill_proc_tree(proc):
             pass
 
 
-def launch_browser(url, home, settle_fn=None):
+def format_user_js(prefs):
+    """Format a pref dict {name: bool|int|str} into Gecko user.js lines."""
+    lines = []
+    for key in sorted(prefs):
+        val = prefs[key]
+        if not isinstance(key, str) or not key:
+            raise ValueError("pref name must be a non-empty string")
+        if isinstance(val, bool):
+            js_val = "true" if val else "false"
+        elif isinstance(val, int):
+            js_val = str(val)
+        elif isinstance(val, str):
+            js_val = json.dumps(val)
+        else:
+            raise ValueError("unsupported pref value for %r: %r" % (key, val))
+        lines.append("user_pref(%s, %s);" % (json.dumps(key), js_val))
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def _default_create_profile(home, display=None):
+    env = dict(os.environ, HOME=home)
+    if display:
+        env["DISPLAY"] = display
+    subprocess.run(
+        [RETROZILLA, "-CreateProfile", "default"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=15,
+    )
+
+
+def seed_profile_prefs(home, prefs, display=None, create_profile_fn=None):
+    """Ensure the throwaway RetroZilla default profile exists under home and
+    write user.js with the requested prefs (card 241). Returns user.js path."""
+    if not prefs:
+        return None
+    slt_pattern = os.path.join(home, ".retrozilla", "default", "*.slt")
+    slt_dirs = sorted(glob.glob(slt_pattern))
+    if not slt_dirs:
+        creator = create_profile_fn or _default_create_profile
+        creator(home, display)
+        slt_dirs = sorted(glob.glob(slt_pattern))
+    if not slt_dirs:
+        raise RuntimeError(
+            "failed to initialize RetroZilla profile under %s (no .retrozilla/default/*.slt)"
+            % home
+        )
+    user_js_path = os.path.join(slt_dirs[0], "user.js")
+    with open(user_js_path, "w", encoding="utf-8") as fh:
+        fh.write(format_user_js(prefs))
+    return user_js_path
+
+
+def launch_browser(url, home, settle_fn=None, prefs=None):
     """Run the browser on url inside a dedicated Xvfb for up to SMOKE_SECONDS.
     If settle_fn is supplied and returns True, terminate early as a clean run.
+    If prefs is provided, seeds user.js in the throwaway default profile first.
     Returns (alive, detail)."""
     xvfb = None
     proc = None
     try:
         xvfb, display = start_xvfb(1024, 768)
+        if prefs:
+            seed_profile_prefs(home, prefs, display=display)
         env = dict(os.environ, HOME=home, DISPLAY=display)
+        cmd = [RETROZILLA, "-P", "default", url] if prefs else [RETROZILLA, url]
         proc = subprocess.Popen(
-            [RETROZILLA, url],
+            cmd,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -348,7 +458,7 @@ def launch_browser(url, home, settle_fn=None):
         stop_xvfb(xvfb)
 
 
-def smoke_page(url, name, suite, home):
+def smoke_page(url, name, suite, home, prefs=None):
     """Load a page headless; SMOKE if the browser stays alive (or is
     timeout-killed). Retries intermittent xvfb bus errors. A hard crash on every
     attempt = FAIL."""
@@ -356,7 +466,7 @@ def smoke_page(url, name, suite, home):
         return Result(name, suite, "SKIP", "expected-skip list")
     detail = ""
     for attempt in range(1, RETRIES + 1):
-        alive, detail = launch_browser(url, home)
+        alive, detail = launch_browser(url, home, prefs=prefs)
         if alive:
             return Result(name, suite, "SMOKE", "no crash; nothing asserted")
         log("  retry %d/%d for %s (%s)" % (attempt, RETRIES, name, detail))
@@ -508,7 +618,7 @@ def _make_settle_fn(server, name, minimum):
     return settled
 
 
-def assert_js_browser(server, name, home):
+def assert_js_browser(server, name, home, prefs=None):
     """Run an rzTests/*.js file inside the browser (card 109) and judge its
     report. Any PASS line and no problems = PASS."""
     if name in EXPECTED_SKIP_BROWSER_JS:
@@ -517,7 +627,9 @@ def assert_js_browser(server, name, home):
     detail = ""
     for attempt in range(1, RETRIES + 1):
         server.pop_report(name)
-        alive, detail = launch_browser(url, home, settle_fn=_make_settle_fn(server, name, 1))
+        alive, detail = launch_browser(
+            url, home, settle_fn=_make_settle_fn(server, name, 1), prefs=prefs
+        )
         if alive:
             report = server.get_report(name)
             status, detail = judge(report, 1)
@@ -528,12 +640,14 @@ def assert_js_browser(server, name, home):
     return Result(name, "rzTests-js-browser", "FAIL", detail)
 
 
-def assert_page(server, name, minimum, home):
+def assert_page(server, name, minimum, home, prefs=None):
     url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
     detail = ""
     for attempt in range(1, RETRIES + 1):
         server.pop_report(name)
-        alive, detail = launch_browser(url, home, settle_fn=_make_settle_fn(server, name, minimum))
+        alive, detail = launch_browser(
+            url, home, settle_fn=_make_settle_fn(server, name, minimum), prefs=prefs
+        )
         if alive:
             report = server.get_report(name)
             status, detail = judge(report, minimum)
@@ -542,6 +656,94 @@ def assert_page(server, name, minimum, home):
         log("  retry %d/%d for %s (%s)" % (attempt, RETRIES, name, detail))
         time.sleep(1)
     return Result(name, "rzTests-html", "FAIL", detail)
+
+
+def judge_proof(alive, launch_detail, report, expect_fail):
+    """Judge a negative-control proof run (card 241).
+
+    A proof run succeeds (PASS) only when the browser stayed alive, the page
+    reported, and every assertion ID in expect_fail reported FAIL. A crash,
+    timeout, missing report, or an assertion that still PASSes is a FAIL.
+    Returns (status, detail, assertions_dict).
+    """
+    if not alive:
+        return "FAIL", "proof run crashed or failed to launch (%s)" % launch_detail, {}
+    if report is None:
+        return "FAIL", "proof run timed out or page never reported", {}
+    assertions = parse_tagged_assertions(report)
+    still_passed = []
+    missing = []
+    for aid in expect_fail:
+        st = assertions.get(aid)
+        if st == "FAIL":
+            continue
+        elif st == "PASS":
+            still_passed.append(aid)
+        else:
+            missing.append(aid)
+    if still_passed or missing:
+        parts = []
+        if still_passed:
+            parts.append(
+                "useless proof: assertion(s) still PASSED with proof prefs: %s"
+                % ", ".join(still_passed)
+            )
+        if missing:
+            parts.append(
+                "expected FAIL assertion(s) missing from report: %s"
+                % ", ".join(missing)
+            )
+        return "FAIL", "; ".join(parts), assertions
+    return (
+        "PASS",
+        "proof verified: %s reported FAIL as expected" % ", ".join(expect_fail),
+        assertions,
+    )
+
+
+def _make_proof_settle_fn(server, name, expect_fail):
+    """Settle predicate for proof runs: stops early once every expect_fail ID
+    has reported (PASS or FAIL) and output is quiet for 450 ms."""
+    state = {"last": None, "changed": 0.0}
+    target_ids = list(expect_fail)
+
+    def settled():
+        text = server.get_report(name)
+        if text is None:
+            return False
+        now = time.time()
+        if text != state["last"]:
+            state["last"] = text
+            state["changed"] = now
+            return False
+        quiet = now - state["changed"]
+        assertions = parse_tagged_assertions(text)
+        if all(aid in assertions for aid in target_ids) and quiet >= 0.45:
+            return True
+        if UNCAUGHT_LINE.search(text) and quiet >= 0.8:
+            return True
+        return False
+
+    return settled
+
+
+def assert_proof_page(server, name, expect_fail, home, prefs):
+    """Run an rzTests page with proof prefs and judge against expect_fail."""
+    url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
+    detail = ""
+    for attempt in range(1, RETRIES + 1):
+        server.pop_report(name)
+        alive, detail = launch_browser(
+            url, home, settle_fn=_make_proof_settle_fn(server, name, expect_fail), prefs=prefs
+        )
+        if alive:
+            report = server.get_report(name)
+            status, pdetail, assertions = judge_proof(True, detail, report, expect_fail)
+            return Result(name, "rzTests-proof", status, pdetail, assertions=assertions)
+        log("  retry %d/%d for %s (proof, %s)" % (attempt, RETRIES, name, detail))
+        time.sleep(1)
+    status, pdetail, assertions = judge_proof(False, detail, None, expect_fail)
+    return Result(name, "rzTests-proof", status, pdetail, assertions=assertions)
 
 
 # ------------------------------------------------------------------- suites
@@ -564,22 +766,24 @@ def suite_rztests(results, tmp, only=None, jobs=4):
     known = expected.get("known_fail", {})
     smoke_set = set(expected["smoke_only"])
     min_pass = expected["min_pass"]
+    prefs_map = expected.get("prefs", {})
 
     def run_one(f):
         job_home = tempfile.mkdtemp(prefix="rzjob_", dir=tmp)
+        test_prefs = prefs_map.get(f)
         out_list = []
         if f.endswith(".js"):
             out_list.append(run_xpcshell_js(os.path.join(RZTETS, f), f, "rzTests-js"))
-            rb = apply_known(assert_js_browser(server, f, job_home), known)
+            rb = apply_known(assert_js_browser(server, f, job_home, prefs=test_prefs), known)
             log("%-6s %s [browser]  %s" % (rb.status, rb.name, rb.detail))
             out_list.append(rb)
         else:
             if f in smoke_set:
                 url = "file://" + os.path.join(RZTETS, f)
-                r = smoke_page(url, f, "rzTests-html", job_home)
+                r = smoke_page(url, f, "rzTests-html", job_home, prefs=test_prefs)
             else:
                 r = apply_known(
-                    assert_page(server, f, min_pass.get(f), job_home),
+                    assert_page(server, f, min_pass.get(f), job_home, prefs=test_prefs),
                     known)
             log("%-6s %s  %s" % (r.status, r.name, r.detail))
             out_list.append(r)
@@ -594,6 +798,59 @@ def suite_rztests(results, tmp, only=None, jobs=4):
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
                 for out_list in ex.map(run_one, files):
                     results.extend(out_list)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def suite_rztests_proof(results, tmp, only=None, jobs=4):
+    """Run negative-control proof tests for rzTests sidecars with a 'proof' block (card 241)."""
+    if not os.path.isdir(RZTETS):
+        return
+    expected = load_expected_results(RZTETS)
+    proof_map = expected.get("proof", {})
+    base_prefs = expected.get("prefs", {})
+
+    files = []
+    for f in sorted(os.listdir(RZTETS)):
+        if only and only not in f:
+            continue
+        if f in proof_map:
+            files.append(f)
+
+    if not files:
+        if only:
+            r = Result(
+                only,
+                "rzTests-proof",
+                "FAIL",
+                "no rzTests file with a 'proof' sidecar block matched --only %s" % only,
+            )
+            log("%-6s %s [proof]  %s" % (r.status, r.name, r.detail))
+            results.append(r)
+        return
+
+    server = ReportServer()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def run_one(f):
+        job_home = tempfile.mkdtemp(prefix="rzproof_", dir=tmp)
+        spec = proof_map[f]
+        merged_prefs = dict(base_prefs.get(f, {}))
+        merged_prefs.update(spec["prefs"])
+        r = assert_proof_page(server, f, spec["expect_fail"], job_home, merged_prefs)
+        log("%-6s %s [proof]  %s" % (r.status, r.name, r.detail))
+        return r
+
+    try:
+        workers = max(1, min(jobs, len(files)))
+        if workers == 1:
+            for f in files:
+                results.append(run_one(f))
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+                for r in ex.map(run_one, files):
+                    results.append(r)
     finally:
         server.shutdown()
         server.server_close()
@@ -803,9 +1060,17 @@ def _combine_statuses(statuses):
 
 
 def build_results_payload(results):
-    """Aggregate Result objects per test file for --results-json output (card 240)."""
+    """Aggregate Result objects per test file for --results-json output (card 240, card 241)."""
     by_file = {}
+    proof = {}
     for r in results:
+        if r.suite == "rzTests-proof":
+            proof[r.name] = {
+                "status": r.status,
+                "detail": r.detail,
+                "assertions": dict(sorted(r.assertions.items())),
+            }
+            continue
         entry = by_file.setdefault(r.name, {"runs": {}})
         entry["runs"][r.suite] = {
             "status": r.status,
@@ -848,6 +1113,7 @@ def build_results_payload(results):
     return {
         "version": 1,
         "tests": tests,
+        "proof": dict(sorted(proof.items())),
     }
 
 
@@ -875,6 +1141,8 @@ def main():
                          "(repeatable; external checkouts via $RZ_PJS_DIR/$RZ_PBROWSER_DIR)")
     ap.add_argument("--max-pbrowser", type=int, default=0, help="cap pbrowser pages (0 = all)")
     ap.add_argument("--only", help="run only rzTests whose file name contains this")
+    ap.add_argument("--proof", action="store_true",
+                    help="run negative-control proof runs for rzTests with a sidecar 'proof' block")
     ap.add_argument("--jobs", type=int, default=4, help="parallel browser jobs for rzTests (default: 4)")
     ap.add_argument("--results-json", metavar="PATH",
                     help="write machine-readable per-test results and tagged assertions to PATH")
@@ -889,15 +1157,19 @@ def main():
     suites = args.suite or (["rz", "pjs", "pbrowser"] if args.full else ["rz"])
     results = []
     with tempfile.TemporaryDirectory(prefix="rztests_") as tmp:
-        if "rz" in suites:
-            log("== suite: rzTests (jobs=%d) ==" % args.jobs)
-            suite_rztests(results, tmp, args.only, jobs=args.jobs)
-        if "pjs" in suites:
-            log("== suite: pjs (xpcshell snippets) ==")
-            suite_pjs(results, tmp)
-        if "pbrowser" in suites:
-            log("== suite: pbrowser (headless smoke) ==")
-            suite_pbrowser(results, tmp, args.max_pbrowser)
+        if args.proof:
+            log("== suite: rzTests proof (jobs=%d) ==" % args.jobs)
+            suite_rztests_proof(results, tmp, args.only, jobs=args.jobs)
+        else:
+            if "rz" in suites:
+                log("== suite: rzTests (jobs=%d) ==" % args.jobs)
+                suite_rztests(results, tmp, args.only, jobs=args.jobs)
+            if "pjs" in suites:
+                log("== suite: pjs (xpcshell snippets) ==")
+                suite_pjs(results, tmp)
+            if "pbrowser" in suites:
+                log("== suite: pbrowser (headless smoke) ==")
+                suite_pbrowser(results, tmp, args.max_pbrowser)
 
     if args.results_json:
         write_results_json(args.results_json, results)
