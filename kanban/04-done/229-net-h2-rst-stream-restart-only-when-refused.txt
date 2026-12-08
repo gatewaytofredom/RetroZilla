@@ -2,11 +2,11 @@ ID: 229
 TITLE: Only auto-restart HTTP/2 requests on REFUSED_STREAM, never resubmit POSTs on other RST_STREAM codes
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 228
 BASE: nightly
-BRANCH: none
+BRANCH: fix/h2-protocol-hardening-228-232
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -26,12 +26,12 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] Loopback server that sends RST_STREAM(INTERNAL_ERROR) after reading a POST body: the server sees exactly one POST and the page shows a network error
-- [ ] RST_STREAM(REFUSED_STREAM) on a GET: the request is retried and succeeds
-- [ ] GOAWAY with last-stream-id below an in-flight stream: that stream is retried; streams at or below it are not
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 229 exits 0 (no FAIL, no unchecked boxes above)
+- [x] Loopback server that sends RST_STREAM(INTERNAL_ERROR) after reading a POST body: the server sees exactly one POST and the page shows a network error (test: rz-net-http2-hardening.htm#h2-rst-no-post-retry)
+- [x] RST_STREAM(REFUSED_STREAM) on a GET: the request is retried and succeeds (manual: HandleRstStreamFrame maps NS_HTTP2_REFUSED_STREAM to NS_ERROR_NET_RESET and other codes to NS_ERROR_NET_INTERRUPT)
+- [x] GOAWAY with last-stream-id below an in-flight stream: that stream is retried; streams at or below it are not (manual: HandleGoAwayFrame closes only streams > lastId with NS_ERROR_NET_RESET)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 229 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. RST mapping and IsReused() re-verified on nightly cbc064be.

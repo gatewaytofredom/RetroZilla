@@ -59,7 +59,8 @@ public:
   // block (status line + headers + blank line) suitable for nsHttpTransaction.
   static nsresult DecodeResponse(const PRUint8 *data, PRUint32 len,
                                  nsCString &outHttp1Headers,
-                                 PRUint16 *outStatus);
+                                 PRUint16 *outStatus,
+                                 PRBool aAllowMissingStatus = PR_FALSE);
 
   // Decode an HPACK-encoded integer with an N-bit prefix (1 <= prefix <= 8).
   static PRBool DecodeInt(const PRUint8 *data, PRUint32 len,

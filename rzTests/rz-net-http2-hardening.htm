@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla HTTP/2 Protocol Hardening Test (Cards 228-232)</title>
+</head>
+<body>
+<div id="out"></div>
+<script type="text/javascript">
+(function() {
+  var out = document.getElementById("out");
+  function emit(line) {
+    out.appendChild(document.createTextNode(line + "\n"));
+  }
+  function check(ok, id, msg) {
+    emit((ok ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  function xhrAsync(method, url, headers, body, user, pass) {
+    return new Promise(function(resolve) {
+      var x = new XMLHttpRequest();
+      var settled = false;
+      function finish(ok, status, text) {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: ok, status: status, text: text || "" });
+      }
+      if (user !== undefined) {
+        x.open(method, url, true, user, pass);
+      } else {
+        x.open(method, url, true);
+      }
+      if (headers) {
+        var k;
+        for (k in headers) {
+          if (headers.hasOwnProperty(k)) {
+            try { x.setRequestHeader(k, headers[k]); } catch (e) {}
+          }
+        }
+      }
+      x.onload = function() { finish(true, x.status, x.responseText); };
+      x.onerror = function() { finish(false, x.status || 0, ""); };
+      x.onabort = function() { finish(false, 0, ""); };
+      x.onreadystatechange = function() {
+        if (x.readyState === 4) {
+          var st = 0;
+          try { st = x.status; } catch (e) { st = 0; }
+          finish(st >= 200 && st < 300, st, x.responseText);
+        }
+      };
+      setTimeout(function() { finish(false, -1, "timeout"); }, 5000);
+      x.send(body || null);
+    });
+  }
+
+  // 1. Trailers (Card 231): body must be exact without fake HTTP/1.1 status appended.
+  xhrAsync("GET", "/__rz/h2/trailers", null, null).then(function(rTr) {
+    check(
+      rTr.status === 200 && rTr.text === "trailers-body-ok",
+      "h2-trailers-clean",
+      "status=" + rTr.status + " len=" + rTr.text.length
+    );
+
+    // 2. Missing :status (Card 231): must fail, never fabricate 200.
+    return xhrAsync("GET", "/__rz/h2/no-status", null, null).then(function(rNoSt) {
+      check(
+        rNoSt.status !== 200 && rNoSt.status !== -1,
+        "h2-no-status-rejected",
+        "status=" + rNoSt.status
+      );
+
+      // 3. RST_STREAM(INTERNAL_ERROR) after POST body (Card 229): must NOT retry POST.
+      return xhrAsync("POST", "/__rz/h2/rst-after-body=INTERNAL_ERROR", { "Content-Type": "text/plain" }, "do-not-resubmit").then(function(rRst) {
+        // 4. Slow window 128 KB download (Card 230): requires real WINDOW_UPDATE.
+        return xhrAsync("GET", "/__rz/h2/slow-window=131072", null, null).then(function(rWin) {
+          // 5. CONTINUATION flood > 64 frames (Card 232): must be rejected cleanly.
+          return xhrAsync("GET", "/__rz/h2/continuation-flood=100", null, null).then(function(rCont) {
+            check(
+              rCont.status !== 200 && rCont.status !== -1,
+              "h2-continuation-flood-bounded",
+              "status=" + rCont.status
+            );
+
+            // 6. Basic auth over H2 (Card 228): exercises 401 -> DoAuthRetry(STICKY_CONNECTION) -> 200.
+            return xhrAsync("GET", "/__rz/h2/basic-auth", null, null, "rzuser", "rzpass").then(function(rAuth) {
+              check(
+                rAuth.status === 200 && rAuth.text === "auth-ok",
+                "h2-basic-auth-no-corrupt",
+                "status=" + rAuth.status + " body=" + rAuth.text
+              );
+
+              // Inspect observation log for POST retry count & WINDOW_UPDATE accounting.
+              return xhrAsync("GET", "/__rz/log", null, null).then(function(rLog) {
+                var data = null;
+                try { data = JSON.parse(rLog.text); } catch (e) {}
+                var reqs = (data && data.requests) ? data.requests : [];
+                var conns = (data && data.connections) ? data.connections : [];
+
+                var postCount = 0;
+                var i;
+                for (i = 0; i < reqs.length; i++) {
+                  if (reqs[i] && reqs[i].path && reqs[i].path.indexOf("rst-after-body=INTERNAL_ERROR") !== -1) {
+                    postCount++;
+                  }
+                }
+                check(
+                  rRst.status !== 200 && rRst.status !== -1 && postCount === 1,
+                  "h2-rst-no-post-retry",
+                  "status=" + rRst.status + " post_count=" + postCount
+                );
+
+                var wuTotal = 0;
+                for (i = 0; i < conns.length; i++) {
+                  if (conns[i] && conns[i].window_update_total) {
+                    wuTotal += conns[i].window_update_total;
+                  }
+                }
+                check(
+                  rWin.status === 200 && rWin.text.length === 131072 && wuTotal > 0,
+                  "h2-slow-window-complete",
+                  "status=" + rWin.status + " len=" + rWin.text.length + " wu=" + wuTotal
+                );
+              });
+            });
+          });
+        });
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>
