@@ -2,13 +2,13 @@ ID: 220
 TITLE: Make memory.low_ram_mode=false lift the TINY 4 MB memory-cache cap again
 PRIORITY: P1
 AREA: netwerk/cache
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-net-parser
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: fix/220-perf-cache-honor-low-ram-mode-false
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 Card 190 rewired `nsCacheService` memory-cache sizing to `rz_os_compute_resource_profile()` (`netwerk/cache/src/nsCacheService.cpp:1355-1380`). The tri-state `memory.low_ram_mode` pref is still parsed into `lowRamPref` (1 = false, 2 = true, 0 = auto), but only `lowRamPref == 2` is used afterwards. `lowRamPref == 1` is ignored, so a Pentium II with 512 MB, which the profile always classifies as TINY via `rz_os_cpu_is_p5_or_pii()`, is forced to a 4 MB memory cache even when the user explicitly set `memory.low_ram_mode=false`. The old code gave about 14 MB in that case.
