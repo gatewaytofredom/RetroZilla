@@ -45,6 +45,15 @@
 #include "nsCPUDetect.h"
 #include <stdlib.h>
 
+typedef void (*RZDrawComposited24Fn)(unsigned char *aBits,
+                                     PRInt32 aTargetRowBytes,
+                                     const PRUint8 *aImageRGB,
+                                     PRUint32 aStrideRGB,
+                                     const PRUint8 *aImageAlpha,
+                                     PRUint32 aStrideAlpha,
+                                     int aWidth,
+                                     int aHeight);
+
 extern "C" void RZ_DrawComposited24_MMX(unsigned char *aBits,
                                         PRInt32 aTargetRowBytes,
                                         const PRUint8 *aImageRGB,
@@ -53,6 +62,53 @@ extern "C" void RZ_DrawComposited24_MMX(unsigned char *aBits,
                                         PRUint32 aStrideAlpha,
                                         int aWidth,
                                         int aHeight);
+
+static void
+RZ_DrawComposited24_Scalar(unsigned char *aBits,
+                           PRInt32 aTargetRowBytes,
+                           const PRUint8 *aImageRGB,
+                           PRUint32 aStrideRGB,
+                           const PRUint8 *aImageAlpha,
+                           PRUint32 aStrideAlpha,
+                           int aWidth,
+                           int aHeight)
+{
+  int y;
+  for (y = 0; y < aHeight; y++) {
+    unsigned char *targetRow = aBits + y * aTargetRowBytes;
+    const unsigned char *imageRow = aImageRGB + y * aStrideRGB;
+    const unsigned char *alphaRow = aImageAlpha + y * aStrideAlpha;
+    int x;
+
+    for (x = 0; x < aWidth;
+         x++, targetRow += 3, imageRow += 3, alphaRow++) {
+      unsigned alpha = *alphaRow;
+      if (alpha == 0)
+        continue;
+      if (alpha == 255) {
+        targetRow[0] = imageRow[0];
+        targetRow[1] = imageRow[1];
+        targetRow[2] = imageRow[2];
+        continue;
+      }
+      MOZ_BLEND(targetRow[0], targetRow[0], imageRow[0], alpha);
+      MOZ_BLEND(targetRow[1], targetRow[1], imageRow[1], alpha);
+      MOZ_BLEND(targetRow[2], targetRow[2], imageRow[2], alpha);
+    }
+  }
+}
+
+static RZDrawComposited24Fn
+RZ_SelectDrawComposited24Kernel(void)
+{
+  RZDrawComposited24Fn fn = RZ_DrawComposited24_Scalar;
+#if defined(__GNUC__) && (defined(__i386__) || defined(_M_IX86))
+  if (RZ_GetEffectiveISA() & RZ_CPU_ISA_MMX) {
+    fn = RZ_DrawComposited24_MMX;
+  }
+#endif
+  return fn;
+}
 
 static HDC sScratchDC = NULL;
 static HBITMAP sScratchBitmap = NULL;
@@ -693,36 +749,11 @@ void nsImageWin::DrawComposited24(unsigned char *aBits,
                                   PRInt32 aTargetRowBytes)
 {
   PRInt32 targetRowBytes = aTargetRowBytes > 0 ? aTargetRowBytes : (((aWidth * 3) + 3) & ~3);
-  if (RZ_IsMMXEnabled()) {
-    RZ_DrawComposited24_MMX(aBits, targetRowBytes,
-                            aImageRGB, aStrideRGB,
-                            aImageAlpha, aStrideAlpha,
-                            aWidth, aHeight);
-    return;
-  }
-  int y;
-  for (y = 0; y < aHeight; y++) {
-    unsigned char *targetRow = aBits + y * targetRowBytes;
-    unsigned char *imageRow = aImageRGB + y * aStrideRGB;
-    unsigned char *alphaRow = aImageAlpha + y * aStrideAlpha;
-    int x;
-
-    for (x = 0; x < aWidth;
-         x++, targetRow += 3, imageRow += 3, alphaRow++) {
-      unsigned alpha = *alphaRow;
-      if (alpha == 0)
-        continue;
-      if (alpha == 255) {
-        targetRow[0] = imageRow[0];
-        targetRow[1] = imageRow[1];
-        targetRow[2] = imageRow[2];
-        continue;
-      }
-      MOZ_BLEND(targetRow[0], targetRow[0], imageRow[0], alpha);
-      MOZ_BLEND(targetRow[1], targetRow[1], imageRow[1], alpha);
-      MOZ_BLEND(targetRow[2], targetRow[2], imageRow[2], alpha);
-    }
-  }
+  RZDrawComposited24Fn kernel = RZ_SelectDrawComposited24Kernel();
+  kernel(aBits, targetRowBytes,
+         aImageRGB, aStrideRGB,
+         aImageAlpha, aStrideAlpha,
+         aWidth, aHeight);
 }
 
 

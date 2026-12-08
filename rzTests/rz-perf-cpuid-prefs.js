@@ -30,6 +30,19 @@ for (var i = 0; i < expected.length; i++) {
   }
 }
 
+try {
+  var tier = branch.getCharPref("gfx.cpu.tier");
+  if (tier !== "auto") {
+    print("FAIL: gfx.cpu.tier expected auto got " + tier);
+    failures++;
+  } else {
+    print("PASS: gfx.cpu.tier = " + tier);
+  }
+} catch (e) {
+  print("FAIL: gfx.cpu.tier threw " + e);
+  failures++;
+}
+
 if (failures > 0) {
   throw "rz-perf-cpuid-prefs failed (" + failures + " failures)";
 }

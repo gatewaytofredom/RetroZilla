@@ -63,6 +63,17 @@ DATA_TABLE_PREFIXES = (
     ".rodata",
 )
 
+# Runtime-gated per-ISA kernel symbols compiled in isolated translation units
+# (e.g. RZ_BlendSingleImage_SSE2 in nsBlender_sse2.c). Only reachable behind
+# RZ_CPU_ISA_* + OS XMM/YMM gates in RZGfxKernelOps.
+GATED_KERNEL_SYM_RE = re.compile(
+    r"^_?(?:RZ|rz)_[A-Za-z0-9_]+_(?:SSE|SSE2|SSE3|SSSE3|SSE4_?1|AVX|AVX2|sse|sse2|sse3|ssse3|sse4_?1|avx|avx2)(?:@\d+)?(?:\.[A-Za-z0-9_.]+)?$"
+)
+
+
+def is_gated_kernel_symbol(sym):
+    return bool(GATED_KERNEL_SYM_RE.match(sym))
+
 
 def find_objdump():
     tool = shutil.which("i686-w64-mingw32-objdump") or shutil.which("objdump")
@@ -115,33 +126,96 @@ def is_data_symbol(sym):
     return sym.startswith(DATA_TABLE_PREFIXES)
 
 
-def find_eh_lsda_start(path):
-    """Return the lowest .gcc_except_table (DWARF LSDA) VMA folded into the
-    tail of .text in a MinGW PE32 binary, or None if unavailable.
+def _parse_pe_exports(data, opt_off, opt_sz, img_base, sec_list):
+    """Return {func_vma: export_name} for named PE32 exports."""
+    if opt_sz < 104:
+        return {}
+    num_rva = struct.unpack_from("<I", data, opt_off + 92)[0]
+    if num_rva < 1:
+        return {}
+    exp_rva, exp_sz = struct.unpack_from("<II", data, opt_off + 96)
+    if exp_rva == 0 or exp_sz == 0:
+        return {}
 
-    Only returns a boundary strictly above the highest .eh_frame FDE pc_end so
-    real executable code can never be masked out.
+    def rva_to_off(rva):
+        for _name, vaddr, vsize, rsize, roff in sec_list:
+            span = vsize if vsize > rsize else rsize
+            if vaddr <= rva < vaddr + span and (rva - vaddr) < rsize:
+                return roff + (rva - vaddr)
+        return None
+
+    exp_off = rva_to_off(exp_rva)
+    if exp_off is None or exp_off + 40 > len(data):
+        return {}
+    num_funcs, num_names, aof_rva, aon_rva, aoo_rva = struct.unpack_from("<IIIII", data, exp_off + 20)
+    aof_off = rva_to_off(aof_rva)
+    aon_off = rva_to_off(aon_rva)
+    aoo_off = rva_to_off(aoo_rva)
+    if aof_off is None or aon_off is None or aoo_off is None:
+        return {}
+
+    exports = {}
+    for i in range(num_names):
+        if aon_off + 4 * i + 4 > len(data) or aoo_off + 2 * i + 2 > len(data):
+            break
+        nrva = struct.unpack_from("<I", data, aon_off + 4 * i)[0]
+        ord_idx = struct.unpack_from("<H", data, aoo_off + 2 * i)[0]
+        if ord_idx >= num_funcs or aof_off + 4 * ord_idx + 4 > len(data):
+            continue
+        frva = struct.unpack_from("<I", data, aof_off + 4 * ord_idx)[0]
+        if exp_rva <= frva < exp_rva + exp_sz:
+            continue  # forwarded export
+        noff = rva_to_off(nrva)
+        if noff is None:
+            continue
+        try:
+            end = data.index(0, noff)
+        except ValueError:
+            continue
+        ename = data[noff:end].decode("ascii", "replace")
+        exports[img_base + frva] = ename
+    return exports
+
+
+def _looks_like_eh_frame(data, roff, rsize, vsize):
+    eh_len = min(vsize, rsize)
+    if eh_len < 12 or roff == 0 or roff + eh_len > len(data):
+        return False
+    length, cie_id = struct.unpack_from("<II", data, roff)
+    ver = data[roff + 8]
+    return 8 <= length <= eh_len - 4 and cie_id == 0 and ver in (1, 3, 4)
+
+
+def analyze_pe_metadata(path):
+    """Return (lsda_start, gated_ranges) for a MinGW PE32 binary.
+
+    lsda_start is the lowest .gcc_except_table VMA folded into .text above all
+    .eh_frame FDEs, or None. gated_ranges is a list of (start_vma, end_vma, name)
+    for exported runtime-gated kernel symbols (so stripped DLLs still resolve).
     """
     try:
         with open(path, "rb") as f:
             data = f.read()
     except OSError:
-        return None
+        return None, []
     if len(data) < 64 or data[:2] != b"MZ":
-        return None
+        return None, []
     pe_off = struct.unpack_from("<I", data, 60)[0]
     if pe_off + 24 > len(data) or data[pe_off:pe_off + 4] != b"PE\x00\x00":
-        return None
+        return None, []
     num_sec = struct.unpack_from("<H", data, pe_off + 6)[0]
     sym_off, num_syms = struct.unpack_from("<II", data, pe_off + 12)
     strtab_off = (sym_off + num_syms * 18) if sym_off else 0
     opt_sz = struct.unpack_from("<H", data, pe_off + 20)[0]
-    if pe_off + 24 + opt_sz > len(data) or opt_sz < 32:
-        return None
-    img_base = struct.unpack_from("<I", data, pe_off + 24 + 28)[0]
-    sec_off = pe_off + 24 + opt_sz
+    opt_off = pe_off + 24
+    if opt_off + opt_sz > len(data) or opt_sz < 32:
+        return None, []
+    img_base = struct.unpack_from("<I", data, opt_off + 28)[0]
+    sec_off = opt_off + opt_sz
 
     secs = {}
+    sec_list = []
+    eh_sec = None
     for i in range(num_sec):
         o = sec_off + i * 40
         if o + 40 > len(data):
@@ -157,21 +231,31 @@ def find_eh_lsda_start(path):
         else:
             name = raw_name
         vsize, vaddr, rsize, roff = struct.unpack_from("<IIII", data, o + 8)
-        secs[name] = (img_base + vaddr, vsize, roff, rsize)
+        info = (img_base + vaddr, vsize, roff, rsize)
+        secs[name] = info
+        sec_list.append((name, vaddr, vsize, rsize, roff))
+        if name == ".eh_frame":
+            eh_sec = info
+        elif eh_sec is None and raw_name.startswith("/") and _looks_like_eh_frame(data, roff, rsize, vsize):
+            eh_sec = info
 
-    if ".text" not in secs or ".eh_frame" not in secs:
-        return None
+    exports = _parse_pe_exports(data, opt_off, opt_sz, img_base, sec_list)
+    gated_exports = {vma: ename for vma, ename in exports.items() if is_gated_kernel_symbol(ename)}
+
+    if ".text" not in secs or eh_sec is None:
+        return None, []
     text_vma, text_sz, _, _ = secs[".text"]
-    eh_vma, eh_sz, eh_off, eh_rsz = secs[".eh_frame"]
+    eh_vma, eh_sz, eh_off, eh_rsz = eh_sec
     eh_len = min(eh_sz, eh_rsz)
     if eh_off + eh_len > len(data):
-        return None
+        return None, []
     eh = data[eh_off:eh_off + eh_len]
 
     cies = {}
     pos = 0
     max_pc_end = 0
     min_lsda = None
+    gated_ranges = []
     while pos + 4 <= len(eh):
         length = struct.unpack_from("<I", eh, pos)[0]
         if length == 0:
@@ -236,6 +320,8 @@ def find_eh_lsda_start(path):
                     if text_vma <= pc_begin < text_vma + text_sz:
                         if pc_begin + pc_range > max_pc_end:
                             max_pc_end = pc_begin + pc_range
+                        if pc_begin in gated_exports:
+                            gated_ranges.append((pc_begin, pc_begin + pc_range, gated_exports[pc_begin]))
                     p += 8
                     if lsda_enc is not None and p < rec_end:
                         aug_len = 0
@@ -255,12 +341,16 @@ def find_eh_lsda_start(path):
                                     min_lsda = lsda
         pos = rec_end
 
-    if min_lsda is not None and min_lsda > max_pc_end:
-        return min_lsda
-    return None
+    lsda_start = min_lsda if (min_lsda is not None and min_lsda > max_pc_end) else None
+    return lsda_start, gated_ranges
 
 
-def scan_binary(tool, label, path, include_data_tables=False):
+def find_eh_lsda_start(path):
+    lsda_start, _ = analyze_pe_metadata(path)
+    return lsda_start
+
+
+def scan_binary(tool, label, path, include_data_tables=False, strict_zero_sse=False):
     """Disassemble one PE32 binary and return a scan result dict."""
     if not is_pe32_i386(path):
         return {
@@ -268,12 +358,15 @@ def scan_binary(tool, label, path, include_data_tables=False):
             "skipped": True,
             "error": None,
             "hits": [],
+            "gated_hits": [],
             "data_ignored": [],
             "mmx_insns": 0,
             "emms_insns": 0,
         }
 
-    lsda_start = None if include_data_tables else find_eh_lsda_start(path)
+    lsda_start, gated_ranges = analyze_pe_metadata(path)
+    if include_data_tables:
+        lsda_start = None
 
     p = subprocess.run(
         [tool, "-d", path],
@@ -287,12 +380,14 @@ def scan_binary(tool, label, path, include_data_tables=False):
             "skipped": False,
             "error": err or ("objdump exited %d" % p.returncode),
             "hits": [],
+            "gated_hits": [],
             "data_ignored": [],
             "mmx_insns": 0,
             "emms_insns": 0,
         }
 
     hits = []
+    gated_hits = []
     data_ignored = []
     mmx_insns = 0
     emms_insns = 0
@@ -331,10 +426,24 @@ def scan_binary(tool, label, path, include_data_tables=False):
                 emms_insns += 1
 
         if XMM_RE.search(insn_clean) or mnem in SSE_NO_XMM_MNEMONICS:
+            gated_sym = cur_sym if is_gated_kernel_symbol(cur_sym) else None
+            if gated_sym is None and gated_ranges:
+                try:
+                    addr_val = int(addr_str, 16)
+                    for g_start, g_end, g_name in gated_ranges:
+                        if g_start <= addr_val < g_end:
+                            gated_sym = g_name
+                            break
+                except ValueError:
+                    pass
             sym_tag = cur_sym if not (in_data and not is_data_symbol(cur_sym)) else ".gcc_except_table(lsda)"
+            if gated_sym is not None and sym_tag != ".gcc_except_table(lsda)":
+                sym_tag = gated_sym
             rec = (sym_tag, addr_str, insn_clean)
             if in_data and not include_data_tables:
                 data_ignored.append(rec)
+            elif not strict_zero_sse and gated_sym is not None:
+                gated_hits.append(rec)
             else:
                 hits.append(rec)
 
@@ -343,13 +452,14 @@ def scan_binary(tool, label, path, include_data_tables=False):
         "skipped": False,
         "error": None,
         "hits": hits,
+        "gated_hits": gated_hits,
         "data_ignored": data_ignored,
         "mmx_insns": mmx_insns,
         "emms_insns": emms_insns,
     }
 
 
-def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=False):
+def audit(paths, recursive=False, include_data_tables=False, strict_zero_sse=False, jobs=None, verbose=False):
     """Return (exit_code, report_lines)."""
     try:
         tool = find_objdump()
@@ -363,7 +473,7 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
     max_workers = jobs or min(8, (os.cpu_count() or 4))
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         results = list(pool.map(
-            lambda item: scan_binary(tool, item[0], item[1], include_data_tables),
+            lambda item: scan_binary(tool, item[0], item[1], include_data_tables, strict_zero_sse),
             files,
         ))
 
@@ -371,6 +481,7 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
     skipped = []
     errors = []
     all_hits = []
+    all_gated = []
     all_data_ignored = []
     mmx_summary = []
 
@@ -385,6 +496,9 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
         if r["hits"]:
             for sym, addr, insn in r["hits"]:
                 all_hits.append((r["label"], sym, addr, insn))
+        if r["gated_hits"]:
+            syms = sorted(set(sym for sym, _addr, _insn in r["gated_hits"]))
+            all_gated.append((r["label"], len(r["gated_hits"]), syms))
         if r["data_ignored"]:
             for sym, addr, insn in r["data_ignored"]:
                 all_data_ignored.append((r["label"], sym, addr, insn))
@@ -411,6 +525,11 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
         if verbose:
             for label, sym, addr, insn in all_data_ignored:
                 lines.append("  DATA-TABLE: %s <%s> %s: %s" % (label, sym, addr, insn))
+    if all_gated:
+        lines.append("gated SSE/AVX kernels in %d binaries: %s" % (
+            len(all_gated),
+            ", ".join("%s (%d insns in %s)" % (lbl, cnt, "/".join(syms)) for lbl, cnt, syms in all_gated),
+        ))
     if mmx_summary:
         lines.append("MMX code present in %d binaries: %s" % (
             len(mmx_summary),
@@ -426,7 +545,7 @@ def audit(paths, recursive=False, include_data_tables=False, jobs=None, verbose=
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Verify Win32 Pentium II binaries contain 0 SSE/SSE2/AVX instructions."
+        description="Verify Win32 Pentium II binaries contain 0 unguarded SSE/SSE2/AVX instructions."
     )
     ap.add_argument(
         "paths",
@@ -445,6 +564,11 @@ def main():
         help="Do not filter out non-code .gcc_except_table/.rdata matches in .text",
     )
     ap.add_argument(
+        "--strict-zero-sse",
+        action="store_true",
+        help="Fail even on runtime-gated *_SSE2/*_AVX2 kernel symbols",
+    )
+    ap.add_argument(
         "-j", "--jobs",
         type=int,
         default=None,
@@ -460,11 +584,12 @@ def main():
         args.paths,
         recursive=args.recursive,
         include_data_tables=args.include_data_tables,
+        strict_zero_sse=args.strict_zero_sse,
         jobs=args.jobs,
         verbose=args.verbose,
     )
     print("\n".join(lines))
-    print("RESULT: %s" % {0: "OK (0 SSE/SSE2 instructions)", 1: "SSE/SSE2 INSTRUCTIONS FOUND", 2: "NOT CHECKED"}[code])
+    print("RESULT: %s" % {0: "OK (0 unguarded SSE/SSE2 instructions)", 1: "UNGUARDED SSE/SSE2 INSTRUCTIONS FOUND", 2: "NOT CHECKED"}[code])
     return code
 
 

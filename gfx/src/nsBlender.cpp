@@ -39,23 +39,7 @@
 #include "nsBlender.h"
 #include "nsCRT.h"
 #include "nsCPUDetect.h"
-
-extern "C" void RZ_BlendSingleImage_MMX(PRUint32 aOpacity256,
-                                        PRInt32 aNumLines,
-                                        PRInt32 aNumBytes,
-                                        const PRUint8 *aSImage,
-                                        PRUint8 *aDImage,
-                                        PRInt32 aSLSpan,
-                                        PRInt32 aDLSpan);
-
-extern "C" void RZ_BlendDualImage_MMX(PRUint32 aOpacity256,
-                                      PRInt32 aNumLines,
-                                      PRInt32 aNumBytes,
-                                      const PRUint8 *aSImage,
-                                      PRUint8 *aDImage,
-                                      const PRUint8 *aSecondSImage,
-                                      PRInt32 aSLSpan,
-                                      PRInt32 aDLSpan);
+#include "nsRZKernelDispatch.h"
 
 /** ---------------------------------------------------
  *  See documentation in nsBlender.h
@@ -522,30 +506,8 @@ static void DoSingleImageBlend(PRUint32 aOpacity256, PRInt32 aNumLines, PRInt32 
                                PRUint8 *aSImage, PRUint8 *aDImage,
                                PRInt32 aSLSpan, PRInt32 aDLSpan)
 {
-  if (RZ_IsMMXEnabled()) {
-    RZ_BlendSingleImage_MMX(aOpacity256, aNumLines, aNumBytes,
-                            aSImage, aDImage, aSLSpan, aDLSpan);
-    return;
-  }
-  PRIntn y;
-
-  for (y = 0; y < aNumLines; y++) {
-    PRUint8 *s2 = aSImage;
-    PRUint8 *d2 = aDImage;
-    
-    PRIntn i;
-    for (i = 0; i < aNumBytes; i++) {
-      PRUint32 destPix = *d2;
-      
-      *d2 = (PRUint8)(destPix + (((*s2 - destPix)*aOpacity256) >> 8));
-      
-      d2++;
-      s2++;
-    }
-    
-    aSImage += aSLSpan;
-    aDImage += aDLSpan;
-  }
+  RZ_GetGfxKernelOps()->blend_single(aOpacity256, aNumLines, aNumBytes,
+                                     aSImage, aDImage, aSLSpan, aDLSpan);
 }
 
 /**
@@ -604,11 +566,10 @@ nsBlender::Do32Blend(float aOpacity, PRInt32 aNumLines, PRInt32 aNumBytes,
     return;
   }
 
-  if (RZ_IsMMXEnabled()) {
-    RZ_BlendDualImage_MMX(opacity256, aNumLines, aNumBytes,
-                          aSImage, aDImage, aSecondSImage, aSLSpan, aDLSpan);
-    return;
-  }
+  RZ_GetGfxKernelOps()->blend_dual(opacity256, aNumLines, aNumBytes,
+                                   aSImage, aDImage, aSecondSImage,
+                                   aSLSpan, aDLSpan);
+  return;
 
   PRIntn numPixels = aNumBytes/4;
 
@@ -690,11 +651,10 @@ nsBlender::Do24Blend(float aOpacity, PRInt32 aNumLines, PRInt32 aNumBytes,
     return;
   }
 
-  if (RZ_IsMMXEnabled()) {
-    RZ_BlendDualImage_MMX(opacity256, aNumLines, aNumBytes,
-                          aSImage, aDImage, aSecondSImage, aSLSpan, aDLSpan);
-    return;
-  }
+  RZ_GetGfxKernelOps()->blend_dual(opacity256, aNumLines, aNumBytes,
+                                   aSImage, aDImage, aSecondSImage,
+                                   aSLSpan, aDLSpan);
+  return;
 
   PRIntn numPixels = aNumBytes/3;
 
