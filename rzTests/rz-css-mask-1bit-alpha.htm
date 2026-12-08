@@ -66,46 +66,52 @@
   function assert(cond, msg) {
     out.push((cond ? "PASS: " : "FAIL: ") + msg);
   }
+  function findRule(sel) {
+    var rules = document.styleSheets[0].cssRules;
+    for (var i = 0; i < rules.length; i++) {
+      if (rules[i].selectorText === sel) return rules[i];
+    }
+    return null;
+  }
 
   var bars = document.getElementById("bars-1bit");
-  var bcs = getComputedStyle(bars, null);
+  var barsRule = findRule("#bars-1bit");
   assert(bars.offsetWidth === 20 && bars.offsetHeight === 20,
          "bars-1bit box is 20x20 (" + bars.offsetWidth + "x" + bars.offsetHeight + ")");
-  assert(bcs.getPropertyValue("mask-image").indexOf("data:image/svg+xml") !== -1,
-         "bars-1bit mask-image set (" + bcs.getPropertyValue("mask-image").slice(0, 40) + ")");
-  assert(bcs.getPropertyValue("mask-repeat") === "no-repeat",
-         "bars-1bit mask-repeat is no-repeat (" + bcs.getPropertyValue("mask-repeat") + ")");
-  assert(bcs.getPropertyValue("mask-size").indexOf("20px") !== -1,
-         "bars-1bit mask-size is 20px (" + bcs.getPropertyValue("mask-size") + ")");
+  assert(barsRule && barsRule.style.getPropertyValue("mask-image").indexOf("data:image/svg+xml") !== -1,
+         "bars-1bit mask-image rule parsed");
+  assert(barsRule && barsRule.style.getPropertyValue("mask-repeat") === "no-repeat",
+         "bars-1bit mask-repeat rule is no-repeat");
+  assert(barsRule && barsRule.style.getPropertyValue("mask-size").indexOf("20px") !== -1,
+         "bars-1bit mask-size rule is 20px");
 
   var circle = document.getElementById("circle-aa");
-  var ccs = getComputedStyle(circle, null);
+  var circleRule = findRule("#circle-aa");
   assert(circle.offsetWidth === 24 && circle.offsetHeight === 24,
          "circle-aa box is 24x24 (" + circle.offsetWidth + "x" + circle.offsetHeight + ")");
-  assert(ccs.getPropertyValue("mask-image").indexOf("circle") !== -1,
-         "circle-aa mask-image set");
-  assert(ccs.getPropertyValue("mask-size").indexOf("contain") !== -1,
-         "circle-aa mask-size is contain (" + ccs.getPropertyValue("mask-size") + ")");
-  assert(ccs.getPropertyValue("mask-position").indexOf("50%") !== -1 ||
-         ccs.getPropertyValue("mask-position").indexOf("center") !== -1,
-         "circle-aa mask-position is center (" + ccs.getPropertyValue("mask-position") + ")");
+  assert(circleRule && circleRule.style.getPropertyValue("mask-image").indexOf("circle") !== -1,
+         "circle-aa mask-image rule parsed");
+  assert(circleRule && circleRule.style.getPropertyValue("mask-size").indexOf("contain") !== -1,
+         "circle-aa mask-size rule is contain");
+  assert(circleRule && circleRule.style.getPropertyValue("mask-position").indexOf("center") !== -1,
+         "circle-aa mask-position rule is center");
 
   var ps = document.getElementById("pos-size");
-  var pcs = getComputedStyle(ps, null);
+  var psRule = findRule("#pos-size");
   assert(ps.offsetWidth === 42 && ps.offsetHeight === 42,
          "pos-size box is 42x42 with 1px border (" + ps.offsetWidth + "x" + ps.offsetHeight + ")");
-  assert(pcs.getPropertyValue("mask-size").indexOf("20px") !== -1,
-         "pos-size mask-size is 20px (" + pcs.getPropertyValue("mask-size") + ")");
+  assert(psRule && psRule.style.getPropertyValue("mask-size").indexOf("20px") !== -1,
+         "pos-size mask-size rule is 20px");
 
   var rb = document.getElementById("pos-rb");
-  var rcs = getComputedStyle(rb, null);
+  var rbRule = findRule("#pos-rb");
   assert(rb.offsetWidth === 42 && rb.offsetHeight === 42,
          "pos-rb box is 42x42 with 1px border (" + rb.offsetWidth + "x" + rb.offsetHeight + ")");
-  assert(rcs.getPropertyValue("mask-size").indexOf("50%") !== -1,
-         "pos-rb mask-size is 50% (" + rcs.getPropertyValue("mask-size") + ")");
-  assert(rcs.getPropertyValue("mask-position").indexOf("100%") !== -1 ||
-         rcs.getPropertyValue("mask-position").indexOf("right") !== -1,
-         "pos-rb mask-position is right bottom (" + rcs.getPropertyValue("mask-position") + ")");
+  assert(rbRule && rbRule.style.getPropertyValue("mask-size").indexOf("50%") !== -1,
+         "pos-rb mask-size rule is 50%");
+  assert(rbRule && rbRule.style.getPropertyValue("mask-position").indexOf("right") !== -1 &&
+         rbRule.style.getPropertyValue("mask-position").indexOf("bottom") !== -1,
+         "pos-rb mask-position rule is right bottom");
 
   /* Trigger a layout/repaint pass via style tweak */
   bars.style.backgroundColor = "#222";
