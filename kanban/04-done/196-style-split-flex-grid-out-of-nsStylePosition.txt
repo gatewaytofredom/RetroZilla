@@ -2,7 +2,7 @@ ID: 196
 TITLE: Move Flex and Grid style fields out of nsStylePosition into lazy nsRZFlexGridData
 PRIORITY: P2
 AREA: layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-196
 DEPENDS_ON: 193, 195
 BASE: nightly
@@ -46,3 +46,6 @@ NOTES:
 - Depends on Cards 193 (`nsRuleNodeModern.cpp`) and 195 (`nsFlexContainerFrame.cpp` / `nsGridContainerFrame.cpp`).
 - Wave 3 memory-efficiency card from architectural review (Pillar 1).
 - Updated unavoidable direct callers outside initial OWNS (nsRuleNode.cpp ComputePositionData, nsComputedDOMStyle.cpp, nsFlexLineLayout.cpp, nsRZIntrinsicSize.cpp) to use FlexGrid() / EnsureFlexGrid(); sizeof(nsStylePosition) reduced 288 -> 104 bytes (-184 bytes).
+
+DONE-NOTES:
+- Gate PASS (202.2s): vc6/build/tests/reftests PASS; sizeof(nsStylePosition) reduced 288 -> 104 bytes (-184 bytes).
