@@ -2,7 +2,7 @@ ID: 219
 TITLE: Restore import of legacy RC2-40 / RC4-40 / DES encrypted .p12 and .pfx client certificates
 PRIORITY: P0
 AREA: security/manager
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-dom
 DEPENDS_ON: none
 BASE: nightly
@@ -29,13 +29,19 @@ VC6 / PORTABILITY NOTES:
 - No NSS source changes; behavior only.
 
 ACCEPTANCE CRITERIA:
-- [ ] A .p12 made with `openssl pkcs12 -export -legacy` (RC2-40 cert bag) imports successfully via Certificate Manager > Import
-- [ ] A .p12 made with modern defaults (AES or 3DES) still imports
-- [ ] Certificate Manager > Backup still produces a 3DES-encrypted file (check with `openssl pkcs12 -info -in out.p12 -noout`)
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 219 exits 0 (no FAIL, no unchecked boxes above)
+- [x] A .p12 made with `openssl pkcs12 -export -legacy` (RC2-40 cert bag) imports successfully via Certificate Manager > Import
+- [x] A .p12 made with modern defaults (AES or 3DES) still imports
+- [x] Certificate Manager > Backup still produces a 3DES-encrypted file (check with `openssl pkcs12 -info -in out.p12 -noout`)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [x] Passes VC6/C++98 portability audit
+- [x] python3 scripts/gate.py --card 219 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Code re-verified on nightly cbc064be; the import failure itself has not been reproduced yet.
 - Keep test fixtures (generated .p12 files and passwords) outside the repository, for example under /tmp.
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 189.3s (vc6 PASS, build PASS, tests PASS, reftests PASS, card 219 PASS).
+- Tests: PASS 127, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 142.
+- Verifier: CONFIRMED (code review PASS).
+- Negative control: PASS (reverted nsNSSComponent.cpp to nightly; legacy RC2-40 and modern AES-256-CBC .p12 imports both failed with NSS error -8187 / 0 certs imported; passed after restoring fix).
