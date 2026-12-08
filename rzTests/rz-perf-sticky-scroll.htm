@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla position: sticky Scroll Performance &amp; Clamping Test (Card 215)</title>
+<style type="text/css">
+  body { margin: 0; padding: 0; font-family: sans-serif; }
+  #top-spacer { height: 200px; background: #eee; }
+  #page-grid {
+    display: grid;
+    grid-template-columns: 180px 1fr;
+    gap: 16px;
+  }
+  #sticky-side {
+    position: sticky;
+    top: 20px;
+    height: 80px;
+    background: #369;
+    color: #fff;
+  }
+  #article-col {
+    padding: 8px;
+  }
+  .art-item {
+    height: 20px;
+    margin: 2px 0;
+  }
+  #bottom-spacer { height: 1200px; background: #ddd; }
+  #inner-scroll {
+    height: 200px;
+    width: 300px;
+    overflow: auto;
+    border: 1px solid #999;
+    margin: 10px 0;
+  }
+  #inner-spacer-top { height: 120px; }
+  #inner-sticky {
+    position: sticky;
+    top: 10px;
+    height: 30px;
+    background: #936;
+    color: #fff;
+  }
+  #inner-spacer-bot { height: 600px; }
+</style>
+<script type="text/javascript">
+function assert(cond, msg) {
+  var el = document.getElementById("out");
+  var line = document.createElement("div");
+  line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+  if (!cond) {
+    line.style.color = "red";
+    el.appendChild(line);
+    throw new Error("Assertion failed: " + msg);
+  }
+  el.appendChild(line);
+}
+
+function runTests() {
+  var article = document.getElementById("article-col");
+  var frag = document.createDocumentFragment();
+  for (var i = 0; i < 2000; i++) {
+    var d = document.createElement("div");
+    d.className = "art-item";
+    d.appendChild(document.createTextNode("Article paragraph item " + i + " with sample text content."));
+    frag.appendChild(d);
+  }
+  article.appendChild(frag);
+
+  var sticky = document.getElementById("sticky-side");
+  var pageGrid = document.getElementById("page-grid");
+
+  window.scrollTo(0, 0);
+  var initRect = sticky.getBoundingClientRect();
+  assert(initRect.top >= 400 && initRect.top <= 450,
+         "[sticky-grid-initial] initial top in normal flow (got " + Math.round(initRect.top) + ")");
+
+  window.scrollTo(0, 800);
+  var pinnedRect = sticky.getBoundingClientRect();
+  assert(Math.abs(pinnedRect.top - 20) <= 3,
+         "[sticky-grid-pinned] pinned at top: 20px after scrollY=800 (got " + Math.round(pinnedRect.top) + ")");
+
+  var gridRectBeforeEnd = pageGrid.getBoundingClientRect();
+  var scrollPastEnd = window.pageYOffset + gridRectBeforeEnd.bottom + 100;
+  window.scrollTo(0, scrollPastEnd);
+  var clampedRect = sticky.getBoundingClientRect();
+  var gridRectAtEnd = pageGrid.getBoundingClientRect();
+  assert(clampedRect.bottom <= gridRectAtEnd.bottom + 2,
+         "[sticky-grid-clamped] clamped inside containing block bottom (sticky.bottom=" +
+         Math.round(clampedRect.bottom) + ", cb.bottom=" + Math.round(gridRectAtEnd.bottom) + ")");
+
+  window.scrollTo(0, 0);
+  var resetRect = sticky.getBoundingClientRect();
+  assert(Math.abs(resetRect.top - initRect.top) <= 2,
+         "[sticky-grid-reset] returns cleanly to initial top with zero drift (init=" +
+         Math.round(initRect.top) + ", reset=" + Math.round(resetRect.top) + ")");
+
+  var innerBox = document.getElementById("inner-scroll");
+  var innerSticky = document.getElementById("inner-sticky");
+  innerBox.scrollTop = 250;
+  var ibRect = innerBox.getBoundingClientRect();
+  var isRect = innerSticky.getBoundingClientRect();
+  assert(Math.abs((isRect.top - ibRect.top) - 10) <= 3,
+         "[sticky-inner-scroll] nested scroll container pins sticky at top: 10px (got delta=" +
+         Math.round(isRect.top - ibRect.top) + ")");
+
+  /* Performance test: 20 scroll steps + layout read on 2,000-element grid.
+     Without O(sticky) direct positioning, each scroll step queues ReflowDirty
+     on the sticky grid item and forces a full 2,000-element grid reflow. */
+  var t0 = new Date().getTime();
+  var pinnedCount = 0;
+  for (var s = 0; s < 20; s++) {
+    window.scrollTo(0, 500 + s * 80);
+    var r = sticky.getBoundingClientRect();
+    if (Math.abs(r.top - 20) <= 3) pinnedCount++;
+  }
+  var elapsed = new Date().getTime() - t0;
+  assert(pinnedCount === 20,
+         "[sticky-scroll-all-pinned] sticky stayed pinned across all 20 scroll steps (got " + pinnedCount + "/20)");
+  assert(elapsed < 800,
+         "[sticky-scroll-perf] 20 scroll steps on 2,000-element grid completed rapidly (" + elapsed + "ms < 800ms)");
+
+  window.scrollTo(0, 0);
+}
+</script>
+</head>
+<body onload="runTests()">
+  <div id="top-spacer">
+    <div id="out"></div>
+  </div>
+  <div id="inner-scroll">
+    <div id="inner-spacer-top">inner top</div>
+    <div id="inner-sticky">INNER STICKY</div>
+    <div id="inner-spacer-bot">inner bottom</div>
+  </div>
+  <div id="page-grid">
+    <div id="sticky-side">STICKY SIDEBAR</div>
+    <div id="article-col"></div>
+  </div>
+  <div id="bottom-spacer">bottom</div>
+</body>
+</html>

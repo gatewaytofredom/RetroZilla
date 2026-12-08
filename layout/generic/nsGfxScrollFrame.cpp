@@ -52,6 +52,7 @@
 #include "nsWidgetsCID.h"
 #include "nsGfxScrollFrame.h"
 #include "nsLayoutAtoms.h"
+#include "nsVoidArray.h"
 #include "nsXULAtoms.h"
 #include "nsHTMLAtoms.h"
 #include "nsINameSpaceManager.h"
@@ -820,6 +821,9 @@ nsHTMLScrollFrame::Reflow(nsPresContext*           aPresContext,
     }
   }
   ScrollToRestoredPosition();
+  if (aPresContext->HasStickyFrames()) {
+    mInner.UpdateStickyFrames();
+  }
 
   aDesiredSize.width = state.mInsideBorderSize.width +
     state.mComputedBorder.LeftRight();
@@ -1753,22 +1757,127 @@ nsGfxScrollFrameInner::InternalScrollPositionDidChange(nscoord aX, nscoord aY)
 /**
  * Called whenever actual scrolling happens for any reason.
  */
-/* RetroZilla (card 033): mark position:sticky descendants of a scroll frame
-   dirty so their offsets are re-clamped on the next reflow. */
+/* RetroZilla (card 215): O(sticky_frames) direct position:sticky clamping
+   on scroll without walking the document tree or queueing ReflowDirty. */
 static void
-RZMarkStickyFramesForReflow(nsIFrame* aFrame)
+RZStickyOffsetDtor(void* aObject, nsIAtom* aAtom, void* aPropertyValue, void* aDtorData)
 {
-  if (!aFrame)
-    return;
-  nsIFrame* kid;
-  for (kid = aFrame->GetFirstChild(nsnull); kid; kid = kid->GetNextSibling()) {
-    const nsStyleDisplay* disp = kid->GetStyleDisplay();
-    if (disp && NS_STYLE_POSITION_STICKY == disp->mPosition) {
-      nsIPresShell* ps = kid->GetPresContext()->PresShell();
-      if (ps)
-        ps->AppendReflowCommand(kid, eReflowType_ReflowDirty, nsnull);
+  delete NS_STATIC_CAST(nsPoint*, aPropertyValue);
+}
+
+static PRBool
+RZResolveStickyInset(const nsStyleCoord& aCoord, nscoord aBasis, nscoord* aOut)
+{
+  nsStyleUnit unit = aCoord.GetUnit();
+  if (unit == eStyleUnit_Coord) {
+    *aOut = aCoord.GetCoordValue();
+    return PR_TRUE;
+  }
+  if (unit == eStyleUnit_Percent) {
+    *aOut = NSToCoordRound(aCoord.GetPercentValue() * aBasis);
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
+static nscoord
+RZClampStickyAxis(const nsStyleCoord& aStart, const nsStyleCoord& aEnd,
+                  nscoord aScroll, nscoord aPort, nscoord aNormal,
+                  nscoord aSize, nscoord aCbMin, nscoord aCbMax)
+{
+  nscoord inset = 0;
+  if (RZResolveStickyInset(aStart, aPort, &inset)) {
+    nscoord desired = aScroll + inset - aNormal;
+    if (desired > 0) {
+      nscoord maxOff = aCbMax - (aNormal + aSize);
+      if (maxOff < 0) maxOff = 0;
+      return (desired > maxOff) ? maxOff : desired;
     }
-    RZMarkStickyFramesForReflow(kid);
+  } else if (RZResolveStickyInset(aEnd, aPort, &inset)) {
+    nscoord desired = (aScroll + aPort - inset) - (aNormal + aSize);
+    if (desired < 0) {
+      nscoord minOff = aCbMin - aNormal;
+      if (minOff > 0) minOff = 0;
+      return (desired < minOff) ? minOff : desired;
+    }
+  }
+  return 0;
+}
+
+void
+nsGfxScrollFrameInner::UpdateStickyFrames()
+{
+  if (!mOuter || !mScrolledFrame || !mScrollableView)
+    return;
+  nsPresContext* pc = mOuter->GetPresContext();
+  const nsVoidArray* list = pc ? pc->GetStickyFrames() : nsnull;
+  if (!list)
+    return;
+
+  nscoord scrollX = 0, scrollY = 0, portW = 0, portH = 0;
+  mScrollableView->GetScrollPosition(scrollX, scrollY);
+  mScrollableView->GetContainerSize(&portW, &portH);
+
+  PRInt32 count = list->Count();
+  PRInt32 i;
+  for (i = 0; i < count; ++i) {
+    nsIFrame* frame = NS_STATIC_CAST(nsIFrame*, list->FastElementAt(i));
+    if (!frame || NS_STYLE_POSITION_STICKY != frame->GetStyleDisplay()->mPosition)
+      continue;
+
+    nsIFrame* scrollAnc = nsnull;
+    nsIFrame* p;
+    for (p = frame->GetParent(); p; p = p->GetParent()) {
+      nsIScrollableFrame* sf = nsnull;
+      if (NS_SUCCEEDED(p->QueryInterface(NS_GET_IID(nsIScrollableFrame), (void**)&sf)) && sf) {
+        scrollAnc = p;
+        break;
+      }
+    }
+    if (scrollAnc != mOuter)
+      continue;
+
+    nsIFrame* parent = frame->GetParent();
+    if (!parent)
+      continue;
+    nsPoint parentOrigin = (parent == mScrolledFrame) ? nsPoint(0, 0) : parent->GetOffsetTo(mScrolledFrame);
+    nsPoint* prop = NS_STATIC_CAST(nsPoint*, frame->GetProperty(nsLayoutAtoms::stickyOffsetProperty));
+    nsPoint applied = prop ? *prop : nsPoint(0, 0);
+    nsRect rect = frame->GetRect();
+    nsPoint normalPos(rect.x - applied.x, rect.y - applied.y);
+    nsPoint normalInScroll = parentOrigin + normalPos;
+    nsSize cbSize = parent->GetSize();
+    nsMargin cbBP;
+    parent->GetBorderAndPadding(cbBP);
+
+    const nsStyleSides& offsets = frame->GetStylePosition()->mOffset;
+    nsStyleCoord c1, c2;
+    nscoord offY = RZClampStickyAxis(offsets.GetTop(c1), offsets.GetBottom(c2),
+                                     scrollY, portH, normalInScroll.y, rect.height,
+                                     parentOrigin.y + cbBP.top,
+                                     parentOrigin.y + cbSize.height - cbBP.bottom);
+    nscoord offX = RZClampStickyAxis(offsets.GetLeft(c1), offsets.GetRight(c2),
+                                     scrollX, portW, normalInScroll.x, rect.width,
+                                     parentOrigin.x + cbBP.left,
+                                     parentOrigin.x + cbSize.width - cbBP.right);
+    if (offX == applied.x && offY == applied.y)
+      continue;
+
+    frame->Invalidate(frame->GetOverflowRect());
+    frame->SetPosition(nsPoint(normalPos.x + offX, normalPos.y + offY));
+    if (frame->HasView())
+      nsContainerFrame::PositionFrameView(frame);
+    else
+      nsContainerFrame::PositionChildViews(frame);
+    frame->Invalidate(frame->GetOverflowRect());
+
+    if (prop) {
+      prop->MoveTo(offX, offY);
+    } else {
+      nsPoint* np = new nsPoint(offX, offY);
+      if (np)
+        frame->SetProperty(nsLayoutAtoms::stickyOffsetProperty, np, RZStickyOffsetDtor, nsnull);
+    }
   }
 }
 
@@ -1781,8 +1890,10 @@ nsGfxScrollFrameInner::ScrollPositionDidChange(nsIScrollableView* aScrollable, n
   InternalScrollPositionDidChange(aX, aY);
   mViewInitiatedScroll = PR_FALSE;
 
-  /* RetroZilla (card 033): re-clamp sticky descendants on scroll. */
-  RZMarkStickyFramesForReflow(mOuter);
+  /* RetroZilla (card 215): O(sticky_frames) direct sticky update on scroll. */
+  if (mOuter && mOuter->GetPresContext()->HasStickyFrames()) {
+    UpdateStickyFrames();
+  }
 
   PostScrollEvent();
 
