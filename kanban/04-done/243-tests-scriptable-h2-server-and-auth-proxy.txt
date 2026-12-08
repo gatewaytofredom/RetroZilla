@@ -2,11 +2,11 @@ ID: 243
 TITLE: Add a scriptable adversarial HTTP/2 test server and an authenticating proxy for network tests
 PRIORITY: P1
 AREA: scripts+tests
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 242
 BASE: nightly
-BRANCH: none
+BRANCH: feat/243-tests-scriptable-h2-server-and-auth-proxy
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -50,12 +50,12 @@ VC6 / PORTABILITY NOTES:
 - No em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] HPACK decoder passes all RFC 7541 Appendix C examples (C.2 to C.6, with and without Huffman)
-- [ ] Each listed scenario is exercised by tests/test_rztest_h2.py and produces the expected frames and log entries
-- [ ] With ALPN http/1.1 only, the same server serves the page over HTTP/1.1 and the log reports it
-- [ ] The proxy logs CONNECT tunnels, issues 407 without credentials, and records the headers that reached the origin
-- [ ] rz-net-http2-mux.htm asserts h2-negotiated and single-connection from the server log, and its expected FAIL on nightly is recorded in known_fail against card 223
-- [ ] python3 scripts/gate.py --card 243 exits 0 (no FAIL, no unchecked boxes above)
+- [x] HPACK decoder passes all RFC 7541 Appendix C examples (C.2 to C.6, with and without Huffman) (test: tests/test_rztest_h2.py)
+- [x] Each listed scenario is exercised by tests/test_rztest_h2.py and produces the expected frames and log entries (test: tests/test_rztest_h2.py)
+- [x] With ALPN http/1.1 only, the same server serves the page over HTTP/1.1 and the log reports it (test: tests/test_rztest_h2.py#test_normal_and_alpn_http11_fallback)
+- [x] The proxy logs CONNECT tunnels, issues 407 without credentials, and records the headers that reached the origin (test: tests/test_rztest_h2.py#test_connect_407_and_tunnel_to_origin)
+- [x] rz-net-http2-mux.htm asserts h2-negotiated and single-connection from the server log, and its expected FAIL on nightly is recorded in known_fail against card 223 (gate: tests)
+- [x] python3 scripts/gate.py --card 243 exits 0 (no FAIL, no unchecked boxes above) (gate: vc6)
 
 NOTES:
 - Source: test-process recommendations after the 2026-12-07 review of review/wave9-slice1 (idea 3, part 2 of 2).

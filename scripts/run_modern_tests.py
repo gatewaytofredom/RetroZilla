@@ -71,6 +71,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rztest import (
     COLLECTOR,
     REPORT_PATH,
+    RZH2Server,
     RZHttpServer,
     RZTestRequestHandler,
     RZTlsServer,
@@ -124,6 +125,7 @@ def load_expected_results(rztests_dir=RZTETS):
     prefs_map = {}
     proof_map = {}
     scheme_map = {}
+    h2_scenario_map = {}
 
     seen_sources = {}
     for name in smoke_only:
@@ -173,12 +175,16 @@ def load_expected_results(rztests_dir=RZTETS):
                 prefs_map[target] = _validate_prefs_dict(data["prefs"], rel_src)
             if "scheme" in data:
                 scheme = data["scheme"]
-                if scheme not in ("http", "https"):
+                if scheme not in ("http", "https", "h2"):
                     raise ValueError(
-                        "%s: unsupported scheme %r (expected 'http' or 'https')"
+                        "%s: unsupported scheme %r (expected 'http', 'https', or 'h2')"
                         % (rel_src, scheme)
                     )
                 scheme_map[target] = scheme
+            if "h2_scenario" in data:
+                h2_scenario_map[target] = str(data["h2_scenario"])
+                if target not in scheme_map:
+                    scheme_map[target] = "h2"
             if "proof" in data:
                 proof_obj = data["proof"]
                 if not isinstance(proof_obj, dict):
@@ -186,9 +192,9 @@ def load_expected_results(rztests_dir=RZTETS):
                 p_scheme = None
                 if "scheme" in proof_obj:
                     p_scheme = proof_obj["scheme"]
-                    if p_scheme not in ("http", "https"):
+                    if p_scheme not in ("http", "https", "h2"):
                         raise ValueError(
-                            "%s (proof.scheme): unsupported scheme %r (expected 'http' or 'https')"
+                            "%s (proof.scheme): unsupported scheme %r (expected 'http', 'https', or 'h2')"
                             % (rel_src, p_scheme)
                         )
                 p_prefs = {}
@@ -221,6 +227,7 @@ def load_expected_results(rztests_dir=RZTETS):
         "prefs": prefs_map,
         "proof": proof_map,
         "scheme": scheme_map,
+        "h2_scenario": h2_scenario_map,
     }
 
 
@@ -739,6 +746,7 @@ def suite_rztests(results, tmp, only=None, jobs=4):
     min_pass = expected["min_pass"]
     prefs_map = expected.get("prefs", {})
     scheme_map = expected.get("scheme", {})
+    h2_scenario_map = expected.get("h2_scenario", {})
 
     server = ReportServer()
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -746,13 +754,32 @@ def suite_rztests(results, tmp, only=None, jobs=4):
     if any(scheme_map.get(f) == "https" for f in files):
         tls_server = RZTlsServer(directory=RZTETS)
         threading.Thread(target=tls_server.serve_forever, daemon=True).start()
+    h2_servers = {}
+    h2_lock = threading.Lock()
+
+    def get_h2_server(scenario):
+        key = scenario or ""
+        with h2_lock:
+            srv = h2_servers.get(key)
+            if srv is None:
+                srv = RZH2Server(directory=RZTETS, default_scenario=scenario)
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                h2_servers[key] = srv
+            return srv
 
     def run_one(f):
         job_home = tempfile.mkdtemp(prefix="rzjob_", dir=tmp)
         test_prefs = prefs_map.get(f)
-        use_https = scheme_map.get(f) == "https"
-        target_server = tls_server if use_https else server
-        certdb_dir = TLS_NSSDB_DIR if use_https else None
+        scheme = scheme_map.get(f, "http")
+        if scheme == "h2":
+            target_server = get_h2_server(h2_scenario_map.get(f))
+            certdb_dir = TLS_NSSDB_DIR
+        elif scheme == "https":
+            target_server = tls_server
+            certdb_dir = TLS_NSSDB_DIR
+        else:
+            target_server = server
+            certdb_dir = None
         out_list = []
         if f.endswith(".js"):
             out_list.append(run_xpcshell_js(os.path.join(RZTETS, f), f, "rzTests-js"))
@@ -798,6 +825,9 @@ def suite_rztests(results, tmp, only=None, jobs=4):
         if tls_server is not None:
             tls_server.shutdown()
             tls_server.server_close()
+        for srv in h2_servers.values():
+            srv.shutdown()
+            srv.server_close()
 
 
 def suite_rztests_proof(results, tmp, only=None, jobs=4):
@@ -808,6 +838,7 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
     proof_map = expected.get("proof", {})
     base_prefs = expected.get("prefs", {})
     scheme_map = expected.get("scheme", {})
+    h2_scenario_map = expected.get("h2_scenario", {})
 
     files = []
     for f in sorted(os.listdir(RZTETS)):
@@ -834,15 +865,34 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
     if any((proof_map[f].get("scheme") or scheme_map.get(f, "http")) == "https" for f in files):
         tls_server = RZTlsServer(directory=RZTETS)
         threading.Thread(target=tls_server.serve_forever, daemon=True).start()
+    h2_servers = {}
+    h2_lock = threading.Lock()
+
+    def get_h2_server(scenario):
+        key = scenario or ""
+        with h2_lock:
+            srv = h2_servers.get(key)
+            if srv is None:
+                srv = RZH2Server(directory=RZTETS, default_scenario=scenario)
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                h2_servers[key] = srv
+            return srv
 
     def run_one(f):
         job_home = tempfile.mkdtemp(prefix="rzproof_", dir=tmp)
         spec = proof_map[f]
         merged_prefs = dict(base_prefs.get(f, {}))
         merged_prefs.update(spec["prefs"])
-        use_https = (spec.get("scheme") or scheme_map.get(f, "http")) == "https"
-        target_server = tls_server if use_https else server
-        certdb_dir = TLS_NSSDB_DIR if use_https else None
+        scheme = spec.get("scheme") or scheme_map.get(f, "http")
+        if scheme == "h2":
+            target_server = get_h2_server(h2_scenario_map.get(f))
+            certdb_dir = TLS_NSSDB_DIR
+        elif scheme == "https":
+            target_server = tls_server
+            certdb_dir = TLS_NSSDB_DIR
+        else:
+            target_server = server
+            certdb_dir = None
         r = assert_proof_page(
             target_server,
             f,
@@ -869,6 +919,9 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
         if tls_server is not None:
             tls_server.shutdown()
             tls_server.server_close()
+        for srv in h2_servers.values():
+            srv.shutdown()
+            srv.server_close()
 
 
 def suite_pjs(results, tmp):
