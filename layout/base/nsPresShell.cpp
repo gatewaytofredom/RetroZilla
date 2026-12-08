@@ -2014,6 +2014,10 @@ PresShell::Init(nsIDocument* aDocument,
   return NS_OK;
 }
 
+extern void RZNotifyPresShellReflow(nsIPresShell* aShell);
+extern void RZNotifyPresShellScroll(nsIPresShell* aShell);
+extern void RZNotifyPresShellDestroy(nsIPresShell* aShell);
+
 NS_IMETHODIMP
 PresShell::Destroy()
 {
@@ -2057,6 +2061,7 @@ PresShell::Destroy()
   ReleaseAnonymousContent();
 
   mIsDestroying = PR_TRUE;
+  RZNotifyPresShellDestroy(this);
 
   // We can't release all the event content in
   // mCurrentEventContentStack here since there might be code on the
@@ -7087,6 +7092,8 @@ PresShell::DidDoReflow()
   HandlePostedDOMEvents();
   HandlePostedAttributeChanges();
   HandlePostedReflowCallbacks();
+  if (!mIsDestroying)
+    RZNotifyPresShellReflow(this);
   // Null-check mViewManager in case this happens during Destroy.  See
   // bugs 244435 and 238546.
   if (!mPaintingSuppressed && mViewManager)
@@ -8174,6 +8181,8 @@ PresShellViewEventListener::ScrollPositionWillChange(nsIScrollableView *aView, n
 NS_IMETHODIMP
 PresShellViewEventListener::ScrollPositionDidChange(nsIScrollableView *aView, nscoord aX, nscoord aY)
 {
+  if (mPresShell)
+    RZNotifyPresShellScroll(mPresShell);
   return RestoreCaretVisibility();
 }
 

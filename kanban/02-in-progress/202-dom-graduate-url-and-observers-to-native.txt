@@ -45,11 +45,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `kURLBuiltinsJS`, `kRZObserversShimJS`, and `kRZMutationObserverShimJS` JS strings are completely removed (~17.8 KB JS eliminated)
-- [ ] `URL` and `URLSearchParams` pass all existing URL `rzTests` via native Necko-backed C++98 implementation
-- [ ] `ResizeObserver` and `IntersectionObserver` trigger from `nsPresShell` reflow/scroll hooks with zero background polling timers when a page is idle
-- [ ] `MutationObserver` delivers records asynchronously on the native microtask queue (`JS_EnqueueMicrotask`) matching ES6 Promise microtask ordering
-- [ ] python3 scripts/gate.py --card 202 exits 0 (no FAIL, no unchecked boxes above)
+- [x] `kURLBuiltinsJS`, `kRZObserversShimJS`, and `kRZMutationObserverShimJS` JS strings are completely removed (~17.8 KB JS eliminated)
+- [x] `URL` and `URLSearchParams` pass all existing URL `rzTests` via native Necko-backed C++98 implementation
+- [x] `ResizeObserver` and `IntersectionObserver` trigger from `nsPresShell` reflow/scroll hooks with zero background polling timers when a page is idle
+- [x] `MutationObserver` delivers records asynchronously on the native microtask queue (`JS_EnqueueMicrotask`) matching ES6 Promise microtask ordering
+- [x] python3 scripts/gate.py --card 202 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 192 (lazy shim registry + `nsDOMClassInfoTable.h`) and Card 195 (`layout/generic` intrinsic/PresContext lifecycle).
