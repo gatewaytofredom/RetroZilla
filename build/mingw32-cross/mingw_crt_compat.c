@@ -479,3 +479,277 @@ rz_cdecl_CreateDirectory(const char *lpPathName, rz_lpvoid lpSecurityAttributes)
 {
     return CreateDirectoryA(lpPathName, lpSecurityAttributes);
 }
+
+/* ------------------------------------------------------------------ */
+/* Windows 95 floor shims for static libstdc++ / libmingwex imports.   */
+/*                                                                     */
+/* Static libstdc++.a / libmingwex.a objects can reference:            */
+/*   __imp__GetFileSizeEx@8            (libmingwex ftruncate64.o)      */
+/*   __imp__GetModuleHandleExW@12      (libstdc++ atexit_thread.o)     */
+/*   __imp___aligned_malloc / _free    (libstdc++ new_opa.o / del_opa) */
+/*   __imp___fstat64                   (libstdc++ basic_file.o)        */
+/* None of these exist on stock Windows 95 OSR2 / VC6 msvcrt.dll 6.0.  */
+/* Define them locally (plus plain symbols) using Win95-available      */
+/* kernel32 / msvcrt primitives.                                       */
+/* ------------------------------------------------------------------ */
+
+typedef struct rz_large_int {
+    rz_dword LowPart;
+    long HighPart;
+} rz_large_int;
+
+typedef struct rz_mbi {
+    void *BaseAddress;
+    void *AllocationBase;
+    rz_dword AllocationProtect;
+    unsigned long RegionSize;
+    rz_dword State;
+    rz_dword Protect;
+    rz_dword Type;
+} rz_mbi;
+
+typedef struct rz_filetime {
+    rz_dword dwLowDateTime;
+    rz_dword dwHighDateTime;
+} rz_filetime;
+
+typedef struct rz_by_handle_file_info {
+    rz_dword dwFileAttributes;
+    rz_filetime ftCreationTime;
+    rz_filetime ftLastAccessTime;
+    rz_filetime ftLastWriteTime;
+    rz_dword dwVolumeSerialNumber;
+    rz_dword nFileSizeHigh;
+    rz_dword nFileSizeLow;
+    rz_dword nNumberOfLinks;
+    rz_dword nFileIndexHigh;
+    rz_dword nFileIndexLow;
+} rz_by_handle_file_info;
+
+typedef struct rz_stat64 {
+    unsigned int st_dev;
+    unsigned short st_ino;
+    unsigned short st_mode;
+    short st_nlink;
+    short st_uid;
+    short st_gid;
+    unsigned int st_rdev;
+    rz_ll st_size;
+    rz_ll st_atime;
+    rz_ll st_mtime;
+    rz_ll st_ctime;
+} rz_stat64;
+
+extern rz_dword RZ_API GetFileSize(rz_handle hFile, rz_dword *lpFileSizeHigh);
+extern rz_dword RZ_API GetLastError(void);
+extern void RZ_API SetLastError(rz_dword dwErrCode);
+extern rz_dword RZ_API VirtualQuery(const void *lpAddress, rz_mbi *lpBuffer,
+                                    unsigned long dwLength);
+extern rz_dword RZ_API GetModuleFileNameA(rz_handle hModule, char *lpFilename,
+                                          rz_dword nSize);
+extern rz_handle RZ_API LoadLibraryA(const char *lpLibFileName);
+extern rz_dword RZ_API GetFileType(rz_handle hFile);
+extern rz_bool RZ_API GetFileInformationByHandle(rz_handle hFile,
+                                                 rz_by_handle_file_info *lpFileInformation);
+extern long _get_osfhandle(int fd);
+extern void *malloc(size_t size);
+extern void free(void *ptr);
+
+static rz_bool RZ_API
+rz_shim_GetFileSizeEx(rz_handle hFile, rz_large_int *lpFileSize)
+{
+    rz_dword high = 0;
+    rz_dword low = GetFileSize(hFile, &high);
+    if (low == (rz_dword) 0xFFFFFFFFUL && GetLastError() != 0)
+        return 0;
+    if (lpFileSize != (rz_large_int *) 0) {
+        lpFileSize->LowPart = low;
+        lpFileSize->HighPart = (long) high;
+    }
+    return 1;
+}
+
+rz_bool RZ_API rz_thunk_GetFileSizeEx(rz_handle hFile, rz_large_int *lpFileSize) __asm__("_GetFileSizeEx@8");
+rz_bool RZ_API rz_thunk_GetFileSizeEx(rz_handle hFile, rz_large_int *lpFileSize)
+{
+    return rz_shim_GetFileSizeEx(hFile, lpFileSize);
+}
+void *rz_imp_GetFileSizeEx __asm__("__imp__GetFileSizeEx@8") = (void *) &rz_shim_GetFileSizeEx;
+
+static rz_bool RZ_API
+rz_shim_GetModuleHandleExW(rz_dword dwFlags, const wchar_t *lpModuleName,
+                           rz_handle *phModule)
+{
+    rz_handle mod = (rz_handle) 0;
+    rz_mbi mbi;
+    char name_buf[260];
+    char path_buf[260];
+    size_t i;
+
+    if (phModule == (rz_handle *) 0) {
+        SetLastError(87UL);
+        return 0;
+    }
+    *phModule = (rz_handle) 0;
+
+    if ((dwFlags & 4UL) != 0) {
+        if (VirtualQuery((const void *) lpModuleName, &mbi,
+                         (unsigned long) sizeof(mbi)) == 0)
+            return 0;
+        mod = (rz_handle) mbi.AllocationBase;
+    } else if (lpModuleName == (const wchar_t *) 0) {
+        mod = GetModuleHandleA((const char *) 0);
+    } else {
+        for (i = 0; i < sizeof(name_buf) - 1 && lpModuleName[i] != L'\0'; i++) {
+            wchar_t wc = lpModuleName[i];
+            name_buf[i] = (wc <= 0xFF) ? (char) wc : '?';
+        }
+        name_buf[i] = '\0';
+        mod = GetModuleHandleA(name_buf);
+    }
+
+    if (mod == (rz_handle) 0)
+        return 0;
+
+    if ((dwFlags & 2UL) == 0) {
+        if (GetModuleFileNameA(mod, path_buf, (rz_dword) sizeof(path_buf)) != 0) {
+            rz_handle pinned = LoadLibraryA(path_buf);
+            if (pinned != (rz_handle) 0)
+                mod = pinned;
+        }
+    }
+
+    *phModule = mod;
+    return 1;
+}
+
+rz_bool RZ_API rz_thunk_GetModuleHandleExW(rz_dword dwFlags, const wchar_t *lpModuleName, rz_handle *phModule) __asm__("_GetModuleHandleExW@12");
+rz_bool RZ_API rz_thunk_GetModuleHandleExW(rz_dword dwFlags, const wchar_t *lpModuleName, rz_handle *phModule)
+{
+    return rz_shim_GetModuleHandleExW(dwFlags, lpModuleName, phModule);
+}
+void *rz_imp_GetModuleHandleExW __asm__("__imp__GetModuleHandleExW@12") = (void *) &rz_shim_GetModuleHandleExW;
+
+static void *
+rz_shim_aligned_malloc(size_t size, size_t alignment)
+{
+    size_t eff_align;
+    size_t total;
+    void *raw;
+    unsigned long raw_addr;
+    unsigned long aligned_addr;
+
+    if (alignment == 0 || (alignment & (alignment - 1)) != 0) {
+        errno = EINVAL;
+        return (void *) 0;
+    }
+    eff_align = (alignment < sizeof(void *)) ? sizeof(void *) : alignment;
+    if (size > (size_t) -1 - eff_align - sizeof(void *)) {
+        errno = ENOMEM;
+        return (void *) 0;
+    }
+    total = size + eff_align - 1 + sizeof(void *);
+    raw = malloc(total);
+    if (raw == (void *) 0)
+        return (void *) 0;
+    raw_addr = (unsigned long) raw + (unsigned long) sizeof(void *);
+    aligned_addr = (raw_addr + (unsigned long) (eff_align - 1))
+                   & ~((unsigned long) (eff_align - 1));
+    ((void **) aligned_addr)[-1] = raw;
+    return (void *) aligned_addr;
+}
+
+static void
+rz_shim_aligned_free(void *memblock)
+{
+    if (memblock != (void *) 0)
+        free(((void **) memblock)[-1]);
+}
+
+void *rz_cdecl_aligned_malloc(size_t size, size_t alignment) __asm__("__aligned_malloc");
+void *rz_cdecl_aligned_malloc(size_t size, size_t alignment)
+{
+    return rz_shim_aligned_malloc(size, alignment);
+}
+void *rz_imp_aligned_malloc __asm__("__imp___aligned_malloc") = (void *) &rz_shim_aligned_malloc;
+
+void rz_cdecl_aligned_free(void *memblock) __asm__("__aligned_free");
+void rz_cdecl_aligned_free(void *memblock)
+{
+    rz_shim_aligned_free(memblock);
+}
+void *rz_imp_aligned_free __asm__("__imp___aligned_free") = (void *) &rz_shim_aligned_free;
+
+static rz_ll
+rz_filetime_to_unix64(const rz_filetime *ft)
+{
+    rz_ull t = ((rz_ull) ft->dwHighDateTime << 32) | (rz_ull) ft->dwLowDateTime;
+    rz_ull epoch = 116444736000000000ULL;
+    if (t < epoch)
+        return 0;
+    return (rz_ll) ((t - epoch) / 10000000ULL);
+}
+
+static int
+rz_shim_fstat64(int fd, rz_stat64 *st)
+{
+    long osf;
+    rz_handle h;
+    rz_dword ftype;
+    rz_by_handle_file_info info;
+    size_t i;
+
+    if (st == (rz_stat64 *) 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    for (i = 0; i < sizeof(*st); i++)
+        ((char *) st)[i] = 0;
+
+    osf = _get_osfhandle(fd);
+    if (osf == -1L) {
+        errno = EBADF;
+        return -1;
+    }
+    h = (rz_handle) osf;
+    ftype = GetFileType(h);
+    if (ftype == 2UL) {
+        st->st_mode = 0020000;
+        st->st_nlink = 1;
+        return 0;
+    }
+    if (ftype == 3UL) {
+        st->st_mode = 0010000;
+        st->st_nlink = 1;
+        return 0;
+    }
+    if (ftype != 1UL) {
+        errno = EBADF;
+        return -1;
+    }
+    if (!GetFileInformationByHandle(h, &info)) {
+        errno = EBADF;
+        return -1;
+    }
+    if ((info.dwFileAttributes & 0x10UL) != 0) {
+        st->st_mode = 0040777;
+    } else {
+        st->st_mode = 0100666;
+        if ((info.dwFileAttributes & 0x1UL) != 0)
+            st->st_mode &= (unsigned short) ~0222;
+    }
+    st->st_nlink = (short) (info.nNumberOfLinks > 0 ? info.nNumberOfLinks : 1);
+    st->st_size = (rz_ll) (((rz_ull) info.nFileSizeHigh << 32)
+                           | (rz_ull) info.nFileSizeLow);
+    st->st_atime = rz_filetime_to_unix64(&info.ftLastAccessTime);
+    st->st_mtime = rz_filetime_to_unix64(&info.ftLastWriteTime);
+    st->st_ctime = rz_filetime_to_unix64(&info.ftCreationTime);
+    return 0;
+}
+
+int rz_cdecl_fstat64(int fd, rz_stat64 *st) __asm__("__fstat64");
+int rz_cdecl_fstat64(int fd, rz_stat64 *st)
+{
+    return rz_shim_fstat64(fd, st);
+}
+void *rz_imp_fstat64 __asm__("__imp___fstat64") = (void *) &rz_shim_fstat64;
