@@ -2,7 +2,7 @@ ID: 195
 TITLE: Implement zero-bloat side-table intrinsic sizing for Flexbox, Grid, aspect-ratio, and display: contents
 PRIORITY: P0
 AREA: layout/generic
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-195
 DEPENDS_ON: 145, 168, 190
 BASE: nightly
@@ -63,3 +63,6 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Depends on Cards 145 (Grid `minmax()`), 168 (`display: contents`), and 190 (resource profile / PresContext).
 - Wave 3 card from architectural review (Pillars 1 and 4). Blocks Cards 196 and 202.
+
+DONE-NOTES:
+- Gate PASS (203.8s): vc6/build/tests/reftests PASS; 0-byte sizeof(nsIFrame) delta, nsFlexLineLayout (598 LOC) + nsRZIntrinsicSize (566 LOC), rz-layout-nested-flex-grid-intrinsic 10/10 PASS, 24/24 expected-PASS flexbox reftests match.
