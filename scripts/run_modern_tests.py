@@ -65,8 +65,17 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rztest import (
+    COLLECTOR,
+    REPORT_PATH,
+    RZHttpServer,
+    RZTestRequestHandler,
+    RZTlsServer,
+    inject,
+)
 from xvfb_util import start_xvfb, stop_xvfb
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,7 +91,9 @@ PJS = os.path.normpath(
     os.environ.get("RZ_PJS_DIR") or os.path.join(REPO, "..", "pjs"))
 EXPECTED_JSON = os.path.join(RZTETS, "expected-results.json")
 EXPECTATIONS_DIR = os.path.join(RZTETS, "expectations")
-REPORT_PATH = "/__rz_report"
+TLS_FIXTURES_DIR = os.path.join(REPO, "tests", "fixtures", "tls")
+TLS_NSSDB_DIR = os.path.join(TLS_FIXTURES_DIR, "nssdb")
+TLS_NSSDB_FILES = ("cert8.db", "key3.db", "secmod.db")
 
 
 def _validate_prefs_dict(obj, label):
@@ -112,6 +123,7 @@ def load_expected_results(rztests_dir=RZTETS):
     known_fail = dict(base.get("known_fail", {}))
     prefs_map = {}
     proof_map = {}
+    scheme_map = {}
 
     seen_sources = {}
     for name in smoke_only:
@@ -159,13 +171,31 @@ def load_expected_results(rztests_dir=RZTETS):
                 known_fail[target] = str(data["known_fail"])
             if "prefs" in data:
                 prefs_map[target] = _validate_prefs_dict(data["prefs"], rel_src)
+            if "scheme" in data:
+                scheme = data["scheme"]
+                if scheme not in ("http", "https"):
+                    raise ValueError(
+                        "%s: unsupported scheme %r (expected 'http' or 'https')"
+                        % (rel_src, scheme)
+                    )
+                scheme_map[target] = scheme
             if "proof" in data:
                 proof_obj = data["proof"]
                 if not isinstance(proof_obj, dict):
                     raise ValueError("%s: 'proof' must be a JSON object" % rel_src)
-                p_prefs = _validate_prefs_dict(proof_obj.get("prefs"), rel_src + " (proof.prefs)")
-                if not p_prefs:
-                    raise ValueError("%s: proof.prefs must not be empty" % rel_src)
+                p_scheme = None
+                if "scheme" in proof_obj:
+                    p_scheme = proof_obj["scheme"]
+                    if p_scheme not in ("http", "https"):
+                        raise ValueError(
+                            "%s (proof.scheme): unsupported scheme %r (expected 'http' or 'https')"
+                            % (rel_src, p_scheme)
+                        )
+                p_prefs = {}
+                if "prefs" in proof_obj and proof_obj["prefs"] is not None:
+                    p_prefs = _validate_prefs_dict(proof_obj.get("prefs"), rel_src + " (proof.prefs)")
+                if not p_prefs and p_scheme is None:
+                    raise ValueError("%s: proof must specify non-empty 'prefs' or 'scheme'" % rel_src)
                 expect_fail = proof_obj.get("expect_fail")
                 if (
                     not isinstance(expect_fail, list)
@@ -176,10 +206,13 @@ def load_expected_results(rztests_dir=RZTETS):
                         "%s: proof.expect_fail must be a non-empty list of assertion ID strings"
                         % rel_src
                     )
-                proof_map[target] = {
+                proof_entry = {
                     "prefs": p_prefs,
                     "expect_fail": [x.strip() for x in expect_fail],
                 }
+                if p_scheme is not None:
+                    proof_entry["scheme"] = p_scheme
+                proof_map[target] = proof_entry
 
     return {
         "smoke_only": sorted(smoke_only),
@@ -187,49 +220,9 @@ def load_expected_results(rztests_dir=RZTETS):
         "known_fail": known_fail,
         "prefs": prefs_map,
         "proof": proof_map,
+        "scheme": scheme_map,
     }
 
-# Injected at the top of <head> (so that errors in the page's own scripts are
-# seen). Must stay ES3 so that a regression in newer syntax cannot take the
-# reporter down with it. Text nodes are joined with newlines because some pages
-# append one <div> per assertion.
-COLLECTOR = """<script type="text/javascript">
-(function() {
-  var errors = [];
-  window.onerror = function(msg, url, line) {
-    errors.push("UNCAUGHT: " + msg + " (line " + line + ")");
-    return false;
-  };
-  function gather(node, acc) {
-    var c;
-    if (node.nodeType == 3) { acc.push(node.nodeValue); return; }
-    for (c = node.firstChild; c; c = c.nextSibling) gather(c, acc);
-  }
-  function send() {
-    var ids = ["out", "results"], acc = [], i, el, x;
-    for (i = 0; i < ids.length; i++) {
-      el = document.getElementById(ids[i]);
-      if (el) gather(el, acc);
-    }
-    x = new XMLHttpRequest();
-    x.open("POST", "%s?page=" + encodeURIComponent("@PAGE@"), true);
-    x.send(acc.concat(errors).join("\\n"));
-  }
-  window.setTimeout(send, 100);
-  window.setInterval(send, 200);
-})();
-</script>
-""" % REPORT_PATH
-
-
-def inject(body, name):
-    """Insert the collector after <head>, else after the doctype, else first.
-    Never ahead of the doctype: that would switch the page to quirks mode."""
-    script = COLLECTOR.replace("@PAGE@", name).encode("utf-8")
-    m = (re.search(rb"<head[^>]*>", body, re.I) or
-         re.search(rb"<!DOCTYPE[^>]*>", body, re.I))
-    at = m.end() if m else 0
-    return body[:at] + script + body[at:]
 
 RESULT_LINE = re.compile(r"^\s*(PASS|FAIL)\b", re.M)
 TAGGED_RESULT_LINE = re.compile(r"^\s*(PASS|FAIL)\s+\[([A-Za-z0-9_.-]+)\](?::|\s|$)", re.M)
@@ -387,11 +380,9 @@ def _default_create_profile(home, display=None):
     )
 
 
-def seed_profile_prefs(home, prefs, display=None, create_profile_fn=None):
-    """Ensure the throwaway RetroZilla default profile exists under home and
-    write user.js with the requested prefs (card 241). Returns user.js path."""
-    if not prefs:
-        return None
+def _ensure_profile_dir(home, display=None, create_profile_fn=None):
+    """Ensure the throwaway RetroZilla default profile directory exists under
+    home and return the .slt directory path."""
     slt_pattern = os.path.join(home, ".retrozilla", "default", "*.slt")
     slt_dirs = sorted(glob.glob(slt_pattern))
     if not slt_dirs:
@@ -403,16 +394,39 @@ def seed_profile_prefs(home, prefs, display=None, create_profile_fn=None):
             "failed to initialize RetroZilla profile under %s (no .retrozilla/default/*.slt)"
             % home
         )
-    user_js_path = os.path.join(slt_dirs[0], "user.js")
+    return slt_dirs[0]
+
+
+def seed_profile_prefs(home, prefs, display=None, create_profile_fn=None):
+    """Ensure the throwaway RetroZilla default profile exists under home and
+    write user.js with the requested prefs (card 241). Returns user.js path."""
+    if not prefs:
+        return None
+    slt_dir = _ensure_profile_dir(home, display=display, create_profile_fn=create_profile_fn)
+    user_js_path = os.path.join(slt_dir, "user.js")
     with open(user_js_path, "w", encoding="utf-8") as fh:
         fh.write(format_user_js(prefs))
     return user_js_path
 
 
-def launch_browser(url, home, settle_fn=None, prefs=None):
+def seed_profile_certdb(home, certdb_dir=TLS_NSSDB_DIR, display=None, create_profile_fn=None):
+    """Copy the test-only NSS cert DB files (cert8.db, key3.db, secmod.db) into
+    the throwaway default profile directory (card 242). Returns profile dir."""
+    if not certdb_dir:
+        return None
+    slt_dir = _ensure_profile_dir(home, display=display, create_profile_fn=create_profile_fn)
+    for fn in TLS_NSSDB_FILES:
+        src = os.path.join(certdb_dir, fn)
+        if not os.path.isfile(src):
+            raise FileNotFoundError("missing TLS fixture NSS DB file: %s" % src)
+        shutil.copyfile(src, os.path.join(slt_dir, fn))
+    return slt_dir
+
+
+def launch_browser(url, home, settle_fn=None, prefs=None, certdb_dir=None):
     """Run the browser on url inside a dedicated Xvfb for up to SMOKE_SECONDS.
     If settle_fn is supplied and returns True, terminate early as a clean run.
-    If prefs is provided, seeds user.js in the throwaway default profile first.
+    If prefs or certdb_dir is provided, seeds the throwaway default profile first.
     Returns (alive, detail)."""
     xvfb = None
     proc = None
@@ -420,8 +434,11 @@ def launch_browser(url, home, settle_fn=None, prefs=None):
         xvfb, display = start_xvfb(1024, 768)
         if prefs:
             seed_profile_prefs(home, prefs, display=display)
+        if certdb_dir:
+            seed_profile_certdb(home, certdb_dir=certdb_dir, display=display)
         env = dict(os.environ, HOME=home, DISPLAY=display)
-        cmd = [RETROZILLA, "-P", "default", url] if prefs else [RETROZILLA, url]
+        use_profile = bool(prefs or certdb_dir)
+        cmd = [RETROZILLA, "-P", "default", url] if use_profile else [RETROZILLA, url]
         proc = subprocess.Popen(
             cmd,
             env=env,
@@ -476,78 +493,16 @@ def smoke_page(url, name, suite, home, prefs=None):
 
 # -------------------------------------------------------- asserting pages
 
-class ReportServer(http.server.ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(self):
-        super().__init__(("127.0.0.1", 0), ReportHandler)
-        self.reports = {}
-        self.lock = threading.Lock()
-
-    def set_report(self, page, text):
-        with self.lock:
-            self.reports[page] = text
-
-    def get_report(self, page):
-        with self.lock:
-            return self.reports.get(page)
-
-    def pop_report(self, page):
-        with self.lock:
-            return self.reports.pop(page, None)
+ReportHandler = RZTestRequestHandler
 
 
-class ReportHandler(http.server.SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=RZTETS, **kwargs)
+class ReportServer(RZHttpServer):
+    def __init__(self, directory=RZTETS):
+        super().__init__(directory=directory)
 
-    def log_message(self, fmt, *args):
-        pass
 
-    def do_GET(self):
-        name = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)[1:]
-        path = os.path.join(RZTETS, name)
-        if "/" in name or not os.path.isfile(path):
-            return super().do_GET()
-        if name.endswith((".htm", ".html")):
-            with open(path, "rb") as fh:
-                body = inject(fh.read(), name)
-        elif name.endswith(".js"):
-            # RetroZilla (card 109): serve the JS file wrapped in a page with a
-            # print() shim so it can run in the browser and report like .htm tests
-            with open(path, "rb") as fh:
-                code = fh.read().decode("utf-8", "replace")
-            code = code.replace("</script", "<\\/script")
-            page = ('<!DOCTYPE html><html><head><meta charset="utf-8">'
-                    '<script>window.print = function (s) {'
-                    'var d = document.getElementById("out");'
-                    'd.appendChild(document.createTextNode(String(s)));'
-                    'd.appendChild(document.createTextNode("\\n"));};'
-                    '</script></head><body><div id="out"></div>'
-                    '<script>try {\n' + code + '\n} catch (e) {'
-                    'var d = document.getElementById("out");'
-                    'd.appendChild(document.createTextNode("UNCAUGHT: " + e));}'
-                    '</script></body></html>')
-            body = inject(page.encode("utf-8"), name)
-        else:
-            return super().do_GET()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_POST(self):
-        parts = urllib.parse.urlsplit(self.path)
-        if parts.path != REPORT_PATH:
-            self.send_error(404)
-            return
-        page = urllib.parse.parse_qs(parts.query).get("page", [""])[0]
-        length = int(self.headers.get("Content-Length") or 0)
-        self.server.set_report(page, self.rfile.read(length).decode("utf-8", "replace"))
-        self.send_response(204)
-        self.end_headers()
+def _new_test_token():
+    return uuid.uuid4().hex[:16]
 
 
 NO_ENTRY = "%d pass and no problems, but page has no min_pass entry"
@@ -618,17 +573,23 @@ def _make_settle_fn(server, name, minimum):
     return settled
 
 
-def assert_js_browser(server, name, home, prefs=None):
+def assert_js_browser(server, name, home, prefs=None, certdb_dir=None):
     """Run an rzTests/*.js file inside the browser (card 109) and judge its
     report. Any PASS line and no problems = PASS."""
     if name in EXPECTED_SKIP_BROWSER_JS:
         return Result(name, "rzTests-js-browser", "SKIP", EXPECTED_SKIP_BROWSER_JS[name])
-    url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
+    token = _new_test_token()
+    url = server.page_url(name, token=token)
     detail = ""
     for attempt in range(1, RETRIES + 1):
         server.pop_report(name)
+        server.obslog.reset(token)
         alive, detail = launch_browser(
-            url, home, settle_fn=_make_settle_fn(server, name, 1), prefs=prefs
+            url,
+            home,
+            settle_fn=_make_settle_fn(server, name, 1),
+            prefs=prefs,
+            certdb_dir=certdb_dir,
         )
         if alive:
             report = server.get_report(name)
@@ -640,13 +601,19 @@ def assert_js_browser(server, name, home, prefs=None):
     return Result(name, "rzTests-js-browser", "FAIL", detail)
 
 
-def assert_page(server, name, minimum, home, prefs=None):
-    url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
+def assert_page(server, name, minimum, home, prefs=None, certdb_dir=None):
+    token = _new_test_token()
+    url = server.page_url(name, token=token)
     detail = ""
     for attempt in range(1, RETRIES + 1):
         server.pop_report(name)
+        server.obslog.reset(token)
         alive, detail = launch_browser(
-            url, home, settle_fn=_make_settle_fn(server, name, minimum), prefs=prefs
+            url,
+            home,
+            settle_fn=_make_settle_fn(server, name, minimum),
+            prefs=prefs,
+            certdb_dir=certdb_dir,
         )
         if alive:
             report = server.get_report(name)
@@ -727,14 +694,20 @@ def _make_proof_settle_fn(server, name, expect_fail):
     return settled
 
 
-def assert_proof_page(server, name, expect_fail, home, prefs):
+def assert_proof_page(server, name, expect_fail, home, prefs, certdb_dir=None):
     """Run an rzTests page with proof prefs and judge against expect_fail."""
-    url = "http://127.0.0.1:%d/%s" % (server.server_address[1], urllib.parse.quote(name))
+    token = _new_test_token()
+    url = server.page_url(name, token=token)
     detail = ""
     for attempt in range(1, RETRIES + 1):
         server.pop_report(name)
+        server.obslog.reset(token)
         alive, detail = launch_browser(
-            url, home, settle_fn=_make_proof_settle_fn(server, name, expect_fail), prefs=prefs
+            url,
+            home,
+            settle_fn=_make_proof_settle_fn(server, name, expect_fail),
+            prefs=prefs,
+            certdb_dir=certdb_dir,
         )
         if alive:
             report = server.get_report(name)
@@ -761,20 +734,34 @@ def suite_rztests(results, tmp, only=None, jobs=4):
     if not files:
         return
 
-    server = ReportServer()
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     known = expected.get("known_fail", {})
     smoke_set = set(expected["smoke_only"])
     min_pass = expected["min_pass"]
     prefs_map = expected.get("prefs", {})
+    scheme_map = expected.get("scheme", {})
+
+    server = ReportServer()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    tls_server = None
+    if any(scheme_map.get(f) == "https" for f in files):
+        tls_server = RZTlsServer(directory=RZTETS)
+        threading.Thread(target=tls_server.serve_forever, daemon=True).start()
 
     def run_one(f):
         job_home = tempfile.mkdtemp(prefix="rzjob_", dir=tmp)
         test_prefs = prefs_map.get(f)
+        use_https = scheme_map.get(f) == "https"
+        target_server = tls_server if use_https else server
+        certdb_dir = TLS_NSSDB_DIR if use_https else None
         out_list = []
         if f.endswith(".js"):
             out_list.append(run_xpcshell_js(os.path.join(RZTETS, f), f, "rzTests-js"))
-            rb = apply_known(assert_js_browser(server, f, job_home, prefs=test_prefs), known)
+            rb = apply_known(
+                assert_js_browser(
+                    target_server, f, job_home, prefs=test_prefs, certdb_dir=certdb_dir
+                ),
+                known,
+            )
             log("%-6s %s [browser]  %s" % (rb.status, rb.name, rb.detail))
             out_list.append(rb)
         else:
@@ -783,7 +770,14 @@ def suite_rztests(results, tmp, only=None, jobs=4):
                 r = smoke_page(url, f, "rzTests-html", job_home, prefs=test_prefs)
             else:
                 r = apply_known(
-                    assert_page(server, f, min_pass.get(f), job_home, prefs=test_prefs),
+                    assert_page(
+                        target_server,
+                        f,
+                        min_pass.get(f),
+                        job_home,
+                        prefs=test_prefs,
+                        certdb_dir=certdb_dir,
+                    ),
                     known)
             log("%-6s %s  %s" % (r.status, r.name, r.detail))
             out_list.append(r)
@@ -801,6 +795,9 @@ def suite_rztests(results, tmp, only=None, jobs=4):
     finally:
         server.shutdown()
         server.server_close()
+        if tls_server is not None:
+            tls_server.shutdown()
+            tls_server.server_close()
 
 
 def suite_rztests_proof(results, tmp, only=None, jobs=4):
@@ -810,6 +807,7 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
     expected = load_expected_results(RZTETS)
     proof_map = expected.get("proof", {})
     base_prefs = expected.get("prefs", {})
+    scheme_map = expected.get("scheme", {})
 
     files = []
     for f in sorted(os.listdir(RZTETS)):
@@ -832,13 +830,27 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
 
     server = ReportServer()
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    tls_server = None
+    if any((proof_map[f].get("scheme") or scheme_map.get(f, "http")) == "https" for f in files):
+        tls_server = RZTlsServer(directory=RZTETS)
+        threading.Thread(target=tls_server.serve_forever, daemon=True).start()
 
     def run_one(f):
         job_home = tempfile.mkdtemp(prefix="rzproof_", dir=tmp)
         spec = proof_map[f]
         merged_prefs = dict(base_prefs.get(f, {}))
         merged_prefs.update(spec["prefs"])
-        r = assert_proof_page(server, f, spec["expect_fail"], job_home, merged_prefs)
+        use_https = (spec.get("scheme") or scheme_map.get(f, "http")) == "https"
+        target_server = tls_server if use_https else server
+        certdb_dir = TLS_NSSDB_DIR if use_https else None
+        r = assert_proof_page(
+            target_server,
+            f,
+            spec["expect_fail"],
+            job_home,
+            merged_prefs or None,
+            certdb_dir=certdb_dir,
+        )
         log("%-6s %s [proof]  %s" % (r.status, r.name, r.detail))
         return r
 
@@ -854,6 +866,9 @@ def suite_rztests_proof(results, tmp, only=None, jobs=4):
     finally:
         server.shutdown()
         server.server_close()
+        if tls_server is not None:
+            tls_server.shutdown()
+            tls_server.server_close()
 
 
 def suite_pjs(results, tmp):

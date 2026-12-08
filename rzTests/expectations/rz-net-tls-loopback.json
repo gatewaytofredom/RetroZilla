@@ -1,0 +1,9 @@
+{
+  "file": "rz-net-tls-loopback.htm",
+  "scheme": "https",
+  "min_pass": 3,
+  "proof": {
+    "scheme": "http",
+    "expect_fail": ["tls-used"]
+  }
+}
