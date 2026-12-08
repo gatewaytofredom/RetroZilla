@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS Grid min-content / fit-content / areas + minmax Test</title>
+	<style type="text/css" id="gstyle">
+		html { font-size: 16px; }
+		.wiki {
+			display: grid;
+			width: 800px;
+			grid-template: min-content 1fr min-content / 12.25rem minmax(0, 1fr);
+			grid-template-areas:
+				"head head"
+				"nav main"
+				"foot foot";
+			border: 2px solid black;
+		}
+		.w-head { grid-area: head; height: 40px; }
+		.w-nav  { grid-area: nav; }
+		.w-main { grid-area: main; }
+		.w-foot { grid-area: foot; height: 30px; }
+		.wide-child { width: 1400px; height: 24px; }
+
+		.auto-areas {
+			display: grid;
+			width: 500px;
+			grid-template-columns: auto minmax(0, 1fr);
+			grid-template-rows: min-content 1fr;
+			grid-template-areas:
+				"ahead ahead"
+				"anav amain";
+			border: 2px solid black;
+		}
+		.aa-head { grid-area: ahead; height: 25px; }
+		.aa-nav  { grid-area: anav; }
+		.aa-main { grid-area: amain; }
+
+		.fitc {
+			display: grid;
+			width: 500px;
+			grid-template-columns: fit-content(150px) fit-content(150px) 1fr;
+			grid-template-rows: minmax(min-content, max-content);
+			border: 2px solid black;
+		}
+		.mm-content {
+			display: grid;
+			grid-template: minmax(min-content, fit-content(120px)) / min-content max-content fit-content(50%);
+		}
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla CSS Grid min-content / fit-content / areas + minmax Test</h1>
+
+	<div class="wiki" id="wikigrid">
+		<div class="w-head" id="whead">header</div>
+		<div class="w-nav" id="wnav"><div style="width: 80px; height: 50px;">sidebar</div></div>
+		<div class="w-main" id="wmain"><div class="wide-child">wide content</div></div>
+		<div class="w-foot" id="wfoot">footer</div>
+	</div>
+
+	<div class="auto-areas" id="aagrid">
+		<div class="aa-head" id="aahead">wide-spanning-header</div>
+		<div class="aa-nav" id="aanav"><div style="width: 110px; height: 40px;">nav</div></div>
+		<div class="aa-main" id="aamain"><div class="wide-child">wide</div></div>
+	</div>
+
+	<div class="fitc" id="fcgrid">
+		<div id="fc1"><div style="width: 400px; height: 20px;">capped</div></div>
+		<div id="fc2"><div style="width: 60px; height: 20px;">small</div></div>
+		<div id="fc3">rest</div>
+	</div>
+
+	<h2>Automated checks</h2>
+	<div id="results"></div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		function rect(id) {
+			var el = document.getElementById(id);
+			var r = el.getBoundingClientRect();
+			var p = el.parentNode.getBoundingClientRect();
+			var cs = getComputedStyle(el.parentNode, null);
+			var bl = parseFloat(cs.borderLeftWidth) || 0;
+			var bt = parseFloat(cs.borderTopWidth) || 0;
+			return {
+				x: Math.round(r.left - p.left - bl),
+				y: Math.round(r.top - p.top - bt),
+				right: Math.round(r.right - p.left - bl),
+				w: Math.round(r.width),
+				h: Math.round(r.height)
+			};
+		}
+		try {
+			var sheet = document.getElementById('gstyle').sheet;
+			var rules = sheet.cssRules;
+			check('all 15 CSS rules parsed (got ' + rules.length + ')', rules.length === 15);
+
+			var wikiStyle = rules[1].style;
+			var wikiRows = wikiStyle.getPropertyValue('grid-template-rows');
+			var wikiCols = wikiStyle.getPropertyValue('grid-template-columns');
+			var rowTokens = wikiRows.replace(/^\s+|\s+$/g, '').split(/\s+/);
+			check('grid-template rows preserve all 3 tracks (got "' + wikiRows + '")',
+				rowTokens.length === 3 && rowTokens[0] === 'min-content' && rowTokens[2] === 'min-content');
+			check('grid-template cols preserve 12.25rem and minmax(0,1fr) (got "' + wikiCols + '")',
+				wikiCols.indexOf('12.25rem') >= 0 && wikiCols.indexOf('minmax') >= 0);
+
+			var fcStyle = rules[11].style;
+			var fcCols = fcStyle.getPropertyValue('grid-template-columns');
+			var fcRows = fcStyle.getPropertyValue('grid-template-rows');
+			check('fit-content(150px) serialized in CSSOM (got "' + fcCols + '")',
+				fcCols.indexOf('fit-content(150px)') >= 0);
+			check('minmax(min-content, max-content) serialized (got "' + fcRows + '")',
+				fcRows.indexOf('min-content') >= 0 && fcRows.indexOf('max-content') >= 0);
+
+			var mmcStyle = rules[12].style;
+			var mmcRows = mmcStyle.getPropertyValue('grid-template-rows');
+			var mmcCols = mmcStyle.getPropertyValue('grid-template-columns');
+			check('minmax(min-content, fit-content(120px)) parsed (got "' + mmcRows + '")',
+				mmcRows.indexOf('min-content') >= 0 && mmcRows.indexOf('fit-content(120px)') >= 0);
+			check('min-content max-content fit-content(50%) parsed (got "' + mmcCols + '")',
+				mmcCols.indexOf('min-content') >= 0 && mmcCols.indexOf('max-content') >= 0 && mmcCols.indexOf('fit-content(50%)') >= 0);
+
+			/* Wikipedia layout checks: 12.25rem = 196px, remaining = 604px */
+			var whead = rect('whead'), wnav = rect('wnav'), wmain = rect('wmain'), wfoot = rect('wfoot');
+			check('wiki: head spans 800px at y=0 (w=' + whead.w + ',y=' + whead.y + ')',
+				whead.w >= 798 && whead.w <= 802 && whead.y >= -1 && whead.y <= 1);
+			check('wiki: nav width is 12.25rem (~196px, got ' + wnav.w + ')',
+				wnav.w >= 194 && wnav.w <= 198);
+			check('wiki: main starts at nav.right without overlap (nav.right=' + wnav.right + ', main.x=' + wmain.x + ')',
+				wmain.x >= wnav.right - 1 && wmain.x >= 194 && wmain.x <= 198);
+			check('wiki: main clamped to ~604px without 1400px blowout (w=' + wmain.w + ')',
+				wmain.w >= 602 && wmain.w <= 606);
+			check('wiki: foot placed below nav/main (y=' + wfoot.y + ', w=' + wfoot.w + ')',
+				wfoot.y >= 88 && wfoot.w >= 798 && wfoot.w <= 802);
+
+			/* Auto + minmax(0,1fr) with spanning head */
+			var aanav = rect('aanav'), aamain = rect('aamain');
+			check('auto+areas: nav keeps 110px width despite spanning head (w=' + aanav.w + ')',
+				aanav.w >= 108 && aanav.w <= 112);
+			check('auto+areas: main starts after nav and is clamped to ~390px (x=' + aamain.x + ', w=' + aamain.w + ')',
+				aamain.x >= 108 && aamain.x <= 112 && aamain.w >= 388 && aamain.w <= 392);
+
+			/* fit-content(150px) clamping */
+			var fc1 = rect('fc1'), fc2 = rect('fc2'), fc3 = rect('fc3');
+			check('fit-content(150px) caps 400px child at 150px (w=' + fc1.w + ')',
+				fc1.w >= 149 && fc1.w <= 151);
+			check('fit-content(150px) shrinks to 60px child (w=' + fc2.w + ', fc3.x=' + fc3.x + ')',
+				fc2.w >= 59 && fc2.w <= 61 && fc3.x >= 209 && fc3.x <= 211);
+		} catch (ex) {
+			check('exception: ' + ex, false);
+		}
+		var summary = document.createElement('div');
+		summary.appendChild(document.createTextNode(failures == 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+		document.getElementById('results').appendChild(summary);
+	</script>
+</body>
+</html>

@@ -226,10 +226,43 @@ CSSParserImpl::ParseGridMinmax(nsresult& aErrorCode, nsVoidArray& aItems)
   return PR_TRUE;
 }
 
+static void
+RZAppendFitContentUnit(nsCSSUnit aUnit, nsAString& aOut)
+{
+  switch (aUnit) {
+    case eCSSUnit_Percent:        aOut.AppendLiteral("%"); break;
+    case eCSSUnit_Pixel:          aOut.AppendLiteral("px"); break;
+    case eCSSUnit_EM:             aOut.AppendLiteral("em"); break;
+    case eCSSUnit_EN:             aOut.AppendLiteral("en"); break;
+    case eCSSUnit_XHeight:        aOut.AppendLiteral("ex"); break;
+    case eCSSUnit_CapHeight:      aOut.AppendLiteral("cap"); break;
+    case eCSSUnit_Char:           aOut.AppendLiteral("ch"); break;
+    case eCSSUnit_RootEM:         aOut.AppendLiteral("rem"); break;
+    case eCSSUnit_ViewportWidth:  aOut.AppendLiteral("vw"); break;
+    case eCSSUnit_ViewportHeight: aOut.AppendLiteral("vh"); break;
+    case eCSSUnit_ViewportMin:    aOut.AppendLiteral("vmin"); break;
+    case eCSSUnit_ViewportMax:    aOut.AppendLiteral("vmax"); break;
+    case eCSSUnit_Inch:           aOut.AppendLiteral("in"); break;
+    case eCSSUnit_Foot:           aOut.AppendLiteral("ft"); break;
+    case eCSSUnit_Mile:           aOut.AppendLiteral("mi"); break;
+    case eCSSUnit_Millimeter:     aOut.AppendLiteral("mm"); break;
+    case eCSSUnit_Centimeter:     aOut.AppendLiteral("cm"); break;
+    case eCSSUnit_Meter:          aOut.AppendLiteral("m"); break;
+    case eCSSUnit_Kilometer:      aOut.AppendLiteral("km"); break;
+    case eCSSUnit_Point:          aOut.AppendLiteral("pt"); break;
+    case eCSSUnit_Pica:           aOut.AppendLiteral("pc"); break;
+    case eCSSUnit_Didot:          aOut.AppendLiteral("dt"); break;
+    case eCSSUnit_Cicero:         aOut.AppendLiteral("cc"); break;
+    default: break;
+  }
+}
+
 /* RetroZilla (card 030): parse one grid track / grid line item.
    aLineMode selects grid-column/grid-row line syntax (integers, idents,
    'span', and the '/' separator) over track sizes (lengths, percents, fr,
-   auto, min-content, max-content). fr units are stored as eCSSUnit_Proportional. */
+   auto, min-content, max-content, fit-content(...)). fr units are stored as
+   eCSSUnit_Proportional; min-content/max-content/fit-content(...) are stored
+   as eCSSUnit_String so CSSOM serialization preserves them cleanly. */
 PRBool
 CSSParserImpl::ParseGridListItem(nsresult& aErrorCode, nsCSSValue& aValue,
                                  PRBool aLineMode)
@@ -241,6 +274,31 @@ CSSParserImpl::ParseGridListItem(nsresult& aErrorCode, nsCSSValue& aValue,
     aValue.SetIntValue(NS_GRID_LINE_SEP, eCSSUnit_Enumerated);
     return PR_TRUE;
   }
+  if (!aLineMode && eCSSToken_Function == mToken.mType &&
+      mToken.mIdent.LowerCaseEqualsLiteral("fit-content")) {
+    if (! ExpectSymbol(aErrorCode, '(', PR_TRUE)) {
+      return PR_FALSE;
+    }
+    nsCSSValue arg;
+    if (! ParseVariant(aErrorCode, arg, VARIANT_LP, nsnull)) {
+      return PR_FALSE;
+    }
+    if (! ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+      return PR_FALSE;
+    }
+    nsAutoString str(NS_LITERAL_STRING("fit-content("));
+    nsAutoString numStr;
+    if (eCSSUnit_Percent == arg.GetUnit()) {
+      numStr.AppendFloat(arg.GetPercentValue() * 100.0f);
+    } else {
+      numStr.AppendFloat(arg.GetFloatValue());
+    }
+    str.Append(numStr);
+    RZAppendFitContentUnit(arg.GetUnit(), str);
+    str.Append(PRUnichar(')'));
+    aValue.SetStringValue(str, eCSSUnit_String);
+    return PR_TRUE;
+  }
   if (eCSSToken_Dimension == mToken.mType &&
       mToken.mIdent.LowerCaseEqualsLiteral("fr")) {
     aValue.SetFloatValue(mToken.mNumber, eCSSUnit_Proportional);
@@ -248,6 +306,20 @@ CSSParserImpl::ParseGridListItem(nsresult& aErrorCode, nsCSSValue& aValue,
   }
   if (eCSSToken_Ident == mToken.mType) {
     nsCSSKeyword keyword = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+    if (!aLineMode) {
+      if (eCSSKeyword_min_content == keyword) {
+        aValue.SetStringValue(NS_LITERAL_STRING("min-content"), eCSSUnit_String);
+        return PR_TRUE;
+      }
+      if (eCSSKeyword_max_content == keyword) {
+        aValue.SetStringValue(NS_LITERAL_STRING("max-content"), eCSSUnit_String);
+        return PR_TRUE;
+      }
+      if (eCSSKeyword_auto == keyword) {
+        aValue.SetAutoValue();
+        return PR_TRUE;
+      }
+    }
     if (eCSSKeyword_UNKNOWN != keyword) {
       aValue.SetIntValue(keyword, eCSSUnit_Enumerated);
     } else {
@@ -298,8 +370,10 @@ CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
           }
           continue;
         }
-        ok = PR_FALSE;
-        break;
+        if (! mToken.mIdent.LowerCaseEqualsLiteral("fit-content")) {
+          ok = PR_FALSE;
+          break;
+        }
       }
       UngetToken();
     }
@@ -315,18 +389,25 @@ CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
       break;
     }
     items.AppendElement(item);
-    if (1 == items.Count() && eCSSUnit_Enumerated == item->GetUnit()) {
-      PRInt32 kw = item->GetIntValue();
-      if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-          eCSSKeyword__moz_initial == kw ||
-          (!aLineMode && eCSSKeyword_auto == kw)) {
+    if (1 == items.Count()) {
+      if (!aLineMode && eCSSUnit_Auto == item->GetUnit()) {
         if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
           aValue = *item;
           delete item;
           return PR_TRUE;
         }
-        ok = PR_FALSE;
-        break;
+      } else if (eCSSUnit_Enumerated == item->GetUnit()) {
+        PRInt32 kw = item->GetIntValue();
+        if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
+            eCSSKeyword__moz_initial == kw) {
+          if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+            aValue = *item;
+            delete item;
+            return PR_TRUE;
+          }
+          ok = PR_FALSE;
+          break;
+        }
       }
     }
   }
@@ -613,8 +694,10 @@ CSSParserImpl::ParseGridTemplate(nsresult& aErrorCode)
         }
         continue;
       }
-      ok = PR_FALSE;
-      break;
+      if (! mToken.mIdent.LowerCaseEqualsLiteral("fit-content")) {
+        ok = PR_FALSE;
+        break;
+      }
     }
     UngetToken();
     nsCSSValue* item = new nsCSSValue();
