@@ -41,11 +41,11 @@ VC6 / PORTABILITY NOTES:
 - Retain -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 and 0 %xmm output in Win32 cross builds.
 
 ACCEPTANCE CRITERIA:
-- [ ] All four wrappers in build/mingw32-cross/ resolve real compilers via PATH (skipping $self_dir) with RZ_REAL_* env overrides and zero hardcoded /usr/bin paths
-- [ ] mingw_crt_compat.o cache directory is scoped per user ID (no shared /tmp collision)
-- [ ] mozconfig-linux.txt and mozconfig-win32-pentium2.txt auto-detect autoconf2.13 vs autoconf-2.13 (honoring $AUTOCONF override)
-- [ ] Verified sh -n syntax check on all 4 wrappers, mozconfig2client-mk evaluation for both mozconfigs, and clean wrapper invocation test
-- [ ] python3 scripts/gate.py --card 181 exits 0 (no FAIL, no unchecked boxes above)
+- [x] All four wrappers in build/mingw32-cross/ resolve real compilers via PATH (skipping $self_dir) with RZ_REAL_* env overrides and zero hardcoded /usr/bin paths
+- [x] mingw_crt_compat.o cache directory is scoped per user ID (no shared /tmp collision)
+- [x] mozconfig-linux.txt and mozconfig-win32-pentium2.txt auto-detect autoconf2.13 vs autoconf-2.13 (honoring $AUTOCONF override)
+- [x] Verified sh -n syntax check on all 4 wrappers, mozconfig2client-mk evaluation for both mozconfigs, and clean wrapper invocation test
+- [x] python3 scripts/gate.py --card 181 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 179 so mozconfig-win32-pentium2.txt edits remain serialized cleanly.
