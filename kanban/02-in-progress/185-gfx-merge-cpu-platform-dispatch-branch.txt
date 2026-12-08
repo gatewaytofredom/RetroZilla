@@ -75,11 +75,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) in commit messages or comments.
 
 ACCEPTANCE CRITERIA:
-- [ ] All other backlog cards are completed before claiming/merging this card
-- [ ] feat/cpu-platform-dispatch is cleanly reconciled and merged into nightly with zero lost changes from intervening cards
-- [ ] Standalone gfx/tests/test_cpu_dispatch.cpp --bench passes with 0 failures (bit-exact SSE2 vs Scalar parity)
-- [ ] Standalone gfx/tests/test_mmx_scalar_parity.cpp passes with 0 failures (9466 cases)
-- [ ] python3 scripts/gate.py --card 185 exits 0 (no FAIL, no unchecked boxes above)
+- [x] All other backlog cards are completed before claiming/merging this card
+- [x] feat/cpu-platform-dispatch is cleanly reconciled and merged into nightly with zero lost changes from intervening cards
+- [x] Standalone gfx/tests/test_cpu_dispatch.cpp --bench passes with 0 failures (bit-exact SSE2 vs Scalar parity)
+- [x] Standalone gfx/tests/test_mmx_scalar_parity.cpp passes with 0 failures (9466 cases)
+- [x] python3 scripts/gate.py --card 185 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Terminal integration card: DEPENDS_ON lists every DAG sink so it runs last once the active backlog drains.
