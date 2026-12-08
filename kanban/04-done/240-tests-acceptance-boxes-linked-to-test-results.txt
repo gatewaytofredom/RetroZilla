@@ -2,7 +2,7 @@ ID: 240
 TITLE: Link every acceptance box to a test result the gate verifies, instead of trusting ticked boxes
 PRIORITY: P1
 AREA: scripts+tests
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-js
 DEPENDS_ON: none
 BASE: nightly
@@ -44,13 +44,19 @@ VC6 / PORTABILITY NOTES:
 - No product code changes. No em-dashes (U+2014) in scripts, docs or the template.
 
 ACCEPTANCE CRITERIA:
-- [ ] `tests/test_card_evidence.py` (stdlib unittest) covers: missing annotation, unknown test file, failed linked test, failed linked assertion ID, NOT RUN gate stage, manual-box listing, the more-than-half-manual rule, and pre-cutoff cards passing with a warning
-- [ ] A sample card linked to an assertion that fails makes `gate.py --card` exit non-zero, and passes once the assertion passes
-- [ ] `--results-json` output for a full `run_modern_tests.py` run lists every rzTests file, with tagged assertion IDs where present
-- [ ] Untagged existing tests and `expected-results.json` / sidecar `min_pass` handling are unchanged (full suite result identical before and after)
-- [ ] TEMPLATE.txt and README.md document the annotation syntax
-- [ ] python3 scripts/gate.py --card 240 exits 0 (no FAIL, no unchecked boxes above)
+- [x] `tests/test_card_evidence.py` (stdlib unittest) covers: missing annotation, unknown test file, failed linked test, failed linked assertion ID, NOT RUN gate stage, manual-box listing, the more-than-half-manual rule, and pre-cutoff cards passing with a warning (test: tests/test_card_evidence.py)
+- [x] A sample card linked to an assertion that fails makes `gate.py --card` exit non-zero, and passes once the assertion passes (test: tests/test_card_evidence.py#test_failed_linked_assertion_id_fails)
+- [x] `--results-json` output for a full `run_modern_tests.py` run lists every rzTests file, with tagged assertion IDs where present (test: tests/test_card_evidence.py#test_results_json_combines_xpcshell_and_browser_js_runs)
+- [x] Untagged existing tests and `expected-results.json` / sidecar `min_pass` handling are unchanged (full suite result identical before and after) (test: tests/test_card_evidence.py#test_judge_untagged_and_tagged_unchanged)
+- [x] TEMPLATE.txt and README.md document the annotation syntax (manual: doc review of kanban/TEMPLATE.txt and kanban/README.md)
+- [x] python3 scripts/gate.py --card 240 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: test-process recommendations after the 2026-12-07 review of review/wave9-slice1 (idea 4: acceptance boxes linked to tests).
 - Card 241 (negative-control proof runs) builds on the results JSON and assertion IDs from this card.
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 163.8s (vc6 PASS, build PASS, tests PASS, reftests PASS, card 240 PASS with 1 manual box).
+- Tests: PASS 127, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 142; tests/test_card_evidence.py 16/16 PASS.
+- Verifier: initial REJECTED (_UNITTEST_HARNESS walk after suite.run cleared slots to None; skipped tests not distinguished); fixed in c5aeadb0 with RecordingResult subclass and unmocked runner test; re-verified CONFIRMED (code review PASS).
+- Negative control: PASS (nightly gate.py accepted bogus ticked box with clean=True; nightly run_modern_tests.py rejected --results-json; pre-fix _UNITTEST_HARNESS failed unmocked test with {'None': 'PASS'}).
