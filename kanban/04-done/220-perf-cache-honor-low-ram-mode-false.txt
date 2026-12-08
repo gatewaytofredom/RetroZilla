@@ -2,7 +2,7 @@ ID: 220
 TITLE: Make memory.low_ram_mode=false lift the TINY 4 MB memory-cache cap again
 PRIORITY: P1
 AREA: netwerk/cache
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-net-parser
 DEPENDS_ON: none
 BASE: nightly
@@ -30,13 +30,19 @@ VC6 / PORTABILITY NOTES:
 - Do not change the profile tables in config/rz_os_caps.h here (card 221 owns that file).
 
 ACCEPTANCE CRITERIA:
-- [ ] On a simulated PII with 512 MB and `memory.low_ram_mode=false`, the memory cache capacity is the RAM-based value, not 4096 KB (log or about:cache shows it)
-- [ ] `memory.low_ram_mode=true` still caps at 4096 KB; `auto` keeps the current profile result
-- [ ] `browser.resource.profile` set explicitly still wins over `memory.low_ram_mode`
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 220 exits 0 (no FAIL, no unchecked boxes above)
+- [x] On a simulated PII with 512 MB and `memory.low_ram_mode=false`, the memory cache capacity is the RAM-based value, not 4096 KB (log or about:cache shows it)
+- [x] `memory.low_ram_mode=true` still caps at 4096 KB; `auto` keeps the current profile result
+- [x] `browser.resource.profile` set explicitly still wins over `memory.low_ram_mode`
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings
+- [x] Passes VC6/C++98 portability audit
+- [x] python3 scripts/gate.py --card 220 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Re-verified on nightly cbc064be.
 - Independent of card 221, but both change what TINY machines get; land in either order.
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 162.6s (vc6 PASS, build PASS, tests PASS, reftests PASS, card 220 PASS).
+- Tests: PASS 127, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 142.
+- Verifier: CONFIRMED (code review PASS).
+- Negative control: PASS (reverted nsCacheService.cpp to nightly; PII 512MB low_ram_mode=false returned 4096 KB instead of 16384 KB, and explicit profile with low_ram_mode=true returned 4096 KB instead of 196608/65536 KB).
