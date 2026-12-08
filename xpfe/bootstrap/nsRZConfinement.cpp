@@ -149,6 +149,9 @@ struct rz_landlock_path_beneath_attr {
 #ifndef SECCOMP_MODE_FILTER
 #define SECCOMP_MODE_FILTER 2
 #endif
+#ifndef SECCOMP_RET_KILL_PROCESS
+#define SECCOMP_RET_KILL_PROCESS 0x80000000U
+#endif
 #ifndef SECCOMP_RET_ALLOW
 #define SECCOMP_RET_ALLOW 0x7fff0000U
 #endif
@@ -157,6 +160,9 @@ struct rz_landlock_path_beneath_attr {
 #endif
 #ifndef SECCOMP_RET_DATA
 #define SECCOMP_RET_DATA 0x0000ffffU
+#endif
+#ifndef __X32_SYSCALL_BIT
+#define __X32_SYSCALL_BIT 0x40000000U
 #endif
 
 #ifndef __NR_bpf
@@ -579,13 +585,23 @@ RZ_ApplyLinuxSeccomp(const RZOsCaps *aCaps)
 
   {
     struct sock_filter filter[] = {
-      /* Load arch */
+      /* Load arch and fail closed on ABI mismatch (e.g. i386 int 0x80 on
+       * x86_64). SECCOMP_RET_KILL_PROCESS (Linux 4.14+; kernels 3.5-4.13
+       * treat unknown return actions as SECCOMP_RET_KILL_THREAD) prevents
+       * alternate-ABI syscalls from bypassing the deny-list below. */
       BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (PRUint32)offsetof(struct seccomp_data, arch)),
       BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, expectedArch, 1, 0),
-      BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+      BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
 
       /* Load syscall number */
       BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (PRUint32)offsetof(struct seccomp_data, nr)),
+
+#if defined(__x86_64__)
+      /* Deny x32 ABI syscalls (nr with __X32_SYSCALL_BIT set) with EPERM
+       * before checking native x86_64 syscall numbers so they cannot bypass
+       * the deny-list. */
+      BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, (PRUint32)__X32_SYSCALL_BIT, 7, 0),
+#endif
 
       /* Deny high-risk syscalls with EPERM */
       BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_ptrace, 6, 0),
