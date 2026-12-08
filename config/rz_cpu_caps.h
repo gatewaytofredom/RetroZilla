@@ -232,12 +232,39 @@ rz_cpu_classify_quirks(RZCpuProfile *p)
       }
       p->uarch_name = "amd-modern";
     }
-  } else if (p->vendor == RZ_CPU_VENDOR_CENTAUR || p->vendor == RZ_CPU_VENDOR_CYRIX) {
-    /* VIA C3 (Samuel/Ezra/Nehemiah), C7, Cyrix 6x86/MII: in-order */
+  } else if (p->vendor == RZ_CPU_VENDOR_CENTAUR) {
+    if (fam < 6 || (fam == 6 && mod <= 13)) {
+      /* WinChip, VIA C3 (Samuel/Ezra/Nehemiah), C7 (Esther): in-order */
+      q |= RZ_CPU_QUIRK_IN_ORDER | RZ_CPU_QUIRK_SLOW_UNALIGNED |
+           RZ_CPU_QUIRK_NO_HW_PREFETCH;
+      p->cache_line_bytes = 32;
+      p->uarch_name = "via-centaur";
+    } else if (fam == 6 && mod >= 15) {
+      /* VIA Nano (Isaiah): out-of-order, SSE2/SSE3 */
+      q |= RZ_CPU_QUIRK_SLOW_UNALIGNED;
+      if (p->cache_line_bytes < 64) {
+        p->cache_line_bytes = 64;
+      }
+      p->uarch_name = "via-nano";
+    } else if (fam >= 7) {
+      /* Zhaoxin (CentaurHauls family 7+): out-of-order */
+      if (p->cache_line_bytes < 64) {
+        p->cache_line_bytes = 64;
+      }
+      p->uarch_name = "zhaoxin";
+    } else {
+      q |= RZ_CPU_QUIRK_SLOW_UNALIGNED;
+      if (p->cache_line_bytes < 64) {
+        p->cache_line_bytes = 64;
+      }
+      p->uarch_name = "via-centaur";
+    }
+  } else if (p->vendor == RZ_CPU_VENDOR_CYRIX) {
+    /* Cyrix 6x86/MII: in-order */
     q |= RZ_CPU_QUIRK_IN_ORDER | RZ_CPU_QUIRK_SLOW_UNALIGNED |
          RZ_CPU_QUIRK_NO_HW_PREFETCH;
     p->cache_line_bytes = 32;
-    p->uarch_name = (p->vendor == RZ_CPU_VENDOR_CENTAUR) ? "via-centaur" : "cyrix";
+    p->uarch_name = "cyrix";
   } else if (p->vendor == RZ_CPU_VENDOR_TRANSMETA) {
     q |= RZ_CPU_QUIRK_SLOW_UNALIGNED;
     p->cache_line_bytes = 32;

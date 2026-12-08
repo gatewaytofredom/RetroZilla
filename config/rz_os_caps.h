@@ -202,7 +202,7 @@ rz_os_cpu_is_p5_or_pii(const RZCpuProfile *cpu)
   if (!cpu) {
     return 0;
   }
-  if (cpu->quirks & (RZ_CPU_QUIRK_NO_CPUID | RZ_CPU_QUIRK_IN_ORDER)) {
+  if (cpu->quirks & RZ_CPU_QUIRK_NO_CPUID) {
     return 1;
   }
   if (cpu->vendor == RZ_CPU_VENDOR_INTEL) {
