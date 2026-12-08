@@ -2,7 +2,7 @@ ID: 200
 TITLE: Add progressive single-process OS confinement for Vista+/XP SP3 and Linux (100% inert on Win95)
 PRIORITY: P1
 AREA: xpfe+security
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-200
 DEPENDS_ON: 190
 BASE: nightly
@@ -53,3 +53,6 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Depends on Card 190 (`config/rz_os_caps.h` and `nsRZOsCaps`).
 - Wave 3 security card from architectural review (Pillar 6).
+
+DONE-NOTES:
+- Gate PASS (172.7s): vc6/build/tests/reftests/win95/no_sse all PASS; Linux Landlock + PR_SET_NO_NEW_PRIVS + seccomp, Win32 SetDllDirectoryA/DEP/HeapSetInformation/JobObject/RestrictedToken.
