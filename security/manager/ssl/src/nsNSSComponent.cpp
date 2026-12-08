@@ -1560,13 +1560,21 @@ nsNSSComponent::InitializeNSS(PRBool showWarningBox)
         SSL_CipherPrefSetDefault(cp->id, enabled);
       }
 
-      // Enable ciphers for PKCS#12 (disable weak 40-bit and 56-bit DES defaults)
-      SEC_PKCS12EnableCipher(PKCS12_RC4_40, 0);
+      // Enable PKCS#12 ciphers for decryption/import. In NSS,
+      // SEC_PKCS12EnableCipher() gates SEC_PKCS12DecryptionAllowed(), so
+      // legacy 40-bit RC2/RC4 and 56-bit DES must stay enabled to import
+      // older .p12/.pfx bundles (e.g. OpenSSL 1.x / Windows XP-7), and
+      // AES-CBC suites must be enabled to import modern OpenSSL 3.x bundles.
+      // SEC_PKCS12SetPreferredCipher() controls the preferred export cipher.
+      SEC_PKCS12EnableCipher(PKCS12_RC4_40, 1);
       SEC_PKCS12EnableCipher(PKCS12_RC4_128, 1);
-      SEC_PKCS12EnableCipher(PKCS12_RC2_CBC_40, 0);
+      SEC_PKCS12EnableCipher(PKCS12_RC2_CBC_40, 1);
       SEC_PKCS12EnableCipher(PKCS12_RC2_CBC_128, 1);
-      SEC_PKCS12EnableCipher(PKCS12_DES_56, 0);
+      SEC_PKCS12EnableCipher(PKCS12_DES_56, 1);
       SEC_PKCS12EnableCipher(PKCS12_DES_EDE3_168, 1);
+      SEC_PKCS12EnableCipher(PKCS12_AES_CBC_128, 1);
+      SEC_PKCS12EnableCipher(PKCS12_AES_CBC_192, 1);
+      SEC_PKCS12EnableCipher(PKCS12_AES_CBC_256, 1);
       SEC_PKCS12SetPreferredCipher(PKCS12_DES_EDE3_168, 1);
       PORT_SetUCS2_ASCIIConversionFunction(pip_ucs2_ascii_conversion_fn);
 
