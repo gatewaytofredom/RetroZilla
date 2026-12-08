@@ -1,0 +1,33 @@
+ID: 217
+TITLE: Fix en.wikipedia.org Main_Page Vector 2022 header/grid gap, clipped SVG logo, and blank lazy/srcset thumbnail
+PRIORITY: P2
+AREA: layout/generic
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Fix the visual rendering defects observed on https://en.wikipedia.org/wiki/Main_Page (Vector 2022 skin at 1280x800):
+1. Large empty vertical gap between the top header (`WIKIPEDIA` / Search / `Donate` / `Appearance`) and the `Main Page  Talk` toolbar (likely CSS Grid `grid-template-areas` / `grid-column` / `grid-row` placement in `.mw-page-container-inner` or `.vector-column-start`).
+2. `enwiki-25.svg` (`50x50`) icon is invisible and `.mw-logo-wordmark` (`WIKIPEDIA` / `25 years of the free encyclop`) is clipped on the right inside `.mw-logo` flex/img layout.
+3. Featured article thumbnail (`Hilda Dajc`, `140x140`, `loading="lazy"`, `srcset="... 2x"`, served as HTTP/2 200 `image/jpeg` from `thumb.wikimedia.org`) reserves a 140x140 floated box but paints blank.
+4. Also investigate mid-word inline link breaks observed on `Indian_religions` (e.g. `R / eligion in India`, `mantra / s`).
+
+CONTEXT / FILES:
+- layout/generic/nsGridContainerFrame.cpp
+- layout/generic/nsFlexContainerFrame.cpp
+- layout/generic/nsImageFrame.cpp / `modules/libpr0n/`
+- layout/generic/nsTextFrame.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no C++11 features, no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] Vector 2022 header/toolbar/content grid on `https://en.wikipedia.org/wiki/Main_Page` renders without the large blank vertical gap above `Main Page  Talk`
+- [ ] `.mw-logo` icon and wordmark render unclipped at 1280x800
+- [ ] Featured article `loading="lazy"` + `srcset` JPEG thumbnail paints visibly
+- [ ] `python3 scripts/gate.py --card 217` passes

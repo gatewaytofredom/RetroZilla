@@ -1,0 +1,32 @@
+ID: 216
+TITLE: Fix www.wikipedia.org portal search bar wrapping and select clipping inside fieldset
+PRIORITY: P2
+AREA: layout/forms
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Fix the broken search bar layout on https://www.wikipedia.org/ (observed at 1280x800 in RetroZilla):
+1. The blue `Search` `<button>` wraps onto a new line below `<div class="search-input">` instead of sitting inline to its right inside `<form class="pure-form" id="search-form"><fieldset>`.
+2. `<input id="searchInput">` (`width: 100%`) has its right border missing/clipped, and `<div class="styled-select no-js"><select id="searchLanguage">` (`English`) overlaps with clipped right border/arrow.
+3. Investigate `nsFieldSetFrame` / `inline-block` / `word-spacing: -4px` / `box-sizing: border-box` / `<button>` sizing interaction inside `<fieldset>` on `www.wikipedia.org` and fix the root layout bug cleanly.
+4. Add a regression test in `rzTests/` matching the `www.wikipedia.org` search fieldset structure and verify visually on `https://www.wikipedia.org/`.
+
+CONTEXT / FILES:
+- layout/forms/nsFieldSetFrame.cpp
+- layout/generic/nsInlineFrame.cpp / `nsBlockFrame.cpp`
+- layout/forms/nsHTMLButtonControlFrame.cpp
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98; no C++11 features, no em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] `<div class="search-input">` and `<button type="submit">` stay on the same horizontal line inside `<fieldset>` at 1280x800
+- [ ] `<select id="searchLanguage">` and `<input id="searchInput">` borders/controls render cleanly without clipping on `https://www.wikipedia.org/`
+- [ ] Regression test in `rzTests/` passes in browser testing
+- [ ] `python3 scripts/gate.py --card 216` passes
