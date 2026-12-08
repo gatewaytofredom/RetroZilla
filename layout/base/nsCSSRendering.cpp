@@ -3514,6 +3514,65 @@ RZFillRoundedOrRect(nsPresContext* aPresContext,
   aRenderingContext.FillPolygon(polyPath, curIndex);
 }
 
+/* RetroZilla: fill aFill while excluding aExclude (used for outer box-shadow
+   so transparent elements never get their interior painted by their own shadow).
+   Decomposes aFill \ inter into up to 4 non-overlapping exterior strips so
+   translucent blur steps never double-blend at corners. */
+static void
+RZFillRectExcluding(nsPresContext* aPresContext,
+                    nsIRenderingContext& aRenderingContext,
+                    const nsRect& aFill,
+                    const nsRect& aExclude,
+                    const PRInt16 aRadii[4])
+{
+  if (aFill.width <= 0 || aFill.height <= 0) {
+    return;
+  }
+
+  nsRect inter;
+  if (!inter.IntersectRect(aFill, aExclude)) {
+    RZFillRoundedOrRect(aPresContext, aRenderingContext, aFill, aRadii);
+    return;
+  }
+
+  PRBool hasRadius = (aRadii[0] > 0 || aRadii[1] > 0 ||
+                      aRadii[2] > 0 || aRadii[3] > 0);
+  nsRect strips[4];
+  PRInt32 nStrips = 0;
+
+  if (inter.y > aFill.y) {
+    strips[nStrips++] = nsRect(aFill.x, aFill.y,
+                               aFill.width, inter.y - aFill.y);
+  }
+  if (aFill.YMost() > inter.YMost()) {
+    strips[nStrips++] = nsRect(aFill.x, inter.YMost(),
+                               aFill.width, aFill.YMost() - inter.YMost());
+  }
+  if (inter.x > aFill.x) {
+    strips[nStrips++] = nsRect(aFill.x, inter.y,
+                               inter.x - aFill.x, inter.height);
+  }
+  if (aFill.XMost() > inter.XMost()) {
+    strips[nStrips++] = nsRect(inter.XMost(), inter.y,
+                               aFill.XMost() - inter.XMost(), inter.height);
+  }
+
+  PRInt32 s;
+  for (s = 0; s < nStrips; ++s) {
+    if (strips[s].width <= 0 || strips[s].height <= 0) {
+      continue;
+    }
+    if (hasRadius) {
+      aRenderingContext.PushState();
+      aRenderingContext.SetClipRect(strips[s], nsClipCombine_kIntersect);
+      RZFillRoundedOrRect(aPresContext, aRenderingContext, aFill, aRadii);
+      aRenderingContext.PopState();
+    } else {
+      aRenderingContext.FillRect(strips[s]);
+    }
+  }
+}
+
 /* RetroZilla (card 211): paint outer or inset box-shadows in reverse
    list order using a bounded multi-step alpha ring for blur radius. */
 static void
@@ -3598,8 +3657,8 @@ RZPaintBoxShadows(nsPresContext* aPresContext,
 
       if (item->mBlurRadius <= 0) {
         aRenderingContext.SetColor(shadowColor);
-        RZFillRoundedOrRect(aPresContext, aRenderingContext,
-                            shadowRect, shadowRadii);
+        RZFillRectExcluding(aPresContext, aRenderingContext,
+                            shadowRect, aBorderArea, shadowRadii);
       } else {
         PRUint8 stepAlpha = (PRUint8)(baseAlpha / kBlurSteps);
         if (0 == stepAlpha) {
@@ -3625,7 +3684,8 @@ RZPaintBoxShadows(nsPresContext* aPresContext,
                 stepRadii[side] = 0;
               }
             }
-            RZFillRoundedOrRect(aPresContext, aRenderingContext, r, stepRadii);
+            RZFillRectExcluding(aPresContext, aRenderingContext,
+                                r, aBorderArea, stepRadii);
           }
         }
       }

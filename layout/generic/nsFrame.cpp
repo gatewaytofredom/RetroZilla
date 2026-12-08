@@ -985,7 +985,7 @@ static float RZAngleToRadians(const nsCSSValue& aValue)
    Returns PR_FALSE when there is no transform. */
 static PRBool
 RZComputeTransform(nsIFrame* aFrame, nsPresContext* aPresContext,
-                   RZAffine& aMatrix)
+                   RZAffine& aMatrix, const nsSize* aSizeOverride = nsnull)
 {
   const nsStyleDisplay* disp = aFrame->GetStyleDisplay();
   if (eCSSUnit_Array != disp->mTransform.GetUnit()) {
@@ -995,9 +995,9 @@ RZComputeTransform(nsIFrame* aFrame, nsPresContext* aPresContext,
   if (!fns || 0 == fns->Count()) {
     return PR_FALSE;
   }
-  nsRect rect = aFrame->GetRect();
+  nsSize sz = aSizeOverride ? *aSizeOverride : aFrame->GetRect().Size();
   float scale = aPresContext->ScaledPixelsToTwips();
-  float w = (float)rect.width, h = (float)rect.height;
+  float w = (float)sz.width, h = (float)sz.height;
 
   /* transform-origin: default 50% 50%; one to three keywords/lengths */
   float ox = 0.5f * w, oy = 0.5f * h;
@@ -1148,14 +1148,15 @@ nsFrame::PaintSelf(nsPresContext*      aPresContext,
   }
 
   nsRect rect(0, 0, mRect.width, mRect.height);
+  const nsRect& paintDirty = rzTransformed ? rect : aDirtyRect;
   nsCSSRendering::PaintBackground(aPresContext, aRenderingContext, this,
-                                  aDirtyRect, rect, *border, *padding,
+                                  paintDirty, rect, *border, *padding,
                                   aUsePrintBackgroundSettings);
   nsCSSRendering::PaintBorder(aPresContext, aRenderingContext, this,
-                              aDirtyRect, rect, *border, mStyleContext,
+                              paintDirty, rect, *border, mStyleContext,
                               aSkipSides);
   nsCSSRendering::PaintOutline(aPresContext, aRenderingContext, this,
-                               aDirtyRect, rect, *border, *outline,
+                               paintDirty, rect, *border, *outline,
                                mStyleContext, 0);
 
   if (rzTransformed) {
@@ -4684,7 +4685,43 @@ nsIFrame::FinishAndStoreOverflow(nsRect* aOverflowArea, nsSize aNewSize)
   PRBool hasOutline;
   nsRect outlineRect(ComputeOutlineRect(this, &hasOutline, *aOverflowArea));
 
-  if (hasOutline || geometricOverflow) {
+  /* RetroZilla: expand stored overflow area for CSS transform so views and
+     parent paint bounds do not clip translated/scaled frames (e.g. icons
+     centered with top: 50%; transform: translateY(-50%)). */
+  PRBool hasTransformOverflow = PR_FALSE;
+  if (eCSSUnit_Array == GetStyleDisplay()->mTransform.GetUnit() &&
+      aNewSize.width > 0 && aNewSize.height > 0) {
+    RZAffine rzMatrix;
+    if (RZComputeTransform(this, GetPresContext(), rzMatrix, &aNewSize)) {
+      float cx[4] = { 0.0f, (float)aNewSize.width, 0.0f, (float)aNewSize.width };
+      float cy[4] = { 0.0f, 0.0f, (float)aNewSize.height, (float)aNewSize.height };
+      float minX = 0.0f, maxX = 0.0f, minY = 0.0f, maxY = 0.0f;
+      PRInt32 ci;
+      for (ci = 0; ci < 4; ++ci) {
+        float tx, ty;
+        RZAffineTransformPoint(rzMatrix, cx[ci], cy[ci], tx, ty);
+        if (0 == ci) {
+          minX = maxX = tx;
+          minY = maxY = ty;
+        } else {
+          if (tx < minX) minX = tx;
+          if (tx > maxX) maxX = tx;
+          if (ty < minY) minY = ty;
+          if (ty > maxY) maxY = ty;
+        }
+      }
+      nsRect txRect(NSToCoordFloor(minX), NSToCoordFloor(minY),
+                    NSToCoordCeil(maxX) - NSToCoordFloor(minX),
+                    NSToCoordCeil(maxY) - NSToCoordFloor(minY));
+      if (txRect.x < 0 || txRect.y < 0 ||
+          txRect.XMost() > aNewSize.width || txRect.YMost() > aNewSize.height) {
+        outlineRect.UnionRect(outlineRect, txRect);
+        hasTransformOverflow = PR_TRUE;
+      }
+    }
+  }
+
+  if (hasOutline || geometricOverflow || hasTransformOverflow) {
     // Throw out any overflow if we're -moz-hidden-unscrollable
     mState |= NS_FRAME_OUTSIDE_CHILDREN;
     nsRect* overflowArea = GetOverflowAreaProperty(PR_TRUE); 

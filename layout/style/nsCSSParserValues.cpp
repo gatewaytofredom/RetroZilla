@@ -705,6 +705,7 @@ CSSParserImpl::ParseTransformList(nsresult& aErrorCode, nsCSSProperty aPropID)
           break;
         }
       }
+      UngetToken();
       nsCSSValue* arg = new nsCSSValue();
       if (! arg ||
           ! ParseVariant(aErrorCode, *arg,

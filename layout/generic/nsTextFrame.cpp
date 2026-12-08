@@ -5478,7 +5478,8 @@ nsTextFrame::MeasureText(nsPresContext*          aPresContext,
 
           // See if there is room for the text
           if (aTextData.mWrapping && (aTextData.mX + dimensions.width > maxWidth)) {
-            if ((rzBreakAll || (rzEmergencyWrap && (0 == aTextData.mX))) &&
+            PRBool rzAtLineStart = (0 == aTextData.mX) && lineLayout.RZIsAtLineStart();
+            if ((rzBreakAll || (rzEmergencyWrap && rzAtLineStart)) &&
                 (wordLen > 1) && !justDidFirstLetter) {
               nscoord avail = maxWidth - aTextData.mX;
               PRInt32 lo = 1;
