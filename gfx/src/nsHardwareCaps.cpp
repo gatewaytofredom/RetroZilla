@@ -25,6 +25,8 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsHardwareCaps.h"
+#include "nsRZOsCaps.h"
+#include "nsCPUDetect.h"
 #include "nsCOMPtr.h"
 #include "nsIPrefService.h"
 #include "nsIPrefBranch.h"
@@ -69,6 +71,10 @@ static PRInt32 gPrefFastJPEGDCT = RZ_TRI_UNINIT;
 static PRInt32 gPrefYUVOverlay = RZ_TRI_UNINIT;
 static PRInt32 gPrefHwAudioDSP = RZ_TRI_UNINIT;
 static PRInt32 gPrefOpenGLAccel = RZ_TRI_UNINIT;
+static PRInt32 gPrefResourceTier = -1;
+
+static PRInt32 gResourceProfileValid = 0;
+static RZResourceProfile gResourceProfile;
 
 static PRInt32
 RZ_ReadTriStatePref(nsIPrefBranch* aBranch, const char* aPrefName)
@@ -113,6 +119,15 @@ RZ_LoadHardwarePrefs(void)
   gPrefYUVOverlay = RZ_ReadTriStatePref(branch, "gfx.ddraw.yuv_overlay");
   gPrefHwAudioDSP = RZ_ReadTriStatePref(branch, "media.dsound.hardware_dsp");
   gPrefOpenGLAccel = RZ_ReadTriStatePref(branch, "gfx.opengl.accel");
+
+  {
+    char* resVal = nsnull;
+    gPrefResourceTier = RZ_RES_TIER_AUTO;
+    if (NS_SUCCEEDED(branch->GetCharPref("browser.resource.profile", &resVal)) && resVal) {
+      gPrefResourceTier = rz_os_parse_resource_tier(resVal);
+      nsCRT::free(resVal);
+    }
+  }
 }
 
 static PRBool
@@ -135,70 +150,14 @@ RZ_ProbeBasicHardware(void)
   }
   gBasicProbed = 1;
 
-#ifdef XP_WIN
   {
-    /* GlobalMemoryStatus is Win95+ standard in kernel32.dll. */
-    MEMORYSTATUS ms;
-    ms.dwLength = sizeof(ms);
-    ::GlobalMemoryStatus(&ms);
-    if (ms.dwTotalPhys > 0) {
-      /* Round to nearest MB so 127.5 MB reports 128 MB, 191.5 MB reports 192 MB. */
-      gPhysMemMB = (PRUint32)((ms.dwTotalPhys + (512u * 1024u)) / (1024u * 1024u));
+    const RZOsCaps* osCaps = RZ_GetOsCaps();
+    if (osCaps) {
+      gPhysMemMB = (PRUint32)osCaps->phys_ram_mb;
+      gDisplayBPP = (PRUint32)osCaps->display_bpp;
+      gIsRemoteSession = osCaps->is_remote ? 1 : 0;
     }
   }
-
-  /* Dynamically resolve user32/gdi32 so gkgfx.dll gains zero link dependencies. */
-  {
-    typedef int (WINAPI *GetSystemMetricsFn)(int);
-    typedef HDC (WINAPI *GetDCFn)(HWND);
-    typedef int (WINAPI *ReleaseDCFn)(HWND, HDC);
-    typedef int (WINAPI *GetDeviceCapsFn)(HDC, int);
-
-    HMODULE hUser32 = ::GetModuleHandleA("user32.dll");
-    if (!hUser32) {
-      hUser32 = ::LoadLibraryA("user32.dll");
-    }
-    if (hUser32) {
-      GetSystemMetricsFn pGetSystemMetrics =
-        (GetSystemMetricsFn)::GetProcAddress(hUser32, "GetSystemMetrics");
-      if (pGetSystemMetrics) {
-        /* SM_REMOTESESSION == 0x1000; safely returns 0 on Win95/98/ME/NT4. */
-        gIsRemoteSession = pGetSystemMetrics(0x1000) ? 1 : 0;
-      }
-
-      GetDCFn pGetDC = (GetDCFn)::GetProcAddress(hUser32, "GetDC");
-      ReleaseDCFn pReleaseDC = (ReleaseDCFn)::GetProcAddress(hUser32, "ReleaseDC");
-      HMODULE hGdi32 = ::GetModuleHandleA("gdi32.dll");
-      if (!hGdi32) {
-        hGdi32 = ::LoadLibraryA("gdi32.dll");
-      }
-      if (pGetDC && pReleaseDC && hGdi32) {
-        GetDeviceCapsFn pGetDeviceCaps =
-          (GetDeviceCapsFn)::GetProcAddress(hGdi32, "GetDeviceCaps");
-        if (pGetDeviceCaps) {
-          HDC hdc = pGetDC(NULL);
-          if (hdc) {
-            /* BITSPIXEL == 12 */
-            int bpp = pGetDeviceCaps(hdc, 12);
-            if (bpp > 0) {
-              gDisplayBPP = (PRUint32)bpp;
-            }
-            pReleaseDC(NULL, hdc);
-          }
-        }
-      }
-    }
-  }
-#else
-  {
-    PRUint64 bytes = PR_GetPhysicalMemorySize();
-    if (LL_CMP(bytes, >, LL_ZERO)) {
-      PRUint64 mb;
-      LL_SHR(mb, bytes, 20);
-      LL_L2UI(gPhysMemMB, mb);
-    }
-  }
-#endif
 }
 
 #ifdef XP_WIN
@@ -503,7 +462,7 @@ RZ_IsLowRAMMode(void)
   if (gPrefLowRAM == RZ_TRI_UNINIT) {
     RZ_LoadHardwarePrefs();
   }
-  PRBool autoVal = (gPhysMemMB > 0 && gPhysMemMB <= RZ_LOW_RAM_THRESHOLD_MB)
+  PRBool autoVal = (RZ_GetResourceTier() == RZ_RES_TIER_TINY)
                      ? PR_TRUE : PR_FALSE;
   return RZ_ResolveTriState(gPrefLowRAM, autoVal);
 }
@@ -526,7 +485,8 @@ RZ_UseFastJPEGDCT(void)
   if (gPrefFastJPEGDCT == RZ_TRI_UNINIT) {
     RZ_LoadHardwarePrefs();
   }
-  PRBool autoVal = (RZ_IsLowRAMMode() || RZ_IsLowColorDisplay())
+  const RZResourceProfile* prof = RZ_GetResourceProfile();
+  PRBool autoVal = ((prof && prof->fast_jpeg_dct) || RZ_IsLowColorDisplay())
                      ? PR_TRUE : PR_FALSE;
   return RZ_ResolveTriState(gPrefFastJPEGDCT, autoVal);
 }
@@ -622,4 +582,36 @@ RZ_RefreshHardwareCapsPrefs(void)
   gPrefYUVOverlay = RZ_TRI_UNINIT;
   gPrefHwAudioDSP = RZ_TRI_UNINIT;
   gPrefOpenGLAccel = RZ_TRI_UNINIT;
+  gPrefResourceTier = -1;
+  gResourceProfileValid = 0;
+}
+
+extern "C" NS_GFX_(const RZResourceProfile*)
+RZ_GetResourceProfile(void)
+{
+  if (gPrefResourceTier < 0) {
+    RZ_LoadHardwarePrefs();
+  }
+  if (!gResourceProfileValid) {
+    const RZOsCaps* osCaps = RZ_GetOsCaps();
+    const RZCpuProfile* cpu = RZ_GetCpuProfile();
+    int overrideTier = (gPrefResourceTier >= 0) ? gPrefResourceTier : RZ_RES_TIER_AUTO;
+    rz_os_compute_resource_profile(
+      osCaps ? osCaps->phys_ram_mb : 0u,
+      cpu,
+      osCaps ? osCaps->display_bpp : 0u,
+      osCaps ? osCaps->os_tier : RZ_OS_TIER_UNKNOWN,
+      osCaps ? osCaps->is_64bit : (sizeof(void*) == 8 ? 1u : 0u),
+      overrideTier,
+      &gResourceProfile);
+    gResourceProfileValid = 1;
+  }
+  return &gResourceProfile;
+}
+
+extern "C" NS_GFX_(PRUint32)
+RZ_GetResourceTier(void)
+{
+  const RZResourceProfile* prof = RZ_GetResourceProfile();
+  return prof ? (PRUint32)prof->tier : (PRUint32)RZ_RES_TIER_STANDARD;
 }

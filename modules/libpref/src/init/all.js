@@ -2402,6 +2402,7 @@ pref("gfx.win32.scroll_coalesce.enabled", true);
 pref("memory.trim_on_idle", true);
 
 // RetroZilla adaptive hardware capability overrides ("auto" / "true" / "false")
+pref("browser.resource.profile", "auto");
 pref("memory.low_ram_mode", "auto");
 pref("gfx.rdp.optimize", "auto");
 pref("gfx.ddraw.yuv_overlay", "auto");
