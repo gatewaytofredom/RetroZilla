@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla TLS Loopback and Observation Log Test</title>
+</head>
+<body>
+<div id="out"></div>
+<script type="text/javascript">
+(function() {
+  var out = document.getElementById("out");
+  function emit(line) {
+    out.appendChild(document.createTextNode(line + "\n"));
+  }
+  function check(ok, id, msg) {
+    emit((ok ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  // 1. Load a subresource over HTTPS with a custom header.
+  var xSub = new XMLHttpRequest();
+  xSub.open("GET", "/__rz/echo", false);
+  xSub.setRequestHeader("X-RZ-Test-Header", "rz-loopback-ok");
+  xSub.send(null);
+  if (xSub.status !== 200) {
+    check(false, "tls-used", "subresource /__rz/echo failed with status " + xSub.status);
+    check(false, "headers-seen", "subresource /__rz/echo did not succeed");
+    return;
+  }
+
+  // 2. Fetch the server-side observation log for this test token.
+  var xLog = new XMLHttpRequest();
+  xLog.open("GET", "/__rz/log", false);
+  xLog.send(null);
+  if (xLog.status !== 200) {
+    check(false, "tls-used", "observation log /__rz/log failed with status " + xLog.status);
+    check(false, "headers-seen", "observation log /__rz/log unavailable");
+    return;
+  }
+
+  var data = JSON.parse(xLog.responseText);
+  var conns = data.connections || [];
+  var reqs = data.requests || [];
+
+  // Assert [tls-used]: server observed a TLS connection with a modern version.
+  var modernTls = false;
+  var versions = [];
+  var i, j, c, r, h;
+  for (i = 0; i < conns.length; i++) {
+    c = conns[i];
+    if (c && c.tls && (c.tls_version === "TLSv1.2" || c.tls_version === "TLSv1.3")) {
+      modernTls = true;
+    }
+    if (c && c.tls_version) {
+      versions.push(c.tls_version);
+    }
+  }
+  check(
+    modernTls,
+    "tls-used",
+    "connections=" + conns.length + " tls_versions=" + (versions.join(",") || "none")
+  );
+
+  // Assert [headers-seen]: the custom header arrived on /__rz/echo.
+  var headerFound = false;
+  for (i = 0; i < reqs.length; i++) {
+    r = reqs[i];
+    if (!r || !r.path || r.path.indexOf("/__rz/echo") !== 0) {
+      continue;
+    }
+    for (j = 0; j < r.headers.length; j++) {
+      h = r.headers[j];
+      if (h && String(h[0]).toLowerCase() === "x-rz-test-header" && h[1] === "rz-loopback-ok") {
+        headerFound = true;
+      }
+    }
+  }
+  check(headerFound, "headers-seen", "X-RZ-Test-Header=rz-loopback-ok on /__rz/echo");
+
+  // Assert [obslog-isolation]: all logged requests belong to this test only.
+  var foreign = [];
+  for (i = 0; i < reqs.length; i++) {
+    r = reqs[i];
+    if (r && r.path &&
+        r.path.indexOf("/rz-net-tls-loopback.htm") !== 0 &&
+        r.path.indexOf("/__rz/echo") !== 0) {
+      foreign.push(r.path);
+    }
+  }
+  check(
+    reqs.length >= 2 && foreign.length === 0,
+    "obslog-isolation",
+    "requests=" + reqs.length + " foreign=" + (foreign.join(",") || "none")
+  );
+})();
+</script>
+</body>
+</html>
