@@ -2,7 +2,7 @@ ID: 203
 TITLE: Wire NSS ALPN and implement minimal single-connection HTTP/2 multiplexer in Necko
 PRIORITY: P2
 AREA: netwerk+security
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-203
 DEPENDS_ON: 199
 BASE: nightly
@@ -66,3 +66,6 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Depends on Card 199 (TLS session tickets + hardened SSL configuration).
 - Wave 4 networking card from architectural review (Pillar 6).
+
+DONE-NOTES:
+- Gate PASS (166.6s): vc6/build/tests/reftests PASS; ALPN h2/http1.1 + nsHttp2Frame/Hpack/Session + rz-net-http2-mux.htm 5/5 PASS.
