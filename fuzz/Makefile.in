@@ -23,6 +23,8 @@ include $(DEPTH)/config/autoconf.mk
 
 MOZILLA_INTERNAL_API = 1
 
+DEFINES		+= -DRZ_FUZZ_DEFAULT_BIN_DIR=\"$(abspath $(DIST)/bin)\"
+
 REQUIRES	= xpcom \
 		  string \
 		  js \

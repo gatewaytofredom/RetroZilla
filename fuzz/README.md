@@ -9,6 +9,17 @@ This directory contains four standalone fuzz harnesses for RetroZilla's untruste
 - `fuzz_cssparser.cpp`: Exercises `nsICSSParser` (`nsCSSParser` and extracted `nsCSSParser*.cpp` translation units) via `Parse`, `ParseStyleAttribute`, and `ParseColorString`.
 - `fuzz_image_decoders.cpp`: Exercises `imgIDecoder` for `image/png` (`libpng`), `image/jpeg` (`libjpeg`), `image/gif` (`GIF`), and `image/svg+xml` (`SVG`).
 
+## XPCOM Bin Directory Lookup and Fail-Loudly Initialization
+
+The three XPCOM-backed harnesses (`fuzz_htmlparser`, `fuzz_cssparser`, and `fuzz_image_decoders`) pass an explicit `nsILocalFile` bin directory to `NS_InitXPCOM2` so they work without `MOZILLA_FIVE_HOME` set. The bin directory is resolved in this order:
+
+1. `MOZILLA_FIVE_HOME` environment variable, if set and non-empty (used directly without fallback so an invalid value fails loudly).
+2. The directory containing the fuzz binary (resolved via `/proc/self/exe` on Linux), when that directory contains a `components/` subdirectory.
+3. The compile-time default `RZ_FUZZ_DEFAULT_BIN_DIR` (passed as `$(abspath $(DIST)/bin)` by `fuzz/Makefile.in`, or via `-DRZ_FUZZ_DEFAULT_BIN_DIR=...` for manual builds).
+4. Otherwise, the binary's directory (if resolved), which fails loudly during component lookup if `components/` is not present.
+
+During initialization (`LLVMFuzzerInitialize` for libFuzzer, `main()` for standalone builds, and on first input as a guard), each harness initializes XPCOM and verifies that its required parser or decoder components can be instantiated. If bin directory lookup, `NS_NewNativeLocalFile`, `NS_InitXPCOM2`, or any required component lookup fails, the harness prints one diagnostic line to `stderr` (including the bin directory tried, its source, the failing step or component, and `nsresult`) and calls `abort()` instead of silently returning `0`.
+
 ## 1. Building RetroZilla with ASan, UBSan, and FrameArena Poisoning
 
 ```sh
@@ -39,6 +50,7 @@ gcc -std=c89 -pedantic -Wall -Wextra -Werror \
 g++ -std=gnu++98 -fno-rtti -fno-exceptions -fshort-wchar \
   -fsanitize=address,undefined -fno-omit-frame-pointer -O1 \
   -DXP_UNIX -DMOZILLA_INTERNAL_API \
+  -DRZ_FUZZ_DEFAULT_BIN_DIR="\"$PWD/${OBJDIR}/dist/bin\"" \
   -I${OBJDIR}/dist/include/xpcom -I${OBJDIR}/dist/include/string \
   -I${OBJDIR}/dist/include/htmlparser -I${OBJDIR}/dist/include/necko \
   -I${OBJDIR}/dist/include/content -I${OBJDIR}/dist/include/nspr \
@@ -50,6 +62,7 @@ g++ -std=gnu++98 -fno-rtti -fno-exceptions -fshort-wchar \
 g++ -std=gnu++98 -fno-rtti -fno-exceptions -fshort-wchar \
   -fsanitize=address,undefined -fno-omit-frame-pointer -O1 \
   -DXP_UNIX -DMOZILLA_INTERNAL_API \
+  -DRZ_FUZZ_DEFAULT_BIN_DIR="\"$PWD/${OBJDIR}/dist/bin\"" \
   -I${OBJDIR}/dist/include/xpcom -I${OBJDIR}/dist/include/string \
   -I${OBJDIR}/dist/include/layout -I${OBJDIR}/dist/include/content \
   -I${OBJDIR}/dist/include/necko -I${OBJDIR}/dist/include/gfx \
@@ -64,6 +77,7 @@ g++ -std=gnu++98 -fno-rtti -fno-exceptions -fshort-wchar \
 g++ -std=gnu++98 -fno-rtti -fno-exceptions -fshort-wchar \
   -fsanitize=address,undefined -fno-omit-frame-pointer -O1 \
   -DXP_UNIX -DMOZILLA_INTERNAL_API \
+  -DRZ_FUZZ_DEFAULT_BIN_DIR="\"$PWD/${OBJDIR}/dist/bin\"" \
   -I${OBJDIR}/dist/include/xpcom -I${OBJDIR}/dist/include/string \
   -I${OBJDIR}/dist/include/imglib2 -I${OBJDIR}/dist/include/gfx \
   -I${OBJDIR}/dist/include/nspr -I${OBJDIR}/dist/include \
@@ -83,7 +97,9 @@ export LD_LIBRARY_PATH="${OBJDIR}/dist/bin"
 /tmp/fuzz_jsparse fuzz/seeds/sample.js
 /tmp/fuzz_htmlparser fuzz/seeds/sample.html
 /tmp/fuzz_cssparser fuzz/seeds/sample.css
-/tmp/fuzz_image_decoders fuzz/seeds/sample.gif fuzz/seeds/sample.svg
+# On headless Linux GTK2 builds, run fuzz_image_decoders under xvfb-run so
+# libgfx_gtk.so has an X11 display when allocating decoded image frames.
+xvfb-run -a /tmp/fuzz_image_decoders fuzz/seeds/sample.gif fuzz/seeds/sample.svg
 ```
 
 ## 4. Building and Running with Clang libFuzzer
