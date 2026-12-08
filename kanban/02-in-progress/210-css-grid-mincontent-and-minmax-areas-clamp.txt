@@ -37,11 +37,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `grid-template: min-content 1fr min-content / 12.25rem minmax(0,1fr)` preserves all three row tracks and both column tracks in CSSOM and layout
-- [ ] Named `grid-area` items in column 0 of a `minmax()` grid clamp strictly to their resolved track width and do not overlap column 1 items
-- [ ] `minmax(0, 1fr)` tracks constrain children to the available grid column width without horizontal blowout
-- [ ] `rzTests/rz-grid-mincontent-areas-minmax.htm` and `rzTests/rz-grid-areas-minmax.htm` pass (`python3 scripts/run_modern_tests.py --only grid`)
-- [ ] `python3 scripts/gate.py --card 210` passes
+- [x] `grid-template: min-content 1fr min-content / 12.25rem minmax(0,1fr)` preserves all three row tracks and both column tracks in CSSOM and layout
+- [x] Named `grid-area` items in column 0 of a `minmax()` grid clamp strictly to their resolved track width and do not overlap column 1 items
+- [x] `minmax(0, 1fr)` tracks constrain children to the available grid column width without horizontal blowout
+- [x] `rzTests/rz-grid-mincontent-areas-minmax.htm` and `rzTests/rz-grid-areas-minmax.htm` pass (`python3 scripts/run_modern_tests.py --only grid`)
+- [x] `python3 scripts/gate.py --card 210` passes
 
 NOTES:
 - Depends on Cards 193 (`nsCSSParser` split), 195 (`nsRZIntrinsicSize` in `nsGridContainerFrame`), and 196 (`nsStylePosition::FlexGrid()`).
