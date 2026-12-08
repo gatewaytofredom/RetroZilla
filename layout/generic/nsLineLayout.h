@@ -229,6 +229,11 @@ public:
 
   PRBool LineIsBreakable() const;
 
+  PRBool RZIsAtLineStart() const {
+    return (!mRootSpan || mRootSpan->mX <= mRootSpan->mLeftEdge) &&
+           (!mCurrentSpan || mCurrentSpan->mX <= mCurrentSpan->mLeftEdge);
+  }
+
   PRBool GetLineEndsInBR() const 
   { 
     return GetFlag(LL_LINEENDSINBR); 

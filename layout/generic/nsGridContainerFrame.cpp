@@ -1302,6 +1302,89 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
                       x, y, 0);
   }
 
+  /* RetroZilla: Pass 1 measured items before column widths were finalized.
+     Now that Pass 2 has reflowed every item at its final column width,
+     re-sync content-sized (auto) row track heights from the actual Pass 2
+     item heights and shift any moved rows so subsequent rows (such as a
+     page footer below wrapping or multi-column content) never overlap. */
+  if (rowCount > 0 && nItems > 0) {
+    nscoord* pass2RowH = new nscoord[rowCount];
+    if (pass2RowH) {
+      PRInt32 rIdx;
+      for (rIdx = 0; rIdx < rowCount; rIdx++) {
+        pass2RowH[rIdx] = rowAuto[rIdx] ? 0 : rowH[rIdx];
+      }
+      for (i = 0; i < nItems; i++) {
+        RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(i));
+        if (it->rowSpan == 1 && it->rowStart < rowCount && rowAuto[it->rowStart]) {
+          if (it->metrics->height > pass2RowH[it->rowStart]) {
+            pass2RowH[it->rowStart] = it->metrics->height;
+          }
+        }
+      }
+      for (i = 0; i < nItems; i++) {
+        RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(i));
+        if (it->rowSpan > 1) {
+          nscoord spanH = (it->rowSpan - 1) * rowGap;
+          PRInt32 autoSpan = 0;
+          PRInt32 s;
+          for (s = 0; s < it->rowSpan; s++) {
+            PRInt32 r = it->rowStart + s;
+            if (r >= rowCount) break;
+            spanH += pass2RowH[r];
+            if (rowAuto[r]) autoSpan++;
+          }
+          if (autoSpan > 0 && it->metrics->height > spanH) {
+            nscoord extra = (it->metrics->height - spanH) / autoSpan;
+            nscoord rem = (it->metrics->height - spanH) - extra * autoSpan;
+            for (s = 0; s < it->rowSpan; s++) {
+              PRInt32 r = it->rowStart + s;
+              if (r >= rowCount) break;
+              if (rowAuto[r]) {
+                pass2RowH[r] += extra;
+                autoSpan--;
+                if (autoSpan == 0) pass2RowH[r] += rem;
+              }
+            }
+          }
+        }
+      }
+      PRBool rowsChanged = PR_FALSE;
+      for (rIdx = 0; rIdx < rowCount; rIdx++) {
+        if (rowAuto[rIdx]) {
+          if (rowMin[rIdx] >= 0 && pass2RowH[rIdx] < rowMin[rIdx]) {
+            pass2RowH[rIdx] = rowMin[rIdx];
+          }
+          if (rowFr[rIdx] <= 0.0f && rowMax[rIdx] >= 0 &&
+              pass2RowH[rIdx] > rowMax[rIdx]) {
+            pass2RowH[rIdx] = rowMax[rIdx];
+          }
+          if (pass2RowH[rIdx] != rowH[rIdx]) {
+            rowH[rIdx] = pass2RowH[rIdx];
+            rowsChanged = PR_TRUE;
+          }
+        }
+      }
+      if (rowsChanged) {
+        for (i = 0; i < nItems; i++) {
+          RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(i));
+          nscoord newY = bpTop + it->rowStart * rowGap;
+          for (rIdx = 0; rIdx < it->rowStart && rIdx < rowCount; rIdx++) {
+            newY += rowH[rIdx];
+          }
+          nsPoint pos = it->frame->GetPosition();
+          if (pos.y != newY) {
+            pos.y = newY;
+            it->frame->SetPosition(pos);
+            nsContainerFrame::PositionFrameView(it->frame);
+            nsContainerFrame::PositionChildViews(it->frame);
+          }
+        }
+      }
+      delete[] pass2RowH;
+    }
+  }
+
   /* Container size: definite axis uses the available size, otherwise the
      sum of the track sizes. */
   nscoord contentW = colGap * (colCount - 1), contentH = rowGap * (rowCount - 1);

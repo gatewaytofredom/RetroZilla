@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla Wikipedia Gas_van Layout Regression Test</title>
+<style>
+  body { margin: 8px; font: 14px/1.4 sans-serif; }
+  .toolbar {
+    display: flex;
+    justify-content: space-between;
+    background: transparent;
+    box-shadow: 0 1px #c8ccd1;
+    margin-bottom: 4px;
+    padding: 4px 0;
+  }
+  .search-wrap {
+    position: relative;
+    width: 240px;
+    height: 32px;
+    border: 1px solid #a2a9b1;
+  }
+  .search-icon {
+    position: absolute;
+    top: 50%;
+    left: 8px;
+    width: 20px;
+    height: 20px;
+    transform: translateY(-50%);
+    background: #202122;
+  }
+  .wrap-box {
+    width: 145px;
+    font: 16px/1.25 sans-serif;
+    overflow-wrap: break-word;
+    border: 1px solid #ccc;
+    margin: 8px 0;
+  }
+  .page-grid {
+    display: grid;
+    column-gap: 24px;
+    grid-template: min-content 1fr min-content / 200px minmax(0, 1fr);
+    grid-template-areas:
+      'siteNotice siteNotice'
+      'columnStart pageContent'
+      'footer footer';
+    width: 1000px;
+  }
+  .sitenotice { grid-area: siteNotice; }
+  .colstart { grid-area: columnStart; }
+  .pagecontent {
+    grid-area: pageContent;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 180px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas: 'toolbar colend' 'content colend';
+    column-gap: 20px;
+  }
+  .p-toolbar { grid-area: toolbar; }
+  .p-content { grid-area: content; }
+  .p-colend { grid-area: colend; }
+  .p-footer { grid-area: footer; border-top: 2px solid #999; padding: 8px; }
+  .refs { -moz-column-width: 18em; column-width: 18em; }
+  .refs li { page-break-inside: avoid; break-inside: avoid-column; }
+</style>
+</head>
+<body>
+<div id="tb" class="toolbar"><span>Article Talk</span><span>Read View</span></div>
+<div class="search-wrap"><span id="icon" class="search-icon"></span></div>
+<div id="inlineWrap" class="wrap-box">Serbian: test, <a id="inlineWord" href="#">German</a>: text</div>
+<div id="longWrap" class="wrap-box"><span id="longWord">SupercalifragilisticexpialidociousLongUnbreakableToken</span></div>
+
+<div class="page-grid">
+  <div class="sitenotice"></div>
+  <div class="colstart">TOC</div>
+  <div class="pagecontent">
+    <div class="p-toolbar">Toolbar</div>
+    <div class="p-content">
+      <div id="refs" class="refs">
+        <ol id="refList"></ol>
+      </div>
+      <div id="afterRefs">After references</div>
+    </div>
+    <div class="p-colend">Appearance</div>
+  </div>
+  <div id="footer" class="p-footer">Page footer</div>
+</div>
+
+<div id="out"></div>
+<script>
+(function() {
+  var ol = document.getElementById("refList");
+  for (var i = 1; i <= 26; i++) {
+    var li = document.createElement("li");
+    var txt = "Ref " + i + ": ";
+    var reps = (i === 20) ? 90 : 12;
+    for (var j = 0; j < reps; j++) {
+      txt += "word ";
+    }
+    li.appendChild(document.createTextNode(txt));
+    ol.appendChild(li);
+  }
+
+  var lines = [];
+  function assert(id, cond, msg) {
+    lines.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  window.addEventListener("load", function() {
+    setTimeout(function() {
+      var refsRect = document.getElementById("refs").getBoundingClientRect();
+      var afterRect = document.getElementById("afterRefs").getBoundingClientRect();
+      var footerRect = document.getElementById("footer").getBoundingClientRect();
+      assert("grid-pass2-row-resync",
+        footerRect.top >= afterRect.bottom - 1 && footerRect.top >= refsRect.bottom - 1,
+        "footer top (" + Math.round(footerRect.top) + ") >= refs/after bottom (" +
+        Math.round(refsRect.bottom) + "/" + Math.round(afterRect.bottom) + ")");
+
+      var iconCs = window.getComputedStyle(document.getElementById("icon"), null);
+      var tf = iconCs.getPropertyValue("transform");
+      assert("transform-parse-translateY",
+        tf.indexOf("translateY") !== -1 && tf.indexOf("-50%") !== -1,
+        "computed transform=" + tf);
+
+      var inlineWrapRect = document.getElementById("inlineWrap").getBoundingClientRect();
+      var inlineRect = document.getElementById("inlineWord").getBoundingClientRect();
+      assert("overflow-wrap-inline-whole-word",
+        inlineRect.left <= inlineWrapRect.left + 12 && inlineRect.width >= 45,
+        "inline link 'German' wrapped whole to start of line 2 (left=" +
+        Math.round(inlineRect.left) + ", boxLeft=" + Math.round(inlineWrapRect.left) +
+        ", w=" + Math.round(inlineRect.width) + ")");
+
+      var longWrapRect = document.getElementById("longWrap").getBoundingClientRect();
+      assert("overflow-wrap-long-word-still-breaks",
+        longWrapRect.height >= 45,
+        "overlong token at line start still breaks across lines (boxH=" +
+        Math.round(longWrapRect.height) + ")");
+
+      var tbRect = document.getElementById("tb").getBoundingClientRect();
+      assert("box-shadow-toolbar-layout",
+        tbRect.width > 0 && tbRect.height > 0,
+        "transparent flex toolbar with hairline box-shadow laid out cleanly (" +
+        Math.round(tbRect.width) + "x" + Math.round(tbRect.height) + ")");
+
+      document.getElementById("out").innerHTML = "<pre>" + lines.join("\n") + "</pre>";
+    }, 100);
+  }, false);
+})();
+</script>
+</body>
+</html>
