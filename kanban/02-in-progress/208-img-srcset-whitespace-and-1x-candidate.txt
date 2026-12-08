@@ -37,11 +37,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `RZSelectSrcsetCandidate()` trims only leading/trailing whitespace and preserves the space between URL and `Nx`/`Nw` descriptors (no more `...png2x` / `...jpg800w` 404 corruption)
-- [ ] `<img src="a.png" srcset="b.png 2x">` includes `src` as the implicit `1x` candidate at DPR=1 and loads with `naturalWidth > 0`
-- [ ] `www.wikipedia.org`'s central globe `<img class="central-featured-logo" src="...v2.png" srcset="...v2@2x.png 2x">` loads cleanly instead of `0x0`
-- [ ] `rzTests/rz-img-srcset-whitespace.htm` and `rzTests/rz-html-picture-srcset.htm` pass (`python3 scripts/run_modern_tests.py --only srcset`)
-- [ ] `python3 scripts/gate.py --card 208` passes
+- [x] `RZSelectSrcsetCandidate()` trims only leading/trailing whitespace and preserves the space between URL and `Nx`/`Nw` descriptors (no more `...png2x` / `...jpg800w` 404 corruption)
+- [x] `<img src="a.png" srcset="b.png 2x">` includes `src` as the implicit `1x` candidate at DPR=1 and loads with `naturalWidth > 0`
+- [x] `www.wikipedia.org`'s central globe `<img class="central-featured-logo" src="...v2.png" srcset="...v2@2x.png 2x">` loads cleanly instead of `0x0`
+- [x] `rzTests/rz-img-srcset-whitespace.htm` and `rzTests/rz-html-picture-srcset.htm` pass (`python3 scripts/run_modern_tests.py --only srcset`)
+- [x] `python3 scripts/gate.py --card 208` passes
 
 NOTES:
 - Found during live `www.wikipedia.org` portal audit on 2026-12-06; reproduced directly in RetroZilla showing `currentSrc = "https://www.wikipedia.org/portal/wikipedia.org/assets/img/Wikipedia-logo-v2@2x.png2x"`.
