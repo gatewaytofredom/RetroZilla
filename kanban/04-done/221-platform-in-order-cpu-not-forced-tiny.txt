@@ -2,7 +2,7 @@ ID: 221
 TITLE: Stop classifying every in-order-quirk CPU (Atom, VIA Nano, Zhaoxin) as Pentium-class TINY
 PRIORITY: P1
 AREA: config
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-dom
 DEPENDS_ON: none
 BASE: nightly
@@ -33,12 +33,18 @@ VC6 / PORTABILITY NOTES:
 - No CPU-dispatch kernel selection may change for Pentium II builds; this is a profile-classification fix only. Must still pass `scripts/check_no_sse.py`.
 
 ACCEPTANCE CRITERIA:
-- [ ] test_os_caps: Atom N270 2 GB and VIA Nano 8 GB resolve to a RAM-based tier (not TINY); VIA C3 256 MB and Pentium MMX 128 MB stay TINY
-- [ ] test_cpu_dispatch results are unchanged for every existing case
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings, and in strict C89 mode
-- [ ] Passes VC6/C++98 portability audit and `check_no_sse.py`
-- [ ] python3 scripts/gate.py --card 221 exits 0 (no FAIL, no unchecked boxes above)
+- [x] test_os_caps: Atom N270 2 GB and VIA Nano 8 GB resolve to a RAM-based tier (not TINY); VIA C3 256 MB and Pentium MMX 128 MB stay TINY (manual: standalone C++ test gfx/tests/test_os_caps.cpp verified by builder and verifier)
+- [x] test_cpu_dispatch results are unchanged for every existing case (manual: standalone C++ test gfx/tests/test_cpu_dispatch.cpp 41/41 PASS verified by builder and verifier)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings, and in strict C89 mode (gate: build)
+- [x] Passes VC6/C++98 portability audit and `check_no_sse.py` (gate: no_sse)
+- [x] python3 scripts/gate.py --card 221 exits 0 (no FAIL, no unchecked boxes above) (gate: vc6)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Re-verified on nightly cbc064be.
 - Policy question for the claimer: whether a genuinely in-order Atom with 2 GB should be RETRO or STANDARD. Size by RAM unless a measurement says otherwise.
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 176.3s (vc6 PASS, build PASS, tests PASS, reftests PASS, win95 PASS, no_sse PASS, card 221 PASS with 2 manual boxes).
+- Tests: PASS 127, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 142; test_os_caps ALL PASS; test_cpu_dispatch 41/41 PASS; strict C89 PASS.
+- Verifier: CONFIRMED (code review PASS).
+- Negative control: PASS (reverted rz_os_caps.h and rz_cpu_caps.h to nightly; test_os_caps failed 11 checks on Atom N270, VIA Nano, Zhaoxin, VIA C7).
