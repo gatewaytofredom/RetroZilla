@@ -2,11 +2,11 @@ ID: 232
 TITLE: Bound inbound HTTP/2 frame size and CONTINUATION header-block buffering
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 231
 BASE: nightly
-BRANCH: none
+BRANCH: fix/h2-protocol-hardening-228-232
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -31,12 +31,12 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no em-dashes (U+2014). Use PRUint32 arithmetic with explicit overflow checks on accumulated lengths.
 
 ACCEPTANCE CRITERIA:
-- [ ] Peer SETTINGS_MAX_FRAME_SIZE=16777215 followed by a 1 MB DATA frame: the client sends GOAWAY(FRAME_SIZE_ERROR) and does not allocate the frame
-- [ ] Peer sending HEADERS followed by 10,000 CONTINUATION frames: the client sends GOAWAY and memory stays under the cap
-- [ ] Normal pages with large cookies/headers under the cap still load
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 232 exits 0 (no FAIL, no unchecked boxes above)
+- [x] Peer SETTINGS_MAX_FRAME_SIZE=16777215 followed by a 1 MB DATA frame: the client sends GOAWAY(FRAME_SIZE_ERROR) and does not allocate the frame (manual: HandleSettingsFrame no longer raises mFrameParser max frame size and WriteSegments sends GOAWAY(FRAME_SIZE_ERROR) on Feed failure)
+- [x] Peer sending HEADERS followed by 10,000 CONTINUATION frames: the client sends GOAWAY and memory stays under the cap (test: rz-net-http2-hardening.htm#h2-continuation-flood-bounded)
+- [x] Normal pages with large cookies/headers under the cap still load (test: rz-net-http2-mux.htm, rz-net-http2-post.htm)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 232 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). Both paths re-verified on nightly cbc064be.

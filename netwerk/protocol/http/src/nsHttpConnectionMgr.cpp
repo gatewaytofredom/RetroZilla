@@ -37,6 +37,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsHttpConnectionMgr.h"
+#include "nsHttp2Session.h"
 #include "nsHttpConnection.h"
 #include "nsHttpPipeline.h"
 #include "nsHttpHandler.h"
@@ -869,7 +870,19 @@ nsHttpConnectionMgr::ProcessNewTransaction(nsHttpTransaction *trans)
     // check if the transaction already has a sticky reference to a connection.
     // if so, then we can just use it directly.  XXX check if alive??
     // XXX add a TakeConnection method or something to make this clearer!
-    nsConnectionHandle *handle = (nsConnectionHandle *) trans->Connection();
+    nsAHttpConnection *stickyConn = trans->Connection();
+    if (stickyConn) {
+        nsRefPtr<nsHttp2Session> h2Check;
+        if (NS_SUCCEEDED(stickyConn->QueryInterface(NS_GET_IID(nsHttp2Session),
+                                                    getter_AddRefs(h2Check)))) {
+            // Never cast an nsHttp2Session to nsConnectionHandle* (Card 228).
+            // Clear sticky affinity and dispatch normally (Basic/Digest do not
+            // need connection affinity on h2; RFC 9113 forbids NTLM on h2).
+            trans->SetConnection(nsnull);
+            stickyConn = nsnull;
+        }
+    }
+    nsConnectionHandle *handle = (nsConnectionHandle *) stickyConn;
     if (handle) {
         NS_ASSERTION(caps & NS_HTTP_STICKY_CONNECTION, "unexpected caps");
         NS_ASSERTION(handle->mConn, "no connection");

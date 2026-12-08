@@ -67,6 +67,14 @@ public:
   void ConsumeRecvWindow(PRInt32 bytes) { mRecvWindow -= bytes; }
   void AddRecvWindow(PRInt32 bytes) { mRecvWindow += bytes; }
 
+  PRUint32 PendingWindowUpdate() const { return mPendingWindowUpdate; }
+  void AddPendingWindowUpdate(PRUint32 bytes) { mPendingWindowUpdate += bytes; }
+  void ResetPendingWindowUpdate() { mPendingWindowUpdate = 0; }
+
+  PRUint32 SynthHeaderBytesRemaining() const { return mSynthHeaderBytesRemaining; }
+  void AddSynthHeaderBytes(PRUint32 bytes) { mSynthHeaderBytesRemaining += bytes; }
+  PRUint32 ConsumeDeliveredBytes(PRUint32 delivered);
+
   PRBool HeadersSent() const { return mHeadersSent; }
   void SetHeadersSent() { mHeadersSent = PR_TRUE; }
 
@@ -97,6 +105,8 @@ private:
   PRUint32            mStreamId;
   PRInt32             mSendWindow;
   PRInt32             mRecvWindow;
+  PRUint32            mPendingWindowUpdate;
+  PRUint32            mSynthHeaderBytesRemaining;
   nsCString           mReqHeaderBuf;
   nsCString           mReqBodyBuf;
   nsCString           mRespBuf;

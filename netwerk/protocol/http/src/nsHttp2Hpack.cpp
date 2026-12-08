@@ -492,7 +492,8 @@ nsHttp2Hpack::EncodeRequest(nsHttpRequestHead *reqHead,
 nsresult
 nsHttp2Hpack::DecodeResponse(const PRUint8 *data, PRUint32 len,
                              nsCString &outHttp1Headers,
-                             PRUint16 *outStatus)
+                             PRUint16 *outStatus,
+                             PRBool aAllowMissingStatus)
 {
   outHttp1Headers.Truncate();
   if (outStatus) {
@@ -563,11 +564,21 @@ nsHttp2Hpack::DecodeResponse(const PRUint8 *data, PRUint32 len,
   }
 
   if (statusStr.IsEmpty()) {
-    statusStr.AssignLiteral("200");
+    if (aAllowMissingStatus) {
+      if (outStatus) {
+        *outStatus = 0;
+      }
+      return NS_OK;
+    }
+    return NS_ERROR_NET_INTERRUPT;
+  }
+  PRInt32 err = 0;
+  PRInt32 parsedStatus = statusStr.ToInteger(&err);
+  if (NS_FAILED(err) || parsedStatus < 100 || parsedStatus > 599) {
+    return NS_ERROR_NET_INTERRUPT;
   }
   if (outStatus) {
-    PRInt32 err = 0;
-    *outStatus = PRUint16(statusStr.ToInteger(&err));
+    *outStatus = PRUint16(parsedStatus);
   }
 
   outHttp1Headers.AssignLiteral("HTTP/1.1 ");

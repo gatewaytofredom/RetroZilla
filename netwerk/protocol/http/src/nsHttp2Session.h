@@ -48,11 +48,15 @@
 class nsHttpConnectionInfo;
 class nsHttp2Stream;
 
+#define NS_HTTP2SESSION_IID \
+  { 0x7a4e3d21, 0x9b5c, 0x4e12, { 0x8f, 0x3a, 0x1c, 0x5d, 0x6e, 0x2b, 0x4a, 0x90 } }
+
 // RFC 9113 HTTP/2 session multiplexer on Necko's socket transport thread.
 class nsHttp2Session : public nsAHttpTransaction
                      , public nsAHttpConnection
 {
 public:
+  NS_DEFINE_STATIC_IID_ACCESSOR(NS_HTTP2SESSION_IID)
   NS_DECL_ISUPPORTS
   NS_DECL_NSAHTTPTRANSACTION
   NS_DECL_NSAHTTPCONNECTION
@@ -91,7 +95,9 @@ private:
   nsresult HandleDataFrame(const nsHttp2FrameHeader &hdr,
                            const PRUint8 *payload, PRUint32 len);
   nsresult DeliverStreamResponse(nsHttp2Stream *stream);
-  void     MaybeSendSessionWindowUpdate(PRUint32 consumed);
+  void     CreditSessionWindow(PRUint32 consumed);
+  void     CreditStreamWindow(nsHttp2Stream *stream, PRUint32 consumed);
+  PRBool   AllStreamsBackpressured() const;
   void     MaybeReclaimIfIdle();
 
   nsAHttpConnection *mConnection;
@@ -107,6 +113,7 @@ private:
   nsCString          mHeaderBlockBuf;
   PRUint32           mHeaderBlockStreamId;
   PRBool             mHeaderBlockEndStream;
+  PRUint32           mContinuationCount;
 
   PRUint32           mNextStreamId;
   PRUint32           mMaxConcurrentStreams;
@@ -114,6 +121,7 @@ private:
   PRUint32           mPeerMaxFrameSize;
   PRInt32            mSendWindow;
   PRInt32            mRecvWindow;
+  PRUint32           mPendingSessionWindowUpdate;
   PRUint32           mGoAwayLastStreamId;
   PRPackedBool       mPrefaceSent;
   PRPackedBool       mGoAwayReceived;

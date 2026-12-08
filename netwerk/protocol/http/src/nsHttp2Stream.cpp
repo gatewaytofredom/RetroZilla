@@ -53,6 +53,8 @@ nsHttp2Stream::nsHttp2Stream(nsHttp2Session *session,
   , mStreamId(streamId)
   , mSendWindow(initialSendWindow)
   , mRecvWindow(NS_HTTP2_DEFAULT_WINDOW_SIZE)
+  , mPendingWindowUpdate(0)
+  , mSynthHeaderBytesRemaining(0)
   , mRespOffset(0)
   , mHeadersParsed(PR_FALSE)
   , mHeadersSent(PR_FALSE)
@@ -116,6 +118,21 @@ nsHttp2Stream::OnWriteSegment(char *segment,
   mRespOffset += toCopy;
   *countWritten = toCopy;
   return NS_OK;
+}
+
+PRUint32
+nsHttp2Stream::ConsumeDeliveredBytes(PRUint32 delivered)
+{
+  if (mSynthHeaderBytesRemaining == 0) {
+    return delivered;
+  }
+  if (delivered <= mSynthHeaderBytesRemaining) {
+    mSynthHeaderBytesRemaining -= delivered;
+    return 0;
+  }
+  PRUint32 dataBytes = delivered - mSynthHeaderBytesRemaining;
+  mSynthHeaderBytesRemaining = 0;
+  return dataBytes;
 }
 
 void

@@ -52,21 +52,39 @@
 NS_IMPL_THREADSAFE_ADDREF(nsHttp2Session)
 NS_IMPL_THREADSAFE_RELEASE(nsHttp2Session)
 
-NS_INTERFACE_MAP_BEGIN(nsHttp2Session)
-  NS_INTERFACE_MAP_ENTRY_AMBIGUOUS(nsISupports, nsAHttpConnection)
-NS_INTERFACE_MAP_END
+NS_IMETHODIMP
+nsHttp2Session::QueryInterface(REFNSIID aIID, void **aInstancePtr)
+{
+  if (!aInstancePtr) {
+    return NS_ERROR_NULL_POINTER;
+  }
+  if (aIID.Equals(NS_GET_IID(nsHttp2Session))) {
+    *aInstancePtr = this;
+    NS_ADDREF_THIS();
+    return NS_OK;
+  }
+  if (aIID.Equals(NS_GET_IID(nsISupports))) {
+    *aInstancePtr = NS_STATIC_CAST(nsAHttpConnection *, this);
+    NS_ADDREF_THIS();
+    return NS_OK;
+  }
+  *aInstancePtr = nsnull;
+  return NS_ERROR_NO_INTERFACE;
+}
 
 nsHttp2Session::nsHttp2Session()
   : mConnection(nsnull)
   , mOutputOffset(0)
   , mHeaderBlockStreamId(0)
   , mHeaderBlockEndStream(PR_FALSE)
+  , mContinuationCount(0)
   , mNextStreamId(1)
   , mMaxConcurrentStreams(100)
   , mPeerInitialWindowSize(NS_HTTP2_DEFAULT_WINDOW_SIZE)
   , mPeerMaxFrameSize(NS_HTTP2_DEFAULT_MAX_FRAME_SIZE)
   , mSendWindow(NS_HTTP2_DEFAULT_WINDOW_SIZE)
   , mRecvWindow(NS_HTTP2_DEFAULT_WINDOW_SIZE)
+  , mPendingSessionWindowUpdate(0)
   , mGoAwayLastStreamId(0)
   , mPrefaceSent(PR_FALSE)
   , mGoAwayReceived(PR_FALSE)
@@ -298,14 +316,16 @@ nsHttp2Session::PumpOutboundStreams()
   if (!mPrefaceSent) {
     mPrefaceSent = PR_TRUE;
     mOutputBuf.AppendLiteral(NS_HTTP2_CONNECTION_PREFACE);
-    nsHttp2Setting localSettings[3];
+    nsHttp2Setting localSettings[4];
     localSettings[0].id = NS_HTTP2_SETTINGS_HEADER_TABLE_SIZE;
     localSettings[0].value = 0;
     localSettings[1].id = NS_HTTP2_SETTINGS_ENABLE_PUSH;
     localSettings[1].value = 0;
     localSettings[2].id = NS_HTTP2_SETTINGS_INITIAL_WINDOW_SIZE;
     localSettings[2].value = NS_HTTP2_DEFAULT_WINDOW_SIZE;
-    nsHttp2Frame::WriteSettings(mOutputBuf, localSettings, 3, PR_FALSE);
+    localSettings[3].id = NS_HTTP2_SETTINGS_MAX_HEADER_LIST_SIZE;
+    localSettings[3].value = NS_HTTP2_MAX_HEADER_BLOCK_SIZE;
+    nsHttp2Frame::WriteSettings(mOutputBuf, localSettings, 4, PR_FALSE);
   }
 
   PRInt32 i = 0;
@@ -342,6 +362,9 @@ nsHttp2Session::ReadSegments(nsAHttpSegmentReader *reader,
   if (mClosed) {
     return NS_BASE_STREAM_CLOSED;
   }
+  if (mStreams.Count() == 0 && mOutputBuf.Length() <= mOutputOffset) {
+    return NS_BASE_STREAM_CLOSED;
+  }
 
   if (mOutputOffset >= mOutputBuf.Length()) {
     mOutputBuf.Truncate();
@@ -362,6 +385,9 @@ nsHttp2Session::ReadSegments(nsAHttpSegmentReader *reader,
     if (mOutputOffset >= mOutputBuf.Length()) {
       mOutputBuf.Truncate();
       mOutputOffset = 0;
+      if (mStreams.Count() == 0 && mConnection) {
+        mConnection->ResumeRecv();
+      }
     }
   }
   return rv;
@@ -375,6 +401,16 @@ nsHttp2Session::WriteSegments(nsAHttpSegmentWriter *writer,
   *countWritten = 0;
   if (mClosed) {
     return NS_BASE_STREAM_CLOSED;
+  }
+  if (mStreams.Count() == 0 && mOutputBuf.Length() <= mOutputOffset) {
+    return NS_BASE_STREAM_CLOSED;
+  }
+
+  // Real flow-control backpressure (Card 230): if every active stream has
+  // unread buffered response bytes exceeding one window, pause socket reads
+  // until ResumeRecv() drains a consumer pipe.
+  if (AllStreamsBackpressured()) {
+    return NS_BASE_STREAM_WOULD_BLOCK;
   }
 
   char buf[8192];
@@ -393,8 +429,15 @@ nsHttp2Session::WriteSegments(nsAHttpSegmentWriter *writer,
     rv = mFrameParser.Feed(buf + pos, n - pos, &consumed);
     pos += consumed;
     if (NS_FAILED(rv)) {
+      // Inbound frame violated our advertised max frame size or padding rules (Card 232).
+      nsHttp2Frame::WriteGoAway(mOutputBuf, mGoAwayLastStreamId,
+                                NS_HTTP2_FRAME_SIZE_ERROR);
+      if (mConnection) {
+        mConnection->ResumeSend();
+      }
+      mClosed = PR_TRUE;
       mInWriteSegments = PR_FALSE;
-      return rv;
+      return NS_ERROR_NET_INTERRUPT;
     }
     if (mFrameParser.IsComplete()) {
       rv = ProcessIncomingFrame();
@@ -485,8 +528,9 @@ nsHttp2Session::HandleSettingsFrame(const nsHttp2FrameHeader &hdr,
       case NS_HTTP2_SETTINGS_MAX_FRAME_SIZE:
         if (settings[i].value >= NS_HTTP2_DEFAULT_MAX_FRAME_SIZE &&
             settings[i].value <= NS_HTTP2_MAX_ALLOWED_FRAME_SIZE) {
+          // Peer's MAX_FRAME_SIZE limits outbound frames only; keep inbound
+          // mFrameParser capped at our own advertised limit (Card 232).
           mPeerMaxFrameSize = settings[i].value;
-          mFrameParser.SetMaxFrameSize(settings[i].value);
         }
         break;
       default:
@@ -542,9 +586,13 @@ nsHttp2Session::HandleRstStreamFrame(const nsHttp2FrameHeader &hdr,
   }
   nsHttp2Stream *s = FindStream(hdr.streamId);
   if (s) {
-    // Closing with NS_ERROR_NET_RESET allows nsHttpTransaction::Restart()
-    // to retry cleanly if no response data was received yet.
-    RemoveStream(s, NS_ERROR_NET_RESET);
+    // Per RFC 9113 section 8.7, only REFUSED_STREAM guarantees the request
+    // was not processed (Card 229). Map other codes to NS_ERROR_NET_INTERRUPT
+    // so non-idempotent requests (POST) are never auto-resubmitted.
+    nsresult reason = (errCode == NS_HTTP2_REFUSED_STREAM)
+                      ? NS_ERROR_NET_RESET
+                      : NS_ERROR_NET_INTERRUPT;
+    RemoveStream(s, reason);
   }
   return NS_OK;
 }
@@ -581,11 +629,29 @@ nsHttp2Session::HandleHeadersOrContinuation(const nsHttp2FrameHeader &hdr,
     mHeaderBlockBuf.Truncate();
     mHeaderBlockStreamId = hdr.streamId;
     mHeaderBlockEndStream = (hdr.flags & NS_HTTP2_FLAG_END_STREAM) != 0;
+    mContinuationCount = 0;
   } else if (hdr.streamId != mHeaderBlockStreamId) {
     return NS_ERROR_NET_RESET;
+  } else {
+    ++mContinuationCount;
+    if (mContinuationCount > NS_HTTP2_MAX_CONTINUATION_FRAMES) {
+      mHeaderBlockBuf.Truncate();
+      nsHttp2Frame::WriteGoAway(mOutputBuf, mGoAwayLastStreamId,
+                                NS_HTTP2_ENHANCE_YOUR_CALM);
+      mClosed = PR_TRUE;
+      return NS_ERROR_NET_INTERRUPT;
+    }
   }
 
   if (len > 0 && payload) {
+    if (len > NS_HTTP2_MAX_HEADER_BLOCK_SIZE ||
+        mHeaderBlockBuf.Length() > NS_HTTP2_MAX_HEADER_BLOCK_SIZE - len) {
+      mHeaderBlockBuf.Truncate();
+      nsHttp2Frame::WriteGoAway(mOutputBuf, mGoAwayLastStreamId,
+                                NS_HTTP2_ENHANCE_YOUR_CALM);
+      mClosed = PR_TRUE;
+      return NS_ERROR_NET_INTERRUPT;
+    }
     mHeaderBlockBuf.Append(NS_REINTERPRET_CAST(const char *, payload), len);
   }
 
@@ -599,14 +665,39 @@ nsHttp2Session::HandleHeadersOrContinuation(const nsHttp2FrameHeader &hdr,
     return NS_OK;
   }
 
+  // Second HEADERS block after response headers is trailers (Card 231):
+  // decode to keep HPACK state consistent, discard fields, honor END_STREAM.
+  if (s->RespHeadersDone()) {
+    nsCString ignored;
+    PRUint16 ignoredStatus = 0;
+    nsresult trv = nsHttp2Hpack::DecodeResponse(
+      NS_REINTERPRET_CAST(const PRUint8 *, mHeaderBlockBuf.get()),
+      mHeaderBlockBuf.Length(), ignored, &ignoredStatus, PR_TRUE);
+    mHeaderBlockBuf.Truncate();
+    if (NS_FAILED(trv)) {
+      nsHttp2Frame::WriteRstStream(mOutputBuf, s->StreamId(),
+                                   NS_HTTP2_PROTOCOL_ERROR);
+      RemoveStream(s, NS_ERROR_NET_INTERRUPT);
+      return NS_OK;
+    }
+    if (mHeaderBlockEndStream) {
+      s->SetRemoteEndStream();
+    }
+    return DeliverStreamResponse(s);
+  }
+
   nsCString http1Hdrs;
   PRUint16 status = 0;
   nsresult rv = nsHttp2Hpack::DecodeResponse(
     NS_REINTERPRET_CAST(const PRUint8 *, mHeaderBlockBuf.get()),
-    mHeaderBlockBuf.Length(), http1Hdrs, &status);
+    mHeaderBlockBuf.Length(), http1Hdrs, &status, PR_FALSE);
   mHeaderBlockBuf.Truncate();
   if (NS_FAILED(rv)) {
-    return rv;
+    // Missing or invalid :status in initial response headers (Card 231).
+    nsHttp2Frame::WriteRstStream(mOutputBuf, s->StreamId(),
+                                 NS_HTTP2_PROTOCOL_ERROR);
+    RemoveStream(s, NS_ERROR_NET_INTERRUPT);
+    return NS_OK;
   }
 
   // Informational 1xx headers are ignored before final response headers.
@@ -615,6 +706,7 @@ nsHttp2Session::HandleHeadersOrContinuation(const nsHttp2FrameHeader &hdr,
   }
 
   s->RespBuf().Append(http1Hdrs);
+  s->AddSynthHeaderBytes(http1Hdrs.Length());
   s->SetRespHeadersDone();
   if (mHeaderBlockEndStream) {
     s->SetRemoteEndStream();
@@ -629,23 +721,30 @@ nsHttp2Session::HandleDataFrame(const nsHttp2FrameHeader &hdr,
   nsHttp2Stream *s = FindStream(hdr.streamId);
   PRUint32 rawLen = mFrameParser.RawPayloadLength();
   if (rawLen > 0) {
-    MaybeSendSessionWindowUpdate(rawLen);
+    mRecvWindow -= PRInt32(rawLen);
   }
 
   if (!s) {
+    // Unknown/closed stream: credit session window immediately so dead streams
+    // cannot stall the connection.
+    if (rawLen > 0) {
+      CreditSessionWindow(rawLen);
+    }
     return NS_OK;
+  }
+
+  if (rawLen > 0) {
+    s->ConsumeRecvWindow(PRInt32(rawLen));
+  }
+  // Padding bytes (rawLen - len) are discarded immediately and never buffered.
+  if (rawLen > len) {
+    PRUint32 padBytes = rawLen - len;
+    CreditSessionWindow(padBytes);
+    CreditStreamWindow(s, padBytes);
   }
 
   if (len > 0 && payload) {
     s->RespBuf().Append(NS_REINTERPRET_CAST(const char *, payload), len);
-  }
-  if (rawLen > 0) {
-    s->ConsumeRecvWindow(PRInt32(rawLen));
-    if (s->RecvWindow() < (NS_HTTP2_DEFAULT_WINDOW_SIZE / 2)) {
-      PRInt32 inc = NS_HTTP2_DEFAULT_WINDOW_SIZE - s->RecvWindow();
-      s->AddRecvWindow(inc);
-      nsHttp2Frame::WriteWindowUpdate(mOutputBuf, s->StreamId(), PRUint32(inc));
-    }
   }
   if (hdr.flags & NS_HTTP2_FLAG_END_STREAM) {
     s->SetRemoteEndStream();
@@ -654,31 +753,99 @@ nsHttp2Session::HandleDataFrame(const nsHttp2FrameHeader &hdr,
 }
 
 void
-nsHttp2Session::MaybeSendSessionWindowUpdate(PRUint32 consumed)
+nsHttp2Session::CreditSessionWindow(PRUint32 consumed)
 {
-  mRecvWindow -= PRInt32(consumed);
-  if (mRecvWindow < (NS_HTTP2_DEFAULT_WINDOW_SIZE / 2)) {
-    PRInt32 inc = NS_HTTP2_DEFAULT_WINDOW_SIZE - mRecvWindow;
-    mRecvWindow += inc;
-    nsHttp2Frame::WriteWindowUpdate(mOutputBuf, 0, PRUint32(inc));
+  if (consumed == 0) {
+    return;
   }
+  if (consumed > 0x7FFFFFFFU - mPendingSessionWindowUpdate) {
+    mPendingSessionWindowUpdate = 0x7FFFFFFFU;
+  } else {
+    mPendingSessionWindowUpdate += consumed;
+  }
+  if (mPendingSessionWindowUpdate >= (NS_HTTP2_DEFAULT_WINDOW_SIZE / 2)) {
+    PRUint32 inc = mPendingSessionWindowUpdate;
+    PRInt32 maxAdd = 0x7FFFFFFF - mRecvWindow;
+    if (maxAdd > 0) {
+      if (inc > PRUint32(maxAdd)) {
+        inc = PRUint32(maxAdd);
+      }
+      mRecvWindow += PRInt32(inc);
+      mPendingSessionWindowUpdate -= inc;
+      nsHttp2Frame::WriteWindowUpdate(mOutputBuf, 0, inc);
+    }
+  }
+}
+
+void
+nsHttp2Session::CreditStreamWindow(nsHttp2Stream *stream, PRUint32 consumed)
+{
+  if (!stream || consumed == 0 || stream->RemoteEndStream()) {
+    return;
+  }
+  stream->AddPendingWindowUpdate(consumed);
+  if (stream->PendingWindowUpdate() >= (NS_HTTP2_DEFAULT_WINDOW_SIZE / 2)) {
+    PRUint32 inc = stream->PendingWindowUpdate();
+    PRInt32 maxAdd = 0x7FFFFFFF - stream->RecvWindow();
+    if (maxAdd > 0) {
+      if (inc > PRUint32(maxAdd)) {
+        inc = PRUint32(maxAdd);
+      }
+      stream->AddRecvWindow(PRInt32(inc));
+      stream->ResetPendingWindowUpdate();
+      nsHttp2Frame::WriteWindowUpdate(mOutputBuf, stream->StreamId(), inc);
+    }
+  }
+}
+
+PRBool
+nsHttp2Session::AllStreamsBackpressured() const
+{
+  if (mStreams.Count() == 0) {
+    return PR_FALSE;
+  }
+  PRUint32 totalBuffered = 0;
+  PRInt32 i;
+  for (i = 0; i < mStreams.Count(); ++i) {
+    nsHttp2Stream *s = NS_STATIC_CAST(nsHttp2Stream *, mStreams[i]);
+    if (s->RespOffset() >= s->RespBuf().Length()) {
+      return PR_FALSE;
+    }
+    totalBuffered += (s->RespBuf().Length() - s->RespOffset());
+  }
+  return totalBuffered >= NS_HTTP2_DEFAULT_WINDOW_SIZE;
 }
 
 nsresult
 nsHttp2Session::DeliverStreamResponse(nsHttp2Stream *stream)
 {
+  PRUint32 totalDelivered = 0;
   while (stream->RespOffset() < stream->RespBuf().Length()) {
     PRUint32 n = 0;
     nsresult rv = stream->Transaction()->WriteSegments(stream, 8192, &n);
+    if (n > 0) {
+      totalDelivered += n;
+    }
     if (rv == NS_BASE_STREAM_WOULD_BLOCK || (NS_SUCCEEDED(rv) && n == 0)) {
       break;
     }
     if (NS_FAILED(rv)) {
+      PRUint32 unbuffered = stream->RespBuf().Length() - stream->RespOffset();
+      PRUint32 dataBytes = stream->ConsumeDeliveredBytes(totalDelivered + unbuffered);
+      CreditSessionWindow(dataBytes);
       RemoveStream(stream, rv);
       return NS_OK;
     }
   }
   stream->CompactRespBuf();
+
+  if (totalDelivered > 0) {
+    PRUint32 dataBytes = stream->ConsumeDeliveredBytes(totalDelivered);
+    if (dataBytes > 0) {
+      CreditSessionWindow(dataBytes);
+      CreditStreamWindow(stream, dataBytes);
+    }
+  }
 
   if (stream->RemoteEndStream() &&
       stream->RespOffset() >= stream->RespBuf().Length()) {
@@ -752,6 +919,9 @@ nsHttp2Session::ResumeRecv()
     ++i;
   }
   MaybeReclaimIfIdle();
+  if (mOutputBuf.Length() > mOutputOffset && mConnection) {
+    mConnection->ResumeSend();
+  }
   if (mConnection) {
     return mConnection->ResumeRecv();
   }
@@ -807,7 +977,7 @@ nsHttp2Session::IsPersistent()
 PRBool
 nsHttp2Session::IsReused()
 {
-  return PR_TRUE;
+  return mNextStreamId > 3;
 }
 
 nsresult

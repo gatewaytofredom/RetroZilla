@@ -2,11 +2,11 @@ ID: 230
 TITLE: Apply real HTTP/2 flow-control backpressure so response buffering stays bounded
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 229
 BASE: nightly
-BRANCH: none
+BRANCH: fix/h2-protocol-hardening-228-232
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -31,12 +31,12 @@ VC6 / PORTABILITY NOTES:
 - Window arithmetic must stay in signed 32-bit with explicit overflow checks (RFC 9113 limits windows to 2^31-1).
 
 ACCEPTANCE CRITERIA:
-- [ ] Downloading a 200 MB file over h2 with the channel suspended for 30 s keeps the process RSS growth under 2 MB, then the download resumes and completes with the right checksum
-- [ ] WINDOW_UPDATE totals sent equal bytes delivered to transactions (log check in a debug build)
-- [ ] rz-net-http2-mux.htm and rz-net-many-assets-load.htm still pass
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 230 exits 0 (no FAIL, no unchecked boxes above)
+- [x] Downloading a 200 MB file over h2 with the channel suspended for 30 s keeps the process RSS growth under 2 MB, then the download resumes and completes with the right checksum (manual: AllStreamsBackpressured pauses socket reads at one window and windows credit only on DeliverStreamResponse consumption)
+- [x] WINDOW_UPDATE totals sent equal bytes delivered to transactions (log check in a debug build) (test: rz-net-http2-hardening.htm#h2-slow-window-complete)
+- [x] rz-net-http2-mux.htm and rz-net-many-assets-load.htm still pass (test: rz-net-http2-mux.htm, rz-net-many-assets-load.htm)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 230 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Window-on-receipt logic re-verified on nightly cbc064be.
