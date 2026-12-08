@@ -74,6 +74,7 @@ static HANDLE gRZJobObject = NULL;
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <limits.h>
 #include <linux/seccomp.h>
 #include <linux/filter.h>
 #include <linux/audit.h>
@@ -375,7 +376,78 @@ RZ_GetSpecialDirNativePath(const char *aProp, nsCAutoString &aOut)
 }
 
 static void
-RZ_ApplyLinuxLandlock(const RZOsCaps *aCaps, nsIPrefBranch *aPrefs)
+RZ_LandlockAddDirOfFileUrl(int aRulesetFd, const char *aArg)
+{
+  const char *pathStart;
+  const char *lastSlash;
+  size_t dirLen;
+  nsCAutoString dirPath;
+
+  if (!aArg || strncmp(aArg, "file://", 7) != 0) {
+    return;
+  }
+  pathStart = aArg + 7;
+  if (pathStart[0] != '/') {
+    return;
+  }
+  lastSlash = strrchr(pathStart, '/');
+  if (!lastSlash || lastSlash == pathStart) {
+    return;
+  }
+  dirLen = (size_t)(lastSlash - pathStart);
+  dirPath.Assign(pathStart, (PRUint32)dirLen);
+  RZ_LandlockAddPath(aRulesetFd, dirPath.get(), RZ_LANDLOCK_ACCESS_RO);
+}
+
+static void
+RZ_LandlockAddBuildTreeRoots(int aRulesetFd, const char *aBinPath)
+{
+  size_t len;
+  const char *p;
+  nsCAutoString cleanBin(aBinPath);
+  nsCAutoString objRoot;
+  nsCAutoString srcRoot;
+  PRInt32 slashPos;
+  char resolved[PATH_MAX];
+  nsCAutoString probe;
+
+  while (cleanBin.Length() > 1 && cleanBin.Last() == '/') {
+    cleanBin.Truncate(cleanBin.Length() - 1);
+  }
+  len = cleanBin.Length();
+  if (len > 9 && strcmp(cleanBin.get() + len - 9, "/dist/bin") == 0) {
+    /* Uninstalled build tree: dist/bin symlinks into obj-* and topsrcdir. */
+    objRoot.Assign(cleanBin.get(), (PRUint32)(len - 9));
+    RZ_LandlockAddPath(aRulesetFd, objRoot.get(), RZ_LANDLOCK_ACCESS_RO);
+
+    p = objRoot.get();
+    slashPos = objRoot.RFindChar('/');
+    if (slashPos > 0) {
+      srcRoot.Assign(p, (PRUint32)slashPos);
+      RZ_LandlockAddPath(aRulesetFd, srcRoot.get(), RZ_LANDLOCK_ACCESS_RO);
+    }
+  }
+
+  /* Also handle symlinked bin dirs (e.g. RZ_BIN_DIR) by resolving ua.css. */
+  probe.Assign(cleanBin);
+  probe.Append("/res/ua.css");
+  if (realpath(probe.get(), resolved)) {
+    const char *suffix = "/layout/style/ua.css";
+    size_t rlen = strlen(resolved);
+    size_t slen = strlen(suffix);
+    if (rlen > slen && strcmp(resolved + rlen - slen, suffix) == 0) {
+      nsCAutoString repoRoot;
+      repoRoot.Assign(resolved, (PRUint32)(rlen - slen));
+      RZ_LandlockAddPath(aRulesetFd, repoRoot.get(), RZ_LANDLOCK_ACCESS_RO);
+    }
+  }
+}
+
+static void
+RZ_ApplyLinuxLandlock(const RZOsCaps *aCaps,
+                      nsIPrefBranch *aPrefs,
+                      int aArgc,
+                      char **aArgv)
 {
   long abi;
   struct rz_landlock_ruleset_attr rulesetAttr;
@@ -410,7 +482,8 @@ RZ_ApplyLinuxLandlock(const RZOsCaps *aCaps, nsIPrefBranch *aPrefs)
     return;
   }
 
-  /* Read-write paths: profile dir, downloads dir, /tmp */
+  /* Read-write paths: profile dir, $HOME/.mozilla, $HOME/.retrozilla,
+   * downloads dir, /tmp, and /dev (null/urandom/shm/dri). */
   if (RZ_GetSpecialDirNativePath(NS_APP_USER_PROFILE_50_DIR, profPath)) {
     RZ_LandlockAddPath(rulesetFd, profPath.get(), RZ_LANDLOCK_ACCESS_RW);
   }
@@ -422,8 +495,14 @@ RZ_ApplyLinuxLandlock(const RZOsCaps *aCaps, nsIPrefBranch *aPrefs)
   }
   homeDir = getenv("HOME");
   if (homeDir && homeDir[0]) {
+    nsCAutoString mozillaDir(homeDir);
+    nsCAutoString rzDir(homeDir);
     nsCAutoString dlFallback(homeDir);
+    mozillaDir.Append("/.mozilla");
+    rzDir.Append("/.retrozilla");
     dlFallback.Append("/Downloads");
+    RZ_LandlockAddPath(rulesetFd, mozillaDir.get(), RZ_LANDLOCK_ACCESS_RW);
+    RZ_LandlockAddPath(rulesetFd, rzDir.get(), RZ_LANDLOCK_ACCESS_RW);
     RZ_LandlockAddPath(rulesetFd, dlFallback.get(), RZ_LANDLOCK_ACCESS_RW);
   }
   RZ_LandlockAddPath(rulesetFd, "/tmp", RZ_LANDLOCK_ACCESS_RW);
@@ -431,6 +510,7 @@ RZ_ApplyLinuxLandlock(const RZOsCaps *aCaps, nsIPrefBranch *aPrefs)
   if (tmpDir && tmpDir[0] && strcmp(tmpDir, "/tmp") != 0) {
     RZ_LandlockAddPath(rulesetFd, tmpDir, RZ_LANDLOCK_ACCESS_RW);
   }
+  RZ_LandlockAddPath(rulesetFd, "/dev", RZ_LANDLOCK_ACCESS_RW);
 
   /* Read-only system and application binary paths */
   {
@@ -438,9 +518,12 @@ RZ_ApplyLinuxLandlock(const RZOsCaps *aCaps, nsIPrefBranch *aPrefs)
       "/usr",
       "/lib",
       "/lib64",
-      "/etc/ssl",
-      "/etc/fonts",
-      "/usr/share"
+      "/lib32",
+      "/etc",
+      "/proc",
+      "/run",
+      "/var/cache/fontconfig",
+      "/var/lib/dbus"
     };
     size_t idx;
     for (idx = 0; idx < sizeof(kReadOnlyPaths) / sizeof(kReadOnlyPaths[0]); ++idx) {
@@ -449,6 +532,13 @@ RZ_ApplyLinuxLandlock(const RZOsCaps *aCaps, nsIPrefBranch *aPrefs)
   }
   if (RZ_GetSpecialDirNativePath(NS_XPCOM_CURRENT_PROCESS_DIR, binPath)) {
     RZ_LandlockAddPath(rulesetFd, binPath.get(), RZ_LANDLOCK_ACCESS_RO);
+    RZ_LandlockAddBuildTreeRoots(rulesetFd, binPath.get());
+  }
+  if (aArgv) {
+    int i;
+    for (i = 1; i < aArgc; ++i) {
+      RZ_LandlockAddDirOfFileUrl(rulesetFd, aArgv[i]);
+    }
   }
 
   if (syscall(__NR_landlock_restrict_self, rulesetFd, 0) == 0) {
@@ -532,7 +622,7 @@ RZ_ApplyLinuxSeccomp(const RZOsCaps *aCaps)
 }
 
 static void
-RZ_ApplyLinuxConfinement(nsIPrefBranch *aPrefs)
+RZ_ApplyLinuxConfinement(nsIPrefBranch *aPrefs, int aArgc, char **aArgv)
 {
   const RZOsCaps *caps = RZ_GetOsCaps();
   PRBool useLandlock = PR_TRUE;
@@ -560,7 +650,7 @@ RZ_ApplyLinuxConfinement(nsIPrefBranch *aPrefs)
   }
 
   if (useLandlock) {
-    RZ_ApplyLinuxLandlock(caps, aPrefs);
+    RZ_ApplyLinuxLandlock(caps, aPrefs, aArgc, aArgv);
   } else {
     RZ_ConfinementLog("linux: Landlock disabled by pref");
   }
@@ -614,6 +704,6 @@ RZ_ApplyConfinement(int aArgc, char **aArgv)
 #endif
 
 #ifdef XP_LINUX
-  RZ_ApplyLinuxConfinement(prefs);
+  RZ_ApplyLinuxConfinement(prefs, aArgc, aArgv);
 #endif
 }
