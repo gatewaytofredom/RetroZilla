@@ -2,13 +2,13 @@ ID: 237
 TITLE: Fix divide-by-zero in MinGW compat strtoull/wcstoull when base is 0
 PRIORITY: P2
 AREA: build
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-net-parser
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: fix/237-build-mingw-crt-compat-strtoull-base-zero
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 `build/mingw32-cross/mingw_crt_compat.c` computes `cutoff = RZ_ULLONG_MAX / (rz_ull) base` in the declaration of `strtoull` (line 114) and `wcstoull` (line 202), before validating `base` and before resolving `base == 0` to 8, 10 or 16. Any caller using `strtoull(s, &end, 0)` (the common "auto-detect" form) divides by zero and crashes the Win32 build at runtime. `strtoll` (lines 69-88) already does this correctly and can serve as the model.
