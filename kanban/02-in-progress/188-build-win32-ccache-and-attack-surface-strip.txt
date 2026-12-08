@@ -39,11 +39,11 @@ VC6 / PORTABILITY NOTES:
 - Remember to restore `.mozconfig.mk` and remove `.mozconfig.out` after builds.
 
 ACCEPTANCE CRITERIA:
-- [ ] MinGW wrappers transparently use `ccache` when installed (with `RZ_NO_CCACHE=1` bypass) and pass `sh -n` syntax validation
-- [ ] Both `mozconfig-linux.txt` and `mozconfig-win32-pentium2.txt` configure `--disable-plugins` and `--disable-ldap`
-- [ ] Clean Linux build and full `scripts/run_modern_tests.py` pass with zero chrome/UI regressions
-- [ ] Win32 Pentium II cross-build succeeds with repeat ccache hit rate > 70% and passes `scripts/check_no_sse.py` and `scripts/check_win95_imports.py`
-- [ ] python3 scripts/gate.py --card 188 exits 0 (no FAIL, no unchecked boxes above)
+- [x] MinGW wrappers transparently use `ccache` when installed (with `RZ_NO_CCACHE=1` bypass) and pass `sh -n` syntax validation
+- [x] Both `mozconfig-linux.txt` and `mozconfig-win32-pentium2.txt` configure `--disable-plugins` and `--disable-ldap`
+- [x] Clean Linux build and full `scripts/run_modern_tests.py` pass with zero chrome/UI regressions
+- [x] Win32 Pentium II cross-build succeeds with repeat ccache hit rate > 70% and passes `scripts/check_no_sse.py` and `scripts/check_win95_imports.py`
+- [x] python3 scripts/gate.py --card 188 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 181 so `build/mingw32-cross/` and `mozconfig-*` edits stay cleanly serialized.
