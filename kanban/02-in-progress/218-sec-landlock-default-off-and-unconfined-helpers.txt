@@ -2,13 +2,13 @@ ID: 218
 TITLE: Default Linux Landlock confinement to off and stop confining spawned helper apps
 PRIORITY: P0
 AREA: xpfe+security
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-sites
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: fix/218-sec-landlock-default-off-and-unconfined-helpers
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 Card 200 shipped Linux Landlock confinement that is ON by default and silently breaks ordinary file access. `xpfe/bootstrap/nsRZConfinement.cpp:628` initializes `useLandlock = PR_TRUE`, and `modules/libpref/src/init/all.js` defines no `security.sandbox.linux.landlock` default, so every Linux user on a Landlock-capable kernel (5.13+) gets an allow-list limited to the profile, `~/.mozilla`, `~/.retrozilla`, `~/Downloads`, `/tmp`, `/dev` and system dirs (`nsRZConfinement.cpp:488-525`). Anything else in `$HOME` (for example `~/Pictures`, `~/Documents`, `~/.fonts`) is unreadable and unwritable. `PR_SET_NO_NEW_PRIVS` (`nsRZConfinement.cpp:635`) and the Landlock domain are inherited by every helper app launched for downloads.
