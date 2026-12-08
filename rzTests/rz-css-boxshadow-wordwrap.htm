@@ -14,6 +14,7 @@
     width: 120px;
     border: 1px solid #999;
     margin: 6px 0;
+    overflow: auto;
   }
   #wb-normal { overflow-wrap: normal; word-break: normal; }
   #wb-overflow-wrap { overflow-wrap: break-word; }
@@ -25,10 +26,10 @@
 <div id="shadow-card" class="shadow-card">shadow</div>
 <div id="dyn"></div>
 
-<div id="wb-normal" class="wrap-box">https://example.com/very/long/unbroken/path/segment/1234567890</div>
-<div id="wb-overflow-wrap" class="wrap-box">https://example.com/very/long/unbroken/path/segment/1234567890</div>
-<div id="wb-word-wrap" class="wrap-box">https://example.com/very/long/unbroken/path/segment/1234567890</div>
-<div id="wb-break-all" class="wrap-box">https://example.com/very/long/unbroken/path/segment/1234567890</div>
+<div id="wb-normal" class="wrap-box">https://example.com_very_long_unbroken_path_segment_1234567890</div>
+<div id="wb-overflow-wrap" class="wrap-box">https://example.com_very_long_unbroken_path_segment_1234567890</div>
+<div id="wb-word-wrap" class="wrap-box">https://example.com_very_long_unbroken_path_segment_1234567890</div>
+<div id="wb-break-all" class="wrap-box">https://example.com_very_long_unbroken_path_segment_1234567890</div>
 
 <pre id="out"></pre>
 <script>
