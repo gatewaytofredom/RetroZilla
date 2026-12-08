@@ -40,6 +40,7 @@
 #include "nsStyleConsts.h"
 #include "nsPresContext.h"
 #include "nsIImage.h"
+#include "nsIInterfaceRequestorUtils.h"
 #include "nsIFrame.h"
 #include "nsPoint.h"
 #include "nsRect.h"
@@ -3069,27 +3070,28 @@ nsCSSRendering::PaintBackground(nsPresContext* aPresContext,
                         aBorder, aPadding, aUsePrintSettings, aBGClipRect);
 }
 
-/* RetroZilla (card 169): alpha of one mask-image pixel.  Uses the image's
-   alpha plane when present (RGB_A8/BGR_A8 8-bit, RGB_A1/BGR_A1 1-bit MSB
-   first); otherwise falls back to RGB luminance so opaque mask images
+/* RetroZilla (card 169, card 207): alpha of one mask-image pixel.  Uses the
+   image's alpha plane when present (RGB_A8/BGR_A8 8-bit, RGB_A1/BGR_A1 1-bit
+   MSB first); otherwise falls back to RGB luminance so opaque mask images
    (e.g. plain PNG glyphs) still mask. */
 static PRUint8
 RZMaskAlphaAt(gfx_format aFmt, const PRUint8* aImg, PRUint32 aBpr,
               const PRUint8* aAlpha, PRUint32 aAlphaBpr,
-              PRInt32 aX, PRInt32 aY)
+              PRInt32 aX, PRInt32 aY, PRInt32 aMaskH, PRBool aTopToBottom)
 {
+  PRInt32 rowY = aTopToBottom ? aY : (aMaskH - 1 - aY);
   if (aAlpha) {
     if (aFmt == gfxIFormats::RGB_A8 || aFmt == gfxIFormats::BGR_A8) {
-      return aAlpha[aY * aAlphaBpr + aX];
+      return aAlpha[rowY * aAlphaBpr + aX];
     }
-    /* RGB_A1 / BGR_A1 */
+    /* RGB_A1 / BGR_A1: MSB first (0x80 >> (aX & 7)) */
     {
-      PRUint8 byte = aAlpha[aY * aAlphaBpr + (aX >> 3)];
+      PRUint8 byte = aAlpha[rowY * aAlphaBpr + (aX >> 3)];
       return (byte & (0x80 >> (aX & 7))) ? 255 : 0;
     }
   }
   {
-    const PRUint8* px = aImg + aY * aBpr + aX * 3;
+    const PRUint8* px = aImg + rowY * aBpr + aX * 3;
     PRUint8 r, g, b;
     if (aFmt == gfxIFormats::BGR || aFmt == gfxIFormats::BGR_A8 ||
         aFmt == gfxIFormats::BGR_A1) {
@@ -3163,9 +3165,8 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
   }
   if (!req || !(status & imgIRequest::STATUS_FRAME_COMPLETE) ||
       !(status & imgIRequest::STATUS_SIZE_AVAILABLE)) {
-    // mask image not loaded: fall back to the plain background color
-    aRC.SetColor(base);
-    aRC.FillRect(aDirtyRect);
+    // mask image not loaded yet: return without filling until
+    // nsImageLoader invalidates the frame on completion
     return;
   }
 
@@ -3173,15 +3174,11 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
   req->GetImage(getter_AddRefs(image));
   req = nsnull;
   if (!image) {
-    aRC.SetColor(base);
-    aRC.FillRect(aDirtyRect);
     return;
   }
   nsCOMPtr<gfxIImageFrame> frame;
   image->GetCurrentFrame(getter_AddRefs(frame));
   if (!frame) {
-    aRC.SetColor(base);
-    aRC.FillRect(aDirtyRect);
     return;
   }
 
@@ -3189,39 +3186,91 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
   image->GetWidth(&maskW);
   image->GetHeight(&maskH);
   if (maskW <= 0 || maskH <= 0) {
-    aRC.SetColor(base);
-    aRC.FillRect(aDirtyRect);
-    return;
-  }
-
-  gfx_format fmt = gfxIFormats::RGB;
-  frame->GetFormat(&fmt);
-  PRUint32 bpr = 0, alphaBpr = 0, imgLen = 0, alphaLen = 0;
-  frame->GetImageBytesPerRow(&bpr);
-  PRUint8* imgData = nsnull;
-  frame->GetImageData(&imgData, &imgLen);
-  PRUint8* alphaData = nsnull;
-  if (fmt == gfxIFormats::RGB_A8 || fmt == gfxIFormats::BGR_A8 ||
-      fmt == gfxIFormats::RGB_A1 || fmt == gfxIFormats::BGR_A1) {
-    frame->GetAlphaBytesPerRow(&alphaBpr);
-    frame->GetAlphaData(&alphaData, &alphaLen);
-  }
-  if (!imgData || bpr < (PRUint32)maskW * 3) {
-    aRC.SetColor(base);
-    aRC.FillRect(aDirtyRect);
     return;
   }
 
   float p2t = aPresContext->ScaledPixelsToTwips();
   float t2p = aPresContext->TwipsToPixels();
 
-  // paint area in device pixels
+  // paint area in device pixels (dirty rect) and clip area origin
   PRInt32 areaX = (PRInt32)(aDirtyRect.x * t2p);
   PRInt32 areaY = (PRInt32)(aDirtyRect.y * t2p);
   PRInt32 areaW = (PRInt32)(aDirtyRect.width * t2p);
   PRInt32 areaH = (PRInt32)(aDirtyRect.height * t2p);
   if (areaW <= 0 || areaH <= 0) {
     return;
+  }
+  PRInt32 clipX = (PRInt32)(aClipArea.x * t2p);
+  PRInt32 clipY = (PRInt32)(aClipArea.y * t2p);
+  PRInt32 offX = areaX - clipX;
+  PRInt32 offY = areaY - clipY;
+
+  gfx_format fmt = gfxIFormats::RGB;
+  frame->GetFormat(&fmt);
+
+  nsCOMPtr<nsIImage> img(do_GetInterface(frame));
+  PRBool topToBottom = PR_TRUE;
+  if (img) {
+    PRInt8 alphaDepth = img->GetAlphaDepth();
+    PRBool hasAlpha = img->GetHasAlphaMask();
+    topToBottom = img->GetIsRowOrderTopToBottom();
+    if (!hasAlpha || alphaDepth == 0) {
+      if (fmt == gfxIFormats::RGB_A8 || fmt == gfxIFormats::RGB_A1) {
+        fmt = gfxIFormats::RGB;
+      }
+      else if (fmt == gfxIFormats::BGR_A8 || fmt == gfxIFormats::BGR_A1) {
+        fmt = gfxIFormats::BGR;
+      }
+    }
+    else if (alphaDepth == 1) {
+      if (fmt == gfxIFormats::RGB_A8) {
+        fmt = gfxIFormats::RGB_A1;
+      }
+      else if (fmt == gfxIFormats::BGR_A8) {
+        fmt = gfxIFormats::BGR_A1;
+      }
+    }
+  }
+
+  PRUint32 bpr = 0, alphaBpr = 0, imgLen = 0, alphaLen = 0;
+  PRUint8* imgData = nsnull;
+  PRUint8* alphaData = nsnull;
+  PRBool lockedAlpha = PR_FALSE;
+  PRBool lockedImage = PR_FALSE;
+
+  if (fmt == gfxIFormats::RGB_A8 || fmt == gfxIFormats::BGR_A8 ||
+      fmt == gfxIFormats::RGB_A1 || fmt == gfxIFormats::BGR_A1) {
+    if (NS_SUCCEEDED(frame->LockAlphaData())) {
+      lockedAlpha = PR_TRUE;
+    }
+    frame->GetAlphaBytesPerRow(&alphaBpr);
+    frame->GetAlphaData(&alphaData, &alphaLen);
+    PRUint32 minAlphaBpr = (fmt == gfxIFormats::RGB_A1 ||
+                            fmt == gfxIFormats::BGR_A1) ?
+                           (PRUint32)((maskW + 7) >> 3) : (PRUint32)maskW;
+    if (!alphaData || alphaBpr < minAlphaBpr ||
+        alphaLen < alphaBpr * (PRUint32)maskH) {
+      if (lockedAlpha) {
+        frame->UnlockAlphaData();
+        lockedAlpha = PR_FALSE;
+      }
+      alphaData = nsnull;
+    }
+  }
+
+  if (!alphaData) {
+    if (NS_SUCCEEDED(frame->LockImageData())) {
+      lockedImage = PR_TRUE;
+    }
+    frame->GetImageBytesPerRow(&bpr);
+    frame->GetImageData(&imgData, &imgLen);
+    if (!imgData || bpr < (PRUint32)maskW * 3 ||
+        imgLen < bpr * (PRUint32)maskH) {
+      if (lockedImage) {
+        frame->UnlockImageData();
+      }
+      return;
+    }
   }
 
   // mask tile size (mask-size, default: intrinsic image size)
@@ -3235,9 +3284,9 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
     if (eCSSUnit_Array == ms.GetUnit()) {
       nsCSSValue::Array* msa = ms.GetArrayValue();
       if (msa && msa->Count() >= 1) {
-        wantW = RZResolveBgSize(msa->Item(0), aDirtyRect.width, imgW, p2t);
+        wantW = RZResolveBgSize(msa->Item(0), aClipArea.width, imgW, p2t);
         if (msa->Count() >= 2) {
-          wantH = RZResolveBgSize(msa->Item(1), aDirtyRect.height, imgH, p2t);
+          wantH = RZResolveBgSize(msa->Item(1), aClipArea.height, imgH, p2t);
         }
         else if (eCSSUnit_Enumerated != msa->Item(0).GetUnit()) {
           if (imgW > 0) {
@@ -3256,10 +3305,10 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
       nsAutoString mss;
       ms.GetStringValue(mss);
       if (mss.EqualsLiteral("cover") || mss.EqualsLiteral("contain")) {
-        float sx = aDirtyRect.width > 0 && imgW > 0 ?
-                   (float)aDirtyRect.width / imgW : 1.0f;
-        float sy = aDirtyRect.height > 0 && imgH > 0 ?
-                   (float)aDirtyRect.height / imgH : 1.0f;
+        float sx = aClipArea.width > 0 && imgW > 0 ?
+                   (float)aClipArea.width / imgW : 1.0f;
+        float sy = aClipArea.height > 0 && imgH > 0 ?
+                   (float)aClipArea.height / imgH : 1.0f;
         float s = mss.EqualsLiteral("cover") ?
                   (sx > sy ? sx : sy) : (sx < sy ? sx : sy);
         wantW = (nscoord)(imgW * s);
@@ -3303,8 +3352,8 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
       xv = mp;
       yv = mp;
     }
-    posX = RZResolveMaskPosPx(xv, aDirtyRect.width, tileW, t2p);
-    posY = RZResolveMaskPosPx(yv, aDirtyRect.height, tileH, t2p);
+    posX = RZResolveMaskPosPx(xv, aClipArea.width, tileW, t2p);
+    posY = RZResolveMaskPosPx(yv, aClipArea.height, tileH, t2p);
   }
 
   PRBool repX = (aColor.mMaskRepeat & NS_STYLE_BG_REPEAT_X) != 0;
@@ -3316,36 +3365,26 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
   for (py = 0; py < areaH; py++) {
     PRInt32 runStart = 0;
     PRUint8 runAlpha = 0;
-    // compute alpha of first pixel
-    {
-      PRInt32 sx = 0 - posX;
-      PRInt32 sy = py - posY;
-      if (repX) { sx %= tileWpx; if (sx < 0) sx += tileWpx; }
-      if (repY) { sy %= tileHpx; if (sy < 0) sy += tileHpx; }
-      if ((repX || (sx >= 0 && sx < tileWpx)) &&
-          (repY || (sy >= 0 && sy < tileHpx)) &&
-          sx >= 0 && sy >= 0 && sx < tileWpx && sy < tileHpx) {
-        PRInt32 mx = sx * maskW / tileWpx;
-        PRInt32 my = sy * maskH / tileHpx;
-        runAlpha = RZMaskAlphaAt(fmt, imgData, bpr, alphaData, alphaBpr, mx, my);
-      }
-    }
-    for (px = 1; px <= areaW; px++) {
+    PRInt32 baseSy = offY + py - posY;
+    if (repY) { baseSy %= tileHpx; if (baseSy < 0) baseSy += tileHpx; }
+    PRBool inY = (baseSy >= 0 && baseSy < tileHpx);
+    PRInt32 my = inY ? (baseSy * maskH / tileHpx) : 0;
+
+    for (px = 0; px <= areaW; px++) {
       PRUint8 a = 0;
-      if (px < areaW) {
-        PRInt32 sx = px - posX;
-        PRInt32 sy = py - posY;
+      if (px < areaW && inY) {
+        PRInt32 sx = offX + px - posX;
         if (repX) { sx %= tileWpx; if (sx < 0) sx += tileWpx; }
-        if (repY) { sy %= tileHpx; if (sy < 0) sy += tileHpx; }
-        if ((repX || (sx >= 0 && sx < tileWpx)) &&
-            (repY || (sy >= 0 && sy < tileHpx)) &&
-            sx >= 0 && sy >= 0 && sx < tileWpx && sy < tileHpx) {
+        if (sx >= 0 && sx < tileWpx) {
           PRInt32 mx = sx * maskW / tileWpx;
-          PRInt32 my = sy * maskH / tileHpx;
-          a = RZMaskAlphaAt(fmt, imgData, bpr, alphaData, alphaBpr, mx, my);
+          a = RZMaskAlphaAt(fmt, imgData, bpr, alphaData, alphaBpr,
+                            mx, my, maskH, topToBottom);
         }
       }
-      if (px == areaW || a != runAlpha) {
+      if (px == 0) {
+        runAlpha = a;
+      }
+      else if (px == areaW || a != runAlpha) {
         // flush run [runStart, px)
         if (runAlpha > 0) {
           if (runAlpha == 255) {
@@ -3370,6 +3409,13 @@ RZPaintMaskedBackground(nsPresContext* aPresContext,
         runAlpha = a;
       }
     }
+  }
+
+  if (lockedAlpha) {
+    frame->UnlockAlphaData();
+  }
+  if (lockedImage) {
+    frame->UnlockImageData();
   }
 }
 
