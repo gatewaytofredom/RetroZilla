@@ -330,6 +330,24 @@ class RZTestServersTests(unittest.TestCase):
             for fn in rmt.TLS_NSSDB_FILES:
                 self.assertTrue(os.path.isfile(os.path.join(slt, fn)))
 
+    def test_sequential_connections_record_distinct_conn_ids(self):
+        # Regression test: sequential closed sockets must not collide via id() reuse.
+        total = 10
+        for i in range(total):
+            conn = http.client.HTTPConnection("127.0.0.1", self.http_srv.server_address[1], timeout=5)
+            try:
+                conn.request("GET", "%s?token=tok_seq&seq=%d" % (OBS_ECHO_PATH, i))
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                resp.read()
+            finally:
+                conn.close()
+
+        snap = self.http_srv.obslog.snapshot("tok_seq")
+        self.assertEqual(snap["connection_count"], total)
+        self.assertEqual(len(snap["connections"]), total)
+        self.assertEqual(len(snap["requests"]), total)
+
 
 if __name__ == "__main__":
     unittest.main()

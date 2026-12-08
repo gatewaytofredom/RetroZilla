@@ -84,6 +84,10 @@ class RZTestRequestHandler(http.server.SimpleHTTPRequestHandler):
         directory = getattr(server, "directory", None) or os.getcwd()
         super().__init__(*args, directory=directory, **kwargs)
 
+    def setup(self):
+        super().setup()
+        self._conn_id = self.server.next_conn_id()
+
     def log_message(self, fmt, *args):
         pass
 
@@ -123,7 +127,7 @@ class RZTestRequestHandler(http.server.SimpleHTTPRequestHandler):
         info = self._conn_info()
         self.server.obslog.record_connection(
             token,
-            id(self.connection),
+            self._conn_id,
             tls=info["tls"],
             tls_version=info["tls_version"],
             alpn=info["alpn"],
@@ -274,8 +278,14 @@ class RZHttpServer(http.server.ThreadingHTTPServer):
         self.directory = directory or os.getcwd()
         self.reports = {}
         self.lock = threading.Lock()
+        self._conn_seq = 0
         self.obslog = ObservationLog()
         super().__init__(bind_address, handler_cls)
+
+    def next_conn_id(self):
+        with self.lock:
+            self._conn_seq += 1
+            return self._conn_seq
 
     def set_report(self, page, text):
         with self.lock:
