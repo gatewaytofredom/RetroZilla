@@ -621,25 +621,34 @@ RZ_ApplyLinuxSeccomp(const RZOsCaps *aCaps)
   }
 }
 
+/*
+ * Linux progressive confinement entry point.
+ *
+ * Landlock filesystem confinement is opt-in via the boolean pref
+ * "security.sandbox.linux.landlock" (default false) and seccomp-bpf
+ * deny-listing is opt-in via "security.sandbox.linux.seccomp" (default false).
+ * When Landlock is enabled, its allow-list covers only the active profile,
+ * ~/.mozilla, ~/.retrozilla, ~/Downloads, browser.download.dir, /tmp, $TMPDIR,
+ * /dev, and read-only system/binary directories; it does not cover other paths
+ * under $HOME (such as ~/Documents, ~/Pictures, ~/.config, or ~/.fonts), and
+ * both PR_SET_NO_NEW_PRIVS and the Landlock domain are inherited by spawned
+ * external helper applications. PR_SET_NO_NEW_PRIVS is therefore only set when
+ * Landlock or seccomp is actually going to be applied.
+ */
 static void
 RZ_ApplyLinuxConfinement(nsIPrefBranch *aPrefs, int aArgc, char **aArgv)
 {
   const RZOsCaps *caps = RZ_GetOsCaps();
-  PRBool useLandlock = PR_TRUE;
+  PRBool useLandlock = PR_FALSE;
   PRBool useSeccomp = PR_FALSE;
+  PRBool needNoNewPrivs = PR_FALSE;
 
   if (!caps) {
     return;
   }
 
-  if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0) {
-    RZ_ConfinementLog("linux: PR_SET_NO_NEW_PRIVS enabled");
-  } else {
-    RZ_ConfinementLog("linux: PR_SET_NO_NEW_PRIVS failed");
-  }
-
   if (aPrefs) {
-    PRBool val = PR_TRUE;
+    PRBool val = PR_FALSE;
     if (NS_SUCCEEDED(aPrefs->GetBoolPref("security.sandbox.linux.landlock", &val))) {
       useLandlock = val;
     }
@@ -647,6 +656,21 @@ RZ_ApplyLinuxConfinement(nsIPrefBranch *aPrefs, int aArgc, char **aArgv)
     if (NS_SUCCEEDED(aPrefs->GetBoolPref("security.sandbox.linux.seccomp", &val))) {
       useSeccomp = val;
     }
+  }
+
+  if ((useLandlock && (caps->api_flags & RZ_OS_API_LINUX_LANDLOCK)) ||
+      (useSeccomp && (caps->api_flags & RZ_OS_API_LINUX_SECCOMP))) {
+    needNoNewPrivs = PR_TRUE;
+  }
+
+  if (needNoNewPrivs) {
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0) {
+      RZ_ConfinementLog("linux: PR_SET_NO_NEW_PRIVS enabled");
+    } else {
+      RZ_ConfinementLog("linux: PR_SET_NO_NEW_PRIVS failed");
+    }
+  } else {
+    RZ_ConfinementLog("linux: PR_SET_NO_NEW_PRIVS skipped");
   }
 
   if (useLandlock) {
