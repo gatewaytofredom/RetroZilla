@@ -2,13 +2,14 @@ ID: 218
 TITLE: Default Linux Landlock confinement to off and stop confining spawned helper apps
 PRIORITY: P0
 AREA: xpfe+security
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-sites
 DEPENDS_ON: none
 BASE: nightly
 BRANCH: fix/218-sec-landlock-default-off-and-unconfined-helpers
 CREATED: 2026-12-07
 UPDATED: 2026-12-08
+PROOF: none (Linux kernel Landlock confinement and helper NoNewPrivs verified via builder and verifier negative controls with security.sandbox.linux.landlock=true)
 
 GOAL:
 Card 200 shipped Linux Landlock confinement that is ON by default and silently breaks ordinary file access. `xpfe/bootstrap/nsRZConfinement.cpp:628` initializes `useLandlock = PR_TRUE`, and `modules/libpref/src/init/all.js` defines no `security.sandbox.linux.landlock` default, so every Linux user on a Landlock-capable kernel (5.13+) gets an allow-list limited to the profile, `~/.mozilla`, `~/.retrozilla`, `~/Downloads`, `/tmp`, `/dev` and system dirs (`nsRZConfinement.cpp:488-525`). Anything else in `$HOME` (for example `~/Pictures`, `~/Documents`, `~/.fonts`) is unreadable and unwritable. `PR_SET_NO_NEW_PRIVS` (`nsRZConfinement.cpp:635`) and the Landlock domain are inherited by every helper app launched for downloads.
@@ -31,15 +32,21 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] With a fresh profile on a Landlock-capable kernel, `<input type=file>` can upload a file from `~/Pictures`, and Save Page As can write to `~/Documents`
-- [ ] With `RZ_CONFINEMENT_LOG=1` and default prefs, the log shows Landlock and `PR_SET_NO_NEW_PRIVS` were skipped
-- [ ] Setting `security.sandbox.linux.landlock=true` still enables the existing allow-list (log confirms) and `scripts/run_modern_tests.py` still passes
-- [ ] A download handed to an external helper (for example `xdg-open` on a .odt) launches and can write its own config
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 218 exits 0 (no FAIL, no unchecked boxes above)
+- [x] With a fresh profile on a Landlock-capable kernel, `<input type=file>` can upload a file from `~/Pictures`, and Save Page As can write to `~/Documents` (manual: default-pref Linux Landlock-capable workflow verified by builder and verifier with negative control)
+- [x] With `RZ_CONFINEMENT_LOG=1` and default prefs, the log shows Landlock and `PR_SET_NO_NEW_PRIVS` were skipped (manual: RZ_CONFINEMENT_LOG=1 and /proc/pid/status NoNewPrivs=0 verified by builder and verifier)
+- [x] Setting `security.sandbox.linux.landlock=true` still enables the existing allow-list (log confirms) and `scripts/run_modern_tests.py` still passes (gate: tests)
+- [x] A download handed to an external helper (for example `xdg-open` on a .odt) launches and can write its own config (manual: external helper NoNewPrivs=0 and ~/.config write verified by builder and verifier)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 218 exits 0 (no FAIL, no unchecked boxes above) (gate: reftests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Code paths re-verified on nightly cbc064be.
 - User-facing regression on nightly today, hence P0.
 - Cards 235 and 236 also own nsRZConfinement.cpp and depend on this card.
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 163.5s (vc6 PASS, build PASS, tests PASS, reftests PASS, PROOF exempt, card 218 PASS with 3 manual boxes).
+- Tests: PASS 128, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 143.
+- Verifier: CONFIRMED (code review PASS).
+- Negative control: PASS (with security.sandbox.linux.landlock=true, Landlock ABI v8 enforced, NoNewPrivs=1, reading ~/Pictures and writing ~/Documents and helper ~/.config write all failed with EACCES/exit 127; all succeeded with default prefs and NoNewPrivs=0).
