@@ -253,12 +253,109 @@ TestEdgeCasesAndOverrides(void)
   printf("PASS: edge cases and pref overrides\n");
 }
 
+static void
+TestInOrderAndCentaurProfiles(void)
+{
+  RZCpuProfile cpu;
+  RZResourceProfile prof;
+
+  /* Atom N270 (Bonnell, family 6 model 28), 2 GB RAM -> STANDARD (not TINY) */
+  MakeSyntheticCpu(&cpu, RZ_CPU_VENDOR_INTEL, 6u, 28u,
+                   RZ_CPU_ISA_CMOV | RZ_CPU_ISA_MMX | RZ_CPU_ISA_SSE |
+                   RZ_CPU_ISA_SSE2 | RZ_CPU_ISA_SSE3 | RZ_CPU_ISA_SSSE3,
+                   RZ_CPU_ISA_XMM_MASK);
+  CHECK_EQ_U((cpu.quirks & RZ_CPU_QUIRK_IN_ORDER) != 0u, 1u,
+             "Atom N270 keeps IN_ORDER quirk");
+  CHECK_EQ_U(rz_os_cpu_is_p5_or_pii(&cpu), 0u,
+             "Atom N270 is not P5/PII");
+  rz_os_compute_resource_profile(2048u, &cpu, 32u, RZ_OS_TIER_WINXP, 0u,
+                                 RZ_RES_TIER_AUTO, &prof);
+  CHECK_EQ_U(prof.tier, RZ_RES_TIER_STANDARD,
+             "Atom N270 2GB -> STANDARD");
+  CHECK_STR(prof.tier_name, "standard",
+            "Atom N270 2GB tier_name");
+
+  /* VIA Nano (Isaiah, Centaur family 6 model 15), 8 GB RAM -> MODERN */
+  MakeSyntheticCpu(&cpu, RZ_CPU_VENDOR_CENTAUR, 6u, 15u,
+                   RZ_CPU_ISA_CMOV | RZ_CPU_ISA_MMX | RZ_CPU_ISA_SSE |
+                   RZ_CPU_ISA_SSE2 | RZ_CPU_ISA_SSE3 | RZ_CPU_ISA_SSSE3,
+                   RZ_CPU_ISA_XMM_MASK);
+  CHECK_EQ_U((cpu.quirks & RZ_CPU_QUIRK_IN_ORDER) != 0u, 0u,
+             "VIA Nano does not set IN_ORDER quirk");
+  CHECK_EQ_U(rz_os_cpu_is_p5_or_pii(&cpu), 0u,
+             "VIA Nano is not P5/PII");
+  rz_os_compute_resource_profile(8192u, &cpu, 24u, RZ_OS_TIER_LINUX, 1u,
+                                 RZ_RES_TIER_AUTO, &prof);
+  CHECK_EQ_U(prof.tier, RZ_RES_TIER_MODERN,
+             "VIA Nano 8GB -> MODERN");
+  CHECK_STR(prof.tier_name, "modern",
+            "VIA Nano 8GB tier_name");
+
+  /* Zhaoxin (Centaur family 7), 8 GB RAM -> MODERN (not in-order) */
+  MakeSyntheticCpu(&cpu, RZ_CPU_VENDOR_CENTAUR, 7u, 27u,
+                   RZ_CPU_ISA_CMOV | RZ_CPU_ISA_MMX | RZ_CPU_ISA_SSE |
+                   RZ_CPU_ISA_SSE2 | RZ_CPU_ISA_SSE3 | RZ_CPU_ISA_SSSE3 |
+                   RZ_CPU_ISA_SSE4_1 | RZ_CPU_ISA_AVX,
+                   RZ_CPU_ISA_XMM_MASK | RZ_CPU_ISA_YMM_MASK);
+  CHECK_EQ_U((cpu.quirks & RZ_CPU_QUIRK_IN_ORDER) != 0u, 0u,
+             "Zhaoxin does not set IN_ORDER quirk");
+  CHECK_EQ_U(rz_os_cpu_is_p5_or_pii(&cpu), 0u,
+             "Zhaoxin is not P5/PII");
+  rz_os_compute_resource_profile(8192u, &cpu, 24u, RZ_OS_TIER_LINUX, 1u,
+                                 RZ_RES_TIER_AUTO, &prof);
+  CHECK_EQ_U(prof.tier, RZ_RES_TIER_MODERN,
+             "Zhaoxin 8GB -> MODERN");
+
+  /* VIA C3 Samuel 2 (Centaur family 6 model 7, no SSE), 256 MB RAM -> TINY */
+  MakeSyntheticCpu(&cpu, RZ_CPU_VENDOR_CENTAUR, 6u, 7u,
+                   RZ_CPU_ISA_MMX, 0u);
+  CHECK_EQ_U((cpu.quirks & RZ_CPU_QUIRK_IN_ORDER) != 0u, 1u,
+             "VIA C3 keeps IN_ORDER quirk");
+  CHECK_EQ_U(rz_os_cpu_is_p5_or_pii(&cpu), 1u,
+             "VIA C3 (no SSE) is P5/PII class");
+  rz_os_compute_resource_profile(256u, &cpu, 16u, RZ_OS_TIER_WIN98_ME, 0u,
+                                 RZ_RES_TIER_AUTO, &prof);
+  CHECK_EQ_U(prof.tier, RZ_RES_TIER_TINY,
+             "VIA C3 256MB -> TINY");
+  CHECK_STR(prof.tier_name, "tiny",
+            "VIA C3 256MB tier_name");
+
+  /* VIA C7 (Centaur family 6 model 10, SSE2), keeps IN_ORDER, 512 MB -> RETRO */
+  MakeSyntheticCpu(&cpu, RZ_CPU_VENDOR_CENTAUR, 6u, 10u,
+                   RZ_CPU_ISA_CMOV | RZ_CPU_ISA_MMX | RZ_CPU_ISA_SSE |
+                   RZ_CPU_ISA_SSE2,
+                   RZ_CPU_ISA_XMM_MASK);
+  CHECK_EQ_U((cpu.quirks & RZ_CPU_QUIRK_IN_ORDER) != 0u, 1u,
+             "VIA C7 keeps IN_ORDER quirk");
+  rz_os_compute_resource_profile(512u, &cpu, 32u, RZ_OS_TIER_WINXP, 0u,
+                                 RZ_RES_TIER_AUTO, &prof);
+  CHECK_EQ_U(prof.tier, RZ_RES_TIER_RETRO,
+             "VIA C7 512MB -> RETRO");
+
+  /* Intel Pentium MMX (P55C, family 5 model 4), 128 MB RAM -> TINY */
+  MakeSyntheticCpu(&cpu, RZ_CPU_VENDOR_INTEL, 5u, 4u,
+                   RZ_CPU_ISA_MMX, 0u);
+  CHECK_EQ_U((cpu.quirks & RZ_CPU_QUIRK_IN_ORDER) != 0u, 1u,
+             "Pentium MMX keeps IN_ORDER quirk");
+  CHECK_EQ_U(rz_os_cpu_is_p5_or_pii(&cpu), 1u,
+             "Pentium MMX is P5/PII class");
+  rz_os_compute_resource_profile(128u, &cpu, 16u, RZ_OS_TIER_WIN95, 0u,
+                                 RZ_RES_TIER_AUTO, &prof);
+  CHECK_EQ_U(prof.tier, RZ_RES_TIER_TINY,
+             "Pentium MMX 128MB -> TINY");
+  CHECK_STR(prof.tier_name, "tiny",
+            "Pentium MMX 128MB tier_name");
+
+  printf("PASS: in-order and Centaur CPU resource profiles\n");
+}
+
 int
 main(void)
 {
   TestWin32VersionClassification();
   TestSyntheticResourceProfiles();
   TestEdgeCasesAndOverrides();
+  TestInOrderAndCentaurProfiles();
 
   if (gFailures != 0) {
     printf("FAILED: %d check(s) failed\n", gFailures);
