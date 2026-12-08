@@ -1,0 +1,48 @@
+ID: 214
+TITLE: Implement CSS filter (brightness, contrast, grayscale, opacity) and -webkit-filter alias
+PRIORITY: P2
+AREA: layout/style+base
+STATUS: backlog
+CLAIMED_BY: none
+DEPENDS_ON: 193, 211
+BASE: nightly
+BRANCH: none
+CREATED: 2026-12-07
+UPDATED: 2026-12-07
+
+GOAL:
+Support CSS Filter Effects Level 1 basic functions (`brightness()`, `contrast()`, `grayscale()`, `opacity()`, `none`, plus `-webkit-filter` alias) used for image/card hover highlights (found on http://neonfloppy.sytes.net/projects/, where `.thumbnail:hover { filter: brightness(133%); -webkit-filter: brightness(133%); }` is currently a no-op):
+
+1. Register `filter` (and `-webkit-filter` alias) in `nsCSSPropList.h`, `nsCSSProps.cpp`, `nsCSSKeywordList.h`, `nsCSSParserValues.cpp`, and `nsRuleNodeModern.cpp`.
+2. Apply lightweight integer/LUT pixel adjustment for `brightness()`, `contrast()`, `grayscale()`, and `opacity()` when painting image/element surfaces (fast on Pentium II, portable across GTK2 and Win32 GDI).
+3. Add regression test `rzTests/rz-css-filter-basic.htm` with per-test sidecar `rzTests/expectations/rz-css-filter-basic.json`.
+
+CONTEXT / FILES:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSParserValues.cpp
+- layout/style/nsRuleNodeModern.cpp
+- layout/base/nsCSSRendering.cpp
+
+OWNS:
+- layout/style/nsCSSPropList.h
+- layout/style/nsCSSProps.cpp
+- layout/style/nsCSSKeywordList.h
+- layout/style/nsCSSParserValues.cpp
+- layout/style/nsRuleNodeModern.cpp
+- layout/base/nsCSSRendering.cpp
+- rzTests/rz-css-filter-basic.htm (new)
+- rzTests/expectations/rz-css-filter-basic.json (new)
+
+VC6 / PORTABILITY NOTES:
+- Keep coupled property/keyword tables synchronized; strict VC6-safe C++98; zero em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [ ] `filter` and `-webkit-filter` parse `none`, `brightness(...)`, `contrast(...)`, `grayscale(...)`, and `opacity(...)`
+- [ ] `.thumbnail:hover { filter: brightness(133%); }` visibly brightens hovered thumbnails on http://neonfloppy.sytes.net/projects/
+- [ ] `rzTests/rz-css-filter-basic.htm` passes
+- [ ] `python3 scripts/gate.py --card 214` exits 0
+
+NOTES:
+- Discovered during live audit of http://neonfloppy.sytes.net/projects/ on 2026-12-07.
