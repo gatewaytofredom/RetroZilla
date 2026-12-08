@@ -245,6 +245,8 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
             expr.AppendASCII(numbuf);
             if (!mToken.mIdent.IsEmpty())
               expr.Append(mToken.mIdent);
+          } else if (eCSSToken_Function == mToken.mType) {
+            expr.Append(mToken.mIdent);
           } else if (eCSSToken_WhiteSpace == mToken.mType) {
             expr.Append(PRUnichar(' '));
           } else if (eCSSToken_String == mToken.mType) {
@@ -271,10 +273,15 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
         } else if (eCSSToken_Symbol == mToken.mType &&
                    mToken.mSymbol == ',') {
           continue;
-        } else if (eCSSToken_Symbol == mToken.mType &&
-                   mToken.mSymbol == 'a' ) {
-          /* "and" keyword between media type and expression */
-          continue;
+        } else if (eCSSToken_Ident == mToken.mType) {
+          nsAutoString lowerIdent(mToken.mIdent);
+          ToLowerCase(lowerIdent);
+          if (lowerIdent.EqualsLiteral("and")) {
+            /* "and" keyword between media query expressions */
+            continue;
+          }
+          UngetToken();
+          return PR_TRUE;
         } else {
           UngetToken();
           return PR_TRUE;

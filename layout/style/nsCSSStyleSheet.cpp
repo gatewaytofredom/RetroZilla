@@ -53,6 +53,7 @@
 #include "nsHashtable.h"
 #include "nsICSSPseudoComparator.h"
 #include "nsCSSRuleProcessor.h"
+#include "nsStyleSet.h"
 #include "nsICSSStyleRule.h"
 #include "nsICSSNameSpaceRule.h"
 #include "nsICSSGroupRule.h"
@@ -1056,6 +1057,260 @@ nsMediaList::SetText(const nsAString& aMediaText)
                                 this, htmlMode);
 }
 
+static nsAutoString
+RZTrimMediaSubstring(const nsSubstring& aStr, PRInt32 aStart, PRInt32 aEnd)
+{
+  while (aStart < aEnd &&
+         (aStr[aStart] == ' ' || aStr[aStart] == '\t' ||
+          aStr[aStart] == '\r' || aStr[aStart] == '\n')) {
+    aStart++;
+  }
+  while (aEnd > aStart &&
+         (aStr[aEnd - 1] == ' ' || aStr[aEnd - 1] == '\t' ||
+          aStr[aEnd - 1] == '\r' || aStr[aEnd - 1] == '\n')) {
+    aEnd--;
+  }
+  return nsAutoString(Substring(aStr, aStart, aEnd - aStart));
+}
+
+static PRBool
+RZParseSimpleLengthPx(const nsSubstring& aStr, PRBool aAllowUnitlessNumber,
+                      double* aOutPx)
+{
+  nsAutoString s(RZTrimMediaSubstring(aStr, 0, aStr.Length()));
+  PRInt32 len = s.Length();
+  if (len == 0)
+    return PR_FALSE;
+
+  PRInt32 pos = 0;
+  if (s[pos] == '+' || s[pos] == '-')
+    pos++;
+
+  PRBool hasDigit = PR_FALSE;
+  while (pos < len && ((s[pos] >= '0' && s[pos] <= '9') || s[pos] == '.')) {
+    if (s[pos] >= '0' && s[pos] <= '9')
+      hasDigit = PR_TRUE;
+    pos++;
+  }
+  if (!hasDigit)
+    return PR_FALSE;
+
+  nsAutoString numStr(Substring(s, 0, pos));
+  double val = strtod(NS_ConvertUTF16toUTF8(numStr).get(), nsnull);
+
+  nsAutoString unit(RZTrimMediaSubstring(s, pos, len));
+  if (unit.IsEmpty()) {
+    if (aAllowUnitlessNumber || val == 0.0) {
+      *aOutPx = val;
+      return PR_TRUE;
+    }
+    return PR_FALSE;
+  }
+  if (unit.EqualsLiteral("px")) {
+    *aOutPx = val;
+    return PR_TRUE;
+  }
+  if (unit.EqualsLiteral("em") || unit.EqualsLiteral("rem")) {
+    *aOutPx = val * 16.0;
+    return PR_TRUE;
+  }
+  if (unit.EqualsLiteral("in")) {
+    *aOutPx = val * 96.0;
+    return PR_TRUE;
+  }
+  if (unit.EqualsLiteral("pt")) {
+    *aOutPx = val * (96.0 / 72.0);
+    return PR_TRUE;
+  }
+  if (unit.EqualsLiteral("pc")) {
+    *aOutPx = val * 16.0;
+    return PR_TRUE;
+  }
+  if (unit.EqualsLiteral("cm")) {
+    *aOutPx = val * (96.0 / 2.54);
+    return PR_TRUE;
+  }
+  if (unit.EqualsLiteral("mm")) {
+    *aOutPx = val * (96.0 / 25.4);
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
+struct RZCalcParser {
+  const nsSubstring& mStr;
+  PRInt32 mPos;
+  PRInt32 mLen;
+
+  RZCalcParser(const nsSubstring& aStr)
+    : mStr(aStr), mPos(0), mLen(aStr.Length()) {}
+
+  void SkipWS() {
+    while (mPos < mLen &&
+           (mStr[mPos] == ' ' || mStr[mPos] == '\t' ||
+            mStr[mPos] == '\r' || mStr[mPos] == '\n')) {
+      mPos++;
+    }
+  }
+
+  PRBool ParseExpr(double* aOut) {
+    if (!ParseTerm(aOut))
+      return PR_FALSE;
+    for (;;) {
+      SkipWS();
+      if (mPos >= mLen)
+        break;
+      PRUnichar op = mStr[mPos];
+      if (op != '+' && op != '-')
+        break;
+      mPos++;
+      double rhs = 0.0;
+      if (!ParseTerm(&rhs))
+        return PR_FALSE;
+      if (op == '+')
+        *aOut += rhs;
+      else
+        *aOut -= rhs;
+    }
+    return PR_TRUE;
+  }
+
+  PRBool ParseTerm(double* aOut) {
+    if (!ParseFactor(PR_TRUE, aOut))
+      return PR_FALSE;
+    for (;;) {
+      SkipWS();
+      if (mPos >= mLen)
+        break;
+      PRUnichar op = mStr[mPos];
+      if (op != '*' && op != '/')
+        break;
+      mPos++;
+      double rhs = 0.0;
+      if (!ParseFactor(PR_TRUE, &rhs))
+        return PR_FALSE;
+      if (op == '*') {
+        *aOut *= rhs;
+      } else {
+        if (rhs == 0.0)
+          return PR_FALSE;
+        *aOut /= rhs;
+      }
+    }
+    return PR_TRUE;
+  }
+
+  PRBool ParseFactor(PRBool aAllowUnitless, double* aOut) {
+    SkipWS();
+    if (mPos >= mLen)
+      return PR_FALSE;
+    if (mStr[mPos] == '(') {
+      mPos++;
+      if (!ParseExpr(aOut))
+        return PR_FALSE;
+      SkipWS();
+      if (mPos >= mLen || mStr[mPos] != ')')
+        return PR_FALSE;
+      mPos++;
+      return PR_TRUE;
+    }
+    PRInt32 start = mPos;
+    if (mStr[mPos] == '+' || mStr[mPos] == '-')
+      mPos++;
+    PRBool hasDigit = PR_FALSE;
+    while (mPos < mLen &&
+           ((mStr[mPos] >= '0' && mStr[mPos] <= '9') || mStr[mPos] == '.')) {
+      if (mStr[mPos] >= '0' && mStr[mPos] <= '9')
+        hasDigit = PR_TRUE;
+      mPos++;
+    }
+    if (!hasDigit)
+      return PR_FALSE;
+    while (mPos < mLen && mStr[mPos] >= 'a' && mStr[mPos] <= 'z')
+      mPos++;
+    return RZParseSimpleLengthPx(Substring(mStr, start, mPos - start),
+                                 aAllowUnitless, aOut);
+  }
+};
+
+static PRBool
+RZParseMediaLengthPx(const nsSubstring& aVal, double* aOutPx)
+{
+  nsAutoString s(RZTrimMediaSubstring(aVal, 0, aVal.Length()));
+  if (s.Length() > 6 &&
+      StringBeginsWith(s, NS_LITERAL_STRING("calc(")) &&
+      s[s.Length() - 1] == ')') {
+    nsAutoString inner(Substring(s, 5, s.Length() - 6));
+    RZCalcParser parser(inner);
+    if (!parser.ParseExpr(aOutPx))
+      return PR_FALSE;
+    parser.SkipWS();
+    return parser.mPos == parser.mLen;
+  }
+  return RZParseSimpleLengthPx(s, PR_FALSE, aOutPx);
+}
+
+enum RZMediaRangeOp {
+  eRZMediaOpNone = 0,
+  eRZMediaOpLT,
+  eRZMediaOpLE,
+  eRZMediaOpGT,
+  eRZMediaOpGE,
+  eRZMediaOpEQ
+};
+
+static RZMediaRangeOp
+RZFindRangeOp(const nsSubstring& aStr, PRInt32 aFrom,
+              PRInt32* aOpPos, PRInt32* aOpEnd)
+{
+  PRInt32 len = aStr.Length();
+  PRInt32 depth = 0;
+  for (PRInt32 i = aFrom; i < len; i++) {
+    PRUnichar ch = aStr[i];
+    if (ch == '(') {
+      depth++;
+    } else if (ch == ')') {
+      if (depth > 0) depth--;
+    } else if (depth == 0) {
+      if (ch == '<') {
+        *aOpPos = i;
+        if (i + 1 < len && aStr[i + 1] == '=') {
+          *aOpEnd = i + 2;
+          return eRZMediaOpLE;
+        }
+        *aOpEnd = i + 1;
+        return eRZMediaOpLT;
+      } else if (ch == '>') {
+        *aOpPos = i;
+        if (i + 1 < len && aStr[i + 1] == '=') {
+          *aOpEnd = i + 2;
+          return eRZMediaOpGE;
+        }
+        *aOpEnd = i + 1;
+        return eRZMediaOpGT;
+      } else if (ch == '=') {
+        *aOpPos = i;
+        *aOpEnd = i + 1;
+        return eRZMediaOpEQ;
+      }
+    }
+  }
+  return eRZMediaOpNone;
+}
+
+static PRBool
+RZCompareMediaRange(double aLhs, RZMediaRangeOp aOp, double aRhs)
+{
+  switch (aOp) {
+    case eRZMediaOpLT: return aLhs < aRhs;
+    case eRZMediaOpLE: return aLhs <= aRhs;
+    case eRZMediaOpGT: return aLhs > aRhs;
+    case eRZMediaOpGE: return aLhs >= aRhs;
+    case eRZMediaOpEQ: return aLhs == aRhs;
+    default: return PR_FALSE;
+  }
+}
+
 /*
  * aMatch is true when we contain the desired medium or contain the
  * "all" medium or contain no media at all, which is the same as
@@ -1077,61 +1332,117 @@ nsMediaList::Matches(nsPresContext* aPresContext)
     /* RetroZilla (card 170): the visible area is in twips, but query values
        are in CSS px; compare in px. */
     float t2p = aPresContext->TwipsToPixels();
-    PRInt32 width = (PRInt32)(visArea.width * t2p + 0.5f);
-    PRInt32 height = (PRInt32)(visArea.height * t2p + 0.5f);
+    double width = (double)(PRInt32)(visArea.width * t2p + 0.5f);
+    double height = (double)(PRInt32)(visArea.height * t2p + 0.5f);
 
     for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
-      nsAutoString expr(*NS_STATIC_CAST(nsAutoString*, mExpressions[i]));
-      /* Parse simple expressions: (min-width: Npx), (max-width: Npx), etc. */
-      nsAutoString lower(expr);
+      nsAutoString lower(*NS_STATIC_CAST(nsAutoString*, mExpressions[i]));
       ToLowerCase(lower);
-      PRInt32 val = 0;
-      PRBool isMin = PR_FALSE, isMax = PR_FALSE, isExact = PR_FALSE;
-      PRBool isWidth = PR_FALSE, isHeight = PR_FALSE;
-      if (lower.Find(NS_LITERAL_STRING("(min-width:")) >= 0) {
-        isMin = PR_TRUE; isWidth = PR_TRUE;
-      } else if (lower.Find(NS_LITERAL_STRING("(max-width:")) >= 0) {
-        isMax = PR_TRUE; isWidth = PR_TRUE;
-      } else if (lower.Find(NS_LITERAL_STRING("(min-height:")) >= 0) {
-        isMin = PR_TRUE; isHeight = PR_TRUE;
-      } else if (lower.Find(NS_LITERAL_STRING("(max-height:")) >= 0) {
-        isMax = PR_TRUE; isHeight = PR_TRUE;
-      } else if (lower.Find(NS_LITERAL_STRING("(width:")) >= 0) {
-        /* RetroZilla (card 170): exact width query (also used by @container) */
-        isExact = PR_TRUE; isWidth = PR_TRUE;
-      } else if (lower.Find(NS_LITERAL_STRING("(height:")) >= 0) {
-        /* RetroZilla (card 170): exact height query (also used by @container) */
-        isExact = PR_TRUE; isHeight = PR_TRUE;
-      } else {
-        /* Unknown expression: never match (and never crash) */
+      lower = RZTrimMediaSubstring(lower, 0, lower.Length());
+      if (lower.Length() >= 2 && lower[0] == '(' &&
+          lower[lower.Length() - 1] == ')') {
+        lower = RZTrimMediaSubstring(lower, 1, lower.Length() - 1);
+      }
+      if (lower.IsEmpty())
         return PR_FALSE;
-      }
+
       PRInt32 colon = lower.FindChar(':');
-      if (colon < 0) return PR_FALSE;
-      PRInt32 start = colon + 1;
-      while (start < (PRInt32)lower.Length() &&
-             (lower[start] == ' ' || lower[start] == '\t')) start++;
-      PRInt32 end = start;
-      /* RetroZilla (card 170): accept decimal values (e.g. 1.5px) too */
-      while (end < (PRInt32)lower.Length() &&
-             ((lower[end] >= '0' && lower[end] <= '9') || lower[end] == '.'))
-        end++;
-      if (end == start) return PR_FALSE; /* malformed value: never match */
-      nsAutoString numStr(Substring(lower, start, end - start));
-      /* RetroZilla (card 107): nsString::ToInteger writes through aErrorCode
-         unconditionally, so nsnull here segfaulted (frogfind.com). */
-      PRInt32 err = NS_OK;
-      val = numStr.ToInteger(&err, 10);
-      if (err != NS_OK) {
-        /* Not an integer (e.g. 1.5): parse as a float and round. */
-        double dval = strtod(NS_ConvertUTF16toUTF8(numStr).get(), nsnull);
-        val = (PRInt32)(dval + 0.5);
+      if (colon >= 0) {
+        nsAutoString feature(RZTrimMediaSubstring(lower, 0, colon));
+        nsAutoString value(RZTrimMediaSubstring(lower, colon + 1, lower.Length()));
+
+        if (feature.EqualsLiteral("prefers-color-scheme")) {
+          if (!value.EqualsLiteral("light"))
+            return PR_FALSE;
+          continue;
+        }
+        if (feature.EqualsLiteral("prefers-reduced-motion")) {
+          if (!value.EqualsLiteral("no-preference"))
+            return PR_FALSE;
+          continue;
+        }
+
+        PRBool isMin = PR_FALSE, isMax = PR_FALSE, isExact = PR_FALSE;
+        PRBool isWidth = PR_FALSE, isHeight = PR_FALSE;
+        if (feature.EqualsLiteral("min-width")) {
+          isMin = PR_TRUE; isWidth = PR_TRUE;
+        } else if (feature.EqualsLiteral("max-width")) {
+          isMax = PR_TRUE; isWidth = PR_TRUE;
+        } else if (feature.EqualsLiteral("min-height")) {
+          isMin = PR_TRUE; isHeight = PR_TRUE;
+        } else if (feature.EqualsLiteral("max-height")) {
+          isMax = PR_TRUE; isHeight = PR_TRUE;
+        } else if (feature.EqualsLiteral("width")) {
+          isExact = PR_TRUE; isWidth = PR_TRUE;
+        } else if (feature.EqualsLiteral("height")) {
+          isExact = PR_TRUE; isHeight = PR_TRUE;
+        } else {
+          /* Unknown expression: never match (and never crash) */
+          return PR_FALSE;
+        }
+
+        aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+
+        double val = 0.0;
+        if (!RZParseMediaLengthPx(value, &val))
+          return PR_FALSE;
+
+        double actual = isWidth ? width : height;
+        if (isMin && actual < val) return PR_FALSE;
+        if (isMax && actual > val) return PR_FALSE;
+        if (isExact && actual != val) return PR_FALSE;
+      } else {
+        /* Media Queries Level 4 range syntax */
+        PRInt32 op1Pos = 0, op1End = 0;
+        RZMediaRangeOp op1 = RZFindRangeOp(lower, 0, &op1Pos, &op1End);
+        if (op1 == eRZMediaOpNone)
+          return PR_FALSE;
+
+        nsAutoString left(RZTrimMediaSubstring(lower, 0, op1Pos));
+        PRInt32 op2Pos = 0, op2End = 0;
+        RZMediaRangeOp op2 = RZFindRangeOp(lower, op1End, &op2Pos, &op2End);
+
+        if (op2 == eRZMediaOpNone) {
+          nsAutoString right(RZTrimMediaSubstring(lower, op1End, lower.Length()));
+          PRBool leftFeat = (left.EqualsLiteral("width") || left.EqualsLiteral("height"));
+          PRBool rightFeat = (right.EqualsLiteral("width") || right.EqualsLiteral("height"));
+          if (leftFeat == rightFeat)
+            return PR_FALSE;
+          aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+          double val = 0.0;
+          if (!RZParseMediaLengthPx(leftFeat ? right : left, &val))
+            return PR_FALSE;
+          if (leftFeat) {
+            double actual = left.EqualsLiteral("width") ? width : height;
+            if (!RZCompareMediaRange(actual, op1, val))
+              return PR_FALSE;
+          } else {
+            double actual = right.EqualsLiteral("width") ? width : height;
+            if (!RZCompareMediaRange(val, op1, actual))
+              return PR_FALSE;
+          }
+        } else {
+          nsAutoString mid(RZTrimMediaSubstring(lower, op1End, op2Pos));
+          nsAutoString right(RZTrimMediaSubstring(lower, op2End, lower.Length()));
+          if (!mid.EqualsLiteral("width") && !mid.EqualsLiteral("height"))
+            return PR_FALSE;
+          PRBool bothLess = ((op1 == eRZMediaOpLT || op1 == eRZMediaOpLE) &&
+                             (op2 == eRZMediaOpLT || op2 == eRZMediaOpLE));
+          PRBool bothGreater = ((op1 == eRZMediaOpGT || op1 == eRZMediaOpGE) &&
+                                (op2 == eRZMediaOpGT || op2 == eRZMediaOpGE));
+          if (!bothLess && !bothGreater)
+            return PR_FALSE;
+          aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+          double val1 = 0.0, val2 = 0.0;
+          if (!RZParseMediaLengthPx(left, &val1) ||
+              !RZParseMediaLengthPx(right, &val2))
+            return PR_FALSE;
+          double actual = mid.EqualsLiteral("width") ? width : height;
+          if (!RZCompareMediaRange(val1, op1, actual) ||
+              !RZCompareMediaRange(actual, op2, val2))
+            return PR_FALSE;
+        }
       }
-      PRInt32 actual = isWidth ? width : height;
-      if (isMin && actual < val) return PR_FALSE;
-      if (isMax && actual > val) return PR_FALSE;
-      /* RetroZilla (card 170): exact match for (width: Npx) / (height: Npx) */
-      if (isExact && actual != val) return PR_FALSE;
     }
   }
   return PR_TRUE;
@@ -2274,6 +2585,22 @@ nsCSSStyleSheet::ClearRuleCascades()
   }
 }
 
+static nsVoidArray* sRZRuleProcessors = nsnull;
+
+void
+RZClearStyleSetRuleCascades(nsStyleSet* aStyleSet)
+{
+  if (!aStyleSet || !sRZRuleProcessors)
+    return;
+  for (PRInt32 i = 0; i < sRZRuleProcessors->Count(); i++) {
+    nsCSSRuleProcessor* proc =
+      NS_STATIC_CAST(nsCSSRuleProcessor*, sRZRuleProcessors->ElementAt(i));
+    if (proc) {
+      proc->ClearRuleCascades();
+    }
+  }
+}
+
 nsresult
 nsCSSStyleSheet::WillDirty()
 {
@@ -2893,10 +3220,21 @@ nsCSSRuleProcessor::nsCSSRuleProcessor(const nsCOMArray<nsICSSStyleSheet>& aShee
 {
   for (PRInt32 i = mSheets.Count() - 1; i >= 0; --i)
     mSheets[i]->AddRuleProcessor(this);
+  if (!sRZRuleProcessors)
+    sRZRuleProcessors = new nsVoidArray();
+  if (sRZRuleProcessors)
+    sRZRuleProcessors->AppendElement(this);
 }
 
 nsCSSRuleProcessor::~nsCSSRuleProcessor()
 {
+  if (sRZRuleProcessors) {
+    sRZRuleProcessors->RemoveElement(this);
+    if (sRZRuleProcessors->Count() == 0) {
+      delete sRZRuleProcessors;
+      sRZRuleProcessors = nsnull;
+    }
+  }
   for (PRInt32 i = mSheets.Count() - 1; i >= 0; --i)
     mSheets[i]->DropRuleProcessor(this);
   mSheets.Clear();

@@ -356,7 +356,22 @@ public:
    * Set the currently visible area. The units for r are standard
    * nscoord units (as scaled by the device context).
    */
-  void SetVisibleArea(const nsRect& r) { mVisibleArea = r; }
+  void SetVisibleArea(const nsRect& r, PRBool aNotifyMedia = PR_TRUE) {
+    PRBool sizeChanged = (mVisibleArea.width != r.width ||
+                          mVisibleArea.height != r.height);
+    mVisibleArea = r;
+    if (aNotifyMedia && sizeChanged) {
+      MediaFeatureValuesChanged();
+    }
+  }
+
+  void MediaFeatureValuesChanged();
+  void SetHasViewportMediaQueries(PRBool aHas) {
+    mHasViewportMediaQueries = aHas ? 1 : 0;
+  }
+  PRBool HasViewportMediaQueries() const {
+    return mHasViewportMediaQueries;
+  }
 
   /**
    * Return true if this presentation context is a paginated
@@ -734,6 +749,8 @@ protected:
   unsigned              mCanPaginatedScroll : 1;
   unsigned              mDoScaledTwips : 1;
   unsigned              mEnableJapaneseTransform : 1;
+  unsigned              mHasViewportMediaQueries : 1;
+  unsigned              mInMediaFeatureChange : 1;
 #ifdef IBMBIDI
   unsigned              mIsVisual : 1;
   unsigned              mIsBidiSystem : 1;
