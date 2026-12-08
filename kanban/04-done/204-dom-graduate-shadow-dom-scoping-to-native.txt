@@ -2,13 +2,14 @@ ID: 204
 TITLE: Graduate Shadow DOM style encapsulation and slot projection from JS shim to native C++98
 PRIORITY: P2
 AREA: dom+layout/style
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-204
 DEPENDS_ON: 192, 193, 202
 BASE: nightly
-BRANCH: none
+BRANCH: feat/204-native-shadow-dom-scoping
 CREATED: 2026-12-06
-UPDATED: 2026-12-06
+UPDATED: 2026-12-07
+DONE-NOTES: Merged to nightly at cda66df6. gate.py --card 204 PASS in 213.2s (vc6, build, 125/125 rzTests + 15/15 rz-shadow-native-scoping.htm + 20/20 rz-shadow-host-functional.htm + 15/15 rz-web-components-test.htm + 32/32 rz-html-template-inert.htm, reftests). 0 retries.
 
 GOAL:
 Graduate RetroZilla's largest remaining JS shim (`nsRZWebComponentsShim.cpp`, 12,058 bytes of JS string-rewriting `scopeCSS`) to true native Shadow DOM style encapsulation and `<slot>` projection without bloating `sizeof(nsGenericElement)`:
