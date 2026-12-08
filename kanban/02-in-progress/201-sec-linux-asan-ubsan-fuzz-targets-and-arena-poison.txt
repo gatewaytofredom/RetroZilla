@@ -45,11 +45,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `MOZCONFIG="$PWD/mozconfig-linux-asan.txt" make -f client.mk build` compiles cleanly (and restores `.mozconfig.mk`)
-- [ ] All four fuzz harnesses compile and run cleanly against seed corpora for >= 60 seconds each under ASan/UBSan with zero crashes (or any discovered crashes filed as separate triage cards)
-- [ ] `MOZ_POISON_ARENA` poisons freed `nsPresArena` slots with `0xE5` without affecting non-poison Win95/Linux release codegen
-- [ ] `fuzz/README.md` documents exact build, corpus-replay, and libFuzzer commands
-- [ ] python3 scripts/gate.py --card 201 exits 0 (no FAIL, no unchecked boxes above)
+- [x] `MOZCONFIG="$PWD/mozconfig-linux-asan.txt" make -f client.mk build` compiles cleanly (and restores `.mozconfig.mk`)
+- [x] All four fuzz harnesses compile and run cleanly against seed corpora for >= 60 seconds each under ASan/UBSan with zero crashes (or any discovered crashes filed as separate triage cards)
+- [x] `MOZ_POISON_ARENA` poisons freed `nsPresArena` slots with `0xE5` without affecting non-poison Win95/Linux release codegen
+- [x] `fuzz/README.md` documents exact build, corpus-replay, and libFuzzer commands
+- [x] python3 scripts/gate.py --card 201 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Cards 188 (`mozconfig-linux.txt` surface stripping), 193 (CSS parser split), and 194 (JS parser split).

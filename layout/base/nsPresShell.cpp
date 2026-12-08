@@ -588,6 +588,20 @@ StackArena::Pop()
 // Uncomment this to disable the frame arena.
 //#define DEBUG_TRACEMALLOC_FRAMEARENA 1
 
+#ifdef MOZ_POISON_ARENA
+#include <stdlib.h>
+#if defined(__SANITIZE_ADDRESS__)
+#define MOZ_ASAN_POISON_ARENA 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define MOZ_ASAN_POISON_ARENA 1
+#endif
+#endif
+#ifdef MOZ_ASAN_POISON_ARENA
+#include <sanitizer/asan_interface.h>
+#endif
+#endif
+
 // Memory is allocated 4-byte aligned. We have recyclers for chunks up to
 // 200 bytes
 class FrameArena {
@@ -672,9 +686,24 @@ FrameArena::AllocateFrame(size_t aSize)
 
     result = mRecyclers[index];
     if (result) {
+#ifdef MOZ_ASAN_POISON_ARENA
+      ASAN_UNPOISON_MEMORY_REGION(result, aSize);
+#endif
       // Need to move to the next object
       void* next = *((void**)result);
       mRecyclers[index] = next;
+#ifdef MOZ_POISON_ARENA
+      {
+        const PRUint8* p = NS_STATIC_CAST(const PRUint8*, result);
+        size_t i;
+        for (i = sizeof(void*); i < aSize; ++i) {
+          if (p[i] != 0xE5) {
+            /* Frame slot was modified after FreeFrame (write-after-free). */
+            abort();
+          }
+        }
+      }
+#endif
     }
   }
 
@@ -703,6 +732,11 @@ FrameArena::FreeFrame(size_t aSize, void* aPtr)
   // problems if someone tries to access memory that they've freed.
   memset(aPtr, 0xdd, aSize);
 #endif
+#ifdef MOZ_POISON_ARENA
+  if (aPtr && aSize > 0) {
+    memset(aPtr, 0xE5, aSize);
+  }
+#endif
 #if defined(DEBUG_TRACEMALLOC_FRAMEARENA)
   PR_Free(aPtr);
 #else
@@ -721,6 +755,11 @@ FrameArena::FreeFrame(size_t aSize, void* aPtr)
     fprintf(stderr,
             "WARNING: FrameArena::FreeFrame leaking chunk of %d bytes.\n",
             aSize);
+  }
+#endif
+#ifdef MOZ_ASAN_POISON_ARENA
+  if (aPtr && aSize > 0) {
+    ASAN_POISON_MEMORY_REGION(aPtr, aSize);
   }
 #endif
 #endif
