@@ -48,6 +48,12 @@
 #include "nsIPrompt.h"
 #include "nsIPrefService.h"
 #include "nsIPrefBranch.h"
+#include "nsIPrefBranch2.h"
+#include "nsIObserver.h"
+#include "nsWeakReference.h"
+#include "nsISupportsPrimitives.h"
+#include "nsXPCOMCID.h"
+#include "pratom.h"
 #include "nsIServiceManager.h"
 #include "nsIWebProgressListener.h"
 #include "nsIChannel.h"
@@ -376,6 +382,29 @@ nsNSSSocketInfo::SetShortSecurityDescription(const PRUnichar* aText) {
 NS_IMETHODIMP nsNSSSocketInfo::GetInterface(const nsIID & uuid, void * *result)
 {
   nsresult rv;
+  if (uuid.Equals(NS_GET_IID(nsISupportsCString))) {
+    nsNSSShutDownPreventionLock locker;
+    if (isAlreadyShutDown() || !mFd) {
+      return NS_ERROR_NO_INTERFACE;
+    }
+    SSLNextProtoState state = SSL_NEXT_PROTO_NO_SUPPORT;
+    unsigned char buf[256];
+    unsigned int len = 0;
+    if (SSL_GetNextProto(mFd, &state, buf, &len, sizeof(buf)) != SECSuccess ||
+        (state != SSL_NEXT_PROTO_NEGOTIATED &&
+         state != SSL_NEXT_PROTO_SELECTED) ||
+        len == 0) {
+      return NS_ERROR_NO_INTERFACE;
+    }
+    nsCOMPtr<nsISupportsCString> str =
+        do_CreateInstance(NS_SUPPORTS_CSTRING_CONTRACTID, &rv);
+    if (NS_FAILED(rv) || !str) {
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    nsCAutoString proto(NS_REINTERPRET_CAST(const char *, buf), len);
+    str->SetData(proto);
+    return str->QueryInterface(uuid, result);
+  }
   if (!mCallbacks) {
     nsCOMPtr<nsIInterfaceRequestor> ir = new PipUIContext();
     if (!ir)
@@ -530,8 +559,51 @@ PRBool nsNSSSocketInfo::HandshakeTimeout()
           > PR_SecondsToInterval(HANDSHAKE_TIMEOUT_SECONDS));
 }
 
+static PRInt32 gAlpnHttp2Enabled = 1;
+
+class nsALPNPrefObserver : public nsIObserver,
+                           public nsSupportsWeakReference
+{
+public:
+  NS_DECL_ISUPPORTS
+  NS_DECL_NSIOBSERVER
+  nsALPNPrefObserver() {}
+  virtual ~nsALPNPrefObserver() {}
+};
+
+NS_IMPL_ISUPPORTS2(nsALPNPrefObserver, nsIObserver, nsISupportsWeakReference)
+
+NS_IMETHODIMP
+nsALPNPrefObserver::Observe(nsISupports *aSubject, const char *aTopic,
+                            const PRUnichar *aData)
+{
+  nsCOMPtr<nsIPrefBranch> pref = do_QueryInterface(aSubject);
+  if (!pref) {
+    pref = do_GetService(NS_PREFSERVICE_CONTRACTID);
+  }
+  if (pref) {
+    PRBool enabled = PR_TRUE;
+    if (NS_SUCCEEDED(pref->GetBoolPref("network.http.spdy.enabled.http2", &enabled))) {
+      PR_AtomicSet(&gAlpnHttp2Enabled, enabled ? 1 : 0);
+    } else {
+      PR_AtomicSet(&gAlpnHttp2Enabled, 1);
+    }
+  }
+  return NS_OK;
+}
+
+static nsALPNPrefObserver *gALPNPrefObserver = nsnull;
+
 void nsSSLIOLayerHelpers::Cleanup()
 {
+  if (gALPNPrefObserver) {
+    nsCOMPtr<nsIPrefBranch2> pbi = do_GetService(NS_PREFSERVICE_CONTRACTID);
+    if (pbi) {
+      pbi->RemoveObserver("network.http.spdy.enabled.http2", gALPNPrefObserver);
+    }
+    NS_RELEASE(gALPNPrefObserver);
+  }
+
   if (mTLSIntolerantSites) {
     delete mTLSIntolerantSites;
     mTLSIntolerantSites = nsnull;
@@ -1537,6 +1609,26 @@ nsresult nsSSLIOLayerHelpers::Init()
     return NS_ERROR_OUT_OF_MEMORY;
 
   mTLSIntolerantSites->Init(1);
+
+  {
+    nsCOMPtr<nsIPrefBranch> pref = do_GetService(NS_PREFSERVICE_CONTRACTID);
+    if (pref) {
+      PRBool enabled = PR_TRUE;
+      if (NS_SUCCEEDED(pref->GetBoolPref("network.http.spdy.enabled.http2", &enabled))) {
+        PR_AtomicSet(&gAlpnHttp2Enabled, enabled ? 1 : 0);
+      } else {
+        PR_AtomicSet(&gAlpnHttp2Enabled, 1);
+      }
+      nsCOMPtr<nsIPrefBranch2> pbi = do_QueryInterface(pref);
+      if (pbi && !gALPNPrefObserver) {
+        gALPNPrefObserver = new nsALPNPrefObserver();
+        if (gALPNPrefObserver) {
+          NS_ADDREF(gALPNPrefObserver);
+          pbi->AddObserver("network.http.spdy.enabled.http2", gALPNPrefObserver, PR_TRUE);
+        }
+      }
+    }
+  }
 
   return NS_OK;
 }
@@ -2783,6 +2875,17 @@ nsSSLIOLayerSetOptions(PRFileDesc *fd, PRBool forSTARTTLS,
 
   if (SECSuccess != SSL_OptionSet(fd, SSL_HANDSHAKE_AS_CLIENT, PR_TRUE)) {
     return NS_ERROR_FAILURE;
+  }
+
+  if (!forSTARTTLS && gAlpnHttp2Enabled) {
+    // Advertise "h2" (preferred) and "http/1.1" (fallback) via ALPN.
+    // Per ssl.h, SSL_SetNextProtoNego moves the first protocol to the end
+    // when constructing the ALPN extension, so list fallback first.
+    static const unsigned char kAlpnProtos[] = "\010http/1.1\002h2";
+    if (SECSuccess != SSL_SetNextProtoNego(fd, kAlpnProtos,
+                                           sizeof(kAlpnProtos) - 1)) {
+      PR_LOG(gPIPNSSLog, PR_LOG_DEBUG, ("SSL_SetNextProtoNego failed\n"));
+    }
   }
   if (SECSuccess != SSL_BadCertHook(fd, (SSLBadCertHandler) nsNSSBadCertHandler,
                                     infoObject)) {

@@ -38,6 +38,8 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsHttpConnection.h"
+#include "nsHttpConnectionMgr.h"
+#include "nsHttp2Session.h"
 #include "nsHttpTransaction.h"
 #include "nsHttpRequestHead.h"
 #include "nsHttpResponseHead.h"
@@ -46,6 +48,8 @@
 #include "nsISocketTransport.h"
 #include "nsIServiceManager.h"
 #include "nsISSLSocketControl.h"
+#include "nsISupportsPrimitives.h"
+#include "nsIInterfaceRequestorUtils.h"
 #include "nsIStringStream.h"
 #include "netCore.h"
 #include "nsNetCID.h"
@@ -67,14 +71,18 @@ static NS_DEFINE_CID(kSocketTransportServiceCID, NS_SOCKETTRANSPORTSERVICE_CID);
 nsHttpConnection::nsHttpConnection()
     : mTransaction(nsnull)
     , mConnInfo(nsnull)
+    , mHttp2Session(nsnull)
     , mLock(nsnull)
     , mLastReadTime(0)
     , mIdleTimeout(0)
+    , mTransactionCaps(0)
     , mKeepAlive(PR_TRUE) // assume to keep-alive by default
     , mKeepAliveMask(PR_TRUE)
     , mSupportsPipelining(PR_FALSE) // assume low-grade server
     , mIsReused(PR_FALSE)
     , mCompletedSSLConnect(PR_FALSE)
+    , mNPNChecked(PR_FALSE)
+    , mUsingHttp2(PR_FALSE)
 {
     LOG(("Creating nsHttpConnection @%x\n", this));
 
@@ -89,6 +97,7 @@ nsHttpConnection::~nsHttpConnection()
  
     NS_IF_RELEASE(mConnInfo);
     NS_IF_RELEASE(mTransaction);
+    NS_IF_RELEASE(mHttp2Session);
 
     if (mLock) {
         PR_DestroyLock(mLock);
@@ -135,9 +144,27 @@ nsHttpConnection::Activate(nsAHttpTransaction *trans, PRUint8 caps)
     // take ownership of the transaction
     mTransaction = trans;
     NS_ADDREF(mTransaction);
+    mTransactionCaps = caps;
 
     // set mKeepAlive according to what will be requested
     mKeepAliveMask = mKeepAlive = (caps & NS_HTTP_ALLOW_KEEPALIVE);
+
+    // if we already have an active HTTP/2 session on this idle connection,
+    // reuse it by adding the transaction as a new stream.
+    if (mHttp2Session && !mHttp2Session->IsSessionClosed() && !mHttp2Session->IsGoAway()) {
+        nsHttpTransaction *httpTrans = NS_STATIC_CAST(nsHttpTransaction *, trans);
+        mHttp2Session->SetConnection(httpTrans->Connection());
+        rv = mHttp2Session->AddStream(trans, caps);
+        if (NS_FAILED(rv))
+            goto loser;
+        NS_RELEASE(mTransaction);
+        mTransaction = mHttp2Session;
+        NS_ADDREF(mTransaction);
+        rv = mSocketOut->AsyncWait(this, 0, 0, nsnull);
+        if (NS_SUCCEEDED(rv))
+            return rv;
+        goto loser;
+    }
 
     // if we don't have a socket transport then create a new one
     if (!mSocketTransport) {
@@ -202,8 +229,70 @@ nsHttpConnection::ProxyStartSSL()
 PRBool
 nsHttpConnection::CanReuse()
 {
+    if (mHttp2Session && (mHttp2Session->IsGoAway() || mHttp2Session->IsSessionClosed()))
+        return PR_FALSE;
     return IsKeepAlive() && (NowInSeconds() - mLastReadTime < mIdleTimeout)
                          && IsAlive();
+}
+
+PRBool
+nsHttpConnection::CanAcceptHttp2Stream()
+{
+    return mHttp2Session &&
+           (mTransaction == mHttp2Session) &&
+           mHttp2Session->CanAcceptStream();
+}
+
+nsresult
+nsHttpConnection::AddHttp2Stream(nsAHttpTransaction *trans, PRUint8 caps)
+{
+    if (!CanAcceptHttp2Stream())
+        return NS_ERROR_FAILURE;
+    return mHttp2Session->AddStream(trans, caps);
+}
+
+void
+nsHttpConnection::EnsureNPNChecked()
+{
+    if (mNPNChecked || !mConnInfo->UsingSSL() || mSSLProxyConnectStream)
+        return;
+    if (!nsHttpConnectionMgr::Http2Enabled()) {
+        mNPNChecked = PR_TRUE;
+        return;
+    }
+
+    nsCOMPtr<nsISupports> secInfo;
+    GetSecurityInfo(getter_AddRefs(secInfo));
+    if (!secInfo)
+        return;
+
+    mNPNChecked = PR_TRUE;
+    nsCOMPtr<nsISupportsCString> alpn = do_GetInterface(secInfo);
+    if (!alpn)
+        return;
+
+    nsCAutoString proto;
+    alpn->GetData(proto);
+    if (proto.EqualsLiteral("h2") && mTransaction) {
+        LOG(("nsHttpConnection::EnsureNPNChecked [this=%x] negotiated h2\n", this));
+        nsHttp2Session *session = new nsHttp2Session();
+        if (!session)
+            return;
+        NS_ADDREF(session);
+
+        nsHttpTransaction *httpTrans = NS_STATIC_CAST(nsHttpTransaction *, mTransaction);
+        session->SetConnection(httpTrans->Connection());
+        if (NS_FAILED(session->AddStream(mTransaction, mTransactionCaps))) {
+            NS_RELEASE(session);
+            return;
+        }
+        mHttp2Session = session;
+        NS_ADDREF(mHttp2Session);
+        NS_RELEASE(mTransaction);
+        mTransaction = session; // transfers local ref
+        mUsingHttp2 = PR_TRUE;
+        gHttpHandler->ProcessPendingQ(mConnInfo);
+    }
 }
 
 PRBool
@@ -541,6 +630,8 @@ nsHttpConnection::OnSocketWritable()
     PRUint32 n;
     PRBool again = PR_TRUE;
 
+    EnsureNPNChecked();
+
     do {
         // if we're doing an SSL proxy connect, then we need to bypass calling
         // into the transaction.
@@ -598,6 +689,10 @@ nsHttpConnection::OnSocketWritable()
         // write more to the socket until error or end-of-request...
     } while (again);
 
+    if (mHttp2Session && mTransaction == mHttp2Session && NS_SUCCEEDED(rv)) {
+        mSocketIn->AsyncWait(this, 0, 0, nsnull);
+    }
+
     return rv;
 }
 
@@ -644,6 +739,8 @@ nsHttpConnection::OnSocketReadable()
     nsresult rv;
     PRUint32 n;
     PRBool again = PR_TRUE;
+
+    EnsureNPNChecked();
 
     do {
         rv = mTransaction->WriteSegments(this, NS_HTTP_SEGMENT_SIZE, &n);
