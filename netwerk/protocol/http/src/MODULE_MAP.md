@@ -9,9 +9,10 @@ Strict VC6-safe C++98, 2-space indent. `nsHttpConnection` and `nsHttpConnectionM
 - `nsHttpConnection.{h,cpp}` (~815 LOC): Single TCP/TLS socket wrapper driving `nsAHttpTransaction` via `nsAHttpSegmentReader` / `nsAHttpSegmentWriter`. Primary integration seam for ALPN / HTTP/2 multiplexing (Card 203).
 - `nsHttpTransaction.{h,cpp}` (~1.1K LOC): HTTP request serialization and response stream state machine.
 - `nsHttpPipeline.cpp` (~590 LOC): Reference `nsAHttpTransaction` multi-request adapter on `nsHttpConnection`.
-- `nsHttp2Frame.{h,cpp}` (~300 LOC): RFC 9113 9-byte binary frame parser/serializer.
-- `nsHttp2Hpack.{h,cpp}` (~350 LOC): RFC 7541 static table, Huffman decoder, literal-without-indexing encoder.
-- `nsHttp2Session.{h,cpp}` (~520 LOC): HTTP/2 multiplexer (`nsAHttpTransaction` + `nsAHttpConnection`) with flow control and retry fallback.
+- `nsHttp2Frame.{h,cpp}` (~580 LOC): RFC 9113 9-byte binary frame parser/serializer.
+- `nsHttp2Hpack.{h,cpp}` (~660 LOC): RFC 7541 static table, Huffman decoder, literal-without-indexing encoder.
+- `nsHttp2Stream.{h,cpp}` (~260 LOC): Per-stream `nsAHttpSegmentReader` / `nsAHttpSegmentWriter` adapter for `nsAHttpTransaction`.
+- `nsHttp2Session.{h,cpp}` (~930 LOC): HTTP/2 multiplexer (`nsAHttpTransaction` + `nsAHttpConnection`) with flow control and retry fallback.
 - `nsHttpResponseHead.cpp`, `nsHttpHeaderArray.cpp`, `nsHttpChunkedDecoder.cpp`: Response header parsing and chunked transfer decoding.
 
 ## Neighboring TLS & Cache Integration Points

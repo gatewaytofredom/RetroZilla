@@ -46,73 +46,7 @@
 #include "nsCOMPtr.h"
 
 class nsHttpConnectionInfo;
-class nsHttp2Session;
-
-// Adapts a single nsHttpTransaction to/from an HTTP/2 stream.
-class nsHttp2Stream : public nsAHttpSegmentReader
-                    , public nsAHttpSegmentWriter
-{
-public:
-  nsHttp2Stream(nsHttp2Session *session,
-                nsAHttpTransaction *trans,
-                PRUint32 streamId,
-                PRInt32 initialSendWindow);
-  virtual ~nsHttp2Stream();
-
-  NS_DECL_NSAHTTPSEGMENTREADER
-  NS_DECL_NSAHTTPSEGMENTWRITER
-
-  PRUint32 StreamId() const { return mStreamId; }
-  nsAHttpTransaction *Transaction() const { return mTrans; }
-
-  PRInt32 SendWindow() const { return mSendWindow; }
-  void AdjustSendWindow(PRInt32 delta) { mSendWindow += delta; }
-
-  PRInt32 RecvWindow() const { return mRecvWindow; }
-  void ConsumeRecvWindow(PRInt32 bytes) { mRecvWindow -= bytes; }
-  void AddRecvWindow(PRInt32 bytes) { mRecvWindow += bytes; }
-
-  PRBool HeadersSent() const { return mHeadersSent; }
-  void SetHeadersSent() { mHeadersSent = PR_TRUE; }
-
-  PRBool ReqBodyDone() const { return mReqBodyDone; }
-  void SetReqBodyDone() { mReqBodyDone = PR_TRUE; }
-
-  PRBool RespHeadersDone() const { return mRespHeadersDone; }
-  void SetRespHeadersDone() { mRespHeadersDone = PR_TRUE; }
-
-  PRBool RemoteEndStream() const { return mRemoteEndStream; }
-  void SetRemoteEndStream() { mRemoteEndStream = PR_TRUE; }
-
-  PRBool HeadersParsed() const { return mHeadersParsed; }
-  void MarkHeadersParsed() { mHeadersParsed = PR_TRUE; }
-
-  nsCString &ReqHeaderBuf() { return mReqHeaderBuf; }
-  nsCString &ReqBodyBuf() { return mReqBodyBuf; }
-  nsCString &RespBuf() { return mRespBuf; }
-  PRUint32 RespOffset() const { return mRespOffset; }
-  void AdvanceRespOffset(PRUint32 n) { mRespOffset += n; }
-  void CompactRespBuf();
-
-  void Close(nsresult reason);
-
-private:
-  nsHttp2Session     *mSession;
-  nsAHttpTransaction *mTrans;
-  PRUint32            mStreamId;
-  PRInt32             mSendWindow;
-  PRInt32             mRecvWindow;
-  nsCString           mReqHeaderBuf;
-  nsCString           mReqBodyBuf;
-  nsCString           mRespBuf;
-  PRUint32            mRespOffset;
-  PRPackedBool        mHeadersParsed;
-  PRPackedBool        mHeadersSent;
-  PRPackedBool        mReqBodyDone;
-  PRPackedBool        mRespHeadersDone;
-  PRPackedBool        mRemoteEndStream;
-  PRPackedBool        mClosed;
-};
+class nsHttp2Stream;
 
 // RFC 9113 HTTP/2 session multiplexer on Necko's socket transport thread.
 class nsHttp2Session : public nsAHttpTransaction

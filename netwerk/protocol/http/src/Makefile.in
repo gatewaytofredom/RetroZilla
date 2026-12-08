@@ -79,6 +79,7 @@ CPPSRCS		= \
 		nsHttpPipeline.cpp \
 		nsHttp2Frame.cpp \
 		nsHttp2Hpack.cpp \
+		nsHttp2Stream.cpp \
 		nsHttp2Session.cpp \
 		$(NULL)
 
