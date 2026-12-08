@@ -251,25 +251,36 @@ nsHttpConnection::AddHttp2Stream(nsAHttpTransaction *trans, PRUint8 caps)
     return mHttp2Session->AddStream(trans, caps);
 }
 
-void
+nsresult
 nsHttpConnection::EnsureNPNChecked()
 {
-    if (mNPNChecked || !mConnInfo->UsingSSL() || mSSLProxyConnectStream)
-        return;
-    if (!nsHttpConnectionMgr::Http2Enabled()) {
+    if (mNPNChecked || mSSLProxyConnectStream)
+        return NS_OK;
+    if (!mConnInfo->UsingSSL() || !nsHttpConnectionMgr::Http2Enabled()) {
         mNPNChecked = PR_TRUE;
-        return;
+        return NS_OK;
     }
 
     nsCOMPtr<nsISupports> secInfo;
     GetSecurityInfo(getter_AddRefs(secInfo));
     if (!secInfo)
-        return;
+        return NS_OK;
+
+    nsCOMPtr<nsISSLSocketControl> ssl = do_QueryInterface(secInfo);
+    if (ssl) {
+        nsresult rv = ssl->SetForceHandshake(PR_TRUE);
+        if (rv == NS_BASE_STREAM_WOULD_BLOCK)
+            return NS_BASE_STREAM_WOULD_BLOCK;
+        if (NS_FAILED(rv)) {
+            mNPNChecked = PR_TRUE;
+            return NS_OK;
+        }
+    }
 
     mNPNChecked = PR_TRUE;
     nsCOMPtr<nsISupportsCString> alpn = do_GetInterface(secInfo);
     if (!alpn)
-        return;
+        return NS_OK;
 
     nsCAutoString proto;
     alpn->GetData(proto);
@@ -277,14 +288,14 @@ nsHttpConnection::EnsureNPNChecked()
         LOG(("nsHttpConnection::EnsureNPNChecked [this=%x] negotiated h2\n", this));
         nsHttp2Session *session = new nsHttp2Session();
         if (!session)
-            return;
+            return NS_OK;
         NS_ADDREF(session);
 
         nsHttpTransaction *httpTrans = NS_STATIC_CAST(nsHttpTransaction *, mTransaction);
         session->SetConnection(httpTrans->Connection());
         if (NS_FAILED(session->AddStream(mTransaction, mTransactionCaps))) {
             NS_RELEASE(session);
-            return;
+            return NS_OK;
         }
         mHttp2Session = session;
         NS_ADDREF(mHttp2Session);
@@ -293,6 +304,7 @@ nsHttpConnection::EnsureNPNChecked()
         mUsingHttp2 = PR_TRUE;
         gHttpHandler->ProcessPendingQ(mConnInfo);
     }
+    return NS_OK;
 }
 
 PRBool
@@ -630,7 +642,10 @@ nsHttpConnection::OnSocketWritable()
     PRUint32 n;
     PRBool again = PR_TRUE;
 
-    EnsureNPNChecked();
+    rv = EnsureNPNChecked();
+    if (rv == NS_BASE_STREAM_WOULD_BLOCK) {
+        return mSocketIn->AsyncWait(this, 0, 0, nsnull);
+    }
 
     do {
         // if we're doing an SSL proxy connect, then we need to bypass calling
@@ -640,6 +655,7 @@ nsHttpConnection::OnSocketWritable()
         // implement nsIInputStream.  doing so is not worth the added cost of
         // extra indirections during normal reading.
         //
+        mSocketOutCondition = NS_OK;
         if (mSSLProxyConnectStream) {
             LOG(("  writing CONNECT request stream\n"));
             rv = mSSLProxyConnectStream->ReadSegments(ReadFromStream, this,
@@ -659,7 +675,7 @@ nsHttpConnection::OnSocketWritable()
             n = 0;
         }
 
-        if (NS_FAILED(rv)) {
+        if (NS_FAILED(rv) && rv != mSocketOutCondition) {
             // if the transaction didn't want to write any more data, then
             // wait for the transaction to call ResumeSend.
             if (rv == NS_BASE_STREAM_WOULD_BLOCK)
@@ -740,11 +756,23 @@ nsHttpConnection::OnSocketReadable()
     PRUint32 n;
     PRBool again = PR_TRUE;
 
-    EnsureNPNChecked();
+    if (!mNPNChecked && mConnInfo->UsingSSL() && !mSSLProxyConnectStream &&
+        nsHttpConnectionMgr::Http2Enabled()) {
+        rv = EnsureNPNChecked();
+        if (rv == NS_BASE_STREAM_WOULD_BLOCK) {
+            return mSocketIn->AsyncWait(this, 0, 0, nsnull);
+        }
+        return mSocketOut->AsyncWait(this, 0, 0, nsnull);
+    }
 
     do {
+        if (!mTransaction) {
+            rv = NS_OK;
+            break;
+        }
+        mSocketInCondition = NS_OK;
         rv = mTransaction->WriteSegments(this, NS_HTTP_SEGMENT_SIZE, &n);
-        if (NS_FAILED(rv)) {
+        if (NS_FAILED(rv) && rv != mSocketInCondition) {
             // if the transaction didn't want to take any more data, then
             // wait for the transaction to call ResumeRecv.
             if (rv == NS_BASE_STREAM_WOULD_BLOCK)

@@ -141,7 +141,7 @@ private:
 
     PRBool   IsAlive();
     PRBool   SupportsPipelining(nsHttpResponseHead *);
-    void     EnsureNPNChecked();
+    nsresult EnsureNPNChecked();
     
 private:
     nsCOMPtr<nsISocketTransport>    mSocketTransport;

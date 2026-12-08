@@ -10,6 +10,5 @@
       "network.http.spdy.enabled.http2": false
     },
     "expect_fail": ["h2-negotiated", "single-connection"]
-  },
-  "known_fail": "223: HTTP/2 ALPN negotiation and post-handshake h2 detection not yet landed"
+  }
 }
