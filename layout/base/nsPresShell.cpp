@@ -84,6 +84,7 @@
 #include "nsGUIEvent.h"
 #include "nsHTMLParts.h"
 #include "nsContentUtils.h"
+#include "nsHardwareCaps.h"
 #include "nsISelection.h"
 #include "nsISelectionController.h"
 #include "nsReflowPath.h"
@@ -1783,15 +1784,14 @@ PresShell::PresShell()
 {
   mIsAccessibilityActive = PR_FALSE;
   mSelection = nsnull;
-  /* RetroZilla (card 065): pref-driven frame arena chunk size. Default 4KB;
-     low-memory profiles (mem.highwater_mb < 512) use 2KB chunks to reduce
-     per-shell waste on 256MB Win95/98 machines. */
+  /* RetroZilla (card 065 / card 190): pref-driven frame arena chunk size.
+     When layout.frame_arena.chunk_size is 0 (auto), derive from
+     RZResourceProfile (4KB/8KB/16KB/32KB). */
   {
     PRInt32 chunk = nsContentUtils::GetIntPref("layout.frame_arena.chunk_size", 0);
     if (chunk == 0) {
-      PRInt32 highwater = nsContentUtils::GetIntPref(
-          "javascript.options.mem.highwater_mb", 256);
-      chunk = (highwater < 512) ? 2048 : 4096;
+      const RZResourceProfile* prof = RZ_GetResourceProfile();
+      chunk = prof ? (PRInt32)prof->frame_arena_chunk_bytes : 4096;
     }
     mFrameArena.ResetChunkSize((PRUint32)chunk);
   }

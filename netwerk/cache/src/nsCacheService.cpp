@@ -67,6 +67,7 @@
 #include "nsVoidArray.h"
 #include "nsDeleteDir.h"
 #include "nsCRT.h"
+#include "rz_os_caps.h"
 #include <math.h>  // for log()
 
 
@@ -1334,52 +1335,46 @@ nsCacheService::CacheMemoryAvailable()
     if (LL_CMP(bytes, ==, LL_ZERO))
         return 0;
 
-    // Conversion from unsigned int64 to double doesn't work on all platforms.
-    // We need to truncate the value at LL_MAXINT to make sure we don't
-    // overflow.
-    if (LL_CMP(bytes, >, LL_MAXINT))
-        bytes = LL_MAXINT;
+    PRUint64 mb64;
+    LL_SHR(mb64, bytes, 20);
+    PRUint32 physMemMB = 0;
+    LL_L2UI(physMemMB, mb64);
 
-    PRUint64 kbytes;
-    LL_SHR(kbytes, bytes, 10);
-
-    double kBytesD;
-    LL_L2D(kBytesD, (PRInt64) kbytes);
-
-    double x = log(kBytesD)/log(2.0) - 14;
-    if (x > 0) {
-        capacity = (PRInt32)(x * x / 3.0 + x + 2.0 / 3 + 0.1); // 0.1 for rounding
-        if (capacity > 32)
-            capacity = 32;
-        capacity   *= 1024;
-    } else {
-        capacity    = 0;
+    /* RetroZilla unified 4-tier resource profile: derive automatic memory
+     * cache cap (TINY=4MB, RETRO=16MB, STANDARD=64MB, MODERN=192MB) while
+     * preserving browser.cache.memory.capacity and memory.low_ram_mode. */
+    PRInt32 lowRamPref = 0; /* 0 = auto, 1 = false, 2 = true */
+    PRInt32 resTierOverride = RZ_RES_TIER_AUTO;
+    nsCOMPtr<nsIPrefBranch> prefBranch =
+        do_GetService(NS_PREFSERVICE_CONTRACTID);
+    if (prefBranch) {
+        char* val = nsnull;
+        if (NS_SUCCEEDED(prefBranch->GetCharPref("memory.low_ram_mode", &val)) && val) {
+            if (nsCRT::strcasecmp(val, "true") == 0 || nsCRT::strcmp(val, "1") == 0) {
+                lowRamPref = 2;
+            } else if (nsCRT::strcasecmp(val, "false") == 0 || nsCRT::strcmp(val, "0") == 0) {
+                lowRamPref = 1;
+            }
+            nsCRT::free(val);
+            val = nsnull;
+        }
+        if (NS_SUCCEEDED(prefBranch->GetCharPref("browser.resource.profile", &val)) && val) {
+            resTierOverride = rz_os_parse_resource_tier(val);
+            nsCRT::free(val);
+        }
     }
 
-    /* RetroZilla auto-low-RAM mode: cap automatic memory cache at 4 MB on
-     * <= 192 MB systems unless overridden by memory.low_ram_mode. */
-    {
-        PRInt32 lowRamPref = 0; /* 0 = auto, 1 = false, 2 = true */
-        nsCOMPtr<nsIPrefBranch> prefBranch =
-            do_GetService(NS_PREFSERVICE_CONTRACTID);
-        if (prefBranch) {
-            char* val = nsnull;
-            if (NS_SUCCEEDED(prefBranch->GetCharPref("memory.low_ram_mode", &val)) && val) {
-                if (nsCRT::strcasecmp(val, "true") == 0 || nsCRT::strcmp(val, "1") == 0) {
-                    lowRamPref = 2;
-                } else if (nsCRT::strcasecmp(val, "false") == 0 || nsCRT::strcmp(val, "0") == 0) {
-                    lowRamPref = 1;
-                }
-                nsCRT::free(val);
-            }
-        }
-        PRUint32 kb32 = 0;
-        LL_L2UI(kb32, kbytes);
-        if (lowRamPref == 2 || (lowRamPref == 0 && kb32 > 0 && kb32 <= (192u * 1024u))) {
-            if (capacity > 4096) {
-                capacity = 4096;
-            }
-        }
+    RZCpuProfile cpu;
+    rz_cpu_probe_raw(&cpu);
+
+    RZResourceProfile prof;
+    rz_os_compute_resource_profile(physMemMB, &cpu, 0u, RZ_OS_TIER_UNKNOWN,
+                                   (sizeof(void*) == 8) ? 1u : 0u,
+                                   resTierOverride, &prof);
+
+    capacity = (PRInt32)(prof.mem_cache_mb * 1024u);
+    if (lowRamPref == 2 && capacity > 4096) {
+        capacity = 4096;
     }
 
     return capacity;

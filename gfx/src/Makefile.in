@@ -113,6 +113,7 @@ CPPSRCS = \
         nsBlender.cpp \
         nsCPUDetect.cpp \
         nsRZKernelDispatch.cpp \
+        nsRZOsCaps.cpp \
         nsHardwareCaps.cpp \
         nsColor.cpp \
         nsColorNames.cpp \
@@ -128,7 +129,7 @@ CPPSRCS = \
         nsPrintSession.cpp \
         $(NULL)
 
-EXPORTS += nsCPUDetect.h nsRZKernelDispatch.h nsHardwareCaps.h
+EXPORTS += nsCPUDetect.h nsRZKernelDispatch.h nsRZOsCaps.h nsHardwareCaps.h
 
 CSRCS = \
         nsBlender_scalar.c \

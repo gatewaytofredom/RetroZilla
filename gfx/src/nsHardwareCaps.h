@@ -28,6 +28,7 @@
 #define nsHardwareCaps_h___
 
 #include "gfxCore.h"
+#include "rz_os_caps.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,6 +88,14 @@ NS_GFX_(PRUint32) RZ_GetGPUQuirks(void);
 
 /* Forces re-reading cached hardware-caps prefs on next query. */
 NS_GFX_(void) RZ_RefreshHardwareCapsPrefs(void);
+
+/* Returns the unified 4-tier adaptive resource profile derived from
+ * (phys_ram_mb, RZCpuProfile, display_bpp, os_tier) and overridable via
+ * browser.resource.profile ("auto", "tiny", "retro", "standard", "modern"). */
+NS_GFX_(const RZResourceProfile*) RZ_GetResourceProfile(void);
+
+/* Returns the active RZ_RES_TIER_* (TINY, RETRO, STANDARD, MODERN). */
+NS_GFX_(PRUint32) RZ_GetResourceTier(void);
 
 #ifdef __cplusplus
 }
