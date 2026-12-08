@@ -96,6 +96,7 @@
 #include "nsIIOService.h"
 #include "nsIJARURI.h"
 #include "nsNetCID.h"
+#include "nsRZConfinement.h"
 
 #ifdef MOZ_XPINSTALL
 #include "InstallCleanupDefines.h"
@@ -1194,6 +1195,8 @@ static nsresult main1(int argc, char* argv[], nsISupports *nativeApp )
   NS_TIMELINE_LEAVE("InitializeProfileService");
   if (NS_FAILED(rv)) return rv;
 
+  RZ_ApplyConfinement(argc, argv);
+
   NS_TIMELINE_ENTER("CheckUseAccessibleSkin");
   // Need to do this after profile service init'd
   // If OS accessibility theme is used, then we always load classic theme 
@@ -1604,6 +1607,8 @@ int main(int argc, char* argv[])
   _set_sbh_threshold(0);
 #endif
 #endif
+
+  RZ_InitEarlyConfinement(argc, argv);
 
 #if defined(XP_UNIX) || defined(XP_BEOS)
   InstallUnixSignalHandlers(argv[0]);
