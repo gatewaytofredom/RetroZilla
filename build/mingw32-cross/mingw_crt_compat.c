@@ -111,7 +111,7 @@ strtoull(const char *nptr, char **endptr, int base)
     int neg = 0;
     int d;
     int any = 0;
-    rz_ull cutoff = RZ_ULLONG_MAX / (rz_ull) base;
+    rz_ull cutoff;
     int cutlim;
 
     if (base < 0 || base == 1 || base > 36) {
@@ -128,6 +128,7 @@ strtoull(const char *nptr, char **endptr, int base)
     } else if (base == 0) {
         base = (*s == '0') ? 8 : 10;
     }
+    cutoff = RZ_ULLONG_MAX / (rz_ull) base;
     cutlim = (int) (RZ_ULLONG_MAX % (rz_ull) base);
     for (;;) {
         d = rz_digit_c(*s);
@@ -199,7 +200,7 @@ wcstoull(const wchar_t *nptr, wchar_t **endptr, int base)
     int neg = 0;
     int d;
     int any = 0;
-    rz_ull cutoff = RZ_ULLONG_MAX / (rz_ull) base;
+    rz_ull cutoff;
     int cutlim;
 
     if (base < 0 || base == 1 || base > 36) {
@@ -216,6 +217,7 @@ wcstoull(const wchar_t *nptr, wchar_t **endptr, int base)
     } else if (base == 0) {
         base = (*s == L'0') ? 8 : 10;
     }
+    cutoff = RZ_ULLONG_MAX / (rz_ull) base;
     cutlim = (int) (RZ_ULLONG_MAX % (rz_ull) base);
     for (;;) {
         d = rz_digit_w(*s);
@@ -233,6 +235,8 @@ wcstoull(const wchar_t *nptr, wchar_t **endptr, int base)
     if (neg) return (unsigned long long) (-(rz_ll) acc);
     return acc;
 }
+
+#ifndef RZ_MINGW_CRT_COMPAT_STRTOULL_ONLY
 
 /* ------------------------------------------------------------------ */
 /* Windows 95 floor shims for the gcc-13 libgcc gthr-win32 imports.    */
@@ -753,3 +757,5 @@ int rz_cdecl_fstat64(int fd, rz_stat64 *st)
     return rz_shim_fstat64(fd, st);
 }
 void *rz_imp_fstat64 __asm__("__imp___fstat64") = (void *) &rz_shim_fstat64;
+
+#endif /* !RZ_MINGW_CRT_COMPAT_STRTOULL_ONLY */
