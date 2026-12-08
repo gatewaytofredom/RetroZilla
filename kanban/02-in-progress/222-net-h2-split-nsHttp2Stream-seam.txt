@@ -2,13 +2,13 @@ ID: 222
 TITLE: Mechanically split nsHttp2Stream out of nsHttp2Session.{h,cpp} (seam before h2 fixes)
 PRIORITY: P1
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-net-parser
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: fix/222-net-h2-split-nsHttp2Stream-seam
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 `netwerk/protocol/http/src/nsHttp2Session.cpp` is 912 lines, over the 600 LOC target for new feature TUs in AGENTS.md section 6, and cards 224 to 232 all need to edit it. Land a pure mechanical seam first so those fixes stay small and reviewable:
