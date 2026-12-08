@@ -2,7 +2,7 @@ ID: 208
 TITLE: Fix <img srcset> StripWhitespace URL corruption (png2x 404) and implicit 1x src candidate selection
 PRIORITY: P0
 AREA: content/html
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-208
 DEPENDS_ON: none
 BASE: nightly
@@ -46,3 +46,6 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Found during live `www.wikipedia.org` portal audit on 2026-12-06; reproduced directly in RetroZilla showing `currentSrc = "https://www.wikipedia.org/portal/wikipedia.org/assets/img/Wikipedia-logo-v2@2x.png2x"`.
 - File-disjoint from all open cards (`DEPENDS_ON: none`); immediately claimable.
+
+DONE-NOTES:
+- Gate PASS (167.2s): vc6/build/tests/reftests PASS; rz-img-srcset-whitespace.htm 12/12 PASS, rz-html-picture-srcset.htm 9/9 PASS.
