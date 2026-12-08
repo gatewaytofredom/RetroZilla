@@ -92,6 +92,9 @@ public:
   NS_IMETHOD ScrollPositionWillChange(nsIScrollableView* aScrollable, nscoord aX, nscoord aY);
   NS_IMETHOD ScrollPositionDidChange(nsIScrollableView* aScrollable, nscoord aX, nscoord aY);
 
+  /* RetroZilla (card 215): O(sticky_frames) direct sticky position update */
+  void UpdateStickyFrames();
+
   // This gets called when the 'curpos' attribute on one of the scrollbars changes
   void CurPosAttributeChanged(nsIContent* aChild, PRInt32 aModType);
   void PostScrollEvent();

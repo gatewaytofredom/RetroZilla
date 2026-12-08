@@ -73,6 +73,7 @@
 #include "nsIScriptGlobalObject.h"
 #include "nsIDOMDocument.h"
 #include "nsAutoPtr.h"
+#include "nsVoidArray.h"
 #include "nsEventStateManager.h"
 #ifdef IBMBIDI
 #include "nsBidiPresUtils.h"
@@ -202,6 +203,7 @@ nsPresContext::nsPresContext(nsPresContextType aType)
 
   mLanguageSpecificTransformType = eLanguageSpecificTransformType_Unknown;
   mIntrinsicCacheGeneration = 1;
+  mStickyFrames = nsnull;
   if (aType == eContext_Galley) {
     mMedium = nsLayoutAtoms::screen;
     mImageAnimationMode = imgIContainer::kNormalAnimMode;
@@ -240,6 +242,11 @@ nsPresContext::~nsPresContext()
   if (mIntrinsicSizeTable) {
     PL_DHashTableDestroy(mIntrinsicSizeTable);
     mIntrinsicSizeTable = nsnull;
+  }
+
+  if (mStickyFrames) {
+    delete mStickyFrames;
+    mStickyFrames = nsnull;
   }
 
   // Unregister preference callbacks
@@ -1366,6 +1373,33 @@ nsPresContext::EnsureVisible(PRBool aUnsuppressFocus)
     }
   }
   return PR_FALSE;
+}
+
+void
+nsPresContext::RegisterStickyFrame(nsIFrame* aFrame)
+{
+  if (!aFrame)
+    return;
+  if (!mStickyFrames) {
+    mStickyFrames = new nsVoidArray(4);
+    if (!mStickyFrames)
+      return;
+  }
+  if (mStickyFrames->IndexOf(aFrame) < 0) {
+    mStickyFrames->AppendElement(aFrame);
+  }
+}
+
+void
+nsPresContext::UnregisterStickyFrame(nsIFrame* aFrame)
+{
+  if (!mStickyFrames || !aFrame)
+    return;
+  mStickyFrames->RemoveElement(aFrame);
+  if (mStickyFrames->Count() == 0) {
+    delete mStickyFrames;
+    mStickyFrames = nsnull;
+  }
 }
 
 nsresult

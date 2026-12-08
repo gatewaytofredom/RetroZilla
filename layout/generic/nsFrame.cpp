@@ -632,6 +632,10 @@ nsFrame::Destroy(nsPresContext* aPresContext)
     mState &= ~NS_FRAME_HAS_INTRINSIC_CACHE;
   }
 
+  if (aPresContext->HasStickyFrames()) {
+    aPresContext->UnregisterStickyFrame(this);
+  }
+
   nsIPresShell *shell = aPresContext->GetPresShell();
   if (shell) {
     if (mState & NS_FRAME_OUT_OF_FLOW) {

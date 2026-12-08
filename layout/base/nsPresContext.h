@@ -81,6 +81,7 @@ class nsIAtom;
 struct nsStyleStruct;
 struct nsStyleBackground;
 struct PLDHashTable;
+class nsVoidArray;
 
 #ifdef MOZ_REFLOW_PERF
 class nsIRenderingContext;
@@ -624,6 +625,12 @@ public:
   PRUint32 GetIntrinsicCacheGeneration() const { return mIntrinsicCacheGeneration; }
   void BumpIntrinsicCacheGeneration() { ++mIntrinsicCacheGeneration; }
 
+  /* RetroZilla (card 215): O(sticky_frames) registry for position: sticky */
+  PRBool HasStickyFrames() const { return mStickyFrames != nsnull; }
+  const nsVoidArray* GetStickyFrames() const { return mStickyFrames; }
+  void RegisterStickyFrame(nsIFrame* aFrame);
+  void UnregisterStickyFrame(nsIFrame* aFrame);
+
   /* Helper function that ensures that this prescontext is shown in its
      docshell if it's the most recent prescontext for the docshell.  Returns
      whether the prescontext is now being shown.
@@ -764,6 +771,8 @@ protected:
   /* RetroZilla (card 195): appended at end to preserve existing member offsets */
   PLDHashTable*         mIntrinsicSizeTable;
   PRUint32              mIntrinsicCacheGeneration;
+  /* RetroZilla (card 215): lazily-allocated list of position:sticky frames */
+  nsVoidArray*          mStickyFrames;
 
 
 protected:

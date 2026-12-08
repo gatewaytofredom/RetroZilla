@@ -835,7 +835,8 @@ nsContainerFrame::FrameNeedsView(nsIFrame* aFrame)
     return PR_TRUE;
   }
     
-  if (NS_STYLE_POSITION_RELATIVE == display->mPosition) {
+  if (NS_STYLE_POSITION_RELATIVE == display->mPosition ||
+      NS_STYLE_POSITION_STICKY == display->mPosition) {
     return PR_TRUE;
   } else if (display->IsAbsolutelyPositioned()) {
     return PR_TRUE;
@@ -999,6 +1000,19 @@ nsContainerFrame::FinishReflowChild(nsIFrame*                 aKidFrame,
   nsRect  bounds(aX, aY, aDesiredSize.width, aDesiredSize.height);
 
   aKidFrame->SetRect(bounds);
+
+  /* RetroZilla (card 215): track position:sticky frames in O(sticky) registry
+     and reset applied sticky offset to (0,0) when placed at normal-flow (aX,aY). */
+  if (!(aFlags & NS_FRAME_NO_MOVE_FRAME)) {
+    const nsStyleDisplay* disp = aKidFrame->GetStyleDisplay();
+    if (disp && NS_STYLE_POSITION_STICKY == disp->mPosition) {
+      aPresContext->RegisterStickyFrame(aKidFrame);
+      aKidFrame->DeleteProperty(nsLayoutAtoms::stickyOffsetProperty);
+    } else if (aPresContext->HasStickyFrames()) {
+      aKidFrame->DeleteProperty(nsLayoutAtoms::stickyOffsetProperty);
+      aPresContext->UnregisterStickyFrame(aKidFrame);
+    }
+  }
 
   if (aKidFrame->HasView()) {
     nsIView* view = aKidFrame->GetView();
