@@ -2,13 +2,13 @@ ID: 241
 TITLE: Require each feature card to have a proof test that fails when the feature is switched off
 PRIORITY: P1
 AREA: scripts+tests
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-js
 DEPENDS_ON: 240
 BASE: nightly
-BRANCH: none
+BRANCH: feat/241-tests-negative-control-proof-runs
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 A test that passes whether or not the feature exists proves nothing. `rz-net-http2-mux.htm` passes 5/5 over plain HTTP/1.1 because nothing in it depends on h2. Add a negative control: the gate reruns a card's proof test with the feature's off-switch and requires it to fail.
