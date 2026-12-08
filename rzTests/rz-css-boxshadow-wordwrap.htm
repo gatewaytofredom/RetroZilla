@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card 211: CSS box-shadow, word-break, overflow-wrap / word-wrap</title>
+<style>
+  body { margin: 8px; font-family: monospace; font-size: 14px; line-height: 18px; }
+  .shadow-card {
+    width: 140px; height: 40px; margin: 12px; background: #eef;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.25), inset 0 1px 2px rgba(255, 255, 255, 0.8);
+  }
+  .wrap-box {
+    width: 120px;
+    border: 1px solid #999;
+    margin: 6px 0;
+  }
+  #wb-normal { overflow-wrap: normal; word-break: normal; }
+  #wb-overflow-wrap { overflow-wrap: break-word; }
+  #wb-word-wrap { word-wrap: break-word; }
+  #wb-break-all { word-break: break-all; }
+</style>
+</head>
+<body>
+<div id="shadow-card" class="shadow-card">shadow</div>
+<div id="dyn"></div>
+
+<div id="wb-normal" class="wrap-box">https://example.com/very/long/unbroken/path/segment/1234567890</div>
+<div id="wb-overflow-wrap" class="wrap-box">https://example.com/very/long/unbroken/path/segment/1234567890</div>
+<div id="wb-word-wrap" class="wrap-box">https://example.com/very/long/unbroken/path/segment/1234567890</div>
+<div id="wb-break-all" class="wrap-box">https://example.com/very/long/unbroken/path/segment/1234567890</div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+
+  try {
+    var dyn = document.getElementById("dyn");
+
+    /* --- box-shadow parsing and CSSOM --- */
+    dyn.style.setProperty("box-shadow", "0px 2px 4px rgb(0, 0, 0)", "");
+    var bs1 = dyn.style.getPropertyValue("box-shadow");
+    assert(bs1.indexOf("2px") != -1 && bs1.indexOf("4px") != -1,
+           "box-shadow single shadow parses (" + bs1 + ")");
+
+    dyn.style.setProperty("box-shadow", "rgba(255, 0, 0, 0.5) inset 1px 2px 3px 4px", "");
+    var bs2 = dyn.style.getPropertyValue("box-shadow");
+    assert(bs2.indexOf("inset") != -1 && bs2.indexOf("1px") != -1 &&
+           bs2.indexOf("3px") != -1 && bs2.indexOf("4px") != -1,
+           "box-shadow inset + spread + color-first parses (" + bs2 + ")");
+
+    dyn.style.setProperty("box-shadow", "0px 1px 2px black, inset 0px 0px 4px blue", "");
+    var bs3 = dyn.style.getPropertyValue("box-shadow");
+    assert(bs3.indexOf("1px") != -1 && bs3.indexOf("inset") != -1 && bs3.indexOf("4px") != -1,
+           "box-shadow multi-shadow list parses (" + bs3 + ")");
+
+    dyn.style.setProperty("box-shadow", "none", "");
+    assert(dyn.style.getPropertyValue("box-shadow") === "none",
+           "box-shadow none parses (" + dyn.style.getPropertyValue("box-shadow") + ")");
+
+    dyn.style.setProperty("box-shadow", "0px 2px -4px black", "");
+    assert(dyn.style.getPropertyValue("box-shadow") === "none",
+           "box-shadow negative blur rejected, previous kept (" + dyn.style.getPropertyValue("box-shadow") + ")");
+
+    dyn.style.setProperty("box-shadow", "10px black", "");
+    assert(dyn.style.getPropertyValue("box-shadow") === "none",
+           "box-shadow single length rejected, previous kept");
+
+    /* --- word-break / overflow-wrap / word-wrap CSSOM --- */
+    dyn.style.setProperty("word-break", "break-all", "");
+    assert(dyn.style.getPropertyValue("word-break") === "break-all",
+           "word-break: break-all parses");
+    dyn.style.setProperty("word-break", "keep-all", "");
+    assert(dyn.style.getPropertyValue("word-break") === "keep-all",
+           "word-break: keep-all parses");
+    dyn.style.setProperty("word-break", "bogus", "");
+    assert(dyn.style.getPropertyValue("word-break") === "keep-all",
+           "word-break invalid value rejected");
+
+    dyn.style.setProperty("overflow-wrap", "break-word", "");
+    assert(dyn.style.getPropertyValue("overflow-wrap") === "break-word",
+           "overflow-wrap: break-word parses");
+    dyn.style.setProperty("overflow-wrap", "anywhere", "");
+    assert(dyn.style.getPropertyValue("overflow-wrap") === "anywhere",
+           "overflow-wrap: anywhere parses");
+    dyn.style.setProperty("word-wrap", "break-word", "");
+    assert(dyn.style.getPropertyValue("overflow-wrap") === "break-word",
+           "word-wrap aliases to overflow-wrap");
+
+    /* --- emergency line breaking geometry --- */
+    var normalBox = document.getElementById("wb-normal");
+    var owBox = document.getElementById("wb-overflow-wrap");
+    var wwBox = document.getElementById("wb-word-wrap");
+    var baBox = document.getElementById("wb-break-all");
+
+    assert(normalBox.scrollWidth > 125,
+           "normal 60-char URL overflows 120px box (scrollWidth=" + normalBox.scrollWidth + ")");
+    assert(owBox.scrollWidth <= 125,
+           "overflow-wrap: break-word wraps 60-char URL within 120px (scrollWidth=" + owBox.scrollWidth + ")");
+    assert(owBox.offsetHeight > normalBox.offsetHeight,
+           "overflow-wrap: break-word increases height (" + owBox.offsetHeight + " > " + normalBox.offsetHeight + ")");
+    assert(wwBox.scrollWidth <= 125 && wwBox.offsetHeight > normalBox.offsetHeight,
+           "word-wrap: break-word wraps 60-char URL (scrollWidth=" + wwBox.scrollWidth + ", h=" + wwBox.offsetHeight + ")");
+    assert(baBox.scrollWidth <= 125 && baBox.offsetHeight > normalBox.offsetHeight,
+           "word-break: break-all wraps 60-char URL (scrollWidth=" + baBox.scrollWidth + ", h=" + baBox.offsetHeight + ")");
+  } catch (e) {
+    out.push("FAIL: exception: " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

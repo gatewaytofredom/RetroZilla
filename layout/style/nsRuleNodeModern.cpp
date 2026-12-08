@@ -658,3 +658,121 @@ PRBool SetColor(const nsCSSValue& aValue, const nscolor aParentColor,
   return result;
 }
 
+/* RetroZilla (card 211): compute word-break and overflow-wrap into nsStyleText */
+void
+nsRuleNode::RZComputeWordWrap(const nsCSSText& aTextData,
+                              nsStyleText* aText,
+                              const nsStyleText* aParentText,
+                              nsStyleContext* aContext,
+                              PRBool& aInherited)
+{
+  nsCSSUnit wbUnit = aTextData.mWordBreak.GetUnit();
+  if (eCSSUnit_Enumerated == wbUnit) {
+    aText->mWordBreak = (PRUint8)aTextData.mWordBreak.GetIntValue();
+  } else if (eCSSUnit_Normal == wbUnit || eCSSUnit_Initial == wbUnit) {
+    aText->mWordBreak = NS_STYLE_WORD_BREAK_NORMAL;
+  } else if (eCSSUnit_Inherit == wbUnit) {
+    aInherited = PR_TRUE;
+    aText->mWordBreak = aParentText->mWordBreak;
+  }
+
+  nsCSSUnit owUnit = aTextData.mOverflowWrap.GetUnit();
+  if (eCSSUnit_Enumerated == owUnit) {
+    aText->mOverflowWrap = (PRUint8)aTextData.mOverflowWrap.GetIntValue();
+  } else if (eCSSUnit_Normal == owUnit || eCSSUnit_Initial == owUnit) {
+    aText->mOverflowWrap = NS_STYLE_OVERFLOW_WRAP_NORMAL;
+  } else if (eCSSUnit_Inherit == owUnit) {
+    aInherited = PR_TRUE;
+    aText->mOverflowWrap = aParentText->mOverflowWrap;
+  }
+}
+
+/* RetroZilla (card 211): compute box-shadow list into nsStyleBorder */
+void
+nsRuleNode::RZComputeBoxShadow(const nsCSSMargin& aMarginData,
+                               nsStyleBorder* aBorder,
+                               const nsStyleBorder* aParentBorder,
+                               nsStyleContext* aContext,
+                               PRBool& aInherited)
+{
+  nsCSSUnit unit = aMarginData.mBoxShadow.GetUnit();
+  if (eCSSUnit_Null == unit) {
+    return;
+  }
+
+  nsRZBoxShadowItem::DestroyList(aBorder->mBoxShadow);
+  aBorder->mBoxShadow = nsnull;
+
+  if (eCSSUnit_None == unit || eCSSUnit_Initial == unit) {
+    return;
+  }
+
+  if (eCSSUnit_Inherit == unit) {
+    aInherited = PR_TRUE;
+    if (aParentBorder->mBoxShadow) {
+      aBorder->mBoxShadow = aParentBorder->mBoxShadow->CloneList();
+    }
+    return;
+  }
+
+  if (eCSSUnit_Array != unit) {
+    return;
+  }
+
+  nsCSSValue::Array* outerArr = aMarginData.mBoxShadow.GetArrayValue();
+  if (!outerArr) {
+    return;
+  }
+
+  nsRZBoxShadowItem* head = nsnull;
+  nsRZBoxShadowItem** tail = &head;
+  PRUint16 count = outerArr->Count();
+  PRUint16 i;
+  for (i = 0; i < count; i++) {
+    const nsCSSValue& itemVal = outerArr->Item(i);
+    if (eCSSUnit_Array != itemVal.GetUnit()) {
+      continue;
+    }
+    nsCSSValue::Array* itemArr = itemVal.GetArrayValue();
+    if (!itemArr || itemArr->Count() < 6) {
+      continue;
+    }
+    nsRZBoxShadowItem* item = new nsRZBoxShadowItem();
+    if (!item) {
+      nsRZBoxShadowItem::DestroyList(head);
+      return;
+    }
+    item->mInset = (eCSSUnit_Null != itemArr->Item(0).GetUnit());
+    if (itemArr->Item(1).IsLengthUnit()) {
+      item->mOffsetX = CalcLength(itemArr->Item(1), nsnull, aContext,
+                                  mPresContext, aInherited);
+    }
+    if (itemArr->Item(2).IsLengthUnit()) {
+      item->mOffsetY = CalcLength(itemArr->Item(2), nsnull, aContext,
+                                  mPresContext, aInherited);
+    }
+    if (itemArr->Item(3).IsLengthUnit()) {
+      item->mBlurRadius = CalcLength(itemArr->Item(3), nsnull, aContext,
+                                     mPresContext, aInherited);
+      if (item->mBlurRadius < 0) {
+        item->mBlurRadius = 0;
+      }
+    }
+    if (itemArr->Item(4).IsLengthUnit()) {
+      item->mSpreadRadius = CalcLength(itemArr->Item(4), nsnull, aContext,
+                                       mPresContext, aInherited);
+    }
+    if (eCSSUnit_Null != itemArr->Item(5).GetUnit()) {
+      nscolor c = NS_RGB(0, 0, 0);
+      if (SetColor(itemArr->Item(5), c, mPresContext, aContext,
+                   c, aInherited)) {
+        item->mHasColor = PR_TRUE;
+        item->mColor = c;
+      }
+    }
+    *tail = item;
+    tail = &item->mNext;
+  }
+  aBorder->mBoxShadow = head;
+}
+

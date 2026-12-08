@@ -336,8 +336,29 @@ struct nsBorderColors {
   }
 };
 
+struct nsRZBoxShadowItem {
+  PRBool mInset;
+  nscoord mOffsetX;
+  nscoord mOffsetY;
+  nscoord mBlurRadius;
+  nscoord mSpreadRadius;
+  PRBool mHasColor;
+  nscolor mColor;
+  nsRZBoxShadowItem* mNext;
+
+  nsRZBoxShadowItem()
+    : mInset(PR_FALSE), mOffsetX(0), mOffsetY(0),
+      mBlurRadius(0), mSpreadRadius(0),
+      mHasColor(PR_FALSE), mColor(0), mNext(nsnull) {}
+
+  nsRZBoxShadowItem* CloneList() const;
+  static void DestroyList(nsRZBoxShadowItem* aList);
+  static PRBool ListsEqual(const nsRZBoxShadowItem* aA,
+                           const nsRZBoxShadowItem* aB);
+};
+
 struct nsStyleBorder: public nsStyleStruct {
-  nsStyleBorder() :mBorderColors(nsnull) {};
+  nsStyleBorder() : mBorderColors(nsnull), mBoxShadow(nsnull) {};
   nsStyleBorder(nsPresContext* aContext);
   nsStyleBorder(const nsStyleBorder& aBorder);
   ~nsStyleBorder(void) {
@@ -346,6 +367,8 @@ struct nsStyleBorder: public nsStyleStruct {
         delete mBorderColors[i];
       delete []mBorderColors;
     }
+    nsRZBoxShadowItem::DestroyList(mBoxShadow);
+    mBoxShadow = nsnull;
   };
 
   NS_DEFINE_STATIC_STYLESTRUCTID_ACCESSOR(eStyleStruct_Border)
@@ -361,6 +384,7 @@ struct nsStyleBorder: public nsStyleStruct {
   nsStyleSides  mBorderRadius;    // [reset] length, percent, inherit
   PRUint8       mFloatEdge;       // [reset] see nsStyleConsts.h
   nsBorderColors** mBorderColors; // [reset] multiple levels of color for a border.
+  nsRZBoxShadowItem* mBoxShadow;  // [reset] box-shadow list (null = none)
 
   void EnsureBorderColors() {
     if (!mBorderColors) {
@@ -776,6 +800,15 @@ struct nsStyleTextReset : public nsStyleStruct {
   nsStyleCoord  mVerticalAlign;         // [reset] see nsStyleConsts.h for enums
 };
 
+#define NS_STYLE_WORD_BREAK_NORMAL     0
+#define NS_STYLE_WORD_BREAK_BREAK_ALL  1
+#define NS_STYLE_WORD_BREAK_KEEP_ALL   2
+#define NS_STYLE_WORD_BREAK_BREAK_WORD 3
+
+#define NS_STYLE_OVERFLOW_WRAP_NORMAL     0
+#define NS_STYLE_OVERFLOW_WRAP_BREAK_WORD 1
+#define NS_STYLE_OVERFLOW_WRAP_ANYWHERE   2
+
 struct nsStyleText : public nsStyleStruct {
   nsStyleText(void);
   nsStyleText(const nsStyleText& aOther);
@@ -799,6 +832,8 @@ struct nsStyleText : public nsStyleStruct {
   PRUint8 mTextAlign;                   // [inherited] see nsStyleConsts.h
   PRUint8 mTextTransform;               // [inherited] see nsStyleConsts.h
   PRUint8 mWhiteSpace;                  // [inherited] see nsStyleConsts.h
+  PRUint8 mWordBreak;                   // [inherited] NS_STYLE_WORD_BREAK_*
+  PRUint8 mOverflowWrap;                // [inherited] NS_STYLE_OVERFLOW_WRAP_*
 
   nsStyleCoord  mLetterSpacing;         // [inherited] 
   nsStyleCoord  mLineHeight;            // [inherited] 

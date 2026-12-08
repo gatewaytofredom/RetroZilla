@@ -5206,9 +5206,15 @@ nsTextFrame::MeasureText(nsPresContext*          aPresContext,
                       !aTs.mSmallCaps && !aTs.mWordSpacing && !aTs.mLetterSpacing &&
                       aTextData.mWrapping;
   }
-  // Don't measure text runs with letter spacing active, it doesn't work
-  // it also doesn't work if we are not word-wrapping (bug 42832)
 #endif /* defined(_WIN32) || defined(XP_OS2) || defined(MOZ_X11) || defined(XP_BEOS)*/
+  PRBool rzBreakAll = (NS_STYLE_WORD_BREAK_BREAK_ALL == aTs.mText->mWordBreak);
+  PRBool rzEmergencyWrap =
+    (NS_STYLE_WORD_BREAK_BREAK_WORD == aTs.mText->mWordBreak) ||
+    (NS_STYLE_OVERFLOW_WRAP_BREAK_WORD == aTs.mText->mOverflowWrap) ||
+    (NS_STYLE_OVERFLOW_WRAP_ANYWHERE == aTs.mText->mOverflowWrap);
+  if (rzBreakAll || rzEmergencyWrap) {
+    measureTextRuns = PR_FALSE;
+  }
   TextRun textRun;
   PRUint32 estimatedNumChars = EstimateNumChars(maxWidth - aTextData.mX,
                                                 aTs.mAveCharWidth);
@@ -5471,9 +5477,80 @@ nsTextFrame::MeasureText(nsPresContext*          aPresContext,
           lastWordDimensions = dimensions;
 
           // See if there is room for the text
-          if ((0 != aTextData.mX) && aTextData.mWrapping && (aTextData.mX + dimensions.width > maxWidth)) {
-            // The text will not fit.
-            break;
+          if (aTextData.mWrapping && (aTextData.mX + dimensions.width > maxWidth)) {
+            if ((rzBreakAll || (rzEmergencyWrap && (0 == aTextData.mX))) &&
+                (wordLen > 1) && !justDidFirstLetter) {
+              nscoord avail = maxWidth - aTextData.mX;
+              PRInt32 lo = 1;
+              PRInt32 hi = wordLen - 1;
+              PRInt32 bestLen = 0;
+              nsTextDimensions bestDims;
+              bestDims.width = 0;
+              bestDims.ascent = dimensions.ascent;
+              bestDims.descent = dimensions.descent;
+              while (lo <= hi) {
+                PRInt32 mid = lo + (hi - lo) / 2;
+                nsTextDimensions tryDims;
+                if (aTs.mSmallCaps) {
+                  MeasureSmallCapsText(aReflowState, aTs, bp2, mid, PR_FALSE, &tryDims);
+                } else {
+                  if (aTx.TransformedTextIsAscii()) {
+                    aReflowState.rendContext->GetTextDimensions(bp1, mid, tryDims);
+                  } else {
+                    aReflowState.rendContext->GetTextDimensions(bp2, mid, tryDims);
+                  }
+                  if (aTs.mLetterSpacing) {
+                    tryDims.width += aTs.mLetterSpacing * mid;
+                  }
+                }
+                if (tryDims.width <= avail) {
+                  bestLen = mid;
+                  bestDims = tryDims;
+                  lo = mid + 1;
+                } else {
+                  hi = mid - 1;
+                }
+              }
+              if (0 == bestLen) {
+                if (0 == aTextData.mX) {
+                  bestLen = 1;
+                  if (aTs.mSmallCaps) {
+                    MeasureSmallCapsText(aReflowState, aTs, bp2, 1, PR_FALSE, &bestDims);
+                  } else {
+                    if (aTx.TransformedTextIsAscii()) {
+                      aReflowState.rendContext->GetTextDimensions(bp1, 1, bestDims);
+                    } else {
+                      aReflowState.rendContext->GetTextDimensions(bp2, 1, bestDims);
+                    }
+                    if (aTs.mLetterSpacing) {
+                      bestDims.width += aTs.mLetterSpacing;
+                    }
+                  }
+                } else {
+                  break;
+                }
+              }
+              aTextData.mX += bestDims.width;
+              if (bestDims.width > aTextData.mMaxWordWidth) {
+                aTextData.mMaxWordWidth = bestDims.width;
+              }
+              if (aTextData.mAscent < bestDims.ascent) {
+                aTextData.mAscent = bestDims.ascent;
+              }
+              if (aTextData.mDescent < bestDims.descent) {
+                aTextData.mDescent = bestDims.descent;
+              }
+              prevColumn = column;
+              column += bestLen;
+              endsInWhitespace = PR_FALSE;
+              prevOffset = aTextData.mOffset;
+              aTextData.mOffset += PR_MIN(bestLen, contentLen);
+              break;
+            }
+            if (0 != aTextData.mX) {
+              // The text will not fit.
+              break;
+            }
           }
           prevMaxWordWidth = aTextData.mMaxWordWidth;
           prevAscent = aTextData.mAscent;

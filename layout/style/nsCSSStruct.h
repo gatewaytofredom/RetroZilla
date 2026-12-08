@@ -149,6 +149,8 @@ struct nsCSSText : public nsCSSStruct  {
   nsCSSValue mUnicodeBidi;  // NEW
   nsCSSValue mLineHeight;
   nsCSSValue mWhiteSpace;
+  nsCSSValue mWordBreak;
+  nsCSSValue mOverflowWrap;
 };
 
 struct nsRuleDataText : public nsCSSText {
@@ -335,6 +337,7 @@ struct nsCSSMargin : public nsCSSStruct  {
   nsCSSValue  mOutlineOffset;
   nsCSSRect   mOutlineRadius; // (extension)
   nsCSSValue  mFloatEdge; // NEW
+  nsCSSValue  mBoxShadow;
 };
 
 struct nsRuleDataMargin : public nsCSSMargin {

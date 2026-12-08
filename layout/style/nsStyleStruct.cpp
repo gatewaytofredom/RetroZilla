@@ -420,6 +420,56 @@ nsStylePadding::CalcPaddingFor(const nsIFrame* aFrame, nsMargin& aPadding) const
   }
 }
 
+nsRZBoxShadowItem*
+nsRZBoxShadowItem::CloneList() const
+{
+  nsRZBoxShadowItem* head = nsnull;
+  nsRZBoxShadowItem** tail = &head;
+  const nsRZBoxShadowItem* cur = this;
+  while (cur) {
+    nsRZBoxShadowItem* copy = new nsRZBoxShadowItem(*cur);
+    if (!copy) {
+      DestroyList(head);
+      return nsnull;
+    }
+    copy->mNext = nsnull;
+    *tail = copy;
+    tail = &copy->mNext;
+    cur = cur->mNext;
+  }
+  return head;
+}
+
+/* static */ void
+nsRZBoxShadowItem::DestroyList(nsRZBoxShadowItem* aList)
+{
+  while (aList) {
+    nsRZBoxShadowItem* next = aList->mNext;
+    delete aList;
+    aList = next;
+  }
+}
+
+/* static */ PRBool
+nsRZBoxShadowItem::ListsEqual(const nsRZBoxShadowItem* aA,
+                              const nsRZBoxShadowItem* aB)
+{
+  while (aA && aB) {
+    if (aA->mInset != aB->mInset ||
+        aA->mOffsetX != aB->mOffsetX ||
+        aA->mOffsetY != aB->mOffsetY ||
+        aA->mBlurRadius != aB->mBlurRadius ||
+        aA->mSpreadRadius != aB->mSpreadRadius ||
+        aA->mHasColor != aB->mHasColor ||
+        (aA->mHasColor && aA->mColor != aB->mColor)) {
+      return PR_FALSE;
+    }
+    aA = aA->mNext;
+    aB = aB->mNext;
+  }
+  return aA == aB;
+}
+
 nsStyleBorder::nsStyleBorder(nsPresContext* aPresContext)
   : mComputedBorder(0, 0, 0, 0)
 {
@@ -432,6 +482,7 @@ nsStyleBorder::nsStyleBorder(nsPresContext* aPresContext)
   }
 
   mBorderColors = nsnull;
+  mBoxShadow = nsnull;
 
   mBorderRadius.Reset();
 
@@ -442,6 +493,7 @@ nsStyleBorder::nsStyleBorder(const nsStyleBorder& aSrc)
 {
   memcpy((nsStyleBorder*)this, &aSrc, sizeof(nsStyleBorder));
   mBorderColors = nsnull;
+  mBoxShadow = nsnull;
   if (aSrc.mBorderColors) {
     EnsureBorderColors();
     for (PRInt32 i = 0; i < 4; i++)
@@ -449,6 +501,9 @@ nsStyleBorder::nsStyleBorder(const nsStyleBorder& aSrc)
         mBorderColors[i] = aSrc.mBorderColors[i]->CopyColors();
       else
         mBorderColors[i] = nsnull;
+  }
+  if (aSrc.mBoxShadow) {
+    mBoxShadow = aSrc.mBoxShadow->CloneList();
   }
 }
 
@@ -486,7 +541,8 @@ nsChangeHint nsStyleBorder::CalcDifference(const nsStyleBorder& aOther) const
     }
 
     if (mBorderRadius != aOther.mBorderRadius ||
-        !mBorderColors != !aOther.mBorderColors) {
+        !mBorderColors != !aOther.mBorderColors ||
+        !nsRZBoxShadowItem::ListsEqual(mBoxShadow, aOther.mBoxShadow)) {
       return NS_STYLE_HINT_VISUAL;
     }
 
@@ -1694,6 +1750,8 @@ nsStyleText::nsStyleText(void)
   mTextAlign = NS_STYLE_TEXT_ALIGN_DEFAULT;
   mTextTransform = NS_STYLE_TEXT_TRANSFORM_NONE;
   mWhiteSpace = NS_STYLE_WHITESPACE_NORMAL;
+  mWordBreak = NS_STYLE_WORD_BREAK_NORMAL;
+  mOverflowWrap = NS_STYLE_OVERFLOW_WRAP_NORMAL;
 
   mLetterSpacing.SetNormalValue();
   mLineHeight.SetNormalValue();
@@ -1713,6 +1771,8 @@ nsChangeHint nsStyleText::CalcDifference(const nsStyleText& aOther) const
   if ((mTextAlign == aOther.mTextAlign) &&
       (mTextTransform == aOther.mTextTransform) &&
       (mWhiteSpace == aOther.mWhiteSpace) &&
+      (mWordBreak == aOther.mWordBreak) &&
+      (mOverflowWrap == aOther.mOverflowWrap) &&
       (mLetterSpacing == aOther.mLetterSpacing) &&
       (mLineHeight == aOther.mLineHeight) &&
       (mTextIndent == aOther.mTextIndent) &&

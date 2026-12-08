@@ -126,7 +126,9 @@ static const CSSPropertyAlias gAliases[] = {
   { "-webkit-mask-image", eCSSProperty_mask_image },
   { "-webkit-mask-size", eCSSProperty_mask_size },
   { "-webkit-mask-repeat", eCSSProperty_mask_repeat },
-  { "-webkit-mask-position", eCSSProperty_mask_position }
+  { "-webkit-mask-position", eCSSProperty_mask_position },
+  /* RetroZilla (card 211): word-wrap is a legacy alias for overflow-wrap */
+  { "word-wrap", eCSSProperty_overflow_wrap }
   // Don't forget to update the sizeof in CSSPropertyAlias above with the
   // longest string when you add stuff here.
 };
@@ -1034,6 +1036,21 @@ const PRInt32 nsCSSProps::kWhitespaceKTable[] = {
   eCSSKeyword_nowrap, NS_STYLE_WHITESPACE_NOWRAP,
   eCSSKeyword_pre_wrap, NS_STYLE_WHITESPACE_PRE_WRAP,
   eCSSKeyword__moz_pre_wrap, NS_STYLE_WHITESPACE_PRE_WRAP,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kWordBreakKTable[] = {
+  eCSSKeyword_normal, NS_STYLE_WORD_BREAK_NORMAL,
+  eCSSKeyword_break_all, NS_STYLE_WORD_BREAK_BREAK_ALL,
+  eCSSKeyword_keep_all, NS_STYLE_WORD_BREAK_KEEP_ALL,
+  eCSSKeyword_break_word, NS_STYLE_WORD_BREAK_BREAK_WORD,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kOverflowWrapKTable[] = {
+  eCSSKeyword_normal, NS_STYLE_OVERFLOW_WRAP_NORMAL,
+  eCSSKeyword_break_word, NS_STYLE_OVERFLOW_WRAP_BREAK_WORD,
+  eCSSKeyword_anywhere, NS_STYLE_OVERFLOW_WRAP_ANYWHERE,
   eCSSKeyword_UNKNOWN,-1
 };
 
