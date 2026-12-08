@@ -29,21 +29,24 @@ Python 3 standard library only.
 
 import argparse
 import glob
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RZTESTS = os.path.join(REPO, "rzTests")
+RZTESTS = os.environ.get("RZ_RZTESTS_DIR") or os.path.join(REPO, "rzTests")
 EXPECTED_JSON = os.path.join(RZTESTS, "expected-results.json")
-KANBAN = os.path.join(REPO, "kanban")
+KANBAN = os.environ.get("RZ_KANBAN_DIR") or os.path.join(REPO, "kanban")
 FAILURE_TAIL_LINES = 40
 
 NATIVE_EXTS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".tbl", ".idl")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import card_evidence
 from run_modern_tests import load_expected_results
 
 
@@ -227,8 +230,11 @@ def stage_build_fast(changed_files):
     return True, "incremental subdirs: %s" % ", ".join(subdirs), "\n".join(combined)
 
 
-def stage_tests():
-    rc, out = run([sys.executable, "scripts/run_modern_tests.py"], timeout=3600)
+def stage_tests(results_json_path=None):
+    cmd = [sys.executable, "scripts/run_modern_tests.py"]
+    if results_json_path:
+        cmd.extend(["--results-json", results_json_path])
+    rc, out = run(cmd, timeout=3600)
     return rc == 0, "exit=%s" % rc, out
 
 
@@ -291,10 +297,12 @@ STAGES = [
 ]
 
 
-def check_card(card_id):
-    """A card may not be called done while its acceptance boxes are unchecked
-    or known_fail still lists it. Returns (clean, problems)."""
+def check_card(card_id, stage_results=None, results_json_path=None):
+    """Verify card acceptance boxes, linked evidence (card 240), and known_fail.
+    Returns (clean, problems, warnings, manual_boxes)."""
     problems = []
+    warnings = []
+    manual_boxes = []
     card_file = None
     for lane in ("02-in-progress", "03-review"):
         d = os.path.join(KANBAN, lane)
@@ -306,10 +314,26 @@ def check_card(card_id):
     if card_file is None:
         problems.append("card file %s-* not found in 02-in-progress/ or 03-review/" % card_id)
     else:
-        text = open(card_file, encoding="utf-8").read()
-        for line in text.splitlines():
-            if re.match(r"\s*- \[ \]", line):
-                problems.append("unchecked acceptance box: %s" % line.strip())
+        with open(card_file, encoding="utf-8") as fh:
+            text = fh.read()
+        results_data = None
+        if results_json_path and os.path.isfile(results_json_path):
+            try:
+                with open(results_json_path, encoding="utf-8") as rfh:
+                    results_data = json.load(rfh)
+            except (OSError, ValueError) as exc:
+                problems.append("failed to read test results JSON %s: %s" % (results_json_path, exc))
+        ev = card_evidence.verify_card_evidence(
+            text,
+            card_id=card_id,
+            stage_results=stage_results,
+            results_data=results_data,
+            repo_root=REPO,
+            rztests_dir=RZTESTS,
+        )
+        problems.extend(ev["problems"])
+        warnings.extend(ev["warnings"])
+        manual_boxes.extend(ev["manual_boxes"])
     if os.path.isfile(EXPECTED_JSON):
         try:
             known = load_expected_results(RZTESTS).get("known_fail", {})
@@ -319,7 +343,7 @@ def check_card(card_id):
         listed = [name for name, card in known.items() if str(card) == str(card_id)]
         if listed:
             problems.append("known_fail still lists: %s" % ", ".join(sorted(listed)))
-    return not problems, problems
+    return not problems, problems, warnings, manual_boxes
 
 
 def main():
@@ -334,49 +358,70 @@ def main():
         print("ERROR: --fast is for inner-loop iteration only and cannot be combined with --card")
         return 2
 
-    if args.fast:
-        print("=== FAST MODE (incremental subdir build + targeted tests; NOT a merge gate) ===")
-        changed = changed_files_for_fast()
-        fast_stages = [
-            ("vc6", stage_vc6),
-            ("build", lambda: stage_build_fast(changed)),
-            ("tests", lambda: stage_tests_fast(changed)),
-        ]
-        stages = fast_stages if not args.stage else [s for s in fast_stages if s[0] == args.stage]
-    else:
-        stages = STAGES if not args.stage else [s for s in STAGES if s[0] == args.stage]
+    with tempfile.TemporaryDirectory(prefix="rz-gate-") as gate_tmp:
+        results_json_path = os.path.join(gate_tmp, "results.json") if args.card else None
 
-    if args.stage and not stages:
-        print("unknown stage: %s" % args.stage)
-        return 2
-
-    failed = False
-    t_all = time.time()
-    for name, fn in stages:
-        t0 = time.time()
-        ok, detail, out = fn()
-        dt = time.time() - t0
-        if ok is None:
-            print("NOT RUN  %-9s %s (%.1fs)" % (name, detail, dt))
-        elif ok:
-            print("PASS     %-9s %s (%.1fs)" % (name, detail, dt))
+        if args.fast:
+            print("=== FAST MODE (incremental subdir build + targeted tests; NOT a merge gate) ===")
+            changed = changed_files_for_fast()
+            fast_stages = [
+                ("vc6", stage_vc6),
+                ("build", lambda: stage_build_fast(changed)),
+                ("tests", lambda: stage_tests_fast(changed)),
+            ]
+            stages = fast_stages if not args.stage else [s for s in fast_stages if s[0] == args.stage]
         else:
-            print("FAIL     %-9s %s (%.1fs)" % (name, detail, dt))
-            save_and_print_failure(name, out)
-            failed = True
+            full_stages = [
+                (name, (lambda: stage_tests(results_json_path=results_json_path)) if name == "tests" else fn)
+                for name, fn in STAGES
+            ]
+            stages = full_stages if not args.stage else [s for s in full_stages if s[0] == args.stage]
 
-    if args.card:
-        clean, problems = check_card(args.card)
-        if clean:
-            print("PASS     card %-4s acceptance boxes checked, no known_fail entries" % args.card)
-        else:
-            for p in problems:
-                print("FAIL     card %-4s %s" % (args.card, p))
-            failed = True
+        if args.stage and not stages:
+            print("unknown stage: %s" % args.stage)
+            return 2
 
-    suffix = "FAST MODE - NOT MERGE GATE" if args.fast else "PASS (NOT RUN stages are not passes)"
-    print("GATE: %s (total %.1fs)" % ("FAIL" if failed else suffix, time.time() - t_all))
-    return 1 if failed else 0
+        failed = False
+        stage_results = {}
+        t_all = time.time()
+        for name, fn in stages:
+            t0 = time.time()
+            ok, detail, out = fn()
+            dt = time.time() - t0
+            if ok is None:
+                stage_results[name] = "NOT RUN"
+                print("NOT RUN  %-9s %s (%.1fs)" % (name, detail, dt))
+            elif ok:
+                stage_results[name] = "PASS"
+                print("PASS     %-9s %s (%.1fs)" % (name, detail, dt))
+            else:
+                stage_results[name] = "FAIL"
+                print("FAIL     %-9s %s (%.1fs)" % (name, detail, dt))
+                save_and_print_failure(name, out)
+                failed = True
+
+        if args.card:
+            clean, problems, warnings, manual_boxes = check_card(
+                args.card,
+                stage_results=stage_results,
+                results_json_path=results_json_path,
+            )
+            for w in warnings:
+                print("WARN     card %-4s %s" % (args.card, w))
+            if manual_boxes:
+                print("MANUAL   card %-4s %d manual box(es) (not automated):" % (args.card, len(manual_boxes)))
+                for mb in manual_boxes:
+                    print("  - %s (manual: %s)" % (mb["text"], mb["reason"]))
+            if clean:
+                print("PASS     card %-4s acceptance boxes verified, no known_fail entries" % args.card)
+            else:
+                for p in problems:
+                    print("FAIL     card %-4s %s" % (args.card, p))
+                failed = True
+
+        suffix = "FAST MODE - NOT MERGE GATE" if args.fast else "PASS (NOT RUN stages are not passes)"
+        print("GATE: %s (total %.1fs)" % ("FAIL" if failed else suffix, time.time() - t_all))
+        return 1 if failed else 0
 
 
 if __name__ == "__main__":

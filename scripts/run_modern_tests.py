@@ -66,7 +66,7 @@ BIN = os.environ.get("RZ_BIN_DIR") or os.path.join(REPO, "obj-linux-release", "d
 XPCSHELL = os.path.join(BIN, "xpcshell")
 RUN_MOZILLA = os.path.join(BIN, "run-mozilla.sh")
 RETROZILLA = os.path.join(BIN, "retrozilla")
-RZTETS = os.path.join(REPO, "rzTests")
+RZTETS = os.environ.get("RZ_RZTESTS_DIR") or os.path.join(REPO, "rzTests")
 PBROWSER = os.path.normpath(
     os.environ.get("RZ_PBROWSER_DIR") or os.path.join(REPO, "..", "pbrowser"))
 PJS = os.path.normpath(
@@ -180,8 +180,22 @@ def inject(body, name):
     return body[:at] + script + body[at:]
 
 RESULT_LINE = re.compile(r"^\s*(PASS|FAIL)\b", re.M)
+TAGGED_RESULT_LINE = re.compile(r"^\s*(PASS|FAIL)\s+\[([A-Za-z0-9_.-]+)\](?::|\s|$)", re.M)
 FAILED_SUMMARY = re.compile(r"\b[1-9]\d* CHECKS? FAILED\b")
 UNCAUGHT_LINE = re.compile(r"^UNCAUGHT: .*$", re.M)
+
+
+def parse_tagged_assertions(text):
+    """Extract tagged assertion IDs from PASS/FAIL output lines (card 240).
+    If an ID appears multiple times and any occurrence is FAIL, FAIL wins."""
+    assertions = {}
+    if not text:
+        return assertions
+    for status, aid in TAGGED_RESULT_LINE.findall(text):
+        if assertions.get(aid) == "FAIL":
+            continue
+        assertions[aid] = status
+    return assertions
 
 SMOKE_SECONDS = 8          # browser must survive this long
 XPC_TIMEOUT = 60
@@ -209,13 +223,14 @@ EXPECTED_SKIP_BROWSER_JS = {
 
 
 class Result:
-    __slots__ = ("name", "suite", "status", "detail")
+    __slots__ = ("name", "suite", "status", "detail", "assertions")
 
-    def __init__(self, name, suite, status, detail=""):
+    def __init__(self, name, suite, status, detail="", assertions=None):
         self.name = name
         self.suite = suite
-        self.status = status      # PASS / FAIL / SKIP
+        self.status = status      # PASS / FAIL / XFAIL / SMOKE / SKIP
         self.detail = detail
+        self.assertions = dict(assertions) if assertions else {}
 
 
 def log(msg):
@@ -246,11 +261,18 @@ def run_xpcshell_js(path, name, suite):
         return Result(name, suite, "SKIP", EXPECTED_SKIP_XPC[name])
     cmd = [RUN_MOZILLA, XPCSHELL, path]
     rc, out = run_cmd(cmd, XPC_TIMEOUT)
+    assertions = parse_tagged_assertions(out)
     # xpcshell exit 0 = clean. Non-zero with a JS exception is still a failure
     # for rzTests (they are written to pass on RetroZilla).
     if rc == 0:
-        return Result(name, suite, "PASS", "")
-    return Result(name, suite, "FAIL", "rc=%s tail=%s" % (rc, out.strip().splitlines()[-1] if out.strip() else ""))
+        return Result(name, suite, "PASS", "", assertions=assertions)
+    return Result(
+        name,
+        suite,
+        "FAIL",
+        "rc=%s tail=%s" % (rc, out.strip().splitlines()[-1] if out.strip() else ""),
+        assertions=assertions,
+    )
 
 
 # ------------------------------------------------------------ browser smoke
@@ -497,8 +519,10 @@ def assert_js_browser(server, name, home):
         server.pop_report(name)
         alive, detail = launch_browser(url, home, settle_fn=_make_settle_fn(server, name, 1))
         if alive:
-            status, detail = judge(server.get_report(name), 1)
-            return Result(name, "rzTests-js-browser", status, detail)
+            report = server.get_report(name)
+            status, detail = judge(report, 1)
+            return Result(name, "rzTests-js-browser", status, detail,
+                          assertions=parse_tagged_assertions(report))
         log("  retry %d/%d for %s (browser, %s)" % (attempt, RETRIES, name, detail))
         time.sleep(1)
     return Result(name, "rzTests-js-browser", "FAIL", detail)
@@ -511,8 +535,10 @@ def assert_page(server, name, minimum, home):
         server.pop_report(name)
         alive, detail = launch_browser(url, home, settle_fn=_make_settle_fn(server, name, minimum))
         if alive:
-            status, detail = judge(server.get_report(name), minimum)
-            return Result(name, "rzTests-html", status, detail)
+            report = server.get_report(name)
+            status, detail = judge(report, minimum)
+            return Result(name, "rzTests-html", status, detail,
+                          assertions=parse_tagged_assertions(report))
         log("  retry %d/%d for %s (%s)" % (attempt, RETRIES, name, detail))
         time.sleep(1)
     return Result(name, "rzTests-html", "FAIL", detail)
@@ -761,6 +787,81 @@ def suite_pbrowser(results, tmp, max_pages=0):
             log("  pbrowser smoke %d/%d" % (i, len(smoke_pages)))
 
 
+def _combine_statuses(statuses):
+    """Combine statuses across multiple runs of the same test file (e.g. xpcshell + browser)."""
+    if "FAIL" in statuses:
+        return "FAIL"
+    if "XFAIL" in statuses:
+        return "XFAIL"
+    if "PASS" in statuses:
+        return "PASS"
+    if "SMOKE" in statuses:
+        return "SMOKE"
+    if "SKIP" in statuses:
+        return "SKIP"
+    return "FAIL"
+
+
+def build_results_payload(results):
+    """Aggregate Result objects per test file for --results-json output (card 240)."""
+    by_file = {}
+    for r in results:
+        entry = by_file.setdefault(r.name, {"runs": {}})
+        entry["runs"][r.suite] = {
+            "status": r.status,
+            "detail": r.detail,
+            "assertions": dict(sorted(r.assertions.items())),
+        }
+
+    tests = {}
+    for name in sorted(by_file):
+        runs = by_file[name]["runs"]
+        statuses = [run_info["status"] for run_info in runs.values()]
+        combined_status = _combine_statuses(statuses)
+        if len(runs) == 1:
+            only_run = next(iter(runs.values()))
+            combined_detail = only_run["detail"]
+        else:
+            parts = []
+            for suite_name in sorted(runs):
+                ri = runs[suite_name]
+                if ri["detail"]:
+                    parts.append("%s: %s (%s)" % (suite_name, ri["status"], ri["detail"]))
+                else:
+                    parts.append("%s: %s" % (suite_name, ri["status"]))
+            combined_detail = "; ".join(parts)
+
+        merged_assertions = {}
+        for suite_name in sorted(runs):
+            for aid, st in runs[suite_name]["assertions"].items():
+                if merged_assertions.get(aid) == "FAIL":
+                    continue
+                merged_assertions[aid] = st
+
+        tests[name] = {
+            "status": combined_status,
+            "detail": combined_detail,
+            "assertions": dict(sorted(merged_assertions.items())),
+            "runs": runs,
+        }
+
+    return {
+        "version": 1,
+        "tests": tests,
+    }
+
+
+def write_results_json(path, results):
+    """Write machine-readable per-test results JSON to path."""
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent and not os.path.isdir(parent):
+        os.makedirs(parent, exist_ok=True)
+    payload = build_results_payload(results)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2, sort_keys=True)
+        fh.write("\n")
+
+
 # --------------------------------------------------------------------- main
 
 def main():
@@ -775,6 +876,8 @@ def main():
     ap.add_argument("--max-pbrowser", type=int, default=0, help="cap pbrowser pages (0 = all)")
     ap.add_argument("--only", help="run only rzTests whose file name contains this")
     ap.add_argument("--jobs", type=int, default=4, help="parallel browser jobs for rzTests (default: 4)")
+    ap.add_argument("--results-json", metavar="PATH",
+                    help="write machine-readable per-test results and tagged assertions to PATH")
     ap.add_argument("--list", action="store_true", help="list discovered tests and exit")
     args = ap.parse_args()
 
@@ -795,6 +898,9 @@ def main():
         if "pbrowser" in suites:
             log("== suite: pbrowser (headless smoke) ==")
             suite_pbrowser(results, tmp, args.max_pbrowser)
+
+    if args.results_json:
+        write_results_json(args.results_json, results)
 
     if args.list:
         for r in results:
