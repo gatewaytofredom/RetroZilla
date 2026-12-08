@@ -2,13 +2,13 @@ ID: 221
 TITLE: Stop classifying every in-order-quirk CPU (Atom, VIA Nano, Zhaoxin) as Pentium-class TINY
 PRIORITY: P1
 AREA: config
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-dom
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: fix/221-platform-in-order-cpu-not-forced-tiny
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 `rz_os_cpu_is_p5_or_pii()` (`config/rz_os_caps.h:200-215`) returns 1 for any CPU carrying `RZ_CPU_QUIRK_IN_ORDER`, and `rz_os_compute_resource_profile()` (`rz_os_caps.h:254`) then forces the TINY tier (4 MB memory cache, 32 MB JS GC cap) regardless of RAM. `config/rz_cpu_caps.h` sets IN_ORDER for all Centaur and Cyrix vendors (`rz_cpu_caps.h:236-240`), which includes out-of-order SSE2/SSE3 parts such as VIA Nano and Zhaoxin "CentaurHauls", and for Bonnell/Saltwell Atom (`rz_cpu_caps.h:190-194`). An Atom N270 netbook with 2 GB or a VIA Nano box with 8 GB is treated like a 200 MHz Pentium.
