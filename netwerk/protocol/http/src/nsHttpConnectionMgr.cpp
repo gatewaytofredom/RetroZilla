@@ -528,20 +528,28 @@ nsHttpConnectionMgr::ProcessPendingQForEntry(nsConnectionEntry *ent)
         LOG(("  pending-count=%u\n", count));
 
         // Multiplex pending transactions onto an active HTTP/2 session when
-        // available, respecting SETTINGS_MAX_CONCURRENT_STREAMS.
+        // available, draining as many as SETTINGS_MAX_CONCURRENT_STREAMS allows (Card 233).
         if (Http2Enabled() && ent->mActiveConns.Count() > 0) {
+            PRBool dispatched = PR_FALSE;
+            PRBool hasActiveH2 = PR_FALSE;
             PRInt32 c;
             for (c = 0; c < ent->mActiveConns.Count(); ++c) {
                 nsHttpConnection *h2Conn = (nsHttpConnection *) ent->mActiveConns[c];
-                if (h2Conn->CanAcceptHttp2Stream()) {
+                if (h2Conn->UsingHttp2())
+                    hasActiveH2 = PR_TRUE;
+                while (ent->mPendingQ.Count() > 0 && h2Conn->CanAcceptHttp2Stream()) {
                     nsHttpTransaction *h2Trans = (nsHttpTransaction *) ent->mPendingQ[0];
                     if (NS_SUCCEEDED(h2Conn->AddHttp2Stream(h2Trans, h2Trans->Caps()))) {
                         ent->mPendingQ.RemoveElementAt(0);
                         NS_RELEASE(h2Trans);
-                        return PR_TRUE;
+                        dispatched = PR_TRUE;
+                    } else {
+                        break;
                     }
                 }
             }
+            if (dispatched || hasActiveH2)
+                return dispatched;
         }
 
         nsHttpTransaction *trans = nsnull;
@@ -904,8 +912,26 @@ nsHttpConnectionMgr::ProcessNewTransaction(nsHttpTransaction *trans)
             return NS_ERROR_UNEXPECTED;
         }
     }
-    else
-        GetConnection(ent, caps, &conn);
+    else {
+        conn = nsnull;
+        PRBool hasActiveH2 = PR_FALSE;
+        if (Http2Enabled() && ent->mActiveConns.Count() > 0) {
+            PRInt32 c;
+            for (c = 0; c < ent->mActiveConns.Count(); ++c) {
+                nsHttpConnection *h2Conn = (nsHttpConnection *) ent->mActiveConns[c];
+                if (h2Conn->CanAcceptHttp2Stream()) {
+                    if (NS_SUCCEEDED(h2Conn->AddHttp2Stream(trans, caps))) {
+                        return NS_OK;
+                    }
+                }
+                if (h2Conn->UsingHttp2()) {
+                    hasActiveH2 = PR_TRUE;
+                }
+            }
+        }
+        if (!hasActiveH2)
+            GetConnection(ent, caps, &conn);
+    }
 
     nsresult rv;
     if (!conn) {

@@ -302,6 +302,8 @@ nsHttpConnection::EnsureNPNChecked()
         NS_RELEASE(mTransaction);
         mTransaction = session; // transfers local ref
         mUsingHttp2 = PR_TRUE;
+        mKeepAlive = PR_TRUE;
+        mIdleTimeout = gHttpHandler->IdleTimeout();
         gHttpHandler->ProcessPendingQ(mConnInfo);
     }
     return NS_OK;
