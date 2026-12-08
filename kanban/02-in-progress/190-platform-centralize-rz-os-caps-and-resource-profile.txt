@@ -56,11 +56,11 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98 in `.cpp` files; no em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] `config/rz_os_caps.h` exports at tier 0 to `dist/include/rz_os_caps.h` and compiles cleanly in strict C89 and C++98
-- [ ] `nsRZOsCaps` resolves `GlobalMemoryStatusEx` and `RtlGetVersion` dynamically with Win95-safe fallbacks, reporting >4 GB RAM accurately
-- [ ] `RZResourceProfile` auto-tunes `TINY`, `RETRO`, `STANDARD`, and `MODERN` budgets and honors `browser.resource.profile` plus per-subsystem pref overrides
-- [ ] Standalone `gfx/tests/test_os_caps.cpp` passes all synthetic profile cases with 0 failures
-- [ ] Win32 `check_win95_imports.py` shows zero new post-Win95 static imports and `python3 scripts/gate.py --card 190` exits 0
+- [x] `config/rz_os_caps.h` exports at tier 0 to `dist/include/rz_os_caps.h` and compiles cleanly in strict C89 and C++98
+- [x] `nsRZOsCaps` resolves `GlobalMemoryStatusEx` and `RtlGetVersion` dynamically with Win95-safe fallbacks, reporting >4 GB RAM accurately
+- [x] `RZResourceProfile` auto-tunes `TINY`, `RETRO`, `STANDARD`, and `MODERN` budgets and honors `browser.resource.profile` plus per-subsystem pref overrides
+- [x] Standalone `gfx/tests/test_os_caps.cpp` passes all synthetic profile cases with 0 failures
+- [x] Win32 `check_win95_imports.py` shows zero new post-Win95 static imports and `python3 scripts/gate.py --card 190` exits 0
 
 NOTES:
 - Depends on Card 185 (shares `config/Makefile.in`, `gfx/src/Makefile.in`, `modules/libpref/src/init/all.js` and consumes `RZCpuProfile`).
