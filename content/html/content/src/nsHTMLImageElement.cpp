@@ -147,14 +147,21 @@ RZMediaMatches(const nsAString& aMedia, PRInt32 aViewportPx)
   return PR_FALSE;
 }
 
+static PRBool
+RZIsAsciiWhitespace(PRUnichar c)
+{
+  return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f';
+}
+
 /* Parse a srcset attribute and pick the best candidate for the viewport.
    Candidates are comma-separated "url [Nw|Nx]". Width descriptors: choose the
    smallest width >= viewport, else the largest. Density descriptors: choose
-   the smallest density >= 1, else the largest. Defaults to the first URL. */
+   the smallest density >= 1, else the largest, treating non-empty
+   aImplicit1xSrc as an implicit 1x candidate if no explicit 1x is present. */
 #define RZ_MAX_SRCSET 64
 static void
 RZSelectSrcsetCandidate(const nsAString& aSrcset, PRInt32 aViewportPx,
-                        nsAString& aOut)
+                        const nsAString& aImplicit1xSrc, nsAString& aOut)
 {
   aOut.Truncate();
   nsAutoString list(aSrcset);
@@ -162,28 +169,50 @@ RZSelectSrcsetCandidate(const nsAString& aSrcset, PRInt32 aViewportPx,
   PRInt32 widths[RZ_MAX_SRCSET];
   float dens[RZ_MAX_SRCSET];
   PRInt32 n = 0;
-  PRInt32 start = 0;
+  PRInt32 pos = 0;
+  PRInt32 len = (PRInt32)list.Length();
   PRInt32 i;
-  while (start <= (PRInt32)list.Length() && n < RZ_MAX_SRCSET) {
-    PRInt32 comma = list.FindChar(',', start);
-    nsAutoString cand;
-    if (comma < 0) { cand = Substring(list, start); start = list.Length() + 1; }
-    else { cand = Substring(list, start, comma - start); start = comma + 1; }
-    cand.StripWhitespace();
-    if (cand.IsEmpty())
-      continue;
-    PRInt32 sp = cand.FindChar(' ');
-    PRInt32 tab = cand.FindChar('\t');
-    if (tab >= 0 && (sp < 0 || tab < sp))
-      sp = tab;
-    nsAutoString url, desc;
-    if (sp < 0) {
-      url = cand;
-    } else {
-      url = Substring(cand, 0, sp);
-      desc = Substring(cand, sp + 1);
-      desc.StripWhitespace();
+  while (pos < len && n < RZ_MAX_SRCSET) {
+    while (pos < len &&
+           (RZIsAsciiWhitespace(list.CharAt(pos)) || list.CharAt(pos) == ',')) {
+      pos++;
     }
+    if (pos >= len)
+      break;
+
+    PRInt32 urlStart = pos;
+    while (pos < len && !RZIsAsciiWhitespace(list.CharAt(pos)))
+      pos++;
+    PRInt32 urlEnd = pos;
+
+    PRBool hasTrailingComma = PR_FALSE;
+    while (urlEnd > urlStart && list.CharAt(urlEnd - 1) == ',') {
+      urlEnd--;
+      hasTrailingComma = PR_TRUE;
+    }
+    if (urlEnd == urlStart)
+      continue;
+
+    nsAutoString url(Substring(list, urlStart, urlEnd - urlStart));
+    nsAutoString desc;
+    if (!hasTrailingComma) {
+      while (pos < len && RZIsAsciiWhitespace(list.CharAt(pos)))
+        pos++;
+      if (pos < len) {
+        if (list.CharAt(pos) == ',') {
+          pos++;
+        } else {
+          PRInt32 descStart = pos;
+          while (pos < len && list.CharAt(pos) != ',')
+            pos++;
+          desc = Substring(list, descStart, pos - descStart);
+          desc.Trim(" \t\r\n\f");
+          if (pos < len && list.CharAt(pos) == ',')
+            pos++;
+        }
+      }
+    }
+
     PRInt32 w = -1;
     float d = 1.0f;
     if (!desc.IsEmpty()) {
@@ -197,6 +226,8 @@ RZSelectSrcsetCandidate(const nsAString& aSrcset, PRInt32 aViewportPx,
         nsAutoString num(Substring(desc, 0, dl - 1));
         PRInt32 ferr = NS_OK;
         d = num.ToFloat(&ferr);
+        if (NS_FAILED(ferr) || d <= 0.0f)
+          d = 1.0f;
       }
     }
     urls[n] = url;
@@ -231,6 +262,21 @@ RZSelectSrcsetCandidate(const nsAString& aSrcset, PRInt32 aViewportPx,
     }
     aOut = urls[best];
     return;
+  }
+  if (!aImplicit1xSrc.IsEmpty() && n < RZ_MAX_SRCSET) {
+    PRBool has1x = PR_FALSE;
+    for (i = 0; i < n; i++) {
+      if (dens[i] == 1.0f) {
+        has1x = PR_TRUE;
+        break;
+      }
+    }
+    if (!has1x) {
+      urls[n] = aImplicit1xSrc;
+      widths[n] = -1;
+      dens[n] = 1.0f;
+      n++;
+    }
   }
   PRInt32 best = 0;
   for (i = 1; i < n; i++) {
@@ -739,7 +785,7 @@ nsHTMLImageElement::SelectImageURI(nsAString& aOut)
       nsAutoString srcset;
       if (kid->GetAttr(kNameSpaceID_None, nsHTMLAtoms::srcset, srcset) == NS_CONTENT_ATTR_HAS_VALUE &&
           !srcset.IsEmpty()) {
-        RZSelectSrcsetCandidate(srcset, viewportPx, aOut);
+        RZSelectSrcsetCandidate(srcset, viewportPx, EmptyString(), aOut);
         if (!aOut.IsEmpty())
           return NS_OK;
       }
@@ -753,13 +799,15 @@ nsHTMLImageElement::SelectImageURI(nsAString& aOut)
   }
 
   /* own srcset */
+  nsAutoString src;
+  GetAttr(kNameSpaceID_None, nsHTMLAtoms::src, src);
   nsAutoString srcset;
   if (GetAttr(kNameSpaceID_None, nsHTMLAtoms::srcset, srcset) == NS_CONTENT_ATTR_HAS_VALUE &&
       !srcset.IsEmpty()) {
-    RZSelectSrcsetCandidate(srcset, viewportPx, aOut);
+    RZSelectSrcsetCandidate(srcset, viewportPx, src, aOut);
   }
   if (aOut.IsEmpty())
-    GetAttr(kNameSpaceID_None, nsHTMLAtoms::src, aOut);
+    aOut = src;
   return NS_OK;
 }
 

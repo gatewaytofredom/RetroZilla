@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla img srcset Whitespace &amp; Implicit 1x Test (card 208)</title>
+	<script type="text/javascript">
+	function assert(cond, msg) {
+		var el = document.getElementById("out");
+		var line = document.createElement("div");
+		line.appendChild(document.createTextNode((cond ? "PASS: " : "FAIL: ") + msg));
+		if (!cond) {
+			line.style.color = "red";
+			el.appendChild(line);
+			throw new Error("Assertion failed: " + msg);
+		}
+		el.appendChild(line);
+	}
+	function endsWith(str, suffix) {
+		return str.length >= suffix.length &&
+			str.indexOf(suffix, str.length - suffix.length) !== -1;
+	}
+	function runTests() {
+		/* 1. srcset="url 2x" must not strip separator space into "url2x" */
+		var img1 = document.getElementById("img-2x");
+		assert(endsWith(img1.currentSrc, "test-image.gif"),
+			"srcset='test-image.gif 2x' preserves URL (got '" + img1.currentSrc + "')");
+		assert(img1.currentSrc.indexOf("gif2x") === -1,
+			"srcset='test-image.gif 2x' does not corrupt URL with 'gif2x'");
+		assert(img1.naturalWidth > 0,
+			"srcset='test-image.gif 2x' loads with naturalWidth > 0 (got " + img1.naturalWidth + ")");
+
+		/* 2. width descriptors with multiple whitespace separators */
+		var img2 = document.getElementById("img-w");
+		assert(endsWith(img2.currentSrc, "test-image.gif"),
+			"width-descriptor srcset with extra whitespace selects clean URL (got '" + img2.currentSrc + "')");
+		assert(img2.naturalWidth > 0,
+			"width-descriptor srcset loads with naturalWidth > 0 (got " + img2.naturalWidth + ")");
+
+		/* 3. src + srcset="... 2x" treats src as implicit 1x at 1x DPR */
+		var img3 = document.getElementById("img-implicit-1x");
+		assert(endsWith(img3.currentSrc, "test-image.gif"),
+			"src + srcset='... 2x' selects implicit 1x src (got '" + img3.currentSrc + "')");
+		assert(img3.naturalWidth > 0,
+			"src + srcset='... 2x' loads with naturalWidth > 0 (got " + img3.naturalWidth + ")");
+
+		/* 4. explicit 1x in srcset wins over src */
+		var img4 = document.getElementById("img-explicit-1x");
+		assert(endsWith(img4.currentSrc, "test-image.gif"),
+			"explicit 1x in srcset wins over src (got '" + img4.currentSrc + "')");
+		assert(img4.naturalWidth > 0,
+			"explicit 1x in srcset loads with naturalWidth > 0 (got " + img4.naturalWidth + ")");
+
+		/* 5. comma-containing data URL in srcset */
+		var img5 = document.getElementById("img-data-url");
+		assert(img5.currentSrc.indexOf("data:image/gif;base64,") === 0,
+			"comma-containing data URL in srcset is not split on comma (got '" + img5.currentSrc + "')");
+		assert(img5.naturalWidth > 0,
+			"comma-containing data URL in srcset loads with naturalWidth > 0 (got " + img5.naturalWidth + ")");
+
+		/* 6. <picture><source srcset="... 2x"> does not use <img> src as implicit 1x */
+		var pic = document.createElement("picture");
+		var sourceEl = document.createElement("source");
+		sourceEl.setAttribute("srcset", "test-image.gif 2x");
+		pic.appendChild(sourceEl);
+		var img6 = document.createElement("img");
+		img6.setAttribute("src", "nonexistent-fallback.gif");
+		pic.appendChild(img6);
+		document.body.appendChild(pic);
+		assert(endsWith(img6.currentSrc, "test-image.gif"),
+			"<picture><source srcset='... 2x'> selects source candidate (got '" + img6.currentSrc + "')");
+	}
+	</script>
+</head>
+<body onload="runTests()">
+	<h1>img srcset Whitespace &amp; Implicit 1x Test (card 208)</h1>
+	<div id="out"></div>
+	<img id="img-2x" srcset="test-image.gif 2x" alt="2x">
+	<img id="img-w" srcset="  test-image.gif   400w ,  test-image.gif	1200w  " alt="w">
+	<img id="img-implicit-1x" src="test-image.gif" srcset="nonexistent-2x.gif 2x" alt="implicit-1x">
+	<img id="img-explicit-1x" src="nonexistent-fallback.gif" srcset="test-image.gif 1x, nonexistent-2x.gif 2x" alt="explicit-1x">
+	<img id="img-data-url" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 1x, nonexistent-2x.gif 2x" alt="data-url">
+</body>
+</html>
