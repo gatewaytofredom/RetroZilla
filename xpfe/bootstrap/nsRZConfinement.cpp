@@ -57,14 +57,6 @@
 
 #define RZ_PROCESS_DEP_ENABLE                   0x00000001
 #define RZ_HEAP_ENABLE_TERMINATION_ON_CORRUPTION 1
-#define RZ_TOKEN_ELEVATION_CLASS                20
-#define RZ_DISABLE_MAX_PRIVILEGE                0x1
-
-typedef struct RZ_TOKEN_ELEVATION {
-  DWORD TokenIsElevated;
-} RZ_TOKEN_ELEVATION;
-
-static HANDLE gRZJobObject = NULL;
 #endif /* XP_WIN */
 
 #ifdef XP_LINUX
@@ -234,69 +226,18 @@ RZ_ApplyWin32DllDirectory(const RZOsCaps *aCaps, const RZOsProcTable *aProcs)
   }
 }
 
-static void
-RZ_ApplyWin32Level2(const RZOsCaps *aCaps, const RZOsProcTable *aProcs)
-{
-  if ((aCaps->api_flags & RZ_OS_API_JOB_OBJECT) && aProcs->pCreateJobObjectA) {
-    if (!gRZJobObject) {
-      gRZJobObject = aProcs->pCreateJobObjectA(NULL, NULL);
-      if (gRZJobObject) {
-        RZ_ConfinementLog("win32: CreateJobObjectA succeeded");
-      } else {
-        RZ_ConfinementLog("win32: CreateJobObjectA failed");
-      }
-    }
-  }
-
-  if (aCaps->os_tier >= RZ_OS_TIER_WINVISTA &&
-      (aCaps->api_flags & RZ_OS_API_RESTRICTED_TOKEN) &&
-      aProcs->pCreateRestrictedToken) {
-    HANDLE hToken = NULL;
-    if (OpenProcessToken(GetCurrentProcess(),
-                         TOKEN_QUERY | TOKEN_DUPLICATE,
-                         &hToken)) {
-      RZ_TOKEN_ELEVATION elev;
-      DWORD retLen = 0;
-      elev.TokenIsElevated = 0;
-      if (GetTokenInformation(hToken,
-                              (TOKEN_INFORMATION_CLASS)RZ_TOKEN_ELEVATION_CLASS,
-                              &elev,
-                              sizeof(elev),
-                              &retLen) &&
-          elev.TokenIsElevated != 0) {
-        SID_IDENTIFIER_AUTHORITY ntAuth = SECURITY_NT_AUTHORITY;
-        PSID adminSid = NULL;
-        if (AllocateAndInitializeSid(&ntAuth,
-                                     2,
-                                     SECURITY_BUILTIN_DOMAIN_RID,
-                                     DOMAIN_ALIAS_RID_ADMINS,
-                                     0, 0, 0, 0, 0, 0,
-                                     &adminSid)) {
-          SID_AND_ATTRIBUTES sidToDisable;
-          HANDLE hRestricted = NULL;
-          sidToDisable.Sid = adminSid;
-          sidToDisable.Attributes = 0;
-          if (aProcs->pCreateRestrictedToken(hToken,
-                                             RZ_DISABLE_MAX_PRIVILEGE,
-                                             1, &sidToDisable,
-                                             0, NULL,
-                                             0, NULL,
-                                             &hRestricted)) {
-            RZ_ConfinementLog("win32: CreateRestrictedToken dropped admin privileges");
-            CloseHandle(hRestricted);
-          } else {
-            RZ_ConfinementLog("win32: CreateRestrictedToken failed");
-          }
-          FreeSid(adminSid);
-        }
-      } else {
-        RZ_ConfinementLog("win32: process not elevated, skipping CreateRestrictedToken");
-      }
-      CloseHandle(hToken);
-    }
-  }
-}
-
+/*
+ * Win32 progressive confinement entry point.
+ *
+ * Pref "security.sandbox.win32.level" (integer, default 1):
+ *   0: off (no Win32 process mitigations applied).
+ *   1: process mitigations (SetDllDirectoryA(""), SetProcessDEPPolicy, and
+ *      HeapSetInformation terminate-on-corruption), dynamically resolved via
+ *      RZ_GetOsProcTable() and gated by RZ_GetOsCaps() so Win95/98/ME/NT4
+ *      (api_flags == 0) make zero post-Win95 API calls.
+ *   2+: not implemented; logs a notice under RZ_CONFINEMENT_LOG=1 and falls
+ *      back to level 1 mitigations only.
+ */
 static void
 RZ_ApplyWin32Confinement(PRInt32 aLevel)
 {
@@ -335,7 +276,7 @@ RZ_ApplyWin32Confinement(PRInt32 aLevel)
   }
 
   if (aLevel >= 2) {
-    RZ_ApplyWin32Level2(caps, procs);
+    RZ_ConfinementLog("win32: security.sandbox.win32.level >= 2 is not implemented; applying level 1 mitigations only");
   }
 }
 #endif /* XP_WIN */
