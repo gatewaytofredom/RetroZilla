@@ -228,6 +228,12 @@ class nsStyleSet
   void WalkRuleProcessors(nsIStyleRuleProcessor::EnumFunc aFunc,
                           RuleProcessorData* aData);
 
+  void WalkShadowProcessors(nsIStyleRuleProcessor::EnumFunc aFunc,
+                            RuleProcessorData* aData,
+                            nsIContent* aShadowScopeHost,
+                            nsIContent* aSlottedHost,
+                            PRBool aIsHostSelf);
+
   already_AddRefed<nsStyleContext> GetContext(nsPresContext* aPresContext,
                                               nsStyleContext* aParentContext,
                                               nsIAtom* aPseudoTag);
@@ -239,6 +245,8 @@ class nsStyleSet
   nsCOMArray<nsIStyleSheet> mSheets[eSheetTypeCount];
 
   nsCOMPtr<nsIStyleRuleProcessor> mRuleProcessors[eSheetTypeCount];
+
+  nsVoidArray mShadowSheets;
 
   // cached instance for enabling/disabling
   nsCOMPtr<nsIStyleSheet> mQuirkStyleSheet;

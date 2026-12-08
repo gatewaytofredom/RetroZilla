@@ -113,6 +113,8 @@
 #include "nsNodeInfoManager.h"
 #include "nsICategoryManager.h"
 #include "nsIDOMNSFeatureFactory.h"
+#include "nsIDOMNSHTMLElement.h"
+#include "nsIContent.h"
 #include "nsIDOMDocumentType.h"
 
 
@@ -877,6 +879,17 @@ nsGenericElement::~nsGenericElement()
   
   // pop any enclosed ranges out
   // nsRange::OwnerGone(mContent); not used for now
+
+  if (HasShadowRoot()) {
+    nsIDocument* doc = GetOwnerDoc();
+    if (doc) {
+      nsCOMPtr<nsIAtom> srAtom = do_GetAtom("rz-shadow-root");
+      if (srAtom) {
+        doc->PropertyTable()->DeleteProperty(this, srAtom);
+      }
+    }
+    UnsetFlags(GENERIC_ELEMENT_HAS_SHADOW_ROOT);
+  }
 
   if (HasRangeList()) {
 #ifdef DEBUG
@@ -1951,6 +1964,7 @@ nsGenericElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
   if (oldOwnerDocument && oldOwnerDocument != newOwnerDocument) {
     // Remove all properties.
     oldOwnerDocument->PropertyTable()->DeleteAllPropertiesFor(this);
+    UnsetFlags(GENERIC_ELEMENT_HAS_SHADOW_ROOT);
     nsCOMPtr<nsIDOMElement> domElement = do_QueryInterface(this);
     if (domElement) {
       nsCOMPtr<nsIDOMNSDocument> nsDoc = do_QueryInterface(oldOwnerDocument);
@@ -4596,4 +4610,790 @@ nsGenericElement::UnsetProperty(nsIAtom  *aPropertyName, nsresult *aStatus)
     return nsnull;
 
   return doc->PropertyTable()->UnsetProperty(this, aPropertyName, aStatus);
+}
+
+/* ============================================================================
+ * Native ShadowRoot Storage & JSAPI (Card 204)
+ * ========================================================================== */
+
+struct RZShadowRootData
+{
+  nsCOMPtr<nsIDOMDocumentFragment> mFragment;
+  nsCOMArray<nsIContent> mLightNodes;
+  PRPackedBool mIsOpen;
+  PRPackedBool mIsDSD;
+
+  RZShadowRootData(nsIDOMDocumentFragment* aFrag, PRBool aIsOpen, PRBool aIsDSD)
+    : mFragment(aFrag),
+      mIsOpen(aIsOpen ? PR_TRUE : PR_FALSE),
+      mIsDSD(aIsDSD ? PR_TRUE : PR_FALSE)
+  {
+  }
+};
+
+static void
+RZDestroyShadowRootData(void* aObject, nsIAtom* aPropertyName,
+                        void* aPropertyValue, void* aData)
+{
+  RZShadowRootData* srData = NS_STATIC_CAST(RZShadowRootData*, aPropertyValue);
+  delete srData;
+}
+
+static nsIAtom*
+RZGetShadowRootPropAtom()
+{
+  static nsIAtom* sAtom = nsnull;
+  if (!sAtom) {
+    sAtom = NS_NewAtom("rz-shadow-root");
+  }
+  return sAtom;
+}
+
+static nsIAtom*
+RZGetSlotTagAtom()
+{
+  static nsIAtom* sAtom = nsnull;
+  if (!sAtom) {
+    sAtom = NS_NewAtom("slot");
+  }
+  return sAtom;
+}
+
+PRBool
+RZIsShadowHost(nsIContent* aContent)
+{
+  if (!aContent || !aContent->IsContentOfType(nsIContent::eELEMENT)) {
+    return PR_FALSE;
+  }
+  return NS_STATIC_CAST(nsGenericElement*, aContent)->HasShadowRoot();
+}
+
+PRBool
+RZIsSlottedContent(nsIContent* aContent)
+{
+  if (!aContent || !aContent->IsContentOfType(nsIContent::eELEMENT)) {
+    return PR_FALSE;
+  }
+  return NS_STATIC_CAST(nsGenericElement*, aContent)->IsSlotted();
+}
+
+nsIContent*
+RZGetSlottedShadowHost(nsIContent* aContent)
+{
+  if (!RZIsSlottedContent(aContent)) {
+    return nsnull;
+  }
+  nsIContent* cur = aContent->GetParent();
+  while (cur) {
+    if (RZIsShadowHost(cur)) {
+      return cur;
+    }
+    cur = cur->GetParent();
+  }
+  return nsnull;
+}
+
+nsIContent*
+RZGetShadowScopeHost(nsIContent* aContent)
+{
+  nsIContent* cur = aContent;
+  while (cur) {
+    if (RZIsSlottedContent(cur)) {
+      nsIContent* slotHost = RZGetSlottedShadowHost(cur);
+      if (!slotHost) {
+        return nsnull;
+      }
+      cur = slotHost->GetParent();
+      continue;
+    }
+    if (cur != aContent && RZIsShadowHost(cur)) {
+      return cur;
+    }
+    cur = cur->GetParent();
+  }
+  return nsnull;
+}
+
+static nsGenericElement*
+RZUnwrapElement(JSContext* cx, JSObject* obj)
+{
+  if (!obj) {
+    return nsnull;
+  }
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  if (!xpc) {
+    return nsnull;
+  }
+  nsCOMPtr<nsIXPConnectWrappedNative> wn;
+  if (NS_FAILED(xpc->GetWrappedNativeOfJSObject(cx, obj,
+                                                getter_AddRefs(wn))) || !wn) {
+    return nsnull;
+  }
+  nsCOMPtr<nsIContent> content = do_QueryInterface(wn->Native());
+  if (!content || !content->IsContentOfType(nsIContent::eELEMENT)) {
+    return nsnull;
+  }
+  nsIContent* raw = content;
+  return NS_STATIC_CAST(nsGenericElement*, raw);
+}
+
+static nsGenericElement*
+RZGetHostFromShadowRootJS(JSContext* cx, JSObject* srObj)
+{
+  jsval hostVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, srObj, "host", &hostVal) ||
+      JSVAL_IS_PRIMITIVE(hostVal)) {
+    return nsnull;
+  }
+  return RZUnwrapElement(cx, JSVAL_TO_OBJECT(hostVal));
+}
+
+static JSBool
+RZ_SlotAssignedNodes(JSContext* cx, JSObject* obj, uintN argc,
+                     jsval* argv, jsval* rval)
+{
+  jsval arrVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, obj, "__rzAssigned", &arrVal) ||
+      JSVAL_IS_PRIMITIVE(arrVal)) {
+    JSObject* empty = ::JS_NewArrayObject(cx, 0, nsnull);
+    *rval = empty ? OBJECT_TO_JSVAL(empty) : JSVAL_NULL;
+    return JS_TRUE;
+  }
+  JSObject* src = JSVAL_TO_OBJECT(arrVal);
+  jsuint len = 0;
+  ::JS_GetArrayLength(cx, src, &len);
+  JSObject* out = ::JS_NewArrayObject(cx, 0, nsnull);
+  if (!out) {
+    return JS_FALSE;
+  }
+  jsuint i;
+  for (i = 0; i < len; i++) {
+    jsval elem = JSVAL_VOID;
+    ::JS_GetElement(cx, src, (jsint)i, &elem);
+    ::JS_SetElement(cx, out, (jsint)i, &elem);
+  }
+  *rval = OBJECT_TO_JSVAL(out);
+  return JS_TRUE;
+}
+
+static JSBool
+RZ_SlotAssignedElements(JSContext* cx, JSObject* obj, uintN argc,
+                        jsval* argv, jsval* rval)
+{
+  jsval arrVal = JSVAL_VOID;
+  JSObject* out = ::JS_NewArrayObject(cx, 0, nsnull);
+  if (!out) {
+    return JS_FALSE;
+  }
+  if (!::JS_GetProperty(cx, obj, "__rzAssigned", &arrVal) ||
+      JSVAL_IS_PRIMITIVE(arrVal)) {
+    *rval = OBJECT_TO_JSVAL(out);
+    return JS_TRUE;
+  }
+  JSObject* src = JSVAL_TO_OBJECT(arrVal);
+  jsuint len = 0;
+  ::JS_GetArrayLength(cx, src, &len);
+  jsuint outIdx = 0;
+  jsuint i;
+  for (i = 0; i < len; i++) {
+    jsval elem = JSVAL_VOID;
+    ::JS_GetElement(cx, src, (jsint)i, &elem);
+    if (!JSVAL_IS_PRIMITIVE(elem)) {
+      jsval ntVal = JSVAL_VOID;
+      if (::JS_GetProperty(cx, JSVAL_TO_OBJECT(elem), "nodeType", &ntVal) &&
+          JSVAL_IS_INT(ntVal) && JSVAL_TO_INT(ntVal) == 1) {
+        ::JS_SetElement(cx, out, (jsint)outIdx, &elem);
+        outIdx++;
+      }
+    }
+  }
+  *rval = OBJECT_TO_JSVAL(out);
+  return JS_TRUE;
+}
+
+static void
+RZCollectSlots(nsIContent* aRoot, nsCOMArray<nsIContent>& aSlots)
+{
+  nsIAtom* slotTag = RZGetSlotTagAtom();
+  PRUint32 count = aRoot->GetChildCount();
+  PRUint32 i;
+  for (i = 0; i < count; i++) {
+    nsIContent* kid = aRoot->GetChildAt(i);
+    if (!kid || !kid->IsContentOfType(nsIContent::eELEMENT)) {
+      continue;
+    }
+    if (RZIsSlottedContent(kid) || RZIsShadowHost(kid)) {
+      continue;
+    }
+    if (kid->Tag() == slotTag) {
+      aSlots.AppendObject(kid);
+    }
+    RZCollectSlots(kid, aSlots);
+  }
+}
+
+static void
+RZProjectSlots(JSContext* cx, JSObject* global, nsGenericElement* aHost,
+               RZShadowRootData* aData)
+{
+  if (!aHost || !aData) {
+    return;
+  }
+  nsCOMArray<nsIContent> slots;
+  RZCollectSlots(aHost, slots);
+
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  nsIAtom* slotAttrAtom = RZGetSlotTagAtom();
+  PRInt32 slotCount = slots.Count();
+  nsIContent* defaultSlot = nsnull;
+  PRInt32 defaultSlotIdx = -1;
+
+  PRInt32 s;
+  for (s = 0; s < slotCount; s++) {
+    nsIContent* sl = slots[s];
+    nsAutoString sname;
+    sl->GetAttr(kNameSpaceID_None, nsHTMLAtoms::name, sname);
+    if (sname.IsEmpty() && !defaultSlot) {
+      defaultSlot = sl;
+      defaultSlotIdx = s;
+    }
+    if (xpc && global) {
+      nsCOMPtr<nsIDOMNode> slDom = do_QueryInterface(sl);
+      nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
+      if (slDom && NS_SUCCEEDED(xpc->WrapNative(cx, global, slDom,
+                                                NS_GET_IID(nsIDOMNode),
+                                                getter_AddRefs(holder))) &&
+          holder) {
+        JSObject* slObj = nsnull;
+        holder->GetJSObject(&slObj);
+        if (slObj) {
+          JSObject* arr = ::JS_NewArrayObject(cx, 0, nsnull);
+          if (arr) {
+            jsval arrVal = OBJECT_TO_JSVAL(arr);
+            ::JS_SetProperty(cx, slObj, "__rzAssigned", &arrVal);
+          }
+          ::JS_DefineFunction(cx, slObj, "assignedNodes",
+                              RZ_SlotAssignedNodes, 0, 0);
+          ::JS_DefineFunction(cx, slObj, "assignedElements",
+                              RZ_SlotAssignedElements, 0, 0);
+        }
+      }
+    }
+  }
+
+  PRBool* cleared = slotCount > 0 ? new PRBool[slotCount] : nsnull;
+  for (s = 0; s < slotCount; s++) {
+    if (cleared) {
+      cleared[s] = PR_FALSE;
+    }
+  }
+
+  PRInt32 lightCount = aData->mLightNodes.Count();
+  PRInt32 l;
+  for (l = 0; l < lightCount; l++) {
+    nsIContent* ln = aData->mLightNodes[l];
+    if (!ln) {
+      continue;
+    }
+    nsIContent* curParent = ln->GetParent();
+    if (curParent) {
+      PRInt32 idx = curParent->IndexOf(ln);
+      if (idx >= 0) {
+        curParent->RemoveChildAt(idx, PR_TRUE);
+      }
+    }
+    nsAutoString targetName;
+    if (ln->IsContentOfType(nsIContent::eELEMENT)) {
+      ln->GetAttr(kNameSpaceID_None, slotAttrAtom, targetName);
+    }
+    nsIContent* targetSlot = nsnull;
+    PRInt32 targetIdx = -1;
+    if (targetName.IsEmpty()) {
+      targetSlot = defaultSlot;
+      targetIdx = defaultSlotIdx;
+    } else {
+      for (s = 0; s < slotCount; s++) {
+        nsAutoString sname;
+        slots[s]->GetAttr(kNameSpaceID_None, nsHTMLAtoms::name, sname);
+        if (sname.Equals(targetName)) {
+          targetSlot = slots[s];
+          targetIdx = s;
+          break;
+        }
+      }
+    }
+    if (targetSlot && targetIdx >= 0) {
+      if (cleared && !cleared[targetIdx]) {
+        while (targetSlot->GetChildCount() > 0) {
+          targetSlot->RemoveChildAt(0, PR_TRUE);
+        }
+        cleared[targetIdx] = PR_TRUE;
+      }
+      if (ln->IsContentOfType(nsIContent::eELEMENT)) {
+        NS_STATIC_CAST(nsGenericElement*, ln)->SetIsSlotted(PR_TRUE);
+      }
+      targetSlot->AppendChildTo(ln, PR_TRUE);
+
+      if (xpc && global) {
+        nsCOMPtr<nsIDOMNode> slDom = do_QueryInterface(targetSlot);
+        nsCOMPtr<nsIDOMNode> lnDom = do_QueryInterface(ln);
+        nsCOMPtr<nsIXPConnectJSObjectHolder> slHolder;
+        nsCOMPtr<nsIXPConnectJSObjectHolder> lnHolder;
+        if (slDom && lnDom &&
+            NS_SUCCEEDED(xpc->WrapNative(cx, global, slDom,
+                                         NS_GET_IID(nsIDOMNode),
+                                         getter_AddRefs(slHolder))) &&
+            NS_SUCCEEDED(xpc->WrapNative(cx, global, lnDom,
+                                         NS_GET_IID(nsIDOMNode),
+                                         getter_AddRefs(lnHolder))) &&
+            slHolder && lnHolder) {
+          JSObject* slObj = nsnull;
+          JSObject* lnObj = nsnull;
+          slHolder->GetJSObject(&slObj);
+          lnHolder->GetJSObject(&lnObj);
+          if (slObj && lnObj) {
+            jsval arrVal = JSVAL_VOID;
+            if (::JS_GetProperty(cx, slObj, "__rzAssigned", &arrVal) &&
+                !JSVAL_IS_PRIMITIVE(arrVal)) {
+              JSObject* arr = JSVAL_TO_OBJECT(arrVal);
+              jsuint len = 0;
+              ::JS_GetArrayLength(cx, arr, &len);
+              jsval lnVal = OBJECT_TO_JSVAL(lnObj);
+              ::JS_SetElement(cx, arr, (jsint)len, &lnVal);
+            }
+          }
+        }
+      }
+    }
+  }
+  delete [] cleared;
+}
+
+static void
+RZUpgradeShadowSubtree(JSContext* cx, JSObject* global, nsGenericElement* aHost)
+{
+  if (!cx || !global || !aHost) {
+    return;
+  }
+  jsval ceVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, global, "customElements", &ceVal) ||
+      JSVAL_IS_PRIMITIVE(ceVal)) {
+    return;
+  }
+  JSObject* ceObj = JSVAL_TO_OBJECT(ceVal);
+  jsval upVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, ceObj, "upgrade", &upVal) ||
+      JSVAL_IS_PRIMITIVE(upVal)) {
+    return;
+  }
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  if (!xpc) {
+    return;
+  }
+  nsCOMPtr<nsIDOMElement> hostDom =
+    do_QueryInterface(NS_STATIC_CAST(nsIContent*, aHost));
+  nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
+  if (!hostDom ||
+      NS_FAILED(xpc->WrapNative(cx, global, hostDom,
+                                NS_GET_IID(nsIDOMElement),
+                                getter_AddRefs(holder))) ||
+      !holder) {
+    return;
+  }
+  JSObject* hostObj = nsnull;
+  holder->GetJSObject(&hostObj);
+  if (hostObj) {
+    jsval arg = OBJECT_TO_JSVAL(hostObj);
+    jsval rval = JSVAL_VOID;
+    ::JS_CallFunctionValue(cx, ceObj, upVal, 1, &arg, &rval);
+  }
+}
+
+static JSBool
+RZ_SR_GetInnerHTML(JSContext* cx, JSObject* obj, jsval id, jsval* vp)
+{
+  nsGenericElement* host = RZGetHostFromShadowRootJS(cx, obj);
+  if (!host) {
+    *vp = JSVAL_VOID;
+    return JS_TRUE;
+  }
+  nsCOMPtr<nsIDOMNSHTMLElement> htmlEl =
+    do_QueryInterface(NS_STATIC_CAST(nsIContent*, host));
+  if (!htmlEl) {
+    *vp = JSVAL_VOID;
+    return JS_TRUE;
+  }
+  nsAutoString html;
+  if (NS_FAILED(htmlEl->GetInnerHTML(html))) {
+    return JS_FALSE;
+  }
+  JSString* str = ::JS_NewUCStringCopyN(
+    cx, NS_REINTERPRET_CAST(const jschar*, html.get()), html.Length());
+  if (!str) {
+    return JS_FALSE;
+  }
+  *vp = STRING_TO_JSVAL(str);
+  return JS_TRUE;
+}
+
+static JSBool
+RZ_SR_SetInnerHTML(JSContext* cx, JSObject* obj, jsval id, jsval* vp)
+{
+  nsGenericElement* host = RZGetHostFromShadowRootJS(cx, obj);
+  if (!host) {
+    return JS_TRUE;
+  }
+  RZShadowRootData* srData = NS_STATIC_CAST(
+    RZShadowRootData*, host->GetProperty(RZGetShadowRootPropAtom()));
+  if (!srData) {
+    return JS_TRUE;
+  }
+
+  JSString* jsStr = ::JS_ValueToString(cx, *vp);
+  if (!jsStr) {
+    return JS_FALSE;
+  }
+  nsDependentString htmlStr(
+    NS_REINTERPRET_CAST(const PRUnichar*, ::JS_GetStringChars(jsStr)),
+    (PRUint32)::JS_GetStringLength(jsStr));
+
+  nsIDocument* doc = host->GetOwnerDoc();
+  if (!doc) {
+    return JS_TRUE;
+  }
+
+  /* Detach any previously slotted light nodes so they stay in mLightNodes */
+  PRInt32 l;
+  for (l = 0; l < srData->mLightNodes.Count(); l++) {
+    nsIContent* ln = srData->mLightNodes[l];
+    if (ln) {
+      nsIContent* p = ln->GetParent();
+      if (p) {
+        PRInt32 idx = p->IndexOf(ln);
+        if (idx >= 0) {
+          p->RemoveChildAt(idx, PR_TRUE);
+        }
+      }
+    }
+  }
+
+  /* Clear existing shadow children from host */
+  while (host->GetChildCount() > 0) {
+    host->RemoveChildAt(0, PR_TRUE);
+  }
+
+  /* Parse HTML fragment into temporary container and move into host */
+  nsCOMPtr<nsIDOMDocument> domDoc = do_QueryInterface(doc);
+  nsCOMPtr<nsIDOMElement> tmpEl;
+  nsresult rv = domDoc ? domDoc->CreateElement(NS_LITERAL_STRING("div"),
+                                               getter_AddRefs(tmpEl))
+                       : NS_ERROR_FAILURE;
+  if (NS_SUCCEEDED(rv) && tmpEl) {
+    nsCOMPtr<nsIDOMNSHTMLElement> tmpHtml = do_QueryInterface(tmpEl);
+    if (tmpHtml) {
+      tmpHtml->SetInnerHTML(htmlStr);
+    }
+    nsCOMPtr<nsIContent> tmpContent = do_QueryInterface(tmpEl);
+    if (tmpContent) {
+      while (tmpContent->GetChildCount() > 0) {
+        nsCOMPtr<nsIContent> kid = tmpContent->GetChildAt(0);
+        tmpContent->RemoveChildAt(0, PR_FALSE);
+        if (kid) {
+          host->AppendChildTo(kid, PR_TRUE);
+        }
+      }
+    }
+  }
+
+  JSObject* global = ::JS_GetGlobalForObject(cx, obj);
+  RZProjectSlots(cx, global, host, srData);
+  RZUpgradeShadowSubtree(cx, global, host);
+  return JS_TRUE;
+}
+
+static JSBool
+RZ_SR_AppendChild(JSContext* cx, JSObject* obj, uintN argc,
+                  jsval* argv, jsval* rval)
+{
+  if (argc < 1 || JSVAL_IS_PRIMITIVE(argv[0])) {
+    *rval = JSVAL_NULL;
+    return JS_TRUE;
+  }
+  nsGenericElement* host = RZGetHostFromShadowRootJS(cx, obj);
+  if (!host) {
+    *rval = argv[0];
+    return JS_TRUE;
+  }
+  RZShadowRootData* srData = NS_STATIC_CAST(
+    RZShadowRootData*, host->GetProperty(RZGetShadowRootPropAtom()));
+
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  nsCOMPtr<nsIXPConnectWrappedNative> wn;
+  if (xpc && NS_SUCCEEDED(xpc->GetWrappedNativeOfJSObject(
+               cx, JSVAL_TO_OBJECT(argv[0]), getter_AddRefs(wn))) && wn) {
+    nsCOMPtr<nsIDOMNode> childDom = do_QueryInterface(wn->Native());
+    nsCOMPtr<nsIDOMNode> hostDom =
+      do_QueryInterface(NS_STATIC_CAST(nsIContent*, host));
+    if (childDom && hostDom) {
+      nsCOMPtr<nsIDOMNode> retNode;
+      hostDom->AppendChild(childDom, getter_AddRefs(retNode));
+    }
+  }
+
+  JSObject* global = ::JS_GetGlobalForObject(cx, obj);
+  if (srData) {
+    RZProjectSlots(cx, global, host, srData);
+  }
+  RZUpgradeShadowSubtree(cx, global, host);
+  *rval = argv[0];
+  return JS_TRUE;
+}
+
+static JSBool
+RZ_SR_QuerySelector(JSContext* cx, JSObject* obj, uintN argc,
+                    jsval* argv, jsval* rval)
+{
+  jsval hostVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, obj, "host", &hostVal) ||
+      JSVAL_IS_PRIMITIVE(hostVal)) {
+    *rval = JSVAL_NULL;
+    return JS_TRUE;
+  }
+  JSObject* hostObj = JSVAL_TO_OBJECT(hostVal);
+  jsval fnVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, hostObj, "querySelector", &fnVal) ||
+      JSVAL_IS_PRIMITIVE(fnVal)) {
+    *rval = JSVAL_NULL;
+    return JS_TRUE;
+  }
+  return ::JS_CallFunctionValue(cx, hostObj, fnVal, argc, argv, rval);
+}
+
+static JSBool
+RZ_SR_QuerySelectorAll(JSContext* cx, JSObject* obj, uintN argc,
+                       jsval* argv, jsval* rval)
+{
+  jsval hostVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, obj, "host", &hostVal) ||
+      JSVAL_IS_PRIMITIVE(hostVal)) {
+    JSObject* arr = ::JS_NewArrayObject(cx, 0, nsnull);
+    *rval = arr ? OBJECT_TO_JSVAL(arr) : JSVAL_NULL;
+    return JS_TRUE;
+  }
+  JSObject* hostObj = JSVAL_TO_OBJECT(hostVal);
+  jsval fnVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, hostObj, "querySelectorAll", &fnVal) ||
+      JSVAL_IS_PRIMITIVE(fnVal)) {
+    JSObject* arr = ::JS_NewArrayObject(cx, 0, nsnull);
+    *rval = arr ? OBJECT_TO_JSVAL(arr) : JSVAL_NULL;
+    return JS_TRUE;
+  }
+  return ::JS_CallFunctionValue(cx, hostObj, fnVal, argc, argv, rval);
+}
+
+static JSBool
+RZ_SR_GetElementById(JSContext* cx, JSObject* obj, uintN argc,
+                     jsval* argv, jsval* rval)
+{
+  if (argc < 1) {
+    *rval = JSVAL_NULL;
+    return JS_TRUE;
+  }
+  JSString* idJs = ::JS_ValueToString(cx, argv[0]);
+  if (!idJs) {
+    return JS_FALSE;
+  }
+  nsAutoString sel(NS_LITERAL_STRING("#"));
+  sel.Append(NS_REINTERPRET_CAST(const PRUnichar*, ::JS_GetStringChars(idJs)),
+             (PRUint32)::JS_GetStringLength(idJs));
+  JSString* selJs = ::JS_NewUCStringCopyN(
+    cx, NS_REINTERPRET_CAST(const jschar*, sel.get()), sel.Length());
+  if (!selJs) {
+    return JS_FALSE;
+  }
+  jsval arg = STRING_TO_JSVAL(selJs);
+  return RZ_SR_QuerySelector(cx, obj, 1, &arg, rval);
+}
+
+static JSObject*
+RZ_CreateShadowRootJSObject(JSContext* cx, JSObject* global,
+                            nsGenericElement* aHost, PRBool aIsOpen)
+{
+  JSObject* srObj = ::JS_NewObject(cx, nsnull, nsnull, global);
+  if (!srObj) {
+    return nsnull;
+  }
+  JSString* modeStr = ::JS_NewStringCopyZ(cx, aIsOpen ? "open" : "closed");
+  if (modeStr) {
+    jsval modeVal = STRING_TO_JSVAL(modeStr);
+    ::JS_SetProperty(cx, srObj, "mode", &modeVal);
+  }
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  if (xpc) {
+    nsCOMPtr<nsIDOMElement> hostDom =
+      do_QueryInterface(NS_STATIC_CAST(nsIContent*, aHost));
+    nsCOMPtr<nsIXPConnectJSObjectHolder> holder;
+    if (hostDom && NS_SUCCEEDED(xpc->WrapNative(cx, global, hostDom,
+                                                NS_GET_IID(nsIDOMElement),
+                                                getter_AddRefs(holder))) &&
+        holder) {
+      JSObject* hostObj = nsnull;
+      holder->GetJSObject(&hostObj);
+      if (hostObj) {
+        jsval hostVal = OBJECT_TO_JSVAL(hostObj);
+        ::JS_SetProperty(cx, srObj, "host", &hostVal);
+      }
+    }
+  }
+  ::JS_DefineProperty(cx, srObj, "innerHTML", JSVAL_VOID,
+                      RZ_SR_GetInnerHTML, RZ_SR_SetInnerHTML,
+                      JSPROP_SHARED | JSPROP_ENUMERATE);
+  ::JS_DefineFunction(cx, srObj, "appendChild", RZ_SR_AppendChild, 1, 0);
+  ::JS_DefineFunction(cx, srObj, "querySelector", RZ_SR_QuerySelector, 1, 0);
+  ::JS_DefineFunction(cx, srObj, "querySelectorAll",
+                      RZ_SR_QuerySelectorAll, 1, 0);
+  ::JS_DefineFunction(cx, srObj, "getElementById", RZ_SR_GetElementById, 1, 0);
+  return srObj;
+}
+
+static JSBool
+RZ_AttachShadow(JSContext* cx, JSObject* obj, uintN argc,
+                jsval* argv, jsval* rval)
+{
+  nsGenericElement* host = RZUnwrapElement(cx, obj);
+  if (!host) {
+    ::JS_ReportError(cx, "TypeError: attachShadow called on non-Element");
+    return JS_FALSE;
+  }
+  if (argc < 1 || JSVAL_IS_PRIMITIVE(argv[0])) {
+    ::JS_ReportError(cx,
+      "TypeError: attachShadow requires { mode: \"open\" | \"closed\" }");
+    return JS_FALSE;
+  }
+  jsval modeVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, JSVAL_TO_OBJECT(argv[0]), "mode", &modeVal) ||
+      !JSVAL_IS_STRING(modeVal)) {
+    ::JS_ReportError(cx,
+      "TypeError: attachShadow requires { mode: \"open\" | \"closed\" }");
+    return JS_FALSE;
+  }
+  JSString* modeJs = JSVAL_TO_STRING(modeVal);
+  nsDependentString modeStr(
+    NS_REINTERPRET_CAST(const PRUnichar*, ::JS_GetStringChars(modeJs)),
+    (PRUint32)::JS_GetStringLength(modeJs));
+  PRBool isOpen = modeStr.EqualsLiteral("open");
+  PRBool isClosed = modeStr.EqualsLiteral("closed");
+  if (!isOpen && !isClosed) {
+    ::JS_ReportError(cx,
+      "TypeError: attachShadow requires { mode: \"open\" | \"closed\" }");
+    return JS_FALSE;
+  }
+  if (host->HasShadowRoot()) {
+    ::JS_ReportError(cx, "Error: ShadowRoot already exists");
+    return JS_FALSE;
+  }
+
+  nsIDocument* doc = host->GetOwnerDoc();
+  if (!doc) {
+    ::JS_ReportError(cx, "Error: Element has no owner document");
+    return JS_FALSE;
+  }
+
+  nsCOMPtr<nsIDOMDocumentFragment> frag;
+  nsCOMPtr<nsIDOMDocument> domDoc = do_QueryInterface(doc);
+  if (domDoc) {
+    domDoc->CreateDocumentFragment(getter_AddRefs(frag));
+  }
+
+  RZShadowRootData* srData = new RZShadowRootData(frag, isOpen, PR_FALSE);
+  if (!srData) {
+    return JS_FALSE;
+  }
+
+  /* Move existing light DOM children into srData->mLightNodes */
+  while (host->GetChildCount() > 0) {
+    nsCOMPtr<nsIContent> kid = host->GetChildAt(0);
+    if (kid) {
+      srData->mLightNodes.AppendObject(kid);
+    }
+    host->RemoveChildAt(0, PR_TRUE);
+  }
+
+  nsresult rv = host->SetProperty(RZGetShadowRootPropAtom(), srData,
+                                  RZDestroyShadowRootData);
+  if (NS_FAILED(rv)) {
+    delete srData;
+    return JS_FALSE;
+  }
+  host->SetHasShadowRoot(PR_TRUE);
+
+  JSObject* global = ::JS_GetGlobalForObject(cx, obj);
+  JSObject* srObj = RZ_CreateShadowRootJSObject(cx, global, host, isOpen);
+  if (!srObj) {
+    return JS_FALSE;
+  }
+  *rval = OBJECT_TO_JSVAL(srObj);
+  return JS_TRUE;
+}
+
+static JSBool
+RZ_GetShadowRoot(JSContext* cx, JSObject* obj, jsval id, jsval* vp)
+{
+  nsGenericElement* host = RZUnwrapElement(cx, obj);
+  if (!host) {
+    *vp = JSVAL_NULL;
+    return JS_TRUE;
+  }
+  JSObject* global = ::JS_GetGlobalForObject(cx, obj);
+  if (host->HasShadowRoot()) {
+    RZShadowRootData* srData = NS_STATIC_CAST(
+      RZShadowRootData*, host->GetProperty(RZGetShadowRootPropAtom()));
+    if (!srData || !srData->mIsOpen) {
+      *vp = JSVAL_NULL;
+      return JS_TRUE;
+    }
+    JSObject* srObj = RZ_CreateShadowRootJSObject(cx, global, host, PR_TRUE);
+    *vp = srObj ? OBJECT_TO_JSVAL(srObj) : JSVAL_NULL;
+    return JS_TRUE;
+  }
+
+  /* Declarative Shadow DOM compatibility: data-rz-dsd-mode="open" */
+  nsCOMPtr<nsIAtom> dsdAtom = do_GetAtom("data-rz-dsd-mode");
+  if (dsdAtom) {
+    nsAutoString dsdMode;
+    if (host->GetAttr(kNameSpaceID_None, dsdAtom, dsdMode) ==
+        NS_CONTENT_ATTR_HAS_VALUE &&
+        dsdMode.EqualsLiteral("open")) {
+      JSObject* srObj = RZ_CreateShadowRootJSObject(cx, global, host, PR_TRUE);
+      *vp = srObj ? OBJECT_TO_JSVAL(srObj) : JSVAL_NULL;
+      return JS_TRUE;
+    }
+  }
+
+  *vp = JSVAL_NULL;
+  return JS_TRUE;
+}
+
+PRBool
+RZ_InstallShadowDOM(JSContext* cx, JSObject* aGlobal)
+{
+  if (!cx || !aGlobal) {
+    return PR_FALSE;
+  }
+  jsval elemVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, aGlobal, "Element", &elemVal) ||
+      JSVAL_IS_PRIMITIVE(elemVal)) {
+    return PR_FALSE;
+  }
+  jsval protoVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, JSVAL_TO_OBJECT(elemVal), "prototype", &protoVal) ||
+      JSVAL_IS_PRIMITIVE(protoVal)) {
+    return PR_FALSE;
+  }
+  JSObject* elemProto = JSVAL_TO_OBJECT(protoVal);
+  ::JS_DefineFunction(cx, elemProto, "attachShadow", RZ_AttachShadow, 1, 0);
+  ::JS_DefineProperty(cx, elemProto, "shadowRoot", JSVAL_VOID,
+                      RZ_GetShadowRoot, ::JS_PropertyStub,
+                      JSPROP_SHARED | JSPROP_ENUMERATE | JSPROP_READONLY);
+  return PR_TRUE;
 }

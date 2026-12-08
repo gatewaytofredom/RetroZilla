@@ -47,6 +47,11 @@
 #include "nsCRT.h"
 #include "nsIAtom.h"
 #include "nsIURL.h"
+#include "nsCSSPseudoElements.h"
+
+extern nsIContent* RZGetSlottedShadowHost(nsIContent* aContent);
+extern PRBool RZIsSlottedContent(nsIContent* aContent);
+extern nsIContent* RZGetMatchingShadowHost();
 #include "nsIServiceManager.h"
 #include "nsISupportsArray.h"
 #include "pldhash.h"
@@ -3588,6 +3593,17 @@ static PRInt32 RZSiblingIndex(RuleProcessorData& data, PRBool aFromEnd,
 // separate notifications then we might determine the style is not
 // state-dependent when it really is (e.g., determining that a
 // :hover:active rule no longer matches when both states are unset).
+static PRBool
+RZSelectorHasPseudo(nsCSSSelector* aSelector, nsIAtom* aPseudo)
+{
+  for (nsAtomStringList* p = aSelector->mPseudoClassList; p; p = p->mNext) {
+    if (p->mAtom == aPseudo) {
+      return PR_TRUE;
+    }
+  }
+  return PR_FALSE;
+}
+
 static PRBool SelectorMatches(RuleProcessorData &data,
                               nsCSSSelector* aSelector,
                               PRInt32 aStateMask, // states NOT to test
@@ -3907,6 +3923,63 @@ static PRBool SelectorMatches(RuleProcessorData &data,
         item = item->mNext;
       }
     }
+    else if (nsCSSPseudoClasses::host == pseudoClass->mAtom) {
+      if (!RZGetMatchingShadowHost() || data.mContent != RZGetMatchingShadowHost()) {
+        result = localFalse;
+      } else if (aSelector->mNegations) {
+        hasMatchAllPseudo = PR_TRUE;
+        result = localFalse;
+        nsCSSSelector* item = aSelector->mNegations;
+        while (item) {
+          if (SelectorMatches(data, item, aStateMask, aAttribute, 0)) {
+            result = localTrue;
+            break;
+          }
+          item = item->mNext;
+        }
+      } else {
+        result = localTrue;
+      }
+    }
+    else if (nsCSSPseudoClasses::hostContext == pseudoClass->mAtom) {
+      if (!RZGetMatchingShadowHost() || data.mContent != RZGetMatchingShadowHost()) {
+        result = localFalse;
+      } else {
+        hasMatchAllPseudo = PR_TRUE;
+        result = localFalse;
+        nsIContent* anc = data.mContent;
+        while (anc && anc->IsContentOfType(nsIContent::eELEMENT) && !result) {
+          RuleProcessorData ancData(data.mPresContext, anc,
+                                    data.mRuleWalker, &data.mCompatMode);
+          nsCSSSelector* item = aSelector->mNegations;
+          while (item) {
+            if (SelectorMatches(ancData, item, 0, nsnull, 0)) {
+              result = localTrue;
+              break;
+            }
+            item = item->mNext;
+          }
+          anc = anc->GetParent();
+        }
+      }
+    }
+    else if (nsCSSPseudoElements::slotted == pseudoClass->mAtom) {
+      if (!RZGetMatchingShadowHost() ||
+          RZGetSlottedShadowHost(data.mContent) != RZGetMatchingShadowHost()) {
+        result = localFalse;
+      } else {
+        hasMatchAllPseudo = PR_TRUE;
+        result = localFalse;
+        nsCSSSelector* item = aSelector->mNegations;
+        while (item) {
+          if (SelectorMatches(data, item, aStateMask, aAttribute, 0)) {
+            result = localTrue;
+            break;
+          }
+          item = item->mNext;
+        }
+      }
+    }
     else {
       NS_ERROR("CSS parser parsed a pseudo-class that we do not handle");
       result = PR_FALSE;  // unknown pseudo class
@@ -4076,6 +4149,11 @@ static PRBool SelectorMatchesTree(RuleProcessorData& aPrevData,
   nsCSSSelector* selector = aSelector;
   RuleProcessorData* prevdata = &aPrevData;
   while (selector) { // check compound selectors
+    nsIContent* matchingShadowHost = RZGetMatchingShadowHost();
+    if (matchingShadowHost && prevdata->mContent == matchingShadowHost) {
+      return PR_FALSE;
+    }
+
     // If we don't already have a RuleProcessorData for the next
     // appropriate content (whether parent or previous sibling), create
     // one.
@@ -4110,7 +4188,10 @@ static PRBool SelectorMatchesTree(RuleProcessorData& aPrevData,
     else {
       data = prevdata->mParentData;
       if (!data) {
-        nsIContent *content = prevdata->mContent->GetParent();
+        nsIContent *content =
+          (!matchingShadowHost && RZIsSlottedContent(prevdata->mContent))
+            ? RZGetSlottedShadowHost(prevdata->mContent)
+            : prevdata->mContent->GetParent();
         if (content) {
           data = new (prevdata->mPresContext)
                       RuleProcessorData(prevdata->mPresContext, content,
@@ -4121,6 +4202,11 @@ static PRBool SelectorMatchesTree(RuleProcessorData& aPrevData,
       }
     }
     if (! data) {
+      return PR_FALSE;
+    }
+    if (matchingShadowHost && data->mContent == matchingShadowHost &&
+        !RZSelectorHasPseudo(selector, nsCSSPseudoClasses::host) &&
+        !RZSelectorHasPseudo(selector, nsCSSPseudoClasses::hostContext)) {
       return PR_FALSE;
     }
     if (SelectorMatches(*data, selector, 0, nsnull, 0)) {
@@ -4159,6 +4245,26 @@ static void ContentEnumFunc(nsICSSStyleRule* aRule, nsCSSSelector* aSelector,
                             void* aData)
 {
   ElementRuleProcessorData* data = (ElementRuleProcessorData*)aData;
+
+  nsIContent* matchingShadowHost = RZGetMatchingShadowHost();
+  if (matchingShadowHost) {
+    PRBool hasHost =
+      RZSelectorHasPseudo(aSelector, nsCSSPseudoClasses::host) ||
+      RZSelectorHasPseudo(aSelector, nsCSSPseudoClasses::hostContext);
+    PRBool hasSlotted =
+      RZSelectorHasPseudo(aSelector, nsCSSPseudoElements::slotted);
+    if (data->mContent == matchingShadowHost) {
+      if (!hasHost) {
+        return;
+      }
+    } else if (RZGetSlottedShadowHost(data->mContent) == matchingShadowHost) {
+      if (!hasSlotted) {
+        return;
+      }
+    } else if (hasHost || hasSlotted) {
+      return;
+    }
+  }
 
   if (SelectorMatches(*data, aSelector, 0, nsnull, 0)) {
     nsCSSSelector *next = aSelector->mNext;

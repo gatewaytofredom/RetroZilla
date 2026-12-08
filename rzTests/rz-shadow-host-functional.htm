@@ -146,8 +146,7 @@
       check("imp_host_not_list_unhides", cs(impDd, "display") !== "none");
       check("imp_host_context_dark", cs(impX, "background-color") === "rgb(0, 0, 255)");
       check("imp_host_context_no_dark", cs(impY, "background-color") !== "rgb(0, 0, 255)");
-      check("imp_link_inlined", impL.getElementsByTagName("link").length === 0 &&
-            impL.getElementsByTagName("style").length >= 1);
+      check("imp_link_kept", impL.getElementsByTagName("link").length === 1);
       var impLinked = impL.getElementsByTagName("div")[0];
       check("imp_link_applies", !!impLinked && cs(impLinked, "cursor") === "none");
 

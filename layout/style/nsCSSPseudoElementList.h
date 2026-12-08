@@ -88,6 +88,7 @@ CSS_PSEUDO_ELEMENT(backdrop, ":backdrop")
 CSS_PSEUDO_ELEMENT(placeholder, ":placeholder")
 CSS_PSEUDO_ELEMENT(fileSelectorButton, ":file-selector-button")
 CSS_PSEUDO_ELEMENT(marker, ":marker")
+CSS_PSEUDO_ELEMENT(slotted, ":slotted")
 
 #ifdef DEFINED_CSS2_PSEUDO_ELEMENT
 #undef CSS2_PSEUDO_ELEMENT

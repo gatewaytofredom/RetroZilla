@@ -48,6 +48,33 @@
 #include "nsCSSRuleProcessor.h"
 #include "nsIContent.h"
 #include "nsIFrame.h"
+#include "nsIDOMNode.h"
+#include "nsIDOMStyleSheet.h"
+
+extern nsIContent* RZGetShadowScopeHost(nsIContent* aContent);
+extern nsIContent* RZGetSlottedShadowHost(nsIContent* aContent);
+extern PRBool RZIsShadowHost(nsIContent* aContent);
+
+static nsIContent* gMatchingShadowHost = nsnull;
+
+nsIContent*
+RZGetMatchingShadowHost()
+{
+  return gMatchingShadowHost;
+}
+
+static void
+RZSetMatchingShadowHost(nsIContent* aHost)
+{
+  gMatchingShadowHost = aHost;
+}
+
+struct RZShadowSheetEntry
+{
+  nsCOMPtr<nsIStyleSheet> mSheet;
+  nsIContent* mHost;
+  nsCOMPtr<nsIStyleRuleProcessor> mProcessor;
+};
 
 nsIURI *nsStyleSet::gQuirkURI = 0;
 
@@ -183,6 +210,19 @@ nsStyleSet::RemoveStyleSheet(sheetType aType, nsIStyleSheet *aSheet)
   aSheet->GetComplete(complete);
   NS_ASSERTION(complete, "Incomplete sheet being removed from style set");
 #endif
+  if (aType == eDocSheet) {
+    PRInt32 scount = mShadowSheets.Count();
+    PRInt32 sidx;
+    for (sidx = 0; sidx < scount; sidx++) {
+      RZShadowSheetEntry* entry =
+        NS_STATIC_CAST(RZShadowSheetEntry*, mShadowSheets.ElementAt(sidx));
+      if (entry && entry->mSheet == aSheet) {
+        mShadowSheets.RemoveElementAt(sidx);
+        delete entry;
+        return NS_OK;
+      }
+    }
+  }
   mSheets[aType].RemoveObject(aSheet);
   if (!mBatching)
     return GatherRuleProcessors(aType);
@@ -234,6 +274,46 @@ nsStyleSet::AddDocStyleSheet(nsIStyleSheet* aSheet, nsIDocument* aDocument)
 {
   NS_PRECONDITION(aSheet && aDocument, "null arg");
   CHECK_APPLICABLE;
+
+  /* Shadow DOM scoped sheets: associate <style> / <link> inside a ShadowRoot
+     with its owning shadow host instead of the outer document sheet list. */
+  nsCOMPtr<nsIDOMNode> ownerNode;
+  nsCOMPtr<nsIDOMStyleSheet> domSheet = do_QueryInterface(aSheet);
+  if (domSheet) {
+    domSheet->GetOwnerNode(getter_AddRefs(ownerNode));
+  }
+  nsCOMPtr<nsIContent> ownerContent = do_QueryInterface(ownerNode);
+  nsIContent* shadowHost =
+    ownerContent ? RZGetShadowScopeHost(ownerContent) : nsnull;
+  if (shadowHost) {
+    nsCOMPtr<nsICSSStyleSheet> cssSheet = do_QueryInterface(aSheet);
+    if (cssSheet) {
+      PRInt32 scount = mShadowSheets.Count();
+      PRInt32 sidx;
+      for (sidx = scount - 1; sidx >= 0; sidx--) {
+        RZShadowSheetEntry* old =
+          NS_STATIC_CAST(RZShadowSheetEntry*, mShadowSheets.ElementAt(sidx));
+        if (old && old->mSheet == aSheet) {
+          mShadowSheets.RemoveElementAt(sidx);
+          delete old;
+        }
+      }
+      RZShadowSheetEntry* entry = new RZShadowSheetEntry;
+      if (!entry) {
+        return NS_ERROR_OUT_OF_MEMORY;
+      }
+      entry->mSheet = aSheet;
+      entry->mHost = shadowHost;
+      nsCOMArray<nsICSSStyleSheet> singleSheet(1);
+      singleSheet.AppendObject(cssSheet);
+      entry->mProcessor = new nsCSSRuleProcessor(singleSheet);
+      if (!entry->mProcessor || !mShadowSheets.AppendElement(entry)) {
+        delete entry;
+        return NS_ERROR_OUT_OF_MEMORY;
+      }
+      return NS_OK;
+    }
+  }
 
   nsCOMArray<nsIStyleSheet>& docSheets = mSheets[eDocSheet];
 
@@ -556,14 +636,26 @@ nsStyleSet::FileRules(nsIStyleRuleProcessor::EnumFunc aCollectorFunc,
     (*aCollectorFunc)(mRuleProcessors[eHTMLPresHintSheet], aData);
   nsRuleNode* lastHTMLPresHintRN = mRuleWalker->GetCurrentNode();
   
+  nsIContent* dataContent = aData ? aData->mContent : nsnull;
+  nsIContent* shadowScopeHost =
+    dataContent ? RZGetShadowScopeHost(dataContent) : nsnull;
+  nsIContent* slottedHost =
+    dataContent ? RZGetSlottedShadowHost(dataContent) : nsnull;
+  PRBool isHostSelf = dataContent ? RZIsShadowHost(dataContent) : PR_FALSE;
+
   PRBool cutOffInheritance = PR_FALSE;
   if (mStyleRuleSupplier) {
     // We can supply additional document-level sheets that should be walked.
     mStyleRuleSupplier->WalkRules(this, aCollectorFunc, aData,
                                   &cutOffInheritance);
   }
-  if (!cutOffInheritance && mRuleProcessors[eDocSheet]) // NOTE: different
+  if (!cutOffInheritance && !shadowScopeHost && mRuleProcessors[eDocSheet]) // NOTE: different
     (*aCollectorFunc)(mRuleProcessors[eDocSheet], aData);
+  if (!mAuthorStyleDisabled && mShadowSheets.Count() > 0 &&
+      (shadowScopeHost || slottedHost || isHostSelf)) {
+    WalkShadowProcessors(aCollectorFunc, aData, shadowScopeHost,
+                         slottedHost, isHostSelf);
+  }
   nsRuleNode* lastDocRN = mRuleWalker->GetCurrentNode();
   if (mRuleProcessors[eStyleAttrSheet])
     (*aCollectorFunc)(mRuleProcessors[eStyleAttrSheet], aData);
@@ -612,17 +704,54 @@ nsStyleSet::WalkRuleProcessors(nsIStyleRuleProcessor::EnumFunc aFunc,
   if (mRuleProcessors[eHTMLPresHintSheet])
     (*aFunc)(mRuleProcessors[eHTMLPresHintSheet], aData);
   
+  nsIContent* dataContent = aData ? aData->mContent : nsnull;
+  nsIContent* shadowScopeHost =
+    dataContent ? RZGetShadowScopeHost(dataContent) : nsnull;
+  nsIContent* slottedHost =
+    dataContent ? RZGetSlottedShadowHost(dataContent) : nsnull;
+  PRBool isHostSelf = dataContent ? RZIsShadowHost(dataContent) : PR_FALSE;
+
   PRBool cutOffInheritance = PR_FALSE;
   if (mStyleRuleSupplier) {
     // We can supply additional document-level sheets that should be walked.
     mStyleRuleSupplier->WalkRules(this, aFunc, aData, &cutOffInheritance);
   }
-  if (!cutOffInheritance && mRuleProcessors[eDocSheet]) // NOTE: different
+  if (!cutOffInheritance && !shadowScopeHost && mRuleProcessors[eDocSheet]) // NOTE: different
     (*aFunc)(mRuleProcessors[eDocSheet], aData);
+  if (!mAuthorStyleDisabled && mShadowSheets.Count() > 0 &&
+      (shadowScopeHost || slottedHost || isHostSelf)) {
+    WalkShadowProcessors(aFunc, aData, shadowScopeHost,
+                         slottedHost, isHostSelf);
+  }
   if (mRuleProcessors[eStyleAttrSheet])
     (*aFunc)(mRuleProcessors[eStyleAttrSheet], aData);
   if (mRuleProcessors[eOverrideSheet])
     (*aFunc)(mRuleProcessors[eOverrideSheet], aData);
+}
+
+void
+nsStyleSet::WalkShadowProcessors(nsIStyleRuleProcessor::EnumFunc aFunc,
+                                 RuleProcessorData* aData,
+                                 nsIContent* aShadowScopeHost,
+                                 nsIContent* aSlottedHost,
+                                 PRBool aIsHostSelf)
+{
+  PRInt32 count = mShadowSheets.Count();
+  PRInt32 i;
+  for (i = 0; i < count; i++) {
+    RZShadowSheetEntry* entry =
+      NS_STATIC_CAST(RZShadowSheetEntry*, mShadowSheets.ElementAt(i));
+    if (!entry || !entry->mProcessor) {
+      continue;
+    }
+    if ((aShadowScopeHost && entry->mHost == aShadowScopeHost) ||
+        (aIsHostSelf && entry->mHost == aData->mContent) ||
+        (aSlottedHost && entry->mHost == aSlottedHost)) {
+      RZSetMatchingShadowHost(entry->mHost);
+      (*aFunc)(entry->mProcessor, aData);
+      RZSetMatchingShadowHost(nsnull);
+    }
+  }
 }
 
 PRBool nsStyleSet::BuildDefaultStyleData(nsPresContext* aPresContext)
@@ -678,7 +807,8 @@ nsStyleSet::ResolveStyleFor(nsIContent* aContent,
         mRuleProcessors[eHTMLPresHintSheet] ||
         mRuleProcessors[eDocSheet]          ||
         mRuleProcessors[eStyleAttrSheet]    ||
-        mRuleProcessors[eOverrideSheet]) {
+        mRuleProcessors[eOverrideSheet]     ||
+        mShadowSheets.Count() > 0) {
       ElementRuleProcessorData data(presContext, aContent, mRuleWalker);
       FileRules(EnumRulesMatching, &data);
       result = GetContext(presContext, aParentContext, nsnull).get();
@@ -704,7 +834,8 @@ nsStyleSet::ResolveStyleForNonElement(nsStyleContext* aParentContext)
         mRuleProcessors[eHTMLPresHintSheet] ||
         mRuleProcessors[eDocSheet]          ||
         mRuleProcessors[eStyleAttrSheet]    ||
-        mRuleProcessors[eOverrideSheet]) {
+        mRuleProcessors[eOverrideSheet]     ||
+        mShadowSheets.Count() > 0) {
       result = GetContext(presContext, aParentContext,
                           nsCSSAnonBoxes::mozNonElement).get();
       NS_ASSERTION(mRuleWalker->AtRoot(), "rule walker must be at root");
@@ -748,7 +879,8 @@ nsStyleSet::ResolvePseudoStyleFor(nsIContent* aParentContent,
         mRuleProcessors[eHTMLPresHintSheet] ||
         mRuleProcessors[eDocSheet]          ||
         mRuleProcessors[eStyleAttrSheet]    ||
-        mRuleProcessors[eOverrideSheet]) {
+        mRuleProcessors[eOverrideSheet]     ||
+        mShadowSheets.Count() > 0) {
       PseudoRuleProcessorData data(presContext, aParentContent, aPseudoTag,
                                    aComparator, mRuleWalker);
       FileRules(EnumPseudoRulesMatching, &data);
@@ -785,7 +917,8 @@ nsStyleSet::ProbePseudoStyleFor(nsIContent* aParentContent,
         mRuleProcessors[eHTMLPresHintSheet] ||
         mRuleProcessors[eDocSheet]          ||
         mRuleProcessors[eStyleAttrSheet]    ||
-        mRuleProcessors[eOverrideSheet]) {
+        mRuleProcessors[eOverrideSheet]     ||
+        mShadowSheets.Count() > 0) {
       PseudoRuleProcessorData data(presContext, aParentContent, aPseudoTag,
                                    nsnull, mRuleWalker);
       FileRules(EnumPseudoRulesMatching, &data);
@@ -827,6 +960,15 @@ nsStyleSet::BeginShutdown(nsPresContext* aPresContext)
 void
 nsStyleSet::Shutdown(nsPresContext* aPresContext)
 {
+  PRInt32 scount = mShadowSheets.Count();
+  PRInt32 sidx;
+  for (sidx = 0; sidx < scount; sidx++) {
+    RZShadowSheetEntry* entry =
+      NS_STATIC_CAST(RZShadowSheetEntry*, mShadowSheets.ElementAt(sidx));
+    delete entry;
+  }
+  mShadowSheets.Clear();
+
   delete mRuleWalker;
   mRuleWalker = nsnull;
 
