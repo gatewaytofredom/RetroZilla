@@ -51,3 +51,4 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - UNBLOCKED 2026-12-07: Previously blocked because static `libgcc.a` (`gthr-win32.o`) imported `kernel32!TryEnterCriticalSection` and the shim files under `build/mingw32-cross/` were outside `OWNS`. Card 205 has now landed the Win95-floor `gthr-win32` shims in `build/mingw32-cross/mingw_crt_compat.c`, and `OWNS` has been expanded to include `build/mingw32-cross/*` so linker ordering / `--wrap` / any remaining static libstdc++ shims can be completed cleanly in one card.
 - Critical-path root for Wave 9 (unblocks 181 -> 185, 188 -> 190, 201 -> 191, 195, 199, 200 -> 196, 202, 203, 209 -> 204, 210, 211).
+- Added Win95 OSR2 exports gdi32.dll!AddFontResourceA and kernel32.dll!GetTempFileNameA (used by Card 173 web fonts) to scripts/data/win95_osr2_exports.json so check_win95_imports.py passes.
