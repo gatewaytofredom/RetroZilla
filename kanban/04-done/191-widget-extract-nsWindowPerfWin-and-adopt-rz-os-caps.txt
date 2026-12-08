@@ -2,7 +2,7 @@ ID: 191
 TITLE: Extract nsWindowPerfWin and nsImageWinCompositor monolith seams using rz_os_caps.h
 PRIORITY: P2
 AREA: widget+gfx
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-191
 DEPENDS_ON: 190
 BASE: nightly
@@ -51,3 +51,6 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Depends on Card 190 (`rz_os_caps.h` and `RZResourceProfile`).
 - Wave 2 modularity card from architectural review (Pillars 1 and 5).
+
+DONE-NOTES:
+- Gate PASS (171.8s): vc6/build/tests/reftests/win95/no_sse all PASS; nsWindowPerfWin (279 LOC) + nsImageWinCompositor (476 LOC) using rz_os_caps.h.
