@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla HTTP/2 GET/POST, Abrupt Close, and Header Hygiene Test (Cards 224-227)</title>
+</head>
+<body>
+<div id="out"></div>
+<script type="text/javascript">
+(function() {
+  var out = document.getElementById("out");
+  function emit(line) {
+    out.appendChild(document.createTextNode(line + "\n"));
+  }
+  function check(ok, id, msg) {
+    emit((ok ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  function make100K() {
+    var chunk = "0123456789abcdef";
+    var parts = [];
+    var i;
+    for (i = 0; i < 6400; i++) {
+      parts.push(chunk);
+    }
+    return parts.join("");
+  }
+
+  function xhrAsync(method, url, headers, body) {
+    return new Promise(function(resolve) {
+      var x = new XMLHttpRequest();
+      var settled = false;
+      function finish(ok, status, text) {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: ok, status: status, text: text || "" });
+      }
+      x.open(method, url, true);
+      if (headers) {
+        var k;
+        for (k in headers) {
+          if (headers.hasOwnProperty(k)) {
+            try { x.setRequestHeader(k, headers[k]); } catch (e) {}
+          }
+        }
+      }
+      x.onload = function() { finish(true, x.status, x.responseText); };
+      x.onerror = function() { finish(false, x.status || 0, ""); };
+      x.onabort = function() { finish(false, 0, ""); };
+      x.onreadystatechange = function() {
+        if (x.readyState === 4) {
+          var st = 0;
+          try { st = x.status; } catch (e) { st = 0; }
+          finish(st >= 200 && st < 300, st, x.responseText);
+        }
+      };
+      setTimeout(function() { finish(false, -1, "timeout"); }, 4000);
+      x.send(body || null);
+    });
+  }
+
+  var EXPECTED_100K_SHA1 = "686ce8c914cdc22a23a50439eca2fa322027be1f";
+  var body100k = make100K();
+
+  // 1. Sequential GETs + 100 KB POST + TE header hygiene over H2.
+  xhrAsync("GET", "/__rz/echo?kind=get", null, null).then(function(rGet) {
+    return xhrAsync("POST", "/__rz/echo?kind=post100k", { "Content-Type": "text/plain" }, body100k).then(function(rPost) {
+      return xhrAsync("GET", "/__rz/echo?kind=te-gzip", { "TE": "gzip" }, null).then(function(rTeGzip) {
+        return xhrAsync("GET", "/__rz/echo?kind=te-trailers", { "TE": "trailers" }, null).then(function(rTeTrailers) {
+          return xhrAsync("GET", "/__rz/log", null, null).then(function(rLog) {
+            var data = null;
+            try { data = JSON.parse(rLog.text); } catch (e) {}
+            var conns = (data && data.connections) ? data.connections : [];
+            var reqs = (data && data.requests) ? data.requests : [];
+            var h2Ok = false;
+            var i, j, r, h;
+            for (i = 0; i < conns.length; i++) {
+              if (conns[i] && conns[i].alpn === "h2") h2Ok = true;
+            }
+
+            var getReq = null, postReq = null, teGzipReq = null, teTrailersReq = null;
+            for (i = 0; i < reqs.length; i++) {
+              r = reqs[i];
+              if (!r || !r.path) continue;
+              if (r.path.indexOf("kind=get") !== -1) getReq = r;
+              if (r.path.indexOf("kind=post100k") !== -1) postReq = r;
+              if (r.path.indexOf("kind=te-gzip") !== -1) teGzipReq = r;
+              if (r.path.indexOf("kind=te-trailers") !== -1) teTrailersReq = r;
+            }
+
+            var getNoData = Boolean(
+              h2Ok && getReq &&
+              getReq.end_stream_on_headers === true &&
+              getReq.body_length === 0
+            );
+            check(
+              getNoData,
+              "h2-get-no-data",
+              "h2=" + h2Ok + " end_stream=" + (getReq ? getReq.end_stream_on_headers : "none") +
+              " body_len=" + (getReq ? getReq.body_length : "none")
+            );
+
+            var postOk = Boolean(
+              h2Ok && rPost.status === 200 && postReq &&
+              postReq.body_length === 102400 &&
+              postReq.body_sha1 === EXPECTED_100K_SHA1
+            );
+            check(
+              postOk,
+              "h2-post-100k-sha1",
+              "len=" + (postReq ? postReq.body_length : -1) +
+              " sha1=" + (postReq ? postReq.body_sha1 : "none")
+            );
+
+            function findHeader(req, name) {
+              if (!req || !req.headers) return null;
+              for (j = 0; j < req.headers.length; j++) {
+                h = req.headers[j];
+                if (h && String(h[0]).toLowerCase() === name) return String(h[1]);
+              }
+              return null;
+            }
+            var teGzipVal = findHeader(teGzipReq, "te");
+            var teTrailersVal = findHeader(teTrailersReq, "te");
+            check(
+              h2Ok && teGzipVal === null && teTrailersVal === "trailers",
+              "h2-strip-te",
+              "te-gzip=" + String(teGzipVal) + " te-trailers=" + String(teTrailersVal)
+            );
+
+            check(
+              h2Ok && rGet.status === 200 && rPost.status === 200 && rTeGzip.status === 200 && rTeTrailers.status === 200,
+              "h2-final-stream-no-crash",
+              "statuses=" + [rGet.status, rPost.status, rTeGzip.status, rTeTrailers.status].join(",")
+            );
+
+            // 2. Abrupt socket close mid-response (no GOAWAY) must not hang.
+            return xhrAsync("GET", "/__rz/h2/drop-socket-mid-response", null, null).then(function(rDrop) {
+              check(
+                rDrop.status !== -1,
+                "h2-abrupt-close",
+                "completed without hang (ok=" + rDrop.ok + " status=" + rDrop.status + ")"
+              );
+            });
+          });
+        });
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

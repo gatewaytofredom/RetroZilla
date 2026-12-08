@@ -415,6 +415,12 @@ nsHttp2Session::WriteSegments(nsAHttpSegmentWriter *writer,
   }
 
   MaybeReclaimIfIdle();
+  if (mClosed) {
+    return mGoAwayReceived ? NS_ERROR_NET_RESET : NS_BASE_STREAM_CLOSED;
+  }
+  if (mStreams.Count() == 0 && mOutputBuf.Length() <= mOutputOffset) {
+    return NS_BASE_STREAM_CLOSED;
+  }
   return NS_OK;
 }
 
@@ -684,16 +690,19 @@ nsHttp2Session::DeliverStreamResponse(nsHttp2Stream *stream)
 void
 nsHttp2Session::MaybeReclaimIfIdle()
 {
-  if (mStreams.Count() == 0 && mConnection && !mInWriteSegments) {
-    nsAHttpConnection *conn = mConnection;
-    conn->CloseTransaction(this, mGoAwayReceived ? NS_ERROR_NET_RESET : NS_OK);
+  // Never call mConnection->CloseTransaction() re-entrantly from inside
+  // WriteSegments / ResumeRecv / CloseTransaction (Card 224). When GOAWAY has
+  // drained the last stream, mark the session closed so nsHttpConnection
+  // tears it down after the current callback returns.
+  if (mStreams.Count() == 0 && mGoAwayReceived) {
+    mClosed = PR_TRUE;
   }
 }
 
 void
 nsHttp2Session::Close(nsresult reason)
 {
-  if (NS_FAILED(reason) || mGoAwayReceived) {
+  if (NS_FAILED(reason) || mGoAwayReceived || mStreams.Count() > 0) {
     mClosed = PR_TRUE;
     nsresult streamReason = NS_FAILED(reason) ? reason : NS_ERROR_NET_RESET;
     while (mStreams.Count() > 0) {
