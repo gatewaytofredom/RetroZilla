@@ -44,11 +44,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] On Linux kernels with Landlock support, startup enables `PR_SET_NO_NEW_PRIVS` and Landlock while browsing, profile writes, and `scripts/run_modern_tests.py` succeed cleanly
-- [ ] `--no-sandbox` / `RZ_DISABLE_CONFINEMENT=1` cleanly disables confinement for debugging and sanitizer runs
-- [ ] On Win32 builds, DEP/HeapTermination/SetDllDirectory/JobObject/RestrictedToken are resolved strictly via `rz_os_caps.h` with zero new static imports (`check_win95_imports.py` PASS)
-- [ ] Simulated Win95 `RZOsCaps` (`api_mask == 0`) executes zero post-Win95 calls
-- [ ] python3 scripts/gate.py --card 200 exits 0 (no FAIL, no unchecked boxes above)
+- [x] On Linux kernels with Landlock support, startup enables `PR_SET_NO_NEW_PRIVS` and Landlock while browsing, profile writes, and `scripts/run_modern_tests.py` succeed cleanly
+- [x] `--no-sandbox` / `RZ_DISABLE_CONFINEMENT=1` cleanly disables confinement for debugging and sanitizer runs
+- [x] On Win32 builds, DEP/HeapTermination/SetDllDirectory/JobObject/RestrictedToken are resolved strictly via `rz_os_caps.h` with zero new static imports (`check_win95_imports.py` PASS)
+- [x] Simulated Win95 `RZOsCaps` (`api_mask == 0`) executes zero post-Win95 calls
+- [x] python3 scripts/gate.py --card 200 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 190 (`config/rz_os_caps.h` and `nsRZOsCaps`).
