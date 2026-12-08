@@ -1,0 +1,8 @@
+body {
+  display: flex;
+  color: rgba(10, 20, 30, 0.5);
+  width: calc(100% - 16px);
+}
+@media screen and (min-width: 640px) {
+  .box { margin: 8px auto; }
+}

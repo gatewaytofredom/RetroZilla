@@ -1,0 +1,63 @@
+#
+# RETROZILLA SUITE (SEAMONKEY) LINUX ASAN + UBSAN MOZCONFIG
+#
+# Usage:
+#   MOZCONFIG="$PWD/mozconfig-linux-asan.txt" make -f client.mk build
+#   git checkout -- .mozconfig.mk && rm -f .mozconfig.out
+#
+# Recommended runtime environment when launching obj-linux-asan/dist/bin/seamonkey-bin:
+#   export ASAN_OPTIONS="detect_leaks=0:abort_on_error=1:symbolize=1:check_initialization_order=1"
+#   export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1"
+#   (Set detect_leaks=1 if investigating leaks, though Gecko 1.8.1 shutdown
+#    intentionally holds some singleton/arena allocations.)
+#
+
+# Make Options
+if [ -n "$RZ_MAKE_FLAGS" ]; then
+  mk_add_options MOZ_MAKE_FLAGS="$RZ_MAKE_FLAGS"
+else
+  _RZ_JOBS="$(nproc 2>/dev/null || echo 4)"
+  mk_add_options MOZ_MAKE_FLAGS="-j${_RZ_JOBS}"
+fi
+if [ -n "$AUTOCONF" ]; then
+  _RZ_AUTOCONF="$AUTOCONF"
+elif command -v autoconf2.13 >/dev/null 2>&1; then
+  _RZ_AUTOCONF=autoconf2.13
+elif command -v autoconf-2.13 >/dev/null 2>&1; then
+  _RZ_AUTOCONF=autoconf-2.13
+else
+  _RZ_AUTOCONF=autoconf2.13
+fi
+mk_add_options AUTOCONF="$_RZ_AUTOCONF"
+
+# Cross-worktree ccache acceleration
+if command -v ccache >/dev/null 2>&1; then
+  export CC="ccache gcc"
+  export CXX="ccache g++"
+  _RZ_SRC="${topsrcdir:-$PWD}"
+  export CCACHE_BASEDIR="${CCACHE_BASEDIR:-$(cd "$_RZ_SRC/.." && pwd)}"
+  export CCACHE_NOHASHDIR=1
+fi
+
+# Object directory
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-linux-asan
+
+# ASan + UBSan + FrameArena Poisoning flags
+_RZ_SANITIZE_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g -fno-sanitize-recover=undefined -DMOZ_POISON_ARENA"
+export CFLAGS="${_RZ_SANITIZE_FLAGS}"
+export CXXFLAGS="-std=gnu++98 -fno-delete-null-pointer-checks -fno-strict-aliasing -fno-lifetime-dse ${_RZ_SANITIZE_FLAGS}"
+export LDFLAGS="-fsanitize=address,undefined"
+
+# Configure Options
+ac_add_options --enable-application=suite
+ac_add_options --enable-optimize="-O1 -g -fno-omit-frame-pointer"
+ac_add_options --disable-debug
+ac_add_options --disable-tests
+ac_add_options --disable-plugins
+ac_add_options --disable-ldap
+ac_add_options --without-system-jpg
+ac_add_options --without-system-zlib
+ac_add_options --enable-extensions=default,tasks
+ac_add_options --enable-crypto
+ac_add_options --enable-svg
+ac_add_options --enable-canvas
