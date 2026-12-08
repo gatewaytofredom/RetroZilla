@@ -2,7 +2,7 @@ ID: 215
 TITLE: Eliminate full-document frame walk and per-scroll reflow for position: sticky
 PRIORITY: P1
 AREA: layout/generic
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-wt-dom
 DEPENDS_ON: none
 BASE: nightly
@@ -27,7 +27,14 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no C++11 features, no em-dashes (U+2014).
 
 ACCEPTANCE CRITERIA:
-- [ ] `ScrollPositionDidChange` no longer walks the entire document frame tree on scroll
-- [ ] Scrolling `https://en.wikipedia.org/wiki/Indian_religions` (10 wheel ticks) drops CPU usage from >4s to <0.5s on Linux
-- [ ] `rzTests/rz-position-sticky.htm` continues to pass all assertions
-- [ ] `python3 scripts/gate.py --card 215` passes
+- [x] `ScrollPositionDidChange` no longer walks the entire document frame tree on scroll
+- [x] Scrolling `https://en.wikipedia.org/wiki/Indian_religions` (10 wheel ticks) drops CPU usage from >4s to <0.5s on Linux
+- [x] `rzTests/rz-position-sticky.htm` continues to pass all assertions
+- [x] `python3 scripts/gate.py --card 215` passes
+
+DONE-NOTES (2026-12-08):
+- Gate: PASS in 202.7s (vc6 PASS, build PASS, tests PASS, reftests PASS, card 215 PASS).
+- Tests: PASS 129, FAIL 0, XFAIL 0, SMOKE 13, SKIP 2, TOTAL 144 (+1 rz-perf-sticky-scroll.htm); rz-position-sticky.htm 4/4 PASS; rz-perf-sticky-scroll.htm 7/7 PASS (20 scroll steps in 0ms).
+- Live Wikipedia 10-tick wheel scroll CPU: Indian_religions 0.02s (down from >4.34s), Warren_Buffett 0.01s (down from 5.59s).
+- Verifier: CONFIRMED (code review PASS, lifetime/reentrancy/clamping audit PASS).
+- Negative control: PASS (pre-215 binary failed rz-perf-sticky-scroll.htm sticky-grid-pinned and consumed 1.660s CPU on Indian_religions 10-tick scroll).
