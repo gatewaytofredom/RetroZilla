@@ -1323,6 +1323,37 @@ nsCacheService::SetMemoryCacheCapacity(PRInt32  capacity)
  *  if (C > 32) C = 32
  */
 
+static PRInt32
+ComputeAutoMemoryCacheCapacityKB(PRUint32 physMemMB,
+                                 const RZCpuProfile* cpu,
+                                 PRUint32 is64Bit,
+                                 PRInt32 lowRamPref,
+                                 PRInt32 resTierOverride)
+{
+    const RZCpuProfile* profileCpu = cpu;
+    PRInt32 effectiveTier = resTierOverride;
+
+    if (effectiveTier == RZ_RES_TIER_AUTO) {
+        if (lowRamPref == 2) {
+            effectiveTier = RZ_RES_TIER_TINY;
+        } else if (lowRamPref == 1 && rz_os_cpu_is_p5_or_pii(cpu)) {
+            /* Explicit memory.low_ram_mode=false lifts the CPU-only TINY
+             * downgrade so automatic memory cache sizing follows RAM. */
+            profileCpu = nsnull;
+        }
+    }
+
+    RZResourceProfile prof;
+    rz_os_compute_resource_profile(physMemMB, profileCpu, 0u, RZ_OS_TIER_UNKNOWN,
+                                   is64Bit, effectiveTier, &prof);
+
+    PRInt32 capacity = (PRInt32)(prof.mem_cache_mb * 1024u);
+    if (resTierOverride == RZ_RES_TIER_AUTO && lowRamPref == 2 && capacity > 4096) {
+        capacity = 4096;
+    }
+    return capacity;
+}
+
 PRInt32
 nsCacheService::CacheMemoryAvailable()
 {
@@ -1350,9 +1381,13 @@ nsCacheService::CacheMemoryAvailable()
     if (prefBranch) {
         char* val = nsnull;
         if (NS_SUCCEEDED(prefBranch->GetCharPref("memory.low_ram_mode", &val)) && val) {
-            if (nsCRT::strcasecmp(val, "true") == 0 || nsCRT::strcmp(val, "1") == 0) {
+            if (nsCRT::strcasecmp(val, "true") == 0 ||
+                nsCRT::strcmp(val, "1") == 0 ||
+                nsCRT::strcasecmp(val, "on") == 0) {
                 lowRamPref = 2;
-            } else if (nsCRT::strcasecmp(val, "false") == 0 || nsCRT::strcmp(val, "0") == 0) {
+            } else if (nsCRT::strcasecmp(val, "false") == 0 ||
+                       nsCRT::strcmp(val, "0") == 0 ||
+                       nsCRT::strcasecmp(val, "off") == 0) {
                 lowRamPref = 1;
             }
             nsCRT::free(val);
@@ -1367,15 +1402,9 @@ nsCacheService::CacheMemoryAvailable()
     RZCpuProfile cpu;
     rz_cpu_probe_raw(&cpu);
 
-    RZResourceProfile prof;
-    rz_os_compute_resource_profile(physMemMB, &cpu, 0u, RZ_OS_TIER_UNKNOWN,
-                                   (sizeof(void*) == 8) ? 1u : 0u,
-                                   resTierOverride, &prof);
-
-    capacity = (PRInt32)(prof.mem_cache_mb * 1024u);
-    if (lowRamPref == 2 && capacity > 4096) {
-        capacity = 4096;
-    }
+    capacity = ComputeAutoMemoryCacheCapacityKB(
+        physMemMB, &cpu, (sizeof(void*) == 8) ? 1u : 0u,
+        lowRamPref, resTierOverride);
 
     return capacity;
 }
