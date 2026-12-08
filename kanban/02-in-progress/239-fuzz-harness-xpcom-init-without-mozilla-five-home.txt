@@ -2,13 +2,13 @@ ID: 239
 TITLE: Make fuzz harnesses initialize XPCOM without MOZILLA_FIVE_HOME, and fail loudly if they cannot
 PRIORITY: P2
 AREA: fuzz
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-net-parser
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: fix/239-fuzz-harness-xpcom-init-without-mozilla-five-home
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 `fuzz/fuzz_cssparser.cpp`, `fuzz/fuzz_htmlparser.cpp` and `fuzz/fuzz_image_decoders.cpp` call `NS_InitXPCOM2(nsnull, nsnull, nsnull)` (for example `fuzz_cssparser.cpp:115-125`). With a null bin directory XPCOM locates components through `MOZILLA_FIVE_HOME`; when it is unset, component lookups fail and `LLVMFuzzerTestOneInput` returns 0 on every input. The fuzzer then runs at full speed reporting coverage of nothing, which looks like a clean run.
