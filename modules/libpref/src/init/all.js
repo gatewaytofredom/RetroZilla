@@ -2411,3 +2411,8 @@ pref("media.dsound.hardware_dsp", "auto");
 pref("image.jpeg.fast_dct", "auto");
 pref("image.mem.discardable", true);
 pref("image.mem.max_decoded_mb", 0);
+
+// Linux Landlock filesystem confinement is opt-in because its allow-list
+// restricts access to user directories outside profile/Downloads and is
+// inherited by spawned helper applications.
+pref("security.sandbox.linux.landlock", false);
