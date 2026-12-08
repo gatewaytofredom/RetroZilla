@@ -415,7 +415,7 @@ RZAlignFlexLinesAndItems(nsFlexContainerFrame* aContainer, nsPresContext* aPresC
   nscoord crossExtraGap = 0;
   if (aIsWrap && nLines >= 1 && crossFree != 0) {
     if (crossFree > 0) {
-      switch (pos->mAlignContent) {
+      switch (pos->FlexGrid()->mAlignContent) {
         case NS_STYLE_ALIGN_CONTENT_FLEX_END: crossCursor = crossFree; break;
         case NS_STYLE_ALIGN_CONTENT_CENTER:   crossCursor = crossFree / 2; break;
         case NS_STYLE_ALIGN_CONTENT_SPACE_BETWEEN:
@@ -439,7 +439,7 @@ RZAlignFlexLinesAndItems(nsFlexContainerFrame* aContainer, nsPresContext* aPresC
         default: break;
       }
     } else {
-      switch (pos->mAlignContent) {
+      switch (pos->FlexGrid()->mAlignContent) {
         case NS_STYLE_ALIGN_CONTENT_FLEX_END: crossCursor = crossFree; break;
         case NS_STYLE_ALIGN_CONTENT_CENTER:
         case NS_STYLE_ALIGN_CONTENT_SPACE_AROUND:
@@ -482,7 +482,7 @@ RZAlignFlexLinesAndItems(nsFlexContainerFrame* aContainer, nsPresContext* aPresC
     if (mainFree < 0) mainFree = 0;
     nscoord mainStart = 0;
     nscoord mainExtraGap = 0;
-    switch (pos->mJustifyContent) {
+    switch (pos->FlexGrid()->mJustifyContent) {
       case NS_STYLE_JUSTIFY_CONTENT_FLEX_END:
       case NS_STYLE_JUSTIFY_CONTENT_END:           mainStart = mainFree; break;
       case NS_STYLE_JUSTIFY_CONTENT_CENTER:        mainStart = mainFree / 2; break;

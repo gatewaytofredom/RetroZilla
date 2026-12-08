@@ -36,12 +36,13 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `sizeof(nsStylePosition)` is reduced by at least 96 bytes compared to before this card
-- [ ] Plain HTML pages without Flex/Grid allocate zero `nsRZFlexGridData` structs
-- [ ] Copy/Destroy lifecycle produces zero leaks or UAFs under Valgrind/ASan or repeat page navigation
-- [ ] All Flex, Grid, and `getComputedStyle` tests plus `python3 scripts/run_reftests.py --suite css-flexbox-subset` pass
-- [ ] python3 scripts/gate.py --card 196 exits 0 (no FAIL, no unchecked boxes above)
+- [x] `sizeof(nsStylePosition)` is reduced by at least 96 bytes compared to before this card
+- [x] Plain HTML pages without Flex/Grid allocate zero `nsRZFlexGridData` structs
+- [x] Copy/Destroy lifecycle produces zero leaks or UAFs under Valgrind/ASan or repeat page navigation
+- [x] All Flex, Grid, and `getComputedStyle` tests plus `python3 scripts/run_reftests.py --suite css-flexbox-subset` pass
+- [x] python3 scripts/gate.py --card 196 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Cards 193 (`nsRuleNodeModern.cpp`) and 195 (`nsFlexContainerFrame.cpp` / `nsGridContainerFrame.cpp`).
 - Wave 3 memory-efficiency card from architectural review (Pillar 1).
+- Updated unavoidable direct callers outside initial OWNS (nsRuleNode.cpp ComputePositionData, nsComputedDOMStyle.cpp, nsFlexLineLayout.cpp, nsRZIntrinsicSize.cpp) to use FlexGrid() / EnsureFlexGrid(); sizeof(nsStylePosition) reduced 288 -> 104 bytes (-184 bytes).

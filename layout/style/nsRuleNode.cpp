@@ -3997,7 +3997,7 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
   if (aStartStruct)
     // We only need to compute the delta between this computed data and our
     // computed data.
-    pos = new (mPresContext) nsStylePosition(*NS_STATIC_CAST(nsStylePosition*, aStartStruct));
+    pos = new (mPresContext) nsStylePosition(*NS_STATIC_CAST(nsStylePosition*, aStartStruct), mPresContext);
   else
     pos = new (mPresContext) nsStylePosition();
   
@@ -4067,127 +4067,96 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
     pos->mBoxSizing = parentPos->mBoxSizing;
   }
 
-  // RetroZilla (card 086): CSS Flexbox properties
-  if (eCSSUnit_Enumerated == posData.mFlexDirection.GetUnit()) {
-    pos->mFlexDirection = posData.mFlexDirection.GetIntValue();
-  } else if (eCSSUnit_Inherit == posData.mFlexDirection.GetUnit()) {
-    inherited = PR_TRUE;
-    pos->mFlexDirection = parentPos->mFlexDirection;
+  // RetroZilla (card 086, 196): CSS Flexbox properties
+#define RZ_COMPUTE_FLEX_ENUM(field_) \
+  if (eCSSUnit_Enumerated == posData.field_.GetUnit()) { \
+    nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext); \
+    if (fg) fg->field_ = posData.field_.GetIntValue(); \
+  } else if (eCSSUnit_Inherit == posData.field_.GetUnit()) { \
+    inherited = PR_TRUE; \
+    if (pos->mFlexGrid || parentPos->mFlexGrid) { \
+      nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext); \
+      if (fg) fg->field_ = parentPos->FlexGrid()->field_; \
+    } \
   }
 
-  if (eCSSUnit_Enumerated == posData.mFlexWrap.GetUnit()) {
-    pos->mFlexWrap = posData.mFlexWrap.GetIntValue();
-  } else if (eCSSUnit_Inherit == posData.mFlexWrap.GetUnit()) {
-    inherited = PR_TRUE;
-    pos->mFlexWrap = parentPos->mFlexWrap;
+  RZ_COMPUTE_FLEX_ENUM(mFlexDirection)
+  RZ_COMPUTE_FLEX_ENUM(mFlexWrap)
+  RZ_COMPUTE_FLEX_ENUM(mJustifyContent)
+  RZ_COMPUTE_FLEX_ENUM(mAlignItems)
+  RZ_COMPUTE_FLEX_ENUM(mAlignSelf)
+  RZ_COMPUTE_FLEX_ENUM(mAlignContent)
+
+#undef RZ_COMPUTE_FLEX_ENUM
+
+#define RZ_COMPUTE_FLEX_FLOAT(field_) \
+  if (eCSSUnit_Number == posData.field_.GetUnit()) { \
+    nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext); \
+    if (fg) fg->field_ = posData.field_.GetFloatValue(); \
+  } else if (eCSSUnit_Inherit == posData.field_.GetUnit()) { \
+    inherited = PR_TRUE; \
+    if (pos->mFlexGrid || parentPos->mFlexGrid) { \
+      nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext); \
+      if (fg) fg->field_ = parentPos->FlexGrid()->field_; \
+    } \
   }
 
-  if (eCSSUnit_Enumerated == posData.mJustifyContent.GetUnit()) {
-    pos->mJustifyContent = posData.mJustifyContent.GetIntValue();
-  } else if (eCSSUnit_Inherit == posData.mJustifyContent.GetUnit()) {
-    inherited = PR_TRUE;
-    pos->mJustifyContent = parentPos->mJustifyContent;
-  }
+  RZ_COMPUTE_FLEX_FLOAT(mFlexGrow)
+  RZ_COMPUTE_FLEX_FLOAT(mFlexShrink)
 
-  if (eCSSUnit_Enumerated == posData.mAlignItems.GetUnit()) {
-    pos->mAlignItems = posData.mAlignItems.GetIntValue();
-  } else if (eCSSUnit_Inherit == posData.mAlignItems.GetUnit()) {
-    inherited = PR_TRUE;
-    pos->mAlignItems = parentPos->mAlignItems;
-  }
+#undef RZ_COMPUTE_FLEX_FLOAT
 
-  if (eCSSUnit_Enumerated == posData.mAlignSelf.GetUnit()) {
-    pos->mAlignSelf = posData.mAlignSelf.GetIntValue();
-  } else if (eCSSUnit_Inherit == posData.mAlignSelf.GetUnit()) {
-    inherited = PR_TRUE;
-    pos->mAlignSelf = parentPos->mAlignSelf;
+  if (eCSSUnit_Null != posData.mFlexBasis.GetUnit()) {
+    if (eCSSUnit_Inherit == posData.mFlexBasis.GetUnit() &&
+        !pos->mFlexGrid && !parentPos->mFlexGrid) {
+      inherited = PR_TRUE;
+    } else {
+      nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext);
+      if (fg) {
+        SetCoord(posData.mFlexBasis, fg->mFlexBasis,
+                 parentPos->FlexGrid()->mFlexBasis,
+                 SETCOORD_LPAH, aContext, mPresContext, inherited);
+      }
+    }
   }
-
-  if (eCSSUnit_Enumerated == posData.mAlignContent.GetUnit()) {
-    pos->mAlignContent = posData.mAlignContent.GetIntValue();
-  } else if (eCSSUnit_Inherit == posData.mAlignContent.GetUnit()) {
-    inherited = PR_TRUE;
-    pos->mAlignContent = parentPos->mAlignContent;
-  }
-
-  if (eCSSUnit_Number == posData.mFlexGrow.GetUnit()) {
-    pos->mFlexGrow = posData.mFlexGrow.GetFloatValue();
-  } else if (eCSSUnit_Inherit == posData.mFlexGrow.GetUnit()) {
-    inherited = PR_TRUE;
-    pos->mFlexGrow = parentPos->mFlexGrow;
-  }
-
-  if (eCSSUnit_Number == posData.mFlexShrink.GetUnit()) {
-    pos->mFlexShrink = posData.mFlexShrink.GetFloatValue();
-  } else if (eCSSUnit_Inherit == posData.mFlexShrink.GetUnit()) {
-    inherited = PR_TRUE;
-    pos->mFlexShrink = parentPos->mFlexShrink;
-  }
-
-  SetCoord(posData.mFlexBasis, pos->mFlexBasis, parentPos->mFlexBasis,
-           SETCOORD_LPAH, aContext, mPresContext, inherited);
 
   if (eCSSUnit_Integer == posData.mOrder.GetUnit()) {
-    pos->mOrder = posData.mOrder.GetIntValue();
+    nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext);
+    if (fg) fg->mOrder = posData.mOrder.GetIntValue();
   } else if (eCSSUnit_Inherit == posData.mOrder.GetUnit()) {
     inherited = PR_TRUE;
-    pos->mOrder = parentPos->mOrder;
+    if (pos->mFlexGrid || parentPos->mFlexGrid) {
+      nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext);
+      if (fg) fg->mOrder = parentPos->FlexGrid()->mOrder;
+    }
   }
 
-  /* RetroZilla (card 030): CSS Grid parsed values. These are [reset]
+  /* RetroZilla (card 030, 145, 196): CSS Grid parsed values. These are [reset]
      properties; carry the parsed nsCSSValue (Array for track/line/gap lists)
      through verbatim so grid layout frames can consume them. */
-  if (eCSSUnit_Inherit == posData.mGridTemplateColumns.GetUnit()) {
-    pos->mGridTemplateColumns = parentPos->mGridTemplateColumns;
-  } else if (eCSSUnit_Null != posData.mGridTemplateColumns.GetUnit()) {
-    pos->mGridTemplateColumns = posData.mGridTemplateColumns;
+#define RZ_COMPUTE_GRID_VAL(field_) \
+  if (eCSSUnit_Inherit == posData.field_.GetUnit()) { \
+    if (pos->mFlexGrid || parentPos->mFlexGrid) { \
+      nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext); \
+      if (fg) fg->field_ = parentPos->FlexGrid()->field_; \
+    } \
+  } else if (eCSSUnit_Null != posData.field_.GetUnit()) { \
+    nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext); \
+    if (fg) fg->field_ = posData.field_; \
   }
-  if (eCSSUnit_Inherit == posData.mGridTemplateRows.GetUnit()) {
-    pos->mGridTemplateRows = parentPos->mGridTemplateRows;
-  } else if (eCSSUnit_Null != posData.mGridTemplateRows.GetUnit()) {
-    pos->mGridTemplateRows = posData.mGridTemplateRows;
-  }
-  if (eCSSUnit_Inherit == posData.mGridColumn.GetUnit()) {
-    pos->mGridColumn = parentPos->mGridColumn;
-  } else if (eCSSUnit_Null != posData.mGridColumn.GetUnit()) {
-    pos->mGridColumn = posData.mGridColumn;
-  }
-  if (eCSSUnit_Inherit == posData.mGridRow.GetUnit()) {
-    pos->mGridRow = parentPos->mGridRow;
-  } else if (eCSSUnit_Null != posData.mGridRow.GetUnit()) {
-    pos->mGridRow = posData.mGridRow;
-  }
-  if (eCSSUnit_Inherit == posData.mGridGap.GetUnit()) {
-    pos->mGridGap = parentPos->mGridGap;
-  } else if (eCSSUnit_Null != posData.mGridGap.GetUnit()) {
-    pos->mGridGap = posData.mGridGap;
-  }
-  /* RetroZilla (card 145): grid-template-areas / grid-area */
-  if (eCSSUnit_Inherit == posData.mGridTemplateAreas.GetUnit()) {
-    pos->mGridTemplateAreas = parentPos->mGridTemplateAreas;
-  } else if (eCSSUnit_Null != posData.mGridTemplateAreas.GetUnit()) {
-    pos->mGridTemplateAreas = posData.mGridTemplateAreas;
-  }
-  if (eCSSUnit_Inherit == posData.mGridArea.GetUnit()) {
-    pos->mGridArea = parentPos->mGridArea;
-  } else if (eCSSUnit_Null != posData.mGridArea.GetUnit()) {
-    pos->mGridArea = posData.mGridArea;
-  }
-  if (eCSSUnit_Inherit == posData.mGap.GetUnit()) {
-    pos->mGap = parentPos->mGap;
-  } else if (eCSSUnit_Null != posData.mGap.GetUnit()) {
-    pos->mGap = posData.mGap;
-  }
-  if (eCSSUnit_Inherit == posData.mRowGap.GetUnit()) {
-    pos->mRowGap = parentPos->mRowGap;
-  } else if (eCSSUnit_Null != posData.mRowGap.GetUnit()) {
-    pos->mRowGap = posData.mRowGap;
-  }
-  if (eCSSUnit_Inherit == posData.mColumnGap.GetUnit()) {
-    pos->mColumnGap = parentPos->mColumnGap;
-  } else if (eCSSUnit_Null != posData.mColumnGap.GetUnit()) {
-    pos->mColumnGap = posData.mColumnGap;
-  }
+
+  RZ_COMPUTE_GRID_VAL(mGridTemplateColumns)
+  RZ_COMPUTE_GRID_VAL(mGridTemplateRows)
+  RZ_COMPUTE_GRID_VAL(mGridColumn)
+  RZ_COMPUTE_GRID_VAL(mGridRow)
+  RZ_COMPUTE_GRID_VAL(mGridGap)
+  RZ_COMPUTE_GRID_VAL(mGridTemplateAreas)
+  RZ_COMPUTE_GRID_VAL(mGridArea)
+  RZ_COMPUTE_GRID_VAL(mGap)
+  RZ_COMPUTE_GRID_VAL(mRowGap)
+  RZ_COMPUTE_GRID_VAL(mColumnGap)
+
+#undef RZ_COMPUTE_GRID_VAL
   /* RetroZilla (card 034): aspect-ratio */
   if (eCSSUnit_Inherit == posData.mAspectRatio.GetUnit()) {
     pos->mAspectRatio = parentPos->mAspectRatio;
