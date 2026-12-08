@@ -42,11 +42,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `nsWindowPerfWin.{h,cpp}` and `nsImageWinCompositor.cpp` compile cleanly in Win32 Pentium II cross-builds and stay within 200 to 600 LOC
-- [ ] Ad-hoc `GetProcAddress` / `GetVersionEx` calls in extracted Win32 hotpaths are replaced by `rz_os_caps.h`
-- [ ] Idle working-set trim, drag coalescing, and alpha-composited image rendering preserve existing behavior with zero regressions
-- [ ] Win32 `scripts/check_win95_imports.py` and `scripts/check_no_sse.py` both PASS
-- [ ] python3 scripts/gate.py --card 191 exits 0 (no FAIL, no unchecked boxes above)
+- [x] `nsWindowPerfWin.{h,cpp}` and `nsImageWinCompositor.cpp` compile cleanly in Win32 Pentium II cross-builds and stay within 200 to 600 LOC
+- [x] Ad-hoc `GetProcAddress` / `GetVersionEx` calls in extracted Win32 hotpaths are replaced by `rz_os_caps.h`
+- [x] Idle working-set trim, drag coalescing, and alpha-composited image rendering preserve existing behavior with zero regressions
+- [x] Win32 `scripts/check_win95_imports.py` and `scripts/check_no_sse.py` both PASS
+- [x] python3 scripts/gate.py --card 191 exits 0 (no FAIL, no unchecked boxes above)
 
 NOTES:
 - Depends on Card 190 (`rz_os_caps.h` and `RZResourceProfile`).
