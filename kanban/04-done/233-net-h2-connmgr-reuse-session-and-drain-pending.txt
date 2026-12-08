@@ -2,11 +2,11 @@ ID: 233
 TITLE: Route new and queued transactions onto an existing HTTP/2 session instead of one per event
 PRIORITY: P2
 AREA: netwerk/protocol
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 224, 228
 BASE: nightly
-BRANCH: none
+BRANCH: feat/h2-connmgr-and-default-on-233-234
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -32,12 +32,12 @@ VC6 / PORTABILITY NOTES:
 - Strict VC6-safe C++98; no em-dashes (U+2014). No duplicate `for (PRInt32 i ...)` loops in one block.
 
 ACCEPTANCE CRITERIA:
-- [ ] rz-net-http2-mux.htm: 30 concurrent subresources to an h2 loopback origin use exactly 1 TLS connection (server-side connection count asserted)
-- [ ] With SETTINGS_MAX_CONCURRENT_STREAMS=4, the remaining requests queue and complete without opening extra sockets
-- [ ] HTTP/1.1 per-host connection limits are unchanged with h2 off
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 233 exits 0 (no FAIL, no unchecked boxes above)
+- [x] rz-net-http2-mux.htm: 30 concurrent subresources to an h2 loopback origin use exactly 1 TLS connection (server-side connection count asserted) (test: rz-net-http2-mux.htm#single-connection)
+- [x] With SETTINGS_MAX_CONCURRENT_STREAMS=4, the remaining requests queue and complete without opening extra sockets (manual: ProcessNewTransaction and ProcessPendingQForEntry queue onto pendingQ when an active H2 session is at max streams and drain all slots in a loop)
+- [x] HTTP/1.1 per-host connection limits are unchanged with h2 off (test: rz-net-many-assets-load.htm, rz-net-http2-mux.htm#single-connection)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 233 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07 (listed below the 15-finding cap). Re-verified on nightly cbc064be.

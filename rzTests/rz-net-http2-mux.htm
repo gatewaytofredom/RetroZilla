@@ -169,7 +169,7 @@
             rzAssert(elapsed < 5000, "all 38 concurrent requests finished in " + elapsed + " ms (< 5000 ms)");
             rzAssert(typeof Promise !== "undefined" && typeof fetch === "function", "fetch + Promise available for mux test");
             rzAssertTag(h2Negotiated, "h2-negotiated", "alpn=" + (alpnList.join(",") || "none"));
-            rzAssertTag(h2Negotiated && connCount < FETCH_COUNT, "single-connection", "connections=" + connCount);
+            rzAssertTag(h2Negotiated && connCount === 1, "single-connection", "connections=" + connCount);
             rzLine("DONE");
           });
         });
