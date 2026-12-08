@@ -97,6 +97,7 @@
     ],
     "gdi32.dll": [
       "AbortDoc",
+      "AddFontResourceA",
       "Arc",
       "BitBlt",
       "CombineRgn",
@@ -313,6 +314,7 @@
       "GetSystemInfo",
       "GetSystemTime",
       "GetSystemTimeAsFileTime",
+      "GetTempFileNameA",
       "GetTempPathA",
       "GetTempPathW",
       "GetThreadContext",

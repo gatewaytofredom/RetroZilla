@@ -53,24 +53,16 @@ RESULT: OK
 | `winspool.drv` | 4 | Print spooler queries |
 | `winmm.dll` | 1 | `timeGetTime` |
 
-### Cross-Build Runtime Dependency Finding (Actionable for Card 122)
+### Cross-Build Runtime Dependency Resolution (Card 179)
 
-While all **107** RetroZilla-built PE32 binaries pass `check_win95_imports.py` with **0** Win95-absent imports, the MinGW cross-build dynamically links against the GCC runtime:
+In the initial Card 153 audit, the MinGW cross-build dynamically linked against the GCC runtime (`libgcc_s_dw2-1.dll` imported by 93 binaries, `libstdc++-6.dll` imported by 83 binaries), and `libstdc++-6.dll` carried 5 post-Win95 imports (`kernel32.dll!GetFileSizeEx`, `kernel32.dll!GetModuleHandleExW`, `kernel32.dll!TryEnterCriticalSection`, `msvcrt.dll!_aligned_malloc`, `msvcrt.dll!_fstat64`).
 
-- `libgcc_s_dw2-1.dll` is imported by **93** binaries (not copied into `dist/bin/`).
-- `libstdc++-6.dll` is imported by **83** binaries (not copied into `dist/bin/`).
+Under **Card 179** (building on Card 205's `gthr-win32` shims), the cross-build configuration now links the GCC/C++ runtime statically:
 
-Auditing Ubuntu 24.04's `/usr/lib/gcc/i686-w64-mingw32/13-win32/` runtime DLLs directly with `check_win95_imports.py`:
-
-- `13-win32/libgcc_s_dw2-1.dll`: 43 imports, **0** known-absent Win95 imports (note: contains 204 `%xmm` instructions inside unused `_Float16` complex helpers such as `___divhc3`).
-- `13-win32/libstdc++-6.dll`: 161 imports, **5 known-absent Win95 imports**:
-  - `kernel32.dll!GetFileSizeEx`
-  - `kernel32.dll!GetModuleHandleExW`
-  - `kernel32.dll!TryEnterCriticalSection`
-  - `msvcrt.dll!_aligned_malloc`
-  - `msvcrt.dll!_fstat64`
-
-**Implication:** Official Windows 95 releases should continue to be built with **VC6 SP5** (which links only `msvcrt.dll` and Win95 system DLLs). If a MinGW cross-build is booted on real Windows 95 for Card 122, it will require static runtime linking (`-static-libgcc -static-libstdc++`) or a Win95-floor MinGW runtime build so `libstdc++-6.dll` is not loaded.
+- `mozconfig-win32-pentium2.txt` exports `LDFLAGS="-static-libgcc -static-libstdc++"`.
+- `build/mingw32-cross/i686-w64-mingw32-gcc` and `build/mingw32-cross/i686-w64-mingw32-g++` pass `-static-libgcc -static-libstdc++` on every link (including NSPR/NSS sub-builds that do not forward `LDFLAGS`) and compile `mingw_crt_compat.c` with `-march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -O2`.
+- `build/mingw32-cross/mingw_crt_compat.c` provides Win95-floor shims (plus `__imp__*` dllimport pointers) for `GetThreadId`, `TryEnterCriticalSection`, `InitializeConditionVariable`, `SleepConditionVariableCS`, `WakeConditionVariable`, `WakeAllConditionVariable`, `GetFileSizeEx`, `GetModuleHandleExW`, `_aligned_malloc`, `_aligned_free`, and `_fstat64`, so static `libgcc.a` / `libstdc++.a` / `libmingwex.a` resolve locally without emitting post-Win95 imports.
+- Test-linked C (`testc.exe`) and C++98 (`test98.exe`, `testdll.dll`) binaries show zero `libgcc_s_dw2-1.dll` / `libstdc++-6.dll` dependencies in `objdump -p` and pass both `scripts/check_win95_imports.py` (199 imports, `RESULT: OK`) and `scripts/check_no_sse.py` (`RESULT: OK (0 SSE/SSE2 instructions)`). Full `client.mk` Win32 rebuild verification is pending Stage 2.
 
 ---
 
