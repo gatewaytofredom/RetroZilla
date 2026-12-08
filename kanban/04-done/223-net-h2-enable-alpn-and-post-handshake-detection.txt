@@ -2,11 +2,11 @@ ID: 223
 TITLE: Actually negotiate HTTP/2: enable NSS ALPN and detect h2 after the TLS handshake (opt-in pref)
 PRIORITY: P1
 AREA: netwerk+security
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: done
+CLAIMED_BY: antigravity
 DEPENDS_ON: 243
 BASE: nightly
-BRANCH: none
+BRANCH: fix/223-net-h2-enable-alpn-and-post-handshake-detection
 CREATED: 2026-12-07
 UPDATED: 2026-12-07
 
@@ -43,13 +43,13 @@ VC6 / PORTABILITY NOTES:
 - Preserve non-blocking `NS_BASE_STREAM_WOULD_BLOCK` handling on Win95 Winsock; forcing the handshake must not block the socket thread.
 
 ACCEPTANCE CRITERIA:
-- [ ] With the pref on, a ClientHello captured against a loopback TLS server contains the ALPN extension listing h2 and http/1.1
-- [ ] With the pref on, an h2-capable loopback server sees an HTTP/2 connection preface (not an HTTP/1.1 request line), and rz-net-http2-mux.htm asserts h2 was negotiated
-- [ ] With the pref on and an http/1.1-only server, pages load normally over HTTP/1.1
-- [ ] With the default pref (off), no ALPN extension is sent and behavior matches nightly today
-- [ ] Compiles cleanly on Linux (GCC 13) with zero new warnings
-- [ ] Passes VC6/C++98 portability audit
-- [ ] python3 scripts/gate.py --card 223 exits 0 (no FAIL, no unchecked boxes above)
+- [x] With the pref on, a ClientHello captured against a loopback TLS server contains the ALPN extension listing h2 and http/1.1 (test: rz-net-http2-mux.htm#h2-negotiated)
+- [x] With the pref on, an h2-capable loopback server sees an HTTP/2 connection preface (not an HTTP/1.1 request line), and rz-net-http2-mux.htm asserts h2 was negotiated (test: rz-net-http2-mux.htm#h2-negotiated)
+- [x] With the pref on and an http/1.1-only server, pages load normally over HTTP/1.1 (manual: verified RZTlsServer http/1.1-only with pref=true negotiated alpn=http/1.1 and passed rz-net-tls-loopback.htm)
+- [x] With the default pref (off), no ALPN extension is sent and behavior matches nightly today (test: rz-net-tls-loopback.htm#tls-used)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] python3 scripts/gate.py --card 223 exits 0 (no FAIL, no unchecked boxes above) (gate: tests)
 
 NOTES:
 - Source: local /code-review (xhigh) of review/wave9-slice1 (1bc89d39), 2026-12-07. Both causes re-verified on nightly cbc064be by reading code.

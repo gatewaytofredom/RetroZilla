@@ -430,8 +430,34 @@ nsNSSSocketInfo::GetForceHandshake(PRBool* forceHandshake)
 NS_IMETHODIMP
 nsNSSSocketInfo::SetForceHandshake(PRBool forceHandshake)
 {
-  (void)forceHandshake;
-  return NS_OK;
+  if (!forceHandshake)
+    return NS_OK;
+
+  nsNSSShutDownPreventionLock locker;
+  if (isAlreadyShutDown() || !mFd)
+    return NS_ERROR_FAILURE;
+
+  if (mSecurityState != nsIWebProgressListener::STATE_IS_INSECURE)
+    return NS_OK;
+
+  if (mThreadData &&
+      mThreadData->mSSLState != nsSSLSocketThreadData::ssl_idle)
+    return NS_BASE_STREAM_WOULD_BLOCK;
+
+  PRFileDesc *realSSLFD = mFd->lower;
+  if (mThreadData && mThreadData->mReplacedSSLFileDesc)
+    realSSLFD = mThreadData->mReplacedSSLFileDesc;
+  if (!realSSLFD)
+    return NS_ERROR_FAILURE;
+
+  SECStatus rv = SSL_ForceHandshake(realSSLFD);
+  if (rv == SECSuccess)
+    return NS_OK;
+
+  if (PR_GetError() == PR_WOULD_BLOCK_ERROR)
+    return NS_BASE_STREAM_WOULD_BLOCK;
+
+  return NS_ERROR_FAILURE;
 }
 
 nsresult
@@ -2878,6 +2904,9 @@ nsSSLIOLayerSetOptions(PRFileDesc *fd, PRBool forSTARTTLS,
   }
 
   if (!forSTARTTLS && gAlpnHttp2Enabled) {
+    if (SECSuccess != SSL_OptionSet(fd, SSL_ENABLE_ALPN, PR_TRUE)) {
+      PR_LOG(gPIPNSSLog, PR_LOG_DEBUG, ("SSL_OptionSet(SSL_ENABLE_ALPN) failed\n"));
+    }
     // Advertise "h2" (preferred) and "http/1.1" (fallback) via ALPN.
     // Per ssl.h, SSL_SetNextProtoNego moves the first protocol to the end
     // when constructing the ALPN extension, so list fallback first.
