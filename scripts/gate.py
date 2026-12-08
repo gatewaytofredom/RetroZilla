@@ -298,11 +298,13 @@ STAGES = [
 
 
 def check_card(card_id, stage_results=None, results_json_path=None):
-    """Verify card acceptance boxes, linked evidence (card 240), and known_fail.
-    Returns (clean, problems, warnings, manual_boxes)."""
+    """Verify card acceptance boxes, linked evidence (card 240), proof runs (card 241),
+    and known_fail.
+    Returns (clean, problems, warnings, manual_boxes, proof_info)."""
     problems = []
     warnings = []
     manual_boxes = []
+    proof_info = {"exempt_reason": None, "results": {}}
     card_file = None
     for lane in ("02-in-progress", "03-review"):
         d = os.path.join(KANBAN, lane)
@@ -334,6 +336,8 @@ def check_card(card_id, stage_results=None, results_json_path=None):
         problems.extend(ev["problems"])
         warnings.extend(ev["warnings"])
         manual_boxes.extend(ev["manual_boxes"])
+        proof_info["exempt_reason"] = ev.get("proof_exempt_reason")
+        proof_info["results"] = ev.get("proof_results", {})
     if os.path.isfile(EXPECTED_JSON):
         try:
             known = load_expected_results(RZTESTS).get("known_fail", {})
@@ -343,7 +347,7 @@ def check_card(card_id, stage_results=None, results_json_path=None):
         listed = [name for name, card in known.items() if str(card) == str(card_id)]
         if listed:
             problems.append("known_fail still lists: %s" % ", ".join(sorted(listed)))
-    return not problems, problems, warnings, manual_boxes
+    return not problems, problems, warnings, manual_boxes, proof_info
 
 
 def main():
@@ -401,13 +405,22 @@ def main():
                 failed = True
 
         if args.card:
-            clean, problems, warnings, manual_boxes = check_card(
+            clean, problems, warnings, manual_boxes, proof_info = check_card(
                 args.card,
                 stage_results=stage_results,
                 results_json_path=results_json_path,
             )
             for w in warnings:
                 print("WARN     card %-4s %s" % (args.card, w))
+            if proof_info["exempt_reason"]:
+                print("PROOF    card %-4s exempt: PROOF: none (%s)" % (
+                    args.card, proof_info["exempt_reason"]
+                ))
+            for tname, pentry in sorted(proof_info["results"].items()):
+                if pentry.get("status") == "PASS":
+                    print("PROOF    card %-4s PASS %s (%s)" % (
+                        args.card, tname, pentry.get("detail", "")
+                    ))
             if manual_boxes:
                 print("MANUAL   card %-4s %d manual box(es) (not automated):" % (args.card, len(manual_boxes)))
                 for mb in manual_boxes:

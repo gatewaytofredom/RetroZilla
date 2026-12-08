@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/card_evidence.py and run_modern_tests.py assertion IDs (Card 240)."""
+"""Unit tests for scripts/card_evidence.py, run_modern_tests.py assertion IDs and proof runs (Cards 240, 241)."""
 
 from __future__ import annotations
 
@@ -16,18 +16,22 @@ import card_evidence as ce  # noqa: E402
 import run_modern_tests as rmt  # noqa: E402
 
 
-def make_card(card_id, created, boxes):
+def make_card(card_id, created, boxes, area="scripts", proof=None):
     lines = [
         "ID: %s" % card_id,
         "TITLE: Sample test card",
         "PRIORITY: P1",
-        "AREA: scripts",
+        "AREA: %s" % area,
         "STATUS: in-progress",
         "CREATED: %s" % created,
         "UPDATED: %s" % created,
+    ]
+    if proof is not None:
+        lines.append("PROOF: %s" % proof)
+    lines.extend([
         "",
         "ACCEPTANCE CRITERIA:",
-    ]
+    ])
     lines.extend(boxes)
     return "\n".join(lines) + "\n"
 
@@ -389,6 +393,295 @@ class CardEvidenceVerificationTests(unittest.TestCase):
         self.assertTrue(
             any("test_real_all_skipped.py" in p and "status=FAIL" in p for p in res_fail["problems"]),
             res_fail["problems"],
+        )
+
+
+class ProofAndPrefsTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="rz_proof_ev_")
+        self.repo_root = self._tmp.name
+        self.rztests_dir = os.path.join(self.repo_root, "rzTests")
+        self.exp_dir = os.path.join(self.rztests_dir, "expectations")
+        os.makedirs(self.exp_dir)
+        with open(os.path.join(self.rztests_dir, "expected-results.json"), "w", encoding="utf-8") as fh:
+            json.dump({"smoke_only": [], "min_pass": {}, "known_fail": {}}, fh)
+        for name in ("rz-feat-ok.htm", "rz-no-proof.htm"):
+            with open(os.path.join(self.rztests_dir, name), "w", encoding="utf-8") as fh:
+                fh.write("<html></html>\n")
+        with open(os.path.join(self.exp_dir, "rz-feat-ok.json"), "w", encoding="utf-8") as fh:
+            json.dump({
+                "file": "rz-feat-ok.htm",
+                "min_pass": 1,
+                "prefs": {"dom.test.int": 42, "dom.test.str": "hello", "dom.test.bool": True},
+                "proof": {
+                    "prefs": {"dom.storage.enabled": False},
+                    "expect_fail": ["storage-on"],
+                },
+            }, fh)
+        with open(os.path.join(self.exp_dir, "rz-no-proof.json"), "w", encoding="utf-8") as fh:
+            json.dump({"file": "rz-no-proof.htm", "min_pass": 1}, fh)
+
+        self.stage_results = {
+            "vc6": "PASS",
+            "build": "PASS",
+            "tests": "PASS",
+            "reftests": "PASS",
+            "win95": "NOT RUN",
+            "no_sse": "NOT RUN",
+        }
+        self.results_data = {
+            "version": 1,
+            "tests": {
+                "rz-feat-ok.htm": {
+                    "status": "PASS",
+                    "detail": "1 assertions",
+                    "assertions": {"storage-on": "PASS"},
+                },
+                "rz-no-proof.htm": {
+                    "status": "PASS",
+                    "detail": "1 assertions",
+                    "assertions": {"basic-1": "PASS"},
+                },
+            },
+            "proof": {},
+        }
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_sidecar_prefs_and_proof_parsing(self):
+        loaded = rmt.load_expected_results(self.rztests_dir)
+        self.assertEqual(
+            loaded["prefs"]["rz-feat-ok.htm"],
+            {"dom.test.int": 42, "dom.test.str": "hello", "dom.test.bool": True},
+        )
+        self.assertEqual(
+            loaded["proof"]["rz-feat-ok.htm"],
+            {"prefs": {"dom.storage.enabled": False}, "expect_fail": ["storage-on"]},
+        )
+        self.assertNotIn("rz-no-proof.htm", loaded["proof"])
+
+        # Invalid proof schema fails fast.
+        bad_path = os.path.join(self.exp_dir, "rz-bad-proof.json")
+        with open(bad_path, "w", encoding="utf-8") as fh:
+            json.dump({
+                "file": "rz-bad-proof.htm",
+                "min_pass": 1,
+                "proof": {"prefs": {}, "expect_fail": ["a"]},
+            }, fh)
+        with self.assertRaises(ValueError):
+            rmt.load_expected_results(self.rztests_dir)
+        os.remove(bad_path)
+
+    def test_format_user_js_and_seed_profile_prefs(self):
+        js = rmt.format_user_js({
+            "a.bool.off": False,
+            "b.bool.on": True,
+            "c.int": 7,
+            "d.str": 'hi "world"',
+        })
+        self.assertEqual(
+            js,
+            'user_pref("a.bool.off", false);\n'
+            'user_pref("b.bool.on", true);\n'
+            'user_pref("c.int", 7);\n'
+            'user_pref("d.str", "hi \\"world\\"");\n',
+        )
+        with self.assertRaises(ValueError):
+            rmt.format_user_js({"bad.float": 1.5})
+
+        home = tempfile.mkdtemp(prefix="rz_seed_", dir=self.repo_root)
+        calls = []
+
+        def fake_create(h, display):
+            calls.append((h, display))
+            os.makedirs(os.path.join(h, ".retrozilla", "default", "abcd1234.slt"))
+
+        user_js = rmt.seed_profile_prefs(
+            home, {"dom.storage.enabled": False}, display=":99", create_profile_fn=fake_create
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(os.path.isfile(user_js))
+        with open(user_js, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), 'user_pref("dom.storage.enabled", false);\n')
+
+        # Second call reuses existing .slt directory without re-creating profile.
+        rmt.seed_profile_prefs(
+            home, {"dom.storage.enabled": True}, display=":99", create_profile_fn=fake_create
+        )
+        self.assertEqual(len(calls), 1)
+
+    def test_judge_proof_pass_useless_crash_and_timeout(self):
+        # Expected FAIL reported -> proof PASS.
+        st, detail, assertions = rmt.judge_proof(
+            True, "alive (settled)", "FAIL [storage-on]: disabled\n", ["storage-on"]
+        )
+        self.assertEqual(st, "PASS")
+        self.assertIn("proof verified", detail)
+        self.assertEqual(assertions, {"storage-on": "FAIL"})
+
+        # Useless proof: assertion still PASSED -> proof FAIL.
+        st2, detail2, assertions2 = rmt.judge_proof(
+            True, "alive (settled)", "PASS [storage-on]: still works\n", ["storage-on"]
+        )
+        self.assertEqual(st2, "FAIL")
+        self.assertIn("useless proof", detail2)
+        self.assertIn("storage-on", detail2)
+        self.assertEqual(assertions2, {"storage-on": "PASS"})
+
+        # Crash (alive=False) -> proof FAIL, NEVER success.
+        st3, detail3, _ = rmt.judge_proof(
+            False, "rc=-11 tail=segfault", None, ["storage-on"]
+        )
+        self.assertEqual(st3, "FAIL")
+        self.assertIn("crashed", detail3)
+
+        # Timeout / page never reported (report=None) -> proof FAIL, NEVER success.
+        st4, detail4, _ = rmt.judge_proof(
+            True, "alive (rc=124)", None, ["storage-on"]
+        )
+        self.assertEqual(st4, "FAIL")
+        self.assertIn("never reported", detail4)
+
+        # Missing assertion ID -> proof FAIL.
+        st5, detail5, _ = rmt.judge_proof(
+            True, "alive (settled)", "PASS [other-id]: unrelated\n", ["storage-on"]
+        )
+        self.assertEqual(st5, "FAIL")
+        self.assertIn("missing", detail5)
+
+    def test_results_json_records_proof_entry_separately(self):
+        results = [
+            rmt.Result("rz-feat-ok.htm", "rzTests-proof", "PASS",
+                       "proof verified: storage-on reported FAIL as expected",
+                       {"storage-on": "FAIL"}),
+        ]
+        payload = rmt.build_results_payload(results)
+        self.assertEqual(payload["tests"], {})
+        self.assertIn("rz-feat-ok.htm", payload["proof"])
+        self.assertEqual(payload["proof"]["rz-feat-ok.htm"]["status"], "PASS")
+        self.assertEqual(payload["proof"]["rz-feat-ok.htm"]["assertions"], {"storage-on": "FAIL"})
+
+    def test_feature_area_card_proof_pass_useless_crash_and_missing(self):
+        self.assertTrue(ce.is_feature_area("dom"))
+        self.assertTrue(ce.is_feature_area("netwerk/protocol"))
+        self.assertTrue(ce.is_feature_area("js/src+scripts"))
+        self.assertFalse(ce.is_feature_area("scripts"))
+        self.assertFalse(ce.is_feature_area("docs"))
+        self.assertFalse(ce.is_feature_area("build"))
+        self.assertFalse(ce.is_feature_area("scripts+tests"))
+
+        card = make_card("241", "2026-12-08", [
+            "- [x] Storage works when enabled (test: rz-feat-ok.htm#storage-on)",
+        ], area="dom")
+
+        # 1. Proof succeeds -> card passes.
+        def ok_proof(_repo, _name, rztests_dir=None):
+            return {
+                "status": "PASS",
+                "detail": "proof verified: storage-on reported FAIL as expected",
+                "assertions": {"storage-on": "FAIL"},
+            }
+
+        res_ok = ce.verify_card_evidence(
+            card, "241", self.stage_results, self.results_data,
+            self.repo_root, self.rztests_dir, proof_runner=ok_proof,
+        )
+        self.assertTrue(res_ok["ok"], res_ok["problems"])
+        self.assertEqual(res_ok["proof_results"]["rz-feat-ok.htm"]["status"], "PASS")
+
+        # 2. Useless proof (still passed with feature off) -> gate fails with clear message.
+        def useless_proof(_repo, _name, rztests_dir=None):
+            return {
+                "status": "FAIL",
+                "detail": "useless proof: assertion(s) still PASSED with proof prefs: storage-on",
+                "assertions": {"storage-on": "PASS"},
+            }
+
+        res_useless = ce.verify_card_evidence(
+            card, "241", self.stage_results, self.results_data,
+            self.repo_root, self.rztests_dir, proof_runner=useless_proof,
+        )
+        self.assertFalse(res_useless["ok"])
+        self.assertTrue(
+            any("useless proof" in p and "rz-feat-ok.htm" in p for p in res_useless["problems"]),
+            res_useless["problems"],
+        )
+
+        # 3. Proof crash/timeout -> gate fails with clear message.
+        def crash_proof(_repo, _name, rztests_dir=None):
+            return {
+                "status": "FAIL",
+                "detail": "proof run crashed or failed to launch (rc=-11)",
+                "assertions": {},
+            }
+
+        res_crash = ce.verify_card_evidence(
+            card, "241", self.stage_results, self.results_data,
+            self.repo_root, self.rztests_dir, proof_runner=crash_proof,
+        )
+        self.assertFalse(res_crash["ok"])
+        self.assertTrue(
+            any("crashed" in p and "rz-feat-ok.htm" in p for p in res_crash["problems"]),
+            res_crash["problems"],
+        )
+
+        # 4. Feature-area card linking only a test with NO proof block -> fails.
+        card_no_proof = make_card("241", "2026-12-08", [
+            "- [x] Feature without proof block (test: rz-no-proof.htm#basic-1)",
+        ], area="dom")
+        res_missing = ce.verify_card_evidence(
+            card_no_proof, "241", self.stage_results, self.results_data,
+            self.repo_root, self.rztests_dir, proof_runner=ok_proof,
+        )
+        self.assertFalse(res_missing["ok"])
+        self.assertTrue(
+            any("requires at least one linked test with a 'proof' sidecar block" in p
+                for p in res_missing["problems"]),
+            res_missing["problems"],
+        )
+
+    def test_proof_none_exemption_and_malformed_header(self):
+        called = []
+
+        def fail_if_called(_repo, _name, rztests_dir=None):
+            called.append(_name)
+            return {"status": "FAIL", "detail": "should not run", "assertions": {}}
+
+        card_exempt = make_card(
+            "241",
+            "2026-12-08",
+            ["- [x] Pure refactor (test: rz-no-proof.htm#basic-1)"],
+            area="layout/style",
+            proof="none (pure mechanical seam extraction, no runtime behavior change)",
+        )
+        res = ce.verify_card_evidence(
+            card_exempt, "241", self.stage_results, self.results_data,
+            self.repo_root, self.rztests_dir, proof_runner=fail_if_called,
+        )
+        self.assertTrue(res["ok"], res["problems"])
+        self.assertEqual(
+            res["proof_exempt_reason"],
+            "pure mechanical seam extraction, no runtime behavior change",
+        )
+        self.assertEqual(called, [])
+
+        # Malformed PROOF header (missing parenthesized reason) fails.
+        card_bad_hdr = make_card(
+            "241",
+            "2026-12-08",
+            ["- [x] Pure refactor (test: rz-no-proof.htm#basic-1)"],
+            area="layout/style",
+            proof="none",
+        )
+        res_bad = ce.verify_card_evidence(
+            card_bad_hdr, "241", self.stage_results, self.results_data,
+            self.repo_root, self.rztests_dir, proof_runner=fail_if_called,
+        )
+        self.assertFalse(res_bad["ok"])
+        self.assertTrue(
+            any("malformed PROOF header" in p for p in res_bad["problems"]),
+            res_bad["problems"],
         )
 
 

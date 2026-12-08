@@ -1,0 +1,12 @@
+{
+  "file": "rz-proof-selftest.htm",
+  "min_pass": 1,
+  "proof": {
+    "prefs": {
+      "dom.storage.enabled": false
+    },
+    "expect_fail": [
+      "storage-on"
+    ]
+  }
+}

@@ -48,3 +48,33 @@ box (`- [x] ...`) must end with exactly one evidence annotation verified by
 Pre-cutoff cards (`ID < 218` and `CREATED < 2026-12-08`) keep legacy behavior
 (unchecked boxes and `known_fail` still fail) and emit a warning instead of
 enforcing box annotations.
+
+## Negative-Control Proof Runs (Card 241)
+To ensure feature tests genuinely exercise the feature they claim to verify,
+`rzTests/expectations/<test-stem>.json` sidecars support per-test browser prefs
+and negative-control proof blocks:
+
+```json
+{
+  "file": "rz-proof-selftest.htm",
+  "min_pass": 1,
+  "prefs": {},
+  "proof": {
+    "prefs": {"dom.storage.enabled": false},
+    "expect_fail": ["storage-on"]
+  }
+}
+```
+
+- `prefs` (optional): applied to the test's throwaway RetroZilla profile via
+  `user.js` before launch in normal runs.
+- `proof` (optional): `run_modern_tests.py --proof --only <file>` launches the
+  test with `proof.prefs` merged over `prefs` and requires every assertion ID in
+  `expect_fail` to report `FAIL`. A crash, timeout, missing report, or an
+  assertion that still `PASS`es is a proof `FAIL`.
+- In `gate.py --card <NNN>`, every `(test: ...)` box on a feature-area card
+  (`AREA` other than `scripts`, `docs`, `build`) must reference at least one
+  test with a `proof` block, and its proof run must `PASS`.
+- Cards that change no runtime behavior (such as pure refactors or seam
+  extractions) declare `PROOF: none (<reason>)` in their header to opt out;
+  `gate.py --card` accepts the exemption and prints the reason.
