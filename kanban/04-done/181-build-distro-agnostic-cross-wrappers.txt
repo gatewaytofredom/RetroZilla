@@ -2,7 +2,7 @@ ID: 181
 TITLE: Make MinGW cross-compiler wrappers and mozconfigs distro-agnostic
 PRIORITY: P1
 AREA: build+mozconfig
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: worker-181
 DEPENDS_ON: 179
 BASE: nightly
@@ -49,3 +49,6 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Depends on Card 179 so mozconfig-win32-pentium2.txt edits remain serialized cleanly.
+
+DONE-NOTES:
+- Gate PASS (177.9s): vc6/build/tests/reftests/win95/no_sse all PASS; POSIX sh PATH lookup + per-UID compat cache + auto-detected AUTOCONF.
