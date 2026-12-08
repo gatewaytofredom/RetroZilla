@@ -18,6 +18,8 @@ RetroZilla is a Gecko 1.8.1 / SeaMonkey browser codebase targeting **Windows 95 
 | Image Decoders & Graphics | `modules/libpr0n/`, `gfx/` | C89 / VC6-safe C++98 |
 | Regression Tests & Sidecars | `rzTests/`, `rzTests/expectations/` | HTML / JS + per-test JSON |
 | Build, Gate & Audit Scripts | `scripts/`, `tests/` | Python 3 stdlib only |
+| MinGW Cross Wrappers & CRT Shims | `build/mingw32-cross/` | POSIX `sh` (`dash`) / strict C89 |
+| Fuzz Harnesses (Linux/Clang) | `fuzz/` | C++98 + `libFuzzer` (opt-in, not in default `DIRS`) |
 
 ---
 
@@ -37,6 +39,7 @@ RetroZilla must continue compiling with **Visual C++ 6.0 SP5** and **MinGW-w64 (
    - **VC6 string literal limit:** Keep each `static const char` string literal **≤ 2,048 bytes** (split longer inline JS shims into multiple literals assembled with `nsCAutoString`).
    - **No C99 `<math.h>` helpers:** Avoid `cbrt()`, `fmax()`, `round()`, etc.; use C89 `<math.h>` (`pow`, `sin`, `cos`, `floor`).
    - **Win32 `PRUnichar` vs `jschar`:** On Linux both are `unsigned short`, while on Win32 `PRUnichar` is `wchar_t`. Always cast explicitly with `NS_REINTERPRET_CAST(const PRUnichar*, JS_GetStringChars(...))`.
+   - **Win32 `NS_METHOD` vs `nsresult`:** On Win32, `NS_METHOD` expands to `__stdcall` while `nsresult` does not. Keep method declarations and definitions strictly matched (a mismatch compiles on Linux and breaks VC6/MinGW Win32).
    - Prefer Gecko/XPCOM primitives (`nsString`, `nsAutoString`, `nsCOMPtr`, `nsVoidArray`, `PRBool`, `PR_TRUE`, `PR_FALSE`) over STL containers.
 
 3. **Windows 95 API & Pentium II CPU Floor:**
@@ -59,6 +62,8 @@ When changing code in these areas, always update their companion files in the sa
 - **New Window / DOM JS shims:** Add a standalone file under `dom/src/base/shims/` and register it in `dom/src/base/shims/nsRZShimRegistry.h`, `nsRZShimRegistry.cpp`, and `dom/src/base/Makefile.in` instead of adding inline shims to `nsDOMClassInfo.cpp`.
 - **New browser tests in `rzTests/`:**
   - Add a per-test sidecar `rzTests/expectations/<test-stem>.json` (e.g., `{"file": "rz-my-feature.htm", "min_pass": 10}`) rather than editing `rzTests/expected-results.json`.
+  - Tag key assertions with `PASS [assertion-id]: ...` / `FAIL [assertion-id]: ...` so gate checks and negative-control proof runs can verify specific assertions.
+  - Sidecars may include `"prefs": {"pref.name": value}` (seeded into a throwaway profile's `user.js`) and `"proof": {"prefs": {...}, "expect_fail": ["assertion-id"]}` for automated negative-control verification.
   - `.js` tests in `rzTests/` run in **both** `xpcshell` and the browser and must print at least one `PASS` line.
 - **`.mozconfig.mk` / `.mozconfig.out`:** `make -f client.mk build` dirties `.mozconfig.mk`, so run `git checkout -- .mozconfig.mk && rm -f .mozconfig.out` afterward.
 
@@ -81,6 +86,8 @@ When changing code in these areas, always update their companion files in the sa
   MOZCONFIG="$PWD/mozconfig-win32-pentium2.txt" make -f client.mk build
   git checkout -- .mozconfig.mk && rm -f .mozconfig.out
   ```
+  The POSIX-`sh` (`dash`-compatible) cross wrappers in `build/mingw32-cross/i686-w64-mingw32-{gcc,g++}` automatically compile and link `build/mingw32-cross/mingw_crt_compat.c` into `$MOZ_OBJDIR/build/mingw32-cross/mingw_crt_compat.o` (host-side C89 unit test: `build/mingw32-cross/test_mingw_crt_compat.c`).
+- **Worktree builds & env overrides:** Secondary `git worktree` checkouts can hold stale `obj-*` trees or omit `obj-win32-pentium2`. For script or test work without rebuilding, `scripts/run_modern_tests.py` honors `RZ_BIN_DIR` and `RZ_RZTESTS_DIR`, and `scripts/gate.py` honors `RZ_KANBAN_DIR`.
 
 ### Verification Gate (Required Before Merging to `nightly`)
 Run the single verification gate:
@@ -95,21 +102,25 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
 - `win95`: `scripts/check_win95_imports.py` (when a fresh `obj-win32-pentium2` or `obj-win32-release` tree is present; defaults to `scripts/data/win95_osr2_exports.json`)
 - `no_sse`: `scripts/check_no_sse.py` (when a fresh Win32 build tree is present)
 
-`NOT RUN` is never a pass. For fast edit/test inner loops (never a merge gate), use `python3 scripts/gate.py --fast` to run `vc6` plus incremental subdir builds and targeted tests.
+`NOT RUN` is never a pass. For fast edit/test inner loops (never a merge gate), use `python3 scripts/gate.py --fast` to run `vc6` plus incremental subdir builds and targeted tests. For tracked cards (`--card <NNN>`, enforced for `ID >= 218` or `CREATED >= 2026-12-08`), every acceptance box must end with `(test: <rztest-or-unittest>[#id])`, `(gate: <stage>)`, or `(manual: <reason>)` (at most 50% manual), and feature-area cards must link at least one test with a passing `"proof"` block or declare `PROOF: none (<reason>)` in the card header (see `kanban/README.md`).
 
 ### Targeted Test & Audit Runners
 - Single `rzTests` filter: `python3 scripts/run_modern_tests.py --only <substr>`
+- Negative-control proof run: `python3 scripts/run_modern_tests.py --proof --only <file>`
+- Machine-readable results: `python3 scripts/run_modern_tests.py --results-json /tmp/results.json`
 - CSS Flexbox WPT reftests: `python3 scripts/run_reftests.py --suite css-flexbox-subset`
 - Test262 JS conformance subset: `python3 scripts/run_test262.py`
 - HTML5 parser tree-construction suite: `python3 scripts/run_html_tests.py --max 150`
 - Win32 Pentium II zero-SSE audit: `python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin`
+- Fuzz harnesses (Linux/Clang, `fuzz/`): resolve XPCOM bin dir via `MOZILLA_FIVE_HOME`, `/proc/self/exe`, then `RZ_FUZZ_DEFAULT_BIN_DIR`, aborting loudly on init failure; run `fuzz_image_decoders` under `xvfb-run -a` on GTK2 builds.
 - Opt-in live-site visual scoreboard (never gates merges): `python3 scripts/site_scoreboard.py`
 
 ### Engineering & Testing Practices
 - **Fix root causes cleanly:** Prefer general, spec-compliant changes over site-specific or test-specific workarounds.
-- **Verify changes end-to-end:** Add or update regression tests for behavioral changes; verify browser/web-facing changes in the browser binary (not only `xpcshell`).
-- **Keep baselines honest:** Do not lower `min_pass`, delete failing assertions, or add regressions to `known_fail` to make a run pass; track separate bugs separately.
-- **Isolate test state:** Run headless browser tests with a temporary `HOME` and keep downloads or scratch outputs outside the repository (e.g., `/tmp`).
+- **Verify changes end-to-end with negative controls:** Add or update regression tests for behavioral changes and verify browser/web-facing changes in the browser binary (not only `xpcshell`). Confirm each new behavior test FAILS when the feature or fix is turned off (via pref or temporary revert) and PASSES with it on.
+- **Separate implementation from verification:** For non-trivial changes or tracked cards, have an independent reviewer or verifier re-run evidence, negative controls, and code review before ticking acceptance boxes or merging.
+- **Keep baselines and criteria honest:** Do not lower `min_pass`, delete failing assertions, add regressions to `known_fail`, or edit acceptance criteria to make a run pass. If a requirement or criterion has a wrong premise or is blocked, stop, record the evidence (move tracked cards to `kanban/05-blocked/`), and propose the fix explicitly.
+- **Isolate test state & bound browser runs:** Run headless browser tests with a temporary `HOME` and keep downloads or scratch outputs outside the repository (e.g., `/tmp`). RetroZilla creates `$HOME/.retrozilla/appreg` and `$HOME/.retrozilla/default/<8-char-salt>.slt/` (via `-CreateProfile default`), reading `user.js` and legacy DBM NSS `cert8.db`/`key3.db`/`secmod.db` (not `cert9.db`). Always wrap `xvfb-run` / `retrozilla` invocations in `timeout` so a stalled page cannot hang indefinitely. When testing Linux Landlock confinement, place the temporary `HOME` under `/var/tmp` rather than `/tmp` because Landlock permits `/tmp`.
 
 ---
 
@@ -125,8 +136,8 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
   - Never bypass `.git/hooks/pre-commit` (`--no-verify`), which runs `scripts/check_vc6_compat.py`.
   - Never commit build outputs (`obj-*/`, `*.o`, `*.so`, `*.a`, `*.dll`, `*.exe`) or temporary files.
 - **Optional Kanban & Multi-Worktree Development:**
-  - Tracked work items live in `kanban/` (`01-backlog/`, `02-in-progress/`, `04-done/`, `05-blocked/`), with `DEPENDS_ON` and `OWNS` fields to keep parallel work file-disjoint across separate `git worktree` checkouts.
-  - When working on a tracked card, run `python3 scripts/gate.py --card <NNN>` (which also checks acceptance boxes and `known_fail` entries) before moving the card to `04-done/`.
+  - Tracked work items live in `kanban/` (`01-backlog/`, `02-in-progress/`, `04-done/`, `05-blocked/`), with `DEPENDS_ON` and `OWNS` fields to keep parallel work file-disjoint across separate `git worktree` checkouts. Claim a card only when all `DEPENDS_ON` cards are in `04-done/`, and never run overlapping `OWNS` in parallel.
+  - When working on a tracked card, run `python3 scripts/gate.py --card <NNN>` (which checks linked acceptance-box evidence, negative-control proof runs, and `known_fail` entries) before moving the card to `04-done/`. Move blocked or wrong-premise cards to `05-blocked/` with evidence rather than editing their criteria.
 
 ---
 
