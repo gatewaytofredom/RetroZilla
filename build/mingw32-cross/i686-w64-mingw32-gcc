@@ -2,6 +2,44 @@
 # RetroZilla MinGW cross shim (gcc): autoconf 2.13 links with "-o conftest"
 # and expects the output without extension, but mingw-w64 appends .exe, so
 # rename conftest.exe back.  Also drop the obsolete -mno-cygwin flag.
+self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+
+resolve_tool() {
+  _rt_override=$1
+  _rt_name=$2
+  if [ -n "$_rt_override" ]; then
+    printf '%s\n' "$_rt_override"
+    return 0
+  fi
+  _rt_old_ifs=$IFS
+  IFS=:
+  for _rt_dir in $PATH; do
+    IFS=$_rt_old_ifs
+    [ -z "$_rt_dir" ] && _rt_dir=.
+    case "$_rt_dir" in
+      */) _rt_dir=${_rt_dir%/} ;;
+    esac
+    [ -z "$_rt_dir" ] && _rt_dir=/
+    if [ -d "$_rt_dir" ]; then
+      _rt_canon=$(CDPATH= cd -- "$_rt_dir" 2>/dev/null && pwd -P)
+      if [ "$_rt_canon" = "$self_dir" ]; then
+        continue
+      fi
+    fi
+    if [ -x "$_rt_dir/$_rt_name" ] && [ ! -d "$_rt_dir/$_rt_name" ]; then
+      printf '%s\n' "$_rt_dir/$_rt_name"
+      return 0
+    fi
+  done
+  IFS=$_rt_old_ifs
+  return 1
+}
+
+real_mingw_cc=$(resolve_tool "${RZ_REAL_MINGW_CC:-}" i686-w64-mingw32-gcc) || {
+  printf '%s: unable to locate i686-w64-mingw32-gcc in PATH (or RZ_REAL_MINGW_CC)\n' "$0" >&2
+  exit 127
+}
+
 out=""
 prev=""
 for a in "$@"; do
@@ -29,17 +67,17 @@ for a in "$@"; do
   case "$a" in -c|-S|-E|-M|-MM) is_compile=1 ;; esac
 done
 if [ $is_compile -eq 0 ]; then
-  self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
   compat_src="$self_dir/mingw_crt_compat.c"
-  compat_dir="${TMPDIR:-/tmp}/rz-mingw32-crt-compat"
+  compat_uid=$(id -u 2>/dev/null || echo 0)
+  compat_dir="${TMPDIR:-/tmp}/rz-mingw32-crt-compat-$compat_uid"
   compat_obj="$compat_dir/mingw_crt_compat.o"
   if [ -f "$compat_src" ] && { [ ! -f "$compat_obj" ] || [ "$compat_src" -nt "$compat_obj" ] || [ "$0" -nt "$compat_obj" ]; }; then
     mkdir -p "$compat_dir"
-    /usr/bin/i686-w64-mingw32-gcc -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -O2 -c -o "$compat_obj" "$compat_src" || exit 1
+    "$real_mingw_cc" -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -O2 -c -o "$compat_obj" "$compat_src" || exit 1
   fi
   [ -f "$compat_obj" ] && set -- "$@" "$compat_obj" -static-libgcc -static-libstdc++
 fi
-/usr/bin/i686-w64-mingw32-gcc "$@"
+"$real_mingw_cc" "$@"
 rc=$?
 case "$out" in */conftest|conftest) ;; *) out="" ;; esac
 if [ $rc -eq 0 ] && [ -n "$out" ] && [ ! -e "$out" ] && [ -e "$out.exe" ]; then

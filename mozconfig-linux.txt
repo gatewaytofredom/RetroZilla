@@ -9,7 +9,16 @@ else
   _RZ_JOBS="$(nproc 2>/dev/null || echo 4)"
   mk_add_options MOZ_MAKE_FLAGS="-j${_RZ_JOBS}"
 fi
-mk_add_options AUTOCONF=autoconf2.13
+if [ -n "$AUTOCONF" ]; then
+  _RZ_AUTOCONF="$AUTOCONF"
+elif command -v autoconf2.13 >/dev/null 2>&1; then
+  _RZ_AUTOCONF=autoconf2.13
+elif command -v autoconf-2.13 >/dev/null 2>&1; then
+  _RZ_AUTOCONF=autoconf-2.13
+else
+  _RZ_AUTOCONF=autoconf2.13
+fi
+mk_add_options AUTOCONF="$_RZ_AUTOCONF"
 
 # Cross-worktree ccache acceleration
 if command -v ccache >/dev/null 2>&1; then
