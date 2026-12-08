@@ -3045,7 +3045,7 @@ PresShell::InitialReflow(nscoord aWidth, nscoord aHeight)
     nsContainerFrame::PositionFrameView(rootFrame);
     rootFrame->Reflow(mPresContext, desiredSize, reflowState, status);
     rootFrame->SetSize(nsSize(desiredSize.width, desiredSize.height));
-    mPresContext->SetVisibleArea(nsRect(0,0,desiredSize.width,desiredSize.height));
+    mPresContext->SetVisibleArea(nsRect(0,0,desiredSize.width,desiredSize.height), PR_FALSE);
 
     nsContainerFrame::SyncFrameViewAfterReflow(mPresContext, rootFrame, rootFrame->GetView(),
                                                nsnull);
@@ -3156,6 +3156,10 @@ PresShell::ResizeReflow(nscoord aWidth, nscoord aHeight)
   if (mPresContext) {
     nsRect r(0, 0, aWidth, aHeight);
     mPresContext->SetVisibleArea(r);
+    if (mPresContext->HasViewportMediaQueries() && rootFrame && !mIsReflowing) {
+      mFrameConstructor->ProcessPendingRestyles();
+      rootFrame = FrameManager()->GetRootFrame();
+    }
   }
 
   if (rootFrame) {
@@ -3191,7 +3195,7 @@ PresShell::ResizeReflow(nscoord aWidth, nscoord aHeight)
     nsContainerFrame::PositionFrameView(rootFrame);
     rootFrame->Reflow(mPresContext, desiredSize, reflowState, status);
     rootFrame->SetSize(nsSize(desiredSize.width, desiredSize.height));
-    mPresContext->SetVisibleArea(nsRect(0,0,desiredSize.width,desiredSize.height));
+    mPresContext->SetVisibleArea(nsRect(0,0,desiredSize.width,desiredSize.height), PR_FALSE);
 
     nsContainerFrame::SyncFrameViewAfterReflow(mPresContext, rootFrame, rootFrame->GetView(),
                                                nsnull);
@@ -3637,7 +3641,7 @@ PresShell::StyleChangeReflow()
     nsContainerFrame::PositionFrameView(rootFrame);
     rootFrame->Reflow(mPresContext, desiredSize, reflowState, status);
     rootFrame->SetSize(nsSize(desiredSize.width, desiredSize.height));
-    mPresContext->SetVisibleArea(nsRect(0,0,desiredSize.width,desiredSize.height));
+    mPresContext->SetVisibleArea(nsRect(0,0,desiredSize.width,desiredSize.height), PR_FALSE);
     nsIView* view = rootFrame->GetView();
     nsContainerFrame::SyncFrameViewAfterReflow(mPresContext, rootFrame, view,
                                                nsnull);

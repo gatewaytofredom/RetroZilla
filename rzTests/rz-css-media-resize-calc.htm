@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla CSS Media Queries calc(), units, prefers-*, MQ4 ranges, and resize</title>
+  <style type="text/css">
+    /* prefers-* queries */
+    @media (prefers-color-scheme: light) {
+      #pcs-light { background-color: rgb(0, 128, 0); }
+    }
+    @media (prefers-color-scheme: dark) {
+      #pcs-dark { background-color: rgb(255, 0, 0); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #prm-nopref { background-color: rgb(0, 128, 0); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #prm-reduce { background-color: rgb(255, 0, 0); }
+    }
+    /* calc() and units on main viewport (>= 100px) */
+    @media (min-width: calc(50px + 50px)) {
+      #calc-add { background-color: rgb(0, 128, 0); }
+    }
+    @media (min-width: calc(10rem - 60px)) {
+      #calc-rem { background-color: rgb(0, 128, 0); }
+    }
+    @media (min-width: 1in) {
+      #unit-in { background-color: rgb(0, 128, 0); }
+    }
+    @media (min-width: 1cm) {
+      #unit-cm { background-color: rgb(0, 128, 0); }
+    }
+    @media (min-width: 12pt) {
+      #unit-pt { background-color: rgb(0, 128, 0); }
+    }
+    @media (width >= 5em) {
+      #mq4-em { background-color: rgb(0, 128, 0); }
+    }
+  </style>
+</head>
+<body>
+  <div id="pcs-light"></div>
+  <div id="pcs-dark"></div>
+  <div id="prm-nopref"></div>
+  <div id="prm-reduce"></div>
+  <div id="calc-add"></div>
+  <div id="calc-rem"></div>
+  <div id="unit-in"></div>
+  <div id="unit-cm"></div>
+  <div id="unit-pt"></div>
+  <div id="mq4-em"></div>
+  <iframe id="frame" style="width: 300px; height: 200px; border: 0;"></iframe>
+  <div id="out"></div>
+  <script type="text/javascript">
+    window.onload = function() {
+      var out = document.getElementById('out');
+      function check(name, cond) {
+        var line = document.createElement('div');
+        line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+        out.appendChild(line);
+      }
+      function bg(doc, id) {
+        return doc.defaultView.getComputedStyle(doc.getElementById(id), null).backgroundColor;
+      }
+
+      check('prefers-color-scheme: light matches', bg(document, 'pcs-light') === 'rgb(0, 128, 0)');
+      check('prefers-color-scheme: dark rejected', bg(document, 'pcs-dark') !== 'rgb(255, 0, 0)');
+      check('prefers-reduced-motion: no-preference matches', bg(document, 'prm-nopref') === 'rgb(0, 128, 0)');
+      check('prefers-reduced-motion: reduce rejected', bg(document, 'prm-reduce') !== 'rgb(255, 0, 0)');
+      check('calc(50px + 50px) matches', bg(document, 'calc-add') === 'rgb(0, 128, 0)');
+      check('calc(10rem - 60px) matches', bg(document, 'calc-rem') === 'rgb(0, 128, 0)');
+      check('1in unit matches', bg(document, 'unit-in') === 'rgb(0, 128, 0)');
+      check('1cm unit matches', bg(document, 'unit-cm') === 'rgb(0, 128, 0)');
+      check('12pt unit matches', bg(document, 'unit-pt') === 'rgb(0, 128, 0)');
+      check('MQ4 (width >= 5em) matches', bg(document, 'mq4-em') === 'rgb(0, 128, 0)');
+
+      var frame = document.getElementById('frame');
+      var fdoc = frame.contentDocument;
+      fdoc.open();
+      fdoc.write(
+        '<!DOCTYPE html><html><head><style type="text/css">' +
+        '@media (max-width: calc(640px - 1px)) { #t { background-color: rgb(255, 0, 0); } }' +
+        '@media (min-width: 640px) and (max-width: calc(1120px - 1px)) { #t { background-color: rgb(0, 128, 0); } }' +
+        '@media (width >= 1120px) { #t { background-color: rgb(0, 0, 255); } }' +
+        '@media (40rem <= width <= 105rem) { #r { background-color: rgb(0, 255, 0); } }' +
+        '@media (width < 1120px) { #u { background-color: rgb(128, 0, 128); } }' +
+        '</style></head><body><div id="t">t</div><div id="r">r</div><div id="u">u</div></body></html>'
+      );
+      fdoc.close();
+
+      /* Force initial layout at 300px */
+      var dummy = fdoc.body.offsetWidth;
+      check('iframe 300px matches max-width calc(640px - 1px)', bg(fdoc, 't') === 'rgb(255, 0, 0)');
+      check('iframe 300px does not match 40rem <= width <= 105rem', bg(fdoc, 'r') !== 'rgb(0, 255, 0)');
+      check('iframe 300px matches width < 1120px', bg(fdoc, 'u') === 'rgb(128, 0, 128)');
+
+      /* Resize iframe to 700px */
+      frame.style.width = '700px';
+      dummy = frame.offsetWidth + fdoc.body.offsetWidth;
+      check('iframe resize 700px matches min-width 640px and max-width calc(1120px - 1px)', bg(fdoc, 't') === 'rgb(0, 128, 0)');
+      check('iframe resize 700px matches 40rem <= width <= 105rem', bg(fdoc, 'r') === 'rgb(0, 255, 0)');
+      check('iframe resize 700px matches width < 1120px', bg(fdoc, 'u') === 'rgb(128, 0, 128)');
+
+      /* Resize iframe to 1200px */
+      frame.style.width = '1200px';
+      dummy = frame.offsetWidth + fdoc.body.offsetWidth;
+      check('iframe resize 1200px matches width >= 1120px', bg(fdoc, 't') === 'rgb(0, 0, 255)');
+      check('iframe resize 1200px matches 40rem <= width <= 105rem', bg(fdoc, 'r') === 'rgb(0, 255, 0)');
+      check('iframe resize 1200px does not match width < 1120px', bg(fdoc, 'u') !== 'rgb(128, 0, 128)');
+
+      /* Resize iframe back to 400px */
+      frame.style.width = '400px';
+      dummy = frame.offsetWidth + fdoc.body.offsetWidth;
+      check('iframe resize back to 400px matches narrow', bg(fdoc, 't') === 'rgb(255, 0, 0)');
+    };
+  </script>
+</body>
+</html>

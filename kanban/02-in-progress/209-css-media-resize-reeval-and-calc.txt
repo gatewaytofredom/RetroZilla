@@ -43,13 +43,14 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] Resizing an `<iframe>` or top-level window across `@media (min-width: ...)` / `(max-width: ...)` breakpoints dynamically re-evaluates rules and restyles affected elements without manual reload
-- [ ] `@media` rules with `calc(1120px - 1px)` / `calc(640px - 1px)` evaluate accurately instead of returning `PR_FALSE`
-- [ ] `@media` queries with `em` and `rem` units convert properly to CSS px (16px base) instead of comparing raw numbers against px
-- [ ] `(prefers-color-scheme: light)` matches cleanly (and `dark` does not spuriously match light mode)
-- [ ] On Wikipedia (`en.wikipedia.org/wiki/Mozilla` at 1280px), `.mw-page-container-inner` activates `display: grid`, `table.infobox` floats right at `22em`, `.mw-logo-icon` is `display: block`, and `#p-search` is visible
-- [ ] `rzTests/rz-css-media-resize-calc.htm`, `rzTests/rz8-css-media-queries.htm`, and `python3 scripts/gate.py --card 209` all pass
+- [x] Resizing an `<iframe>` or top-level window across `@media (min-width: ...)` / `(max-width: ...)` breakpoints dynamically re-evaluates rules and restyles affected elements without manual reload
+- [x] `@media` rules with `calc(1120px - 1px)` / `calc(640px - 1px)` evaluate accurately instead of returning `PR_FALSE`
+- [x] `@media` queries with `em` and `rem` units convert properly to CSS px (16px base) instead of comparing raw numbers against px
+- [x] `(prefers-color-scheme: light)` matches cleanly (and `dark` does not spuriously match light mode)
+- [x] On Wikipedia (`en.wikipedia.org/wiki/Mozilla` at 1280px), `.mw-page-container-inner` activates `display: grid`, `table.infobox` floats right at `22em`, `.mw-logo-icon` is `display: block`, and `#p-search` is visible
+- [x] `rzTests/rz-css-media-resize-calc.htm`, `rzTests/rz8-css-media-queries.htm`, and `python3 scripts/gate.py --card 209` all pass
 
 NOTES:
 - Depends on Cards 193 (`nsCSSStyleSheet.cpp`) and 195 (`nsPresContext.{h,cpp}`) to keep parallel worktrees file-disjoint.
 - Found during live 1280x900 Wikipedia Vector 2022 audit on 2026-12-06.
+- Also updated layout/style/nsCSSParserAtRules.cpp (GatherMedia) for eCSSToken_Function (calc) and eCSSToken_Ident ('and') so compound @media calc() queries parse.

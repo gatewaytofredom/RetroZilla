@@ -45,6 +45,7 @@
 #include "nsPIDOMWindow.h"
 #include "nsIFocusController.h"
 #include "nsStyleSet.h"
+#include "nsFrameManager.h"
 #include "nsImageLoader.h"
 #include "nsIContent.h"
 #include "nsIFrame.h"
@@ -630,6 +631,39 @@ nsPresContext::ClearStyleDataAndReflow()
     // then we only need to repaint...
     mShell->StyleChangeReflow();
   }
+}
+
+extern void RZClearStyleSetRuleCascades(nsStyleSet* aStyleSet);
+
+void
+nsPresContext::MediaFeatureValuesChanged()
+{
+  if (mInMediaFeatureChange || !mShell) {
+    return;
+  }
+  nsStyleSet* styleSet = mShell->StyleSet();
+  if (!styleSet) {
+    return;
+  }
+
+  nsIFrame* rootFrame = mShell->FrameManager()
+                          ? mShell->FrameManager()->GetRootFrame()
+                          : nsnull;
+  if (!mHasViewportMediaQueries) {
+    /* Before initial reflow, clear any stale cascade built at 0x0. */
+    if (!rootFrame) {
+      RZClearStyleSetRuleCascades(styleSet);
+    }
+    return;
+  }
+
+  mInMediaFeatureChange = 1;
+  RZClearStyleSetRuleCascades(styleSet);
+  if (rootFrame) {
+    styleSet->ClearStyleData(this);
+    mShell->ReconstructStyleDataExternal();
+  }
+  mInMediaFeatureChange = 0;
 }
 
 void
