@@ -2,13 +2,13 @@ ID: 238
 TITLE: Build the MinGW CRT compat object in a private, owner-checked directory instead of a predictable /tmp path
 PRIORITY: P2
 AREA: build
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-dom
 DEPENDS_ON: none
 BASE: nightly
-BRANCH: none
+BRANCH: fix/238-build-mingw-compat-object-private-dir
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 The cross-compiler wrappers (`build/mingw32-cross/i686-w64-mingw32-gcc:74-80` and the matching `i686-w64-mingw32-g++` wrapper) build `mingw_crt_compat.o` into `${TMPDIR:-/tmp}/rz-mingw32-crt-compat-<uid>` with `mkdir -p`, and then link whatever `.o` is found there into every Win32 binary. On a shared machine another user can pre-create that directory (or a symlink) and plant an object file that gets linked into RetroZilla.exe.
