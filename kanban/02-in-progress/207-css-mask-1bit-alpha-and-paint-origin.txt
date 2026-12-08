@@ -40,11 +40,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] Binary-alpha (0/255-only) SVG mask icons (like Wikipedia's `image=menu` hamburger icon) render cleanly as masked shapes instead of solid black squares after `nsImageGTK::Optimize()` frees `mImageBits`
-- [ ] Mask tile size and position are anchored to `aClipArea` rather than `aDirtyRect` so scrolled/partial repaints keep mask alignment intact
-- [ ] Pending/loading remote `mask-image` requests do not paint a solid opaque fallback square
-- [ ] `rzTests/rz-css-mask-1bit-alpha.htm` and `rzTests/rz-css-mask-image.htm` pass (`python3 scripts/run_modern_tests.py --only mask`)
-- [ ] `python3 scripts/gate.py --card 207` passes
+- [x] Binary-alpha (0/255-only) SVG mask icons (like Wikipedia's `image=menu` hamburger icon) render cleanly as masked shapes instead of solid black squares after `nsImageGTK::Optimize()` frees `mImageBits`
+- [x] Mask tile size and position are anchored to `aClipArea` rather than `aDirtyRect` so scrolled/partial repaints keep mask alignment intact
+- [x] Pending/loading remote `mask-image` requests do not paint a solid opaque fallback square
+- [x] `rzTests/rz-css-mask-1bit-alpha.htm` and `rzTests/rz-css-mask-image.htm` pass (`python3 scripts/run_modern_tests.py --only mask`)
+- [x] `python3 scripts/gate.py --card 207` passes
 
 NOTES:
 - Found during live Wikipedia Vector 2022 audit on 2026-12-06; reproduced in a 10-line test page comparing Wikipedia's `menu` (0/255 alpha -> solid black square) vs `userAvatar` (anti-aliased alpha -> crisp icon).
