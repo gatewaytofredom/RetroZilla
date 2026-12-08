@@ -35,6 +35,77 @@ resolve_tool() {
   return 1
 }
 
+stat_uid_mode() {
+  _sum_out=$(stat -c '%u:%a' "$1" 2>/dev/null) && {
+    printf '%s\n' "$_sum_out"
+    return 0
+  }
+  _sum_out=$(stat -f '%u:%Lp' "$1" 2>/dev/null) && {
+    printf '%s\n' "$_sum_out"
+    return 0
+  }
+  return 1
+}
+
+stat_uid() {
+  _su_out=$(stat -c '%u' "$1" 2>/dev/null) && {
+    printf '%s\n' "$_su_out"
+    return 0
+  }
+  _su_out=$(stat -f '%u' "$1" 2>/dev/null) && {
+    printf '%s\n' "$_su_out"
+    return 0
+  }
+  return 1
+}
+
+verify_compat_dir() {
+  _vcd_dir=$1
+  _vcd_uid=$2
+  if [ -L "$_vcd_dir" ] || [ ! -d "$_vcd_dir" ]; then
+    printf '%s: refusing unsafe compat dir "%s" (expected non-symlink directory owned by uid %s with mode 700)\n' \
+      "$0" "$_vcd_dir" "$_vcd_uid" >&2
+    return 1
+  fi
+  _vcd_stat=$(stat_uid_mode "$_vcd_dir") || {
+    printf '%s: unable to stat compat dir "%s"\n' "$0" "$_vcd_dir" >&2
+    return 1
+  }
+  if [ "$_vcd_stat" != "${_vcd_uid}:700" ]; then
+    printf '%s: refusing unsafe compat dir "%s" (expected uid:mode %s:700, got %s)\n' \
+      "$0" "$_vcd_dir" "$_vcd_uid" "$_vcd_stat" >&2
+    return 1
+  fi
+  return 0
+}
+
+verify_compat_obj() {
+  _vco_obj=$1
+  _vco_uid=$2
+  if [ -L "$_vco_obj" ]; then
+    printf '%s: refusing unsafe compat object "%s" (symlink not allowed)\n' \
+      "$0" "$_vco_obj" >&2
+    return 1
+  fi
+  if [ -e "$_vco_obj" ]; then
+    if [ ! -f "$_vco_obj" ]; then
+      printf '%s: refusing unsafe compat object "%s" (not a regular file)\n' \
+        "$0" "$_vco_obj" >&2
+      return 1
+    fi
+    _vco_owner=$(stat_uid "$_vco_obj") || {
+      printf '%s: unable to stat compat object "%s"\n' "$0" "$_vco_obj" >&2
+      return 1
+    }
+    if [ "$_vco_owner" != "$_vco_uid" ]; then
+      printf '%s: refusing unsafe compat object "%s" (expected uid %s, got %s)\n' \
+        "$0" "$_vco_obj" "$_vco_uid" "$_vco_owner" >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+
 real_mingw_cxx=$(resolve_tool "${RZ_REAL_MINGW_CXX:-}" i686-w64-mingw32-g++) || {
   printf '%s: unable to locate i686-w64-mingw32-g++ in PATH (or RZ_REAL_MINGW_CXX)\n' "$0" >&2
   exit 127
@@ -71,18 +142,45 @@ for a in "$@"; do
 done
 if [ $is_compile -eq 0 ]; then
   compat_src="$self_dir/mingw_crt_compat.c"
-  compat_uid=$(id -u 2>/dev/null || echo 0)
-  compat_dir="${TMPDIR:-/tmp}/rz-mingw32-crt-compat-$compat_uid"
-  compat_obj="$compat_dir/mingw_crt_compat.o"
-  if [ -f "$compat_src" ] && { [ ! -f "$compat_obj" ] || [ "$compat_src" -nt "$compat_obj" ] || [ "$0" -nt "$compat_obj" ]; }; then
-    real_mingw_cc=$(resolve_tool "${RZ_REAL_MINGW_CC:-}" i686-w64-mingw32-gcc) || {
-      printf '%s: unable to locate i686-w64-mingw32-gcc in PATH (or RZ_REAL_MINGW_CC)\n' "$0" >&2
-      exit 127
+  if [ -f "$compat_src" ]; then
+    compat_uid=$(id -u 2>/dev/null)
+    if [ -z "$compat_uid" ]; then
+      printf '%s: unable to determine current uid for compat dir\n' "$0" >&2
+      exit 1
+    fi
+    if [ -n "${MOZ_OBJDIR:-}" ] && [ -d "$MOZ_OBJDIR" ] && [ -w "$MOZ_OBJDIR" ]; then
+      [ -d "$MOZ_OBJDIR/build" ] || mkdir -p "$MOZ_OBJDIR/build" 2>/dev/null
+      compat_dir="$MOZ_OBJDIR/build/mingw32-cross"
+    else
+      compat_dir="${TMPDIR:-/tmp}/rz-mingw32-crt-compat-$compat_uid"
+    fi
+    mkdir -m 700 "$compat_dir" 2>/dev/null || :
+    verify_compat_dir "$compat_dir" "$compat_uid" || exit 1
+    compat_obj="$compat_dir/mingw_crt_compat.o"
+    verify_compat_obj "$compat_obj" "$compat_uid" || exit 1
+    if [ ! -f "$compat_obj" ] || [ "$compat_src" -nt "$compat_obj" ] || [ "$0" -nt "$compat_obj" ]; then
+      real_mingw_cc=$(resolve_tool "${RZ_REAL_MINGW_CC:-}" i686-w64-mingw32-gcc) || {
+        printf '%s: unable to locate i686-w64-mingw32-gcc in PATH (or RZ_REAL_MINGW_CC)\n' "$0" >&2
+        exit 127
+      }
+      compat_tmp="$compat_dir/mingw_crt_compat.o.$$"
+      rm -f "$compat_tmp"
+      "$real_mingw_cc" -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -O2 -c -o "$compat_tmp" "$compat_src" || {
+        rm -f "$compat_tmp"
+        exit 1
+      }
+      mv -f "$compat_tmp" "$compat_obj" || {
+        rm -f "$compat_tmp"
+        exit 1
+      }
+    fi
+    verify_compat_obj "$compat_obj" "$compat_uid" || exit 1
+    [ -f "$compat_obj" ] || {
+      printf '%s: missing compat object "%s"\n' "$0" "$compat_obj" >&2
+      exit 1
     }
-    mkdir -p "$compat_dir"
-    "$real_mingw_cc" -march=pentium2 -mtune=pentium2 -mno-sse -mno-sse2 -O2 -c -o "$compat_obj" "$compat_src" || exit 1
+    set -- "$@" "$compat_obj" -static-libgcc -static-libstdc++
   fi
-  [ -f "$compat_obj" ] && set -- "$@" "$compat_obj" -static-libgcc -static-libstdc++
 fi
 use_ccache=0
 if [ $has_c_flag -eq 1 ] && [ "${RZ_NO_CCACHE:-0}" != "1" ] && command -v ccache >/dev/null 2>&1; then
