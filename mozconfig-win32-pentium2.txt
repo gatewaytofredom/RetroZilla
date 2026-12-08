@@ -36,6 +36,12 @@ else
 fi
 _RZ_CROSS_DIR="$_RZ_TOPSRCDIR/build/mingw32-cross"
 
+# Cross-worktree ccache acceleration (wrappers invoke ccache unless RZ_NO_CCACHE=1)
+if [ "${RZ_NO_CCACHE:-0}" != "1" ] && command -v ccache >/dev/null 2>&1; then
+  export CCACHE_BASEDIR="${CCACHE_BASEDIR:-$(cd "$_RZ_TOPSRCDIR/.." && pwd)}"
+  export CCACHE_NOHASHDIR=1
+fi
+
 export CROSS_COMPILE=1
 export CONFIG_SHELL=/bin/bash
 export MOZ_TOOLS="${MOZ_TOOLS:-$HOME/.local}"
@@ -72,6 +78,8 @@ ac_add_options --enable-strip
 ac_add_options --disable-debug
 ac_add_options --disable-tests
 ac_add_options --disable-accessibility
+ac_add_options --disable-plugins
+ac_add_options --disable-ldap
 ac_add_options --without-system-jpg
 ac_add_options --without-system-zlib
 ac_add_options --enable-extensions=default,tasks
