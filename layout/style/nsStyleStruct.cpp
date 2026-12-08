@@ -903,6 +903,58 @@ PRBool nsStyleSVGPaint::operator==(const nsStyleSVGPaint& aOther) const
 
 
 // --------------------
+// nsRZFlexGridData
+//
+nsRZFlexGridData::nsRZFlexGridData(void)
+{
+  mFlexDirection = NS_STYLE_FLEX_DIRECTION_ROW;
+  mFlexWrap = NS_STYLE_FLEX_WRAP_NOWRAP;
+  mJustifyContent = NS_STYLE_JUSTIFY_CONTENT_FLEX_START;
+  mAlignItems = NS_STYLE_ALIGN_ITEMS_STRETCH;
+  mAlignSelf = NS_STYLE_ALIGN_SELF_AUTO;
+  mAlignContent = NS_STYLE_ALIGN_CONTENT_STRETCH;
+  mFlexGrow = 0.0f;
+  mFlexShrink = 1.0f;
+  mFlexBasis.SetAutoValue();
+  mOrder = 0;
+}
+
+nsRZFlexGridData::nsRZFlexGridData(const nsRZFlexGridData& aOther)
+  : mGridTemplateColumns(aOther.mGridTemplateColumns),
+    mGridTemplateRows(aOther.mGridTemplateRows),
+    mGridColumn(aOther.mGridColumn),
+    mGridRow(aOther.mGridRow),
+    mGridGap(aOther.mGridGap),
+    mGridTemplateAreas(aOther.mGridTemplateAreas),
+    mGridArea(aOther.mGridArea),
+    mGap(aOther.mGap),
+    mRowGap(aOther.mRowGap),
+    mColumnGap(aOther.mColumnGap),
+    mFlexDirection(aOther.mFlexDirection),
+    mFlexWrap(aOther.mFlexWrap),
+    mJustifyContent(aOther.mJustifyContent),
+    mAlignItems(aOther.mAlignItems),
+    mAlignSelf(aOther.mAlignSelf),
+    mAlignContent(aOther.mAlignContent),
+    mFlexGrow(aOther.mFlexGrow),
+    mFlexShrink(aOther.mFlexShrink),
+    mFlexBasis(aOther.mFlexBasis),
+    mOrder(aOther.mOrder)
+{
+}
+
+nsRZFlexGridData::~nsRZFlexGridData(void)
+{
+}
+
+const nsRZFlexGridData&
+GetDefaultFlexGridData(void)
+{
+  static const nsRZFlexGridData sDefaultFlexGridData;
+  return sDefaultFlexGridData;
+}
+
+// --------------------
 // nsStylePosition
 //
 nsStylePosition::nsStylePosition(void) 
@@ -921,25 +973,39 @@ nsStylePosition::nsStylePosition(void)
   mMaxHeight.Reset();
   mBoxSizing = NS_STYLE_BOX_SIZING_CONTENT;
   mZIndex.SetAutoValue();
-  mFlexDirection = NS_STYLE_FLEX_DIRECTION_ROW;
-  mFlexWrap = NS_STYLE_FLEX_WRAP_NOWRAP;
-  mJustifyContent = NS_STYLE_JUSTIFY_CONTENT_FLEX_START;
-  mAlignItems = NS_STYLE_ALIGN_ITEMS_STRETCH;
-  mAlignSelf = NS_STYLE_ALIGN_SELF_AUTO;
-  mAlignContent = NS_STYLE_ALIGN_CONTENT_STRETCH;
-  mFlexGrow = 0.0f;
-  mFlexShrink = 1.0f;
-  mFlexBasis.SetAutoValue();
-  mOrder = 0;
+  mFlexGrid = nsnull;
 }
 
 nsStylePosition::~nsStylePosition(void) 
 { 
 }
 
-nsStylePosition::nsStylePosition(const nsStylePosition& aSource)
+nsStylePosition::nsStylePosition(const nsStylePosition& aSource,
+                                 nsPresContext* aContext)
+  : mOffset(aSource.mOffset),
+    mWidth(aSource.mWidth),
+    mMinWidth(aSource.mMinWidth),
+    mMaxWidth(aSource.mMaxWidth),
+    mHeight(aSource.mHeight),
+    mMinHeight(aSource.mMinHeight),
+    mMaxHeight(aSource.mMaxHeight),
+    mBoxSizing(aSource.mBoxSizing),
+    mZIndex(aSource.mZIndex),
+    mAspectRatio(aSource.mAspectRatio),
+    mFlexGrid(nsnull)
 {
-  memcpy((nsStylePosition*)this, &aSource, sizeof(nsStylePosition));
+  if (aSource.mFlexGrid && aContext) {
+    mFlexGrid = new (aContext) nsRZFlexGridData(*aSource.mFlexGrid);
+  }
+}
+
+nsRZFlexGridData*
+nsStylePosition::EnsureFlexGrid(nsPresContext* aContext)
+{
+  if (!mFlexGrid && aContext) {
+    mFlexGrid = new (aContext) nsRZFlexGridData();
+  }
+  return mFlexGrid;
 }
 
 nsChangeHint nsStylePosition::CalcDifference(const nsStylePosition& aOther) const
@@ -947,25 +1013,32 @@ nsChangeHint nsStylePosition::CalcDifference(const nsStylePosition& aOther) cons
   if (mZIndex != aOther.mZIndex) {
     return NS_STYLE_HINT_REFLOW;
   }
-  
-  if ((mOffset == aOther.mOffset) &&
-      (mWidth == aOther.mWidth) &&
-      (mMinWidth == aOther.mMinWidth) &&
-      (mMaxWidth == aOther.mMaxWidth) &&
-      (mHeight == aOther.mHeight) &&
-      (mMinHeight == aOther.mMinHeight) &&
-      (mMaxHeight == aOther.mMaxHeight) &&
-      (mBoxSizing == aOther.mBoxSizing) &&
-      (mFlexDirection == aOther.mFlexDirection) &&
-      (mFlexWrap == aOther.mFlexWrap) &&
-      (mJustifyContent == aOther.mJustifyContent) &&
-      (mAlignItems == aOther.mAlignItems) &&
-      (mAlignSelf == aOther.mAlignSelf) &&
-      (mAlignContent == aOther.mAlignContent) &&
-      (mFlexGrow == aOther.mFlexGrow) &&
-      (mFlexShrink == aOther.mFlexShrink) &&
-      (mFlexBasis == aOther.mFlexBasis) &&
-      (mOrder == aOther.mOrder))
+
+  if ((mOffset != aOther.mOffset) ||
+      (mWidth != aOther.mWidth) ||
+      (mMinWidth != aOther.mMinWidth) ||
+      (mMaxWidth != aOther.mMaxWidth) ||
+      (mHeight != aOther.mHeight) ||
+      (mMinHeight != aOther.mMinHeight) ||
+      (mMaxHeight != aOther.mMaxHeight) ||
+      (mBoxSizing != aOther.mBoxSizing))
+    return nsChangeHint_ReflowFrame;
+
+  if (mFlexGrid == aOther.mFlexGrid)
+    return NS_STYLE_HINT_NONE;
+
+  const nsRZFlexGridData* fg = FlexGrid();
+  const nsRZFlexGridData* otherFg = aOther.FlexGrid();
+  if ((fg->mFlexDirection == otherFg->mFlexDirection) &&
+      (fg->mFlexWrap == otherFg->mFlexWrap) &&
+      (fg->mJustifyContent == otherFg->mJustifyContent) &&
+      (fg->mAlignItems == otherFg->mAlignItems) &&
+      (fg->mAlignSelf == otherFg->mAlignSelf) &&
+      (fg->mAlignContent == otherFg->mAlignContent) &&
+      (fg->mFlexGrow == otherFg->mFlexGrow) &&
+      (fg->mFlexShrink == otherFg->mFlexShrink) &&
+      (fg->mFlexBasis == otherFg->mFlexBasis) &&
+      (fg->mOrder == otherFg->mOrder))
     return NS_STYLE_HINT_NONE;
   
   return nsChangeHint_ReflowFrame;

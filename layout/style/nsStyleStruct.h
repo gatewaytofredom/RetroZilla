@@ -663,9 +663,51 @@ struct nsStyleList : public nsStyleStruct {
   nsRect        mImageRegion;           // [inherited] the rect to use within an image  
 };
 
+/* RetroZilla (card 196): out-of-line Flex/Grid computed data so elements
+   without Flex/Grid properties do not pay ~190 bytes per nsStylePosition. */
+struct nsRZFlexGridData {
+  nsRZFlexGridData(void);
+  nsRZFlexGridData(const nsRZFlexGridData& aOther);
+  ~nsRZFlexGridData(void);
+
+  void* operator new(size_t sz, nsPresContext* aContext) CPP_THROW_NEW {
+    return aContext->AllocateFromShell(sz);
+  }
+  void Destroy(nsPresContext* aContext) {
+    this->~nsRZFlexGridData();
+    aContext->FreeToShell(sizeof(nsRZFlexGridData), this);
+  }
+
+  /* RetroZilla: CSS Grid parsed values (card 030, 145). [reset] */
+  nsCSSValue    mGridTemplateColumns;
+  nsCSSValue    mGridTemplateRows;
+  nsCSSValue    mGridColumn;
+  nsCSSValue    mGridRow;
+  nsCSSValue    mGridGap;
+  nsCSSValue    mGridTemplateAreas;
+  nsCSSValue    mGridArea;
+  nsCSSValue    mGap;
+  nsCSSValue    mRowGap;
+  nsCSSValue    mColumnGap;
+
+  /* RetroZilla: CSS Flexbox (card 086). [reset] */
+  PRUint8       mFlexDirection;         // see nsStyleConsts.h
+  PRUint8       mFlexWrap;              // see nsStyleConsts.h
+  PRUint8       mJustifyContent;        // see nsStyleConsts.h
+  PRUint8       mAlignItems;            // see nsStyleConsts.h
+  PRUint8       mAlignSelf;             // see nsStyleConsts.h
+  PRUint8       mAlignContent;          // see nsStyleConsts.h
+  float         mFlexGrow;
+  float         mFlexShrink;
+  nsStyleCoord  mFlexBasis;             // coord, percent, auto, inherit
+  PRInt32       mOrder;
+};
+
+const nsRZFlexGridData& GetDefaultFlexGridData(void);
+
 struct nsStylePosition : public nsStyleStruct {
   nsStylePosition(void);
-  nsStylePosition(const nsStylePosition& aOther);
+  nsStylePosition(const nsStylePosition& aOther, nsPresContext* aContext);
   ~nsStylePosition(void);
 
   NS_DEFINE_STATIC_STYLESTRUCTID_ACCESSOR(eStyleStruct_Position)
@@ -674,6 +716,10 @@ struct nsStylePosition : public nsStyleStruct {
     return aContext->AllocateFromShell(sz);
   }
   void Destroy(nsPresContext* aContext) {
+    if (mFlexGrid) {
+      mFlexGrid->Destroy(aContext);
+      mFlexGrid = nsnull;
+    }
     this->~nsStylePosition();
     aContext->FreeToShell(sizeof(nsStylePosition), this);
   };
@@ -682,6 +728,11 @@ struct nsStylePosition : public nsStyleStruct {
 #ifdef DEBUG
   static nsChangeHint MaxDifference();
 #endif
+
+  const nsRZFlexGridData* FlexGrid(void) const {
+    return mFlexGrid ? mFlexGrid : &GetDefaultFlexGridData();
+  }
+  nsRZFlexGridData* EnsureFlexGrid(nsPresContext* aContext);
   
   nsStyleSides  mOffset;                // [reset]
   nsStyleCoord  mWidth;                 // [reset] coord, percent, auto, inherit
@@ -692,32 +743,11 @@ struct nsStylePosition : public nsStyleStruct {
   nsStyleCoord  mMaxHeight;             // [reset] coord, percent, null, inherit
   PRUint8       mBoxSizing;             // [reset] see nsStyleConsts.h
   nsStyleCoord  mZIndex;                // [reset] 
-  /* RetroZilla: CSS Grid parsed values (card 030). [reset] Raw nsCSSValue
-     storage (Array for track/line/gap lists) consumed by grid layout. */
-  nsCSSValue    mGridTemplateColumns;   // [reset]
-  nsCSSValue    mGridTemplateRows;      // [reset]
-  nsCSSValue    mGridColumn;            // [reset]
-  nsCSSValue    mGridRow;               // [reset]
-  nsCSSValue    mGridGap;               // [reset]
-  /* RetroZilla (card 145): named grid areas (Array of row strings) and
-     grid-area placement (String for a named area, Array for line syntax). */
-  nsCSSValue    mGridTemplateAreas;     // [reset]
-  nsCSSValue    mGridArea;              // [reset]
-  nsCSSValue    mGap;                   // [reset]
-  nsCSSValue    mRowGap;                // [reset]
-  nsCSSValue    mColumnGap;             // [reset]
   nsCSSValue    mAspectRatio;           // [reset] RetroZilla (card 034)
-  /* RetroZilla: CSS Flexbox (card 086). [reset] */
-  PRUint8       mFlexDirection;         // [reset] see nsStyleConsts.h
-  PRUint8       mFlexWrap;              // [reset] see nsStyleConsts.h
-  PRUint8       mJustifyContent;        // [reset] see nsStyleConsts.h
-  PRUint8       mAlignItems;            // [reset] see nsStyleConsts.h
-  PRUint8       mAlignSelf;             // [reset] see nsStyleConsts.h
-  PRUint8       mAlignContent;          // [reset] see nsStyleConsts.h
-  float         mFlexGrow;              // [reset]
-  float         mFlexShrink;            // [reset]
-  nsStyleCoord  mFlexBasis;             // [reset] coord, percent, auto, inherit
-  PRInt32       mOrder;                 // [reset]
+  nsRZFlexGridData* mFlexGrid;          // [reset] RetroZilla (card 196)
+
+private:
+  nsStylePosition(const nsStylePosition& aOther); // unimplemented; pass nsPresContext*
 };
 
 struct nsStyleTextReset : public nsStyleStruct {

@@ -2397,7 +2397,7 @@ nsComputedDOMStyle::GetFlexDirection(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  PRUint8 v = positionData ? positionData->mFlexDirection : NS_STYLE_FLEX_DIRECTION_ROW;
+  PRUint8 v = positionData ? positionData->FlexGrid()->mFlexDirection : NS_STYLE_FLEX_DIRECTION_ROW;
   val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kFlexDirectionKTable));
   return CallQueryInterface(val, aValue);
 }
@@ -2409,7 +2409,7 @@ nsComputedDOMStyle::GetFlexWrap(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  PRUint8 v = positionData ? positionData->mFlexWrap : NS_STYLE_FLEX_WRAP_NOWRAP;
+  PRUint8 v = positionData ? positionData->FlexGrid()->mFlexWrap : NS_STYLE_FLEX_WRAP_NOWRAP;
   val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kFlexWrapKTable));
   return CallQueryInterface(val, aValue);
 }
@@ -2566,7 +2566,7 @@ nsComputedDOMStyle::GetJustifyContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  PRUint8 v = positionData ? positionData->mJustifyContent : NS_STYLE_JUSTIFY_CONTENT_FLEX_START;
+  PRUint8 v = positionData ? positionData->FlexGrid()->mJustifyContent : NS_STYLE_JUSTIFY_CONTENT_FLEX_START;
   val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kJustifyContentKTable));
   return CallQueryInterface(val, aValue);
 }
@@ -2578,7 +2578,7 @@ nsComputedDOMStyle::GetAlignItems(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  PRUint8 v = positionData ? positionData->mAlignItems : NS_STYLE_ALIGN_ITEMS_STRETCH;
+  PRUint8 v = positionData ? positionData->FlexGrid()->mAlignItems : NS_STYLE_ALIGN_ITEMS_STRETCH;
   val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kAlignItemsKTable));
   return CallQueryInterface(val, aValue);
 }
@@ -2590,7 +2590,7 @@ nsComputedDOMStyle::GetAlignSelf(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  PRUint8 v = positionData ? positionData->mAlignSelf : NS_STYLE_ALIGN_SELF_AUTO;
+  PRUint8 v = positionData ? positionData->FlexGrid()->mAlignSelf : NS_STYLE_ALIGN_SELF_AUTO;
   val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kAlignSelfKTable));
   return CallQueryInterface(val, aValue);
 }
@@ -2602,7 +2602,7 @@ nsComputedDOMStyle::GetAlignContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  PRUint8 v = positionData ? positionData->mAlignContent : NS_STYLE_ALIGN_CONTENT_STRETCH;
+  PRUint8 v = positionData ? positionData->FlexGrid()->mAlignContent : NS_STYLE_ALIGN_CONTENT_STRETCH;
   val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kAlignContentKTable));
   return CallQueryInterface(val, aValue);
 }
@@ -2614,7 +2614,7 @@ nsComputedDOMStyle::GetFlexGrow(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  float v = positionData ? positionData->mFlexGrow : 0.0f;
+  float v = positionData ? positionData->FlexGrid()->mFlexGrow : 0.0f;
   val->SetNumber(v);
   return CallQueryInterface(val, aValue);
 }
@@ -2626,7 +2626,7 @@ nsComputedDOMStyle::GetFlexShrink(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  float v = positionData ? positionData->mFlexShrink : 1.0f;
+  float v = positionData ? positionData->FlexGrid()->mFlexShrink : 1.0f;
   val->SetNumber(v);
   return CallQueryInterface(val, aValue);
 }
@@ -2639,11 +2639,12 @@ nsComputedDOMStyle::GetFlexBasis(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
   if (positionData) {
-    nsStyleUnit unit = positionData->mFlexBasis.GetUnit();
+    const nsStyleCoord& basis = positionData->FlexGrid()->mFlexBasis;
+    nsStyleUnit unit = basis.GetUnit();
     if (unit == eStyleUnit_Coord) {
-      val->SetTwips(positionData->mFlexBasis.GetCoordValue());
+      val->SetTwips(basis.GetCoordValue());
     } else if (unit == eStyleUnit_Percent) {
-      val->SetPercent(positionData->mFlexBasis.GetPercentValue());
+      val->SetPercent(basis.GetPercentValue());
     } else {
       val->SetIdent(NS_LITERAL_CSTRING("auto"));
     }
@@ -2660,7 +2661,7 @@ nsComputedDOMStyle::GetOrder(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
   const nsStylePosition* positionData = nsnull;
   GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
-  PRInt32 v = positionData ? positionData->mOrder : 0;
+  PRInt32 v = positionData ? positionData->FlexGrid()->mOrder : 0;
   val->SetNumber((float)v);
   return CallQueryInterface(val, aValue);
 }

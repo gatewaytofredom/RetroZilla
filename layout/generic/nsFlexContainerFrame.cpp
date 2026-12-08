@@ -120,12 +120,13 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
   }
 
   const nsStylePosition* pos = GetStylePosition();
-  PRUint8 dir = pos->mFlexDirection;
+  const nsRZFlexGridData* posFG = pos->FlexGrid();
+  PRUint8 dir = posFG->mFlexDirection;
   PRBool isRow = (dir == NS_STYLE_FLEX_DIRECTION_ROW ||
                   dir == NS_STYLE_FLEX_DIRECTION_ROW_REVERSE);
   PRBool isReverse = (dir == NS_STYLE_FLEX_DIRECTION_ROW_REVERSE ||
                       dir == NS_STYLE_FLEX_DIRECTION_COLUMN_REVERSE);
-  PRUint8 wrapMode = pos->mFlexWrap;
+  PRUint8 wrapMode = posFG->mFlexWrap;
   PRBool isWrap = (wrapMode == NS_STYLE_FLEX_WRAP_WRAP ||
                    wrapMode == NS_STYLE_FLEX_WRAP_WRAP_REVERSE);
   PRBool isWrapReverse = (wrapMode == NS_STYLE_FLEX_WRAP_WRAP_REVERSE);
@@ -149,9 +150,9 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
   PRBool crossDefinite = isRow ? heightDefinite : widthDefinite;
 
   const nsCSSValue& rowGapVal =
-    (pos->mRowGap.GetUnit() != eCSSUnit_Null) ? pos->mRowGap : pos->mGap;
+    (posFG->mRowGap.GetUnit() != eCSSUnit_Null) ? posFG->mRowGap : posFG->mGap;
   const nsCSSValue& colGapVal =
-    (pos->mColumnGap.GetUnit() != eCSSUnit_Null) ? pos->mColumnGap : pos->mGap;
+    (posFG->mColumnGap.GetUnit() != eCSSUnit_Null) ? posFG->mColumnGap : posFG->mGap;
   nscoord rowGap = RZFlexResolveGap(aPresContext, rowGapVal, availH, heightDefinite);
   nscoord colGap = RZFlexResolveGap(aPresContext, colGapVal, availW, widthDefinite);
   nscoord mainGap = isRow ? colGap : rowGap;
@@ -172,12 +173,13 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     it->hasFitContentCross = PR_FALSE;
 
     const nsStylePosition* cpos = child->GetStylePosition();
-    it->order = cpos->mOrder;
-    it->flexGrow = cpos->mFlexGrow;
-    it->flexShrink = cpos->mFlexShrink;
-    it->alignSelf = (cpos->mAlignSelf == NS_STYLE_ALIGN_SELF_AUTO)
-                    ? RZMapAlignItemsToSelf(pos->mAlignItems)
-                    : cpos->mAlignSelf;
+    const nsRZFlexGridData* cposFG = cpos->FlexGrid();
+    it->order = cposFG->mOrder;
+    it->flexGrow = cposFG->mFlexGrow;
+    it->flexShrink = cposFG->mFlexShrink;
+    it->alignSelf = (cposFG->mAlignSelf == NS_STYLE_ALIGN_SELF_AUTO)
+                    ? RZMapAlignItemsToSelf(posFG->mAlignItems)
+                    : cposFG->mAlignSelf;
 
     const nsStyleMargin* cmarg = child->GetStyleMargin();
     PRBool leftAuto = PR_FALSE, rightAuto = PR_FALSE;
@@ -212,7 +214,7 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
                      crossSizeProp.GetUnit() == eStyleUnit_Null ||
                      (crossSizeProp.GetUnit() == eStyleUnit_Percent && !crossDefinite));
 
-    const nsStyleCoord& basis = cpos->mFlexBasis;
+    const nsStyleCoord& basis = cposFG->mFlexBasis;
     const nsStyleCoord& mainSizeProp = isRow ? cpos->mWidth : cpos->mHeight;
     PRBool autoRowMeasure = isRow &&
       (basis.GetUnit() == eStyleUnit_Auto || basis.GetUnit() == eStyleUnit_Null) &&
@@ -533,11 +535,11 @@ nsFlexContainerFrame::PaintChildren(nsPresContext*      aPresContext,
   PRInt32 i, j;
   for (i = 1; i < count; ++i) {
     nsIFrame* key = NS_STATIC_CAST(nsIFrame*, sorted.ElementAt(i));
-    PRInt32 keyOrder = key->GetStylePosition()->mOrder;
+    PRInt32 keyOrder = key->GetStylePosition()->FlexGrid()->mOrder;
     j = i - 1;
     while (j >= 0) {
       nsIFrame* cur = NS_STATIC_CAST(nsIFrame*, sorted.ElementAt(j));
-      if (cur->GetStylePosition()->mOrder <= keyOrder) break;
+      if (cur->GetStylePosition()->FlexGrid()->mOrder <= keyOrder) break;
       sorted.ReplaceElementAt(cur, j + 1);
       --j;
     }

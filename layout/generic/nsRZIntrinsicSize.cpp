@@ -349,15 +349,16 @@ RZComputeFlexIntrinsicISizes(nsPresContext*           aPresContext,
   out.generation = aPresContext->GetIntrinsicCacheGeneration();
 
   const nsStylePosition* pos = aFrame->GetStylePosition();
-  PRUint8 dir = pos->mFlexDirection;
+  const nsRZFlexGridData* posFG = pos->FlexGrid();
+  PRUint8 dir = posFG->mFlexDirection;
   PRBool isRow = (dir == NS_STYLE_FLEX_DIRECTION_ROW ||
                   dir == NS_STYLE_FLEX_DIRECTION_ROW_REVERSE);
-  PRBool isWrap = (pos->mFlexWrap == NS_STYLE_FLEX_WRAP_WRAP ||
-                   pos->mFlexWrap == NS_STYLE_FLEX_WRAP_WRAP_REVERSE);
+  PRBool isWrap = (posFG->mFlexWrap == NS_STYLE_FLEX_WRAP_WRAP ||
+                   posFG->mFlexWrap == NS_STYLE_FLEX_WRAP_WRAP_REVERSE);
 
   nscoord colGap = 0;
   const nsCSSValue& colGapVal =
-    (pos->mColumnGap.GetUnit() != eCSSUnit_Null) ? pos->mColumnGap : pos->mGap;
+    (posFG->mColumnGap.GetUnit() != eCSSUnit_Null) ? posFG->mColumnGap : posFG->mGap;
   colGap = RZFlexResolveGap(aPresContext, colGapVal, 0, PR_FALSE);
   if (colGap < 0) colGap = 0;
 
@@ -383,7 +384,7 @@ RZComputeFlexIntrinsicISizes(nsPresContext*           aPresContext,
     nscoord cMin = csz.minISize;
     nscoord cPref = csz.prefISize;
 
-    const nsStyleCoord& basis = cpos->mFlexBasis;
+    const nsStyleCoord& basis = cpos->FlexGrid()->mFlexBasis;
     const nsStyleCoord& wProp = cpos->mWidth;
     if (isRow && basis.GetUnit() == eStyleUnit_Coord) {
       cPref = RZResolveFixedCoord(basis, childBP, cpos->mBoxSizing, cPref);

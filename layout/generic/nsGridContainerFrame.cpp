@@ -658,6 +658,7 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     NS_CONST_CAST(nsHTMLReflowState&, aReflowState));
 
   const nsStylePosition* pos = GetStylePosition();
+  const nsRZFlexGridData* posFG = pos->FlexGrid();
 
   nscoord availW = aReflowState.mComputedWidth;
   PRBool widthDefinite = (availW != NS_UNCONSTRAINEDSIZE);
@@ -671,11 +672,11 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   PRBool heightDefinite = (availH != NS_UNCONSTRAINEDSIZE);
 
   /* RetroZilla (card 032): row-gap / column-gap / grid-gap / gap */
-  nscoord colGap = RZResolveGap(aPresContext, pos->mColumnGap, availW, widthDefinite);
-  nscoord rowGap = RZResolveGap(aPresContext, pos->mRowGap, availH, heightDefinite);
+  nscoord colGap = RZResolveGap(aPresContext, posFG->mColumnGap, availW, widthDefinite);
+  nscoord rowGap = RZResolveGap(aPresContext, posFG->mRowGap, availH, heightDefinite);
   if (0 == colGap && 0 == rowGap) {
-    const nsCSSValue& gapVal = (pos->mGap.GetUnit() != eCSSUnit_Null)
-                                 ? pos->mGap : pos->mGridGap;
+    const nsCSSValue& gapVal = (posFG->mGap.GetUnit() != eCSSUnit_Null)
+                                 ? posFG->mGap : posFG->mGridGap;
     if (eCSSUnit_Array == gapVal.GetUnit()) {
       /* shorthand stored as a 1-2 item array: row then column */
       nsCSSValue::Array* g = gapVal.GetArrayValue();
@@ -699,10 +700,10 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   nscoord* colMax = nsnull;
   nscoord* rowMin = nsnull;
   nscoord* rowMax = nsnull;
-  nscoord* colW = RZResolveTracks(aPresContext, pos->mGridTemplateColumns,
+  nscoord* colW = RZResolveTracks(aPresContext, posFG->mGridTemplateColumns,
                                   availW, widthDefinite, colGap,
                                   colCount, colAuto, colFr, colMin, colMax);
-  nscoord* rowH = RZResolveTracks(aPresContext, pos->mGridTemplateRows,
+  nscoord* rowH = RZResolveTracks(aPresContext, posFG->mGridTemplateRows,
                                   availH, heightDefinite, rowGap,
                                   rowCount, rowAuto, rowFr, rowMin, rowMax);
   if (colCount < 1) {
@@ -737,7 +738,7 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
      track lists. */
   nsVoidArray areas;
   PRInt32 areaCols = 0, areaRows = 0;
-  RZParseAreas(pos->mGridTemplateAreas, areas, areaCols, areaRows);
+  RZParseAreas(posFG->mGridTemplateAreas, areas, areaCols, areaRows);
   if (areaCols > colCount || areaRows > rowCount) {
     PRInt32 newCols = areaCols > colCount ? areaCols : colCount;
     PRInt32 newRows = areaRows > rowCount ? areaRows : rowCount;
@@ -830,13 +831,14 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   nsIFrame* child;
   while ((child = iter.Next()) != nsnull) {
     const nsStylePosition* cpos = child->GetStyleContext()->GetStylePosition();
+    const nsRZFlexGridData* cposFG = cpos->FlexGrid();
     RZGridItem* it = new RZGridItem;
     if (!it) {
       continue;
     }
     it->frame = child;
     PRBool colAutoItem, rowAutoItem;
-    const nsCSSValue& areaVal = cpos->mGridArea;
+    const nsCSSValue& areaVal = cposFG->mGridArea;
     if (eCSSUnit_String == areaVal.GetUnit()) {
       /* RetroZilla (card 145): grid-area: <name> places the item into the
          named rectangle of the container's grid-template-areas. */
@@ -866,9 +868,9 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
                            it->colStart, it->colSpan, colAutoItem,
                            it->rowStart, it->rowSpan, rowAutoItem);
     } else {
-      RZParsePlacement(cpos->mGridColumn, colCount,
+      RZParsePlacement(cposFG->mGridColumn, colCount,
                        it->colStart, it->colSpan, colAutoItem);
-      RZParsePlacement(cpos->mGridRow, rowCount,
+      RZParsePlacement(cposFG->mGridRow, rowCount,
                        it->rowStart, it->rowSpan, rowAutoItem);
     }
     if (colAutoItem) {
