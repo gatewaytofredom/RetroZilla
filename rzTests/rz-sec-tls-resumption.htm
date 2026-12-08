@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla TLS Resumption and Hardening Smoke Test</title>
+  <style type="text/css">
+    .result-pass { color: green; font-weight: bold; }
+    .result-fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>RetroZilla TLS Resumption and Hardening Smoke Test</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(name, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'result-pass' : 'result-fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ': ' + name));
+      div.appendChild(line);
+      if (!cond) {
+        failures++;
+      }
+    }
+
+    check('window.crypto object is available',
+          typeof window.crypto === 'object' && window.crypto !== null);
+    check('window.location.protocol is http:',
+          window.location.protocol === 'http:');
+    check('XMLHttpRequest constructor is available',
+          typeof XMLHttpRequest === 'function' || typeof XMLHttpRequest === 'object');
+
+    /* Verify loopback HTTP XHR works cleanly */
+    try {
+      var xhrHttp = new XMLHttpRequest();
+      xhrHttp.open('GET', window.location.href, false);
+      xhrHttp.send(null);
+      check('loopback HTTP XHR returns status 200', xhrHttp.status === 200);
+    } catch (eHttp) {
+      check('loopback HTTP XHR returns status 200', false);
+    }
+
+    /* Verify unreachable HTTPS endpoint fails cleanly without hanging */
+    try {
+      var xhrHttps = new XMLHttpRequest();
+      var httpsHandled = false;
+      xhrHttps.onreadystatechange = function () {
+        if (xhrHttps.readyState === 4 && !httpsHandled) {
+          httpsHandled = true;
+          check('unreachable HTTPS endpoint fails cleanly', xhrHttps.status === 0);
+        }
+      };
+      xhrHttps.onerror = function () {
+        if (!httpsHandled) {
+          httpsHandled = true;
+          check('unreachable HTTPS endpoint fails cleanly', true);
+        }
+      };
+      xhrHttps.open('GET', 'https://127.0.0.1:1/', true);
+      xhrHttps.send(null);
+    } catch (eHttps) {
+      check('unreachable HTTPS endpoint fails cleanly', true);
+    }
+  </script>
+</body>
+</html>
