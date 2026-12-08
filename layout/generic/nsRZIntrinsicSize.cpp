@@ -1,0 +1,566 @@
+/* -*- Mode: C++; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
+/* ***** BEGIN LICENSE BLOCK *****
+ * Version: MPL 1.1/GPL 2.0/LGPL 2.1
+ *
+ * The contents of this file are subject to the Mozilla Public License Version
+ * 1.1 (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ * http://www.mozilla.org/MPL/
+ *
+ * Software distributed under the License is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License
+ * for the specific language governing rights and limitations under the
+ * License.
+ *
+ * The Original Code is RetroZilla.
+ *
+ * The Initial Developer of the Original Code is
+ * Netscape Communications Corporation.
+ * Portions created by the Initial Developer are Copyright (C) 2026
+ * the Initial Developer. All Rights Reserved.
+ *
+ * Contributor(s):
+ *
+ * Alternatively, the contents of this file may be used under the terms of
+ * either the GNU General Public License Version 2 or later (the "GPL"), or
+ * the GNU Lesser General Public License Version 2.1 or later (the "LGPL"),
+ * in which case the provisions of the GPL or the LGPL are applicable instead
+ * of those above. If you wish to allow use of your version of this file only
+ * under the terms of either the GPL or the LGPL, and not to allow others to
+ * use your version of this file under the terms of the MPL, indicate your
+ * decision by deleting the provisions above and replace them with the notice
+ * and other provisions required by the GPL or the LGPL. If you do not delete
+ * the provisions above, a recipient may use your version of this file under
+ * the terms of any one of the MPL, the GPL or the LGPL.
+ *
+ * ***** END LICENSE BLOCK ***** */
+
+/* RetroZilla (card 195): Opt-in frame-keyed intrinsic size side-table,
+   aspect-ratio transfer helper, and logical child iterator. */
+
+#include "nsRZIntrinsicSize.h"
+#include "nsIFrame.h"
+#include "nsPresContext.h"
+#include "nsHTMLReflowState.h"
+#include "nsHTMLReflowMetrics.h"
+#include "nsContainerFrame.h"
+#include "nsIImageFrame.h"
+#include "nsITextContent.h"
+#include "nsLayoutAtoms.h"
+#include "nsStyleStruct.h"
+#include "nsStyleConsts.h"
+#include "nsCSSValue.h"
+#include "pldhash.h"
+
+struct RZIntrinsicEntry : public PLDHashEntryHdr
+{
+  nsIFrame*        key;
+  RZIntrinsicSizes sizes;
+};
+
+static const void* PR_CALLBACK
+RZIntrinsicGetKey(PLDHashTable* aTable, PLDHashEntryHdr* aEntry)
+{
+  const RZIntrinsicEntry* e = NS_STATIC_CAST(const RZIntrinsicEntry*, aEntry);
+  return e->key;
+}
+
+static PLDHashNumber PR_CALLBACK
+RZIntrinsicHashKey(PLDHashTable* aTable, const void* aKey)
+{
+  return NS_PTR_TO_INT32(aKey) >> 2;
+}
+
+static PRBool PR_CALLBACK
+RZIntrinsicMatchEntry(PLDHashTable* aTable,
+                      const PLDHashEntryHdr* aEntry,
+                      const void* aKey)
+{
+  const RZIntrinsicEntry* e = NS_STATIC_CAST(const RZIntrinsicEntry*, aEntry);
+  return e->key == aKey;
+}
+
+static void PR_CALLBACK
+RZIntrinsicClearEntry(PLDHashTable* aTable, PLDHashEntryHdr* aEntry)
+{
+  RZIntrinsicEntry* e = NS_STATIC_CAST(RZIntrinsicEntry*, aEntry);
+  e->key = nsnull;
+}
+
+static PRBool PR_CALLBACK
+RZIntrinsicInitEntry(PLDHashTable* aTable,
+                     PLDHashEntryHdr* aEntry,
+                     const void* aKey)
+{
+  RZIntrinsicEntry* e = NS_STATIC_CAST(RZIntrinsicEntry*, aEntry);
+  e->key = NS_CONST_CAST(nsIFrame*, NS_STATIC_CAST(const nsIFrame*, aKey));
+  e->sizes.minISize = 0;
+  e->sizes.prefISize = 0;
+  e->sizes.aspectRatioNum = 0;
+  e->sizes.aspectRatioDen = 0;
+  e->sizes.generation = 0;
+  return PR_TRUE;
+}
+
+static PLDHashTableOps sIntrinsicTableOps = {
+  PL_DHashAllocTable,
+  PL_DHashFreeTable,
+  RZIntrinsicGetKey,
+  RZIntrinsicHashKey,
+  RZIntrinsicMatchEntry,
+  PL_DHashMoveEntryStub,
+  RZIntrinsicClearEntry,
+  PL_DHashFinalizeStub,
+  RZIntrinsicInitEntry
+};
+
+static PLDHashTable*
+RZEnsureIntrinsicTable(nsPresContext* aPresContext)
+{
+  PLDHashTable* table = aPresContext->GetIntrinsicSizeTable();
+  if (!table) {
+    table = PL_NewDHashTable(&sIntrinsicTableOps, nsnull,
+                             sizeof(RZIntrinsicEntry), 16);
+    if (!table) {
+      return nsnull;
+    }
+    aPresContext->SetIntrinsicSizeTable(table);
+  }
+  return table;
+}
+
+/* -------------------------------------------------------------------------
+ * RZLogicalChildIterator
+ * ------------------------------------------------------------------------- */
+
+RZLogicalChildIterator::RZLogicalChildIterator(nsIFrame* aContainer,
+                                               PRBool aSkipPlaceholders,
+                                               const nsPoint& aPlaceholderPos)
+  : mSkipPlaceholders(aSkipPlaceholders),
+    mPlaceholderPos(aPlaceholderPos)
+{
+  if (aContainer) {
+    nsIFrame* first = aContainer->GetFirstChild(nsnull);
+    if (first) {
+      mStack.AppendElement(first);
+    }
+  }
+}
+
+nsIFrame*
+RZLogicalChildIterator::Next()
+{
+  while (mStack.Count() > 0) {
+    PRInt32 top = mStack.Count() - 1;
+    nsIFrame* cur = NS_STATIC_CAST(nsIFrame*, mStack.ElementAt(top));
+    mStack.RemoveElementAt(top);
+
+    nsIFrame* sib = cur->GetNextSibling();
+    if (sib) {
+      mStack.AppendElement(sib);
+    }
+
+    if (cur->GetStyleDisplay()->mDisplay == NS_STYLE_DISPLAY_CONTENTS) {
+      nsIFrame* inner = cur->GetFirstChild(nsnull);
+      if (inner) {
+        mStack.AppendElement(inner);
+      }
+      continue;
+    }
+
+    if (mSkipPlaceholders && cur->GetType() == nsLayoutAtoms::placeholderFrame) {
+      cur->SetRect(nsRect(mPlaceholderPos.x, mPlaceholderPos.y, 0, 0));
+      continue;
+    }
+
+    if (cur->GetType() == nsLayoutAtoms::textFrame) {
+      nsCOMPtr<nsITextContent> textContent(do_QueryInterface(cur->GetContent()));
+      if (textContent && textContent->IsOnlyWhitespace()) {
+        continue;
+      }
+    }
+
+    return cur;
+  }
+  return nsnull;
+}
+
+/* -------------------------------------------------------------------------
+ * Aspect-ratio extraction and CSS Sizing Level 4 transfer
+ * ------------------------------------------------------------------------- */
+
+PRBool
+RZ_ExtractAspectRatio(nsIFrame* aFrame, nscoord& aRatioNum, nscoord& aRatioDen)
+{
+  aRatioNum = 0;
+  aRatioDen = 0;
+  if (!aFrame) {
+    return PR_FALSE;
+  }
+  const nsStylePosition* pos = aFrame->GetStylePosition();
+  if (eCSSUnit_Array == pos->mAspectRatio.GetUnit()) {
+    nsCSSValue::Array* ar = pos->mAspectRatio.GetArrayValue();
+    if (ar && ar->Count() >= 1 && eCSSUnit_Number == ar->Item(0).GetUnit()) {
+      float num = ar->Item(0).GetFloatValue();
+      float den = 1.0f;
+      if (ar->Count() >= 2 && eCSSUnit_Number == ar->Item(1).GetUnit()) {
+        den = ar->Item(1).GetFloatValue();
+      }
+      if (num > 0.0f && den > 0.0f) {
+        aRatioNum = NSToCoordRound(num * 1000.0f);
+        aRatioDen = NSToCoordRound(den * 1000.0f);
+        if (aRatioNum > 0 && aRatioDen > 0) {
+          return PR_TRUE;
+        }
+      }
+    }
+  }
+  return PR_FALSE;
+}
+
+void
+RZ_ApplyAspectRatio(nscoord  aRatioNum,
+                    nscoord  aRatioDen,
+                    nscoord  aMinBlock,
+                    nscoord  aMaxBlock,
+                    nscoord& aMinInline,
+                    nscoord& aMaxInline)
+{
+  if (aRatioNum <= 0 || aRatioDen <= 0) {
+    return;
+  }
+  float ratio = (float)aRatioNum / (float)aRatioDen;
+  if (aMinBlock > 0) {
+    nscoord transferredMin = NSToCoordRound((float)aMinBlock * ratio);
+    if (transferredMin > aMinInline) {
+      aMinInline = transferredMin;
+    }
+  }
+  if (aMaxBlock >= 0 && aMaxBlock != NS_UNCONSTRAINEDSIZE && aMaxBlock < NS_MAXSIZE) {
+    nscoord transferredMax = NSToCoordRound((float)aMaxBlock * ratio);
+    if (aMaxInline == NS_UNCONSTRAINEDSIZE || aMaxInline == NS_MAXSIZE ||
+        transferredMax < aMaxInline) {
+      aMaxInline = transferredMax;
+    }
+  }
+  if (aMaxInline != NS_UNCONSTRAINEDSIZE && aMaxInline < NS_MAXSIZE &&
+      aMaxInline < aMinInline) {
+    aMaxInline = aMinInline;
+  }
+}
+
+/* -------------------------------------------------------------------------
+ * Cache store / remove / invalidate
+ * ------------------------------------------------------------------------- */
+
+void
+RZ_StoreIntrinsicISizes(nsPresContext*          aPresContext,
+                        nsIFrame*               aFrame,
+                        const RZIntrinsicSizes& aSizes)
+{
+  if (!aPresContext || !aFrame) {
+    return;
+  }
+  PLDHashTable* table = RZEnsureIntrinsicTable(aPresContext);
+  if (!table) {
+    return;
+  }
+  RZIntrinsicEntry* entry = NS_STATIC_CAST(RZIntrinsicEntry*,
+    PL_DHashTableOperate(table, aFrame, PL_DHASH_ADD));
+  if (!entry) {
+    return;
+  }
+  entry->sizes = aSizes;
+  entry->sizes.generation = aPresContext->GetIntrinsicCacheGeneration();
+  aFrame->AddStateBits(NS_FRAME_HAS_INTRINSIC_CACHE);
+}
+
+void
+RZ_RemoveIntrinsicISizes(nsPresContext* aPresContext, nsIFrame* aFrame)
+{
+  if (!aPresContext || !aFrame) {
+    return;
+  }
+  PLDHashTable* table = aPresContext->GetIntrinsicSizeTable();
+  if (table) {
+    PL_DHashTableOperate(table, aFrame, PL_DHASH_REMOVE);
+  }
+}
+
+void
+RZ_InvalidateIntrinsicISizes(nsPresContext* aPresContext, nsIFrame* aFrame)
+{
+  if (!aPresContext || !aFrame) {
+    return;
+  }
+  if (aFrame->GetStateBits() & NS_FRAME_HAS_INTRINSIC_CACHE) {
+    RZ_RemoveIntrinsicISizes(aPresContext, aFrame);
+    aFrame->RemoveStateBits(NS_FRAME_HAS_INTRINSIC_CACHE);
+  }
+}
+
+/* -------------------------------------------------------------------------
+ * Fast paths and fallback intrinsic measurement
+ * ------------------------------------------------------------------------- */
+
+static nscoord
+RZResolveFixedCoord(const nsStyleCoord& aCoord,
+                    nscoord aBoxExtra,
+                    PRUint8 aBoxSizing,
+                    nscoord aFallback)
+{
+  if (aCoord.GetUnit() == eStyleUnit_Coord) {
+    nscoord val = aCoord.GetCoordValue();
+    if (aBoxSizing != NS_STYLE_BOX_SIZING_BORDER) {
+      val += aBoxExtra;
+    }
+    return val;
+  }
+  return aFallback;
+}
+
+static nscoord
+RZFixedMarginLR(nsIFrame* aFrame)
+{
+  const nsStyleMargin* marg = aFrame->GetStyleMargin();
+  nsStyleCoord mc;
+  nscoord sum = 0;
+  const nsStyleCoord& left = marg->mMargin.GetLeft(mc);
+  const nsStyleCoord& right = marg->mMargin.GetRight(mc);
+  if (left.GetUnit() == eStyleUnit_Coord) {
+    sum += left.GetCoordValue();
+  }
+  if (right.GetUnit() == eStyleUnit_Coord) {
+    sum += right.GetCoordValue();
+  }
+  return sum;
+}
+
+static RZIntrinsicSizes
+RZComputeFlexIntrinsicISizes(nsPresContext*           aPresContext,
+                             nsIFrame*                aFrame,
+                             const nsHTMLReflowState& aParentReflowState,
+                             PRBool                   aForceRefresh)
+{
+  RZIntrinsicSizes out;
+  out.minISize = 0;
+  out.prefISize = 0;
+  RZ_ExtractAspectRatio(aFrame, out.aspectRatioNum, out.aspectRatioDen);
+  out.generation = aPresContext->GetIntrinsicCacheGeneration();
+
+  const nsStylePosition* pos = aFrame->GetStylePosition();
+  PRUint8 dir = pos->mFlexDirection;
+  PRBool isRow = (dir == NS_STYLE_FLEX_DIRECTION_ROW ||
+                  dir == NS_STYLE_FLEX_DIRECTION_ROW_REVERSE);
+  PRBool isWrap = (pos->mFlexWrap == NS_STYLE_FLEX_WRAP_WRAP ||
+                   pos->mFlexWrap == NS_STYLE_FLEX_WRAP_WRAP_REVERSE);
+
+  nscoord colGap = 0;
+  const nsCSSValue& colGapVal =
+    (pos->mColumnGap.GetUnit() != eCSSUnit_Null) ? pos->mColumnGap : pos->mGap;
+  colGap = RZFlexResolveGap(aPresContext, colGapVal, 0, PR_FALSE);
+  if (colGap < 0) colGap = 0;
+
+  nsHTMLReflowState containerRS(aPresContext, aParentReflowState, aFrame,
+                                nsSize(NS_UNCONSTRAINEDSIZE, NS_UNCONSTRAINEDSIZE));
+  nscoord containerBP = containerRS.mComputedBorderPadding.LeftRight();
+
+  nscoord sumMin = 0, sumPref = 0;
+  nscoord maxMin = 0, maxPref = 0;
+  PRInt32 nChildren = 0;
+
+  RZLogicalChildIterator iter(aFrame, PR_TRUE, nsPoint(0, 0));
+  nsIFrame* child;
+  while ((child = iter.Next()) != nsnull) {
+    RZIntrinsicSizes csz = RZ_GetIntrinsicISizes(aPresContext, child, containerRS, aForceRefresh);
+    const nsStylePosition* cpos = child->GetStylePosition();
+    nscoord childMarginLR = RZFixedMarginLR(child);
+
+    nsHTMLReflowState crs(aPresContext, containerRS, child,
+                          nsSize(NS_UNCONSTRAINEDSIZE, NS_UNCONSTRAINEDSIZE));
+    nscoord childBP = crs.mComputedBorderPadding.LeftRight();
+
+    nscoord cMin = csz.minISize;
+    nscoord cPref = csz.prefISize;
+
+    const nsStyleCoord& basis = cpos->mFlexBasis;
+    const nsStyleCoord& wProp = cpos->mWidth;
+    if (isRow && basis.GetUnit() == eStyleUnit_Coord) {
+      cPref = RZResolveFixedCoord(basis, childBP, cpos->mBoxSizing, cPref);
+    } else if (wProp.GetUnit() == eStyleUnit_Coord) {
+      nscoord specW = RZResolveFixedCoord(wProp, childBP, cpos->mBoxSizing, cPref);
+      cPref = specW;
+      if (isRow && child->GetStyleDisplay()->mOverflowX == NS_STYLE_OVERFLOW_VISIBLE) {
+        if (specW < cMin) {
+          cMin = specW;
+        }
+      } else {
+        cMin = specW;
+      }
+    }
+
+    if (cpos->mMinWidth.GetUnit() == eStyleUnit_Coord) {
+      nscoord minW = RZResolveFixedCoord(cpos->mMinWidth, childBP, cpos->mBoxSizing, 0);
+      if (minW > cMin) cMin = minW;
+      if (minW > cPref) cPref = minW;
+    }
+    if (cpos->mMaxWidth.GetUnit() == eStyleUnit_Coord) {
+      nscoord maxW = RZResolveFixedCoord(cpos->mMaxWidth, childBP, cpos->mBoxSizing, NS_MAXSIZE);
+      if (cPref > maxW) cPref = maxW;
+      if (cMin > maxW) cMin = maxW;
+    }
+    if (cPref < cMin) cPref = cMin;
+
+    nscoord minWithM = cMin + childMarginLR;
+    nscoord prefWithM = cPref + childMarginLR;
+    if (isRow) {
+      sumMin += minWithM;
+      sumPref += prefWithM;
+    }
+    if (minWithM > maxMin) maxMin = minWithM;
+    if (prefWithM > maxPref) maxPref = prefWithM;
+    ++nChildren;
+  }
+
+  if (isRow) {
+    nscoord totalGaps = (nChildren > 1) ? (nChildren - 1) * colGap : 0;
+    out.prefISize = sumPref + totalGaps + containerBP;
+    out.minISize = (isWrap ? maxMin : (sumMin + totalGaps)) + containerBP;
+  } else {
+    out.prefISize = maxPref + containerBP;
+    out.minISize = maxMin + containerBP;
+  }
+
+  if (pos->mWidth.GetUnit() == eStyleUnit_Coord) {
+    nscoord specW = RZResolveFixedCoord(pos->mWidth, containerBP, pos->mBoxSizing, out.prefISize);
+    out.prefISize = specW;
+    if (aFrame->GetStyleDisplay()->mOverflowX != NS_STYLE_OVERFLOW_VISIBLE) {
+      out.minISize = specW;
+    } else if (specW < out.minISize) {
+      out.minISize = specW;
+    }
+  }
+  if (pos->mMinWidth.GetUnit() == eStyleUnit_Coord) {
+    nscoord minW = RZResolveFixedCoord(pos->mMinWidth, containerBP, pos->mBoxSizing, 0);
+    if (minW > out.minISize) out.minISize = minW;
+    if (minW > out.prefISize) out.prefISize = minW;
+  }
+  if (pos->mMaxWidth.GetUnit() == eStyleUnit_Coord) {
+    nscoord maxW = RZResolveFixedCoord(pos->mMaxWidth, containerBP, pos->mBoxSizing, NS_MAXSIZE);
+    if (out.prefISize > maxW) out.prefISize = maxW;
+    if (out.minISize > maxW) out.minISize = maxW;
+  }
+  if (out.prefISize < out.minISize) {
+    out.prefISize = out.minISize;
+  }
+  return out;
+}
+
+static RZIntrinsicSizes
+RZProbeFrameIntrinsicISizes(nsPresContext*           aPresContext,
+                            nsIFrame*                aFrame,
+                            const nsHTMLReflowState& aParentReflowState)
+{
+  RZIntrinsicSizes out;
+  out.minISize = 0;
+  out.prefISize = 0;
+  RZ_ExtractAspectRatio(aFrame, out.aspectRatioNum, out.aspectRatioDen);
+  out.generation = aPresContext->GetIntrinsicCacheGeneration();
+
+  nsHTMLReflowState probeRS(aPresContext, aParentReflowState, aFrame,
+                            nsSize(NS_UNCONSTRAINEDSIZE, NS_UNCONSTRAINEDSIZE));
+  probeRS.mComputedWidth = NS_UNCONSTRAINEDSIZE;
+  nsHTMLReflowMetrics probeMetrics(PR_TRUE);
+  probeMetrics.mFlags |= NS_REFLOW_CALC_MAX_WIDTH;
+  if (aFrame->GetStateBits() & NS_FRAME_FIRST_REFLOW) {
+    aFrame->AddStateBits(NS_FRAME_IS_DIRTY);
+    probeRS.reason = eReflowReason_Initial;
+  } else {
+    aFrame->AddStateBits(NS_FRAME_IS_DIRTY);
+    probeRS.reason = eReflowReason_Resize;
+  }
+  nsReflowStatus probeStatus = NS_FRAME_COMPLETE;
+  aFrame->WillReflow(aPresContext);
+  aFrame->Reflow(aPresContext, probeMetrics, probeRS, probeStatus);
+  nsContainerFrame::FinishReflowChild(aFrame, aPresContext, &probeRS,
+                                      probeMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+
+  out.minISize = probeMetrics.mMaxElementWidth;
+  if (out.minISize < 0) out.minISize = 0;
+  out.prefISize = probeMetrics.mMaximumWidth;
+  if (out.prefISize <= 0) {
+    out.prefISize = probeMetrics.width;
+  }
+  if (out.prefISize < out.minISize) {
+    out.prefISize = out.minISize;
+  }
+  if (out.aspectRatioDen == 0 &&
+      aFrame->GetType() == nsLayoutAtoms::svgOuterSVGFrame &&
+      probeMetrics.width > 0 && probeMetrics.height > 0) {
+    out.aspectRatioNum = probeMetrics.width;
+    out.aspectRatioDen = probeMetrics.height;
+  }
+  return out;
+}
+
+RZIntrinsicSizes
+RZ_GetIntrinsicISizes(nsPresContext*           aPresContext,
+                      nsIFrame*                aFrame,
+                      const nsHTMLReflowState& aParentReflowState,
+                      PRBool                   aForceRefresh)
+{
+  RZIntrinsicSizes out;
+  out.minISize = 0;
+  out.prefISize = 0;
+  out.aspectRatioNum = 0;
+  out.aspectRatioDen = 0;
+  out.generation = 0;
+
+  if (!aPresContext || !aFrame) {
+    return out;
+  }
+
+  PRUint32 curGen = aPresContext->GetIntrinsicCacheGeneration();
+  if (!aForceRefresh && (aFrame->GetStateBits() & NS_FRAME_HAS_INTRINSIC_CACHE)) {
+    PLDHashTable* table = aPresContext->GetIntrinsicSizeTable();
+    if (table) {
+      RZIntrinsicEntry* entry = NS_STATIC_CAST(RZIntrinsicEntry*,
+        PL_DHashTableOperate(table, aFrame, PL_DHASH_LOOKUP));
+      if (PL_DHASH_ENTRY_IS_BUSY(entry) &&
+          entry->sizes.generation == curGen &&
+          !(aFrame->GetStateBits() & (NS_FRAME_IS_DIRTY | NS_FRAME_HAS_DIRTY_CHILDREN))) {
+        return entry->sizes;
+      }
+    }
+  }
+
+  const nsStyleDisplay* disp = aFrame->GetStyleDisplay();
+  if (disp->mDisplay == NS_STYLE_DISPLAY_FLEX ||
+      disp->mDisplay == NS_STYLE_DISPLAY_INLINE_FLEX) {
+    out = RZComputeFlexIntrinsicISizes(aPresContext, aFrame, aParentReflowState, aForceRefresh);
+  } else if (aFrame->GetType() == nsLayoutAtoms::imageFrame) {
+    nsCOMPtr<nsIImageFrame> imgFrame(do_QueryInterface(aFrame));
+    nsSize imgSize(0, 0);
+    if (imgFrame && NS_SUCCEEDED(imgFrame->GetIntrinsicImageSize(imgSize)) &&
+        imgSize.width > 0) {
+      nsHTMLReflowState imgRS(aPresContext, aParentReflowState, aFrame,
+                              nsSize(NS_UNCONSTRAINEDSIZE, NS_UNCONSTRAINEDSIZE));
+      nscoord bpLR = imgRS.mComputedBorderPadding.LeftRight();
+      out.minISize = imgSize.width + bpLR;
+      out.prefISize = out.minISize;
+      if (!RZ_ExtractAspectRatio(aFrame, out.aspectRatioNum, out.aspectRatioDen) &&
+          imgSize.height > 0) {
+        out.aspectRatioNum = imgSize.width;
+        out.aspectRatioDen = imgSize.height;
+      }
+      out.generation = curGen;
+    } else {
+      out = RZProbeFrameIntrinsicISizes(aPresContext, aFrame, aParentReflowState);
+    }
+  } else {
+    out = RZProbeFrameIntrinsicISizes(aPresContext, aFrame, aParentReflowState);
+  }
+
+  RZ_StoreIntrinsicISizes(aPresContext, aFrame, out);
+  return out;
+}

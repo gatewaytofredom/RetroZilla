@@ -54,11 +54,11 @@ VC6 / PORTABILITY NOTES:
 - Do not use em-dashes (U+2014) anywhere.
 
 ACCEPTANCE CRITERIA:
-- [ ] `sizeof(nsIFrame)` is unchanged (0-byte growth) and `nsPresContext` allocates the intrinsic hash table lazily only when queried
-- [ ] `nsFrame::Destroy` removes cached entries without leaking or dangling pointers on dynamic DOM removal
-- [ ] Nested 6-level Flexbox + Grid container layout executes in linear reflow passes instead of exponential speculative passes
-- [ ] `nsGridContainerFrame` reports `mMaximumWidth` / `mMaxElementWidth` cleanly to parent containers and handles `minmax()` / `fit-content()` / `aspect-ratio`
-- [ ] `python3 scripts/run_reftests.py --suite css-flexbox-subset`, `rzTests/rz-layout-nested-flex-grid-intrinsic.htm`, and `python3 scripts/gate.py --card 195` all pass
+- [x] `sizeof(nsIFrame)` is unchanged (0-byte growth) and `nsPresContext` allocates the intrinsic hash table lazily only when queried
+- [x] `nsFrame::Destroy` removes cached entries without leaking or dangling pointers on dynamic DOM removal
+- [x] Nested 6-level Flexbox + Grid container layout executes in linear reflow passes instead of exponential speculative passes
+- [x] `nsGridContainerFrame` reports `mMaximumWidth` / `mMaxElementWidth` cleanly to parent containers and handles `minmax()` / `fit-content()` / `aspect-ratio`
+- [x] `python3 scripts/run_reftests.py --suite css-flexbox-subset`, `rzTests/rz-layout-nested-flex-grid-intrinsic.htm`, and `python3 scripts/gate.py --card 195` all pass
 
 NOTES:
 - Depends on Cards 145 (Grid `minmax()`), 168 (`display: contents`), and 190 (resource profile / PresContext).

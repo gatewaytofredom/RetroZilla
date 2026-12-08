@@ -80,6 +80,7 @@ class nsICSSPseudoComparator;
 class nsIAtom;
 struct nsStyleStruct;
 struct nsStyleBackground;
+struct PLDHashTable;
 
 #ifdef MOZ_REFLOW_PERF
 class nsIRenderingContext;
@@ -602,6 +603,12 @@ public:
   /* Accessor for table of frame properties */
   nsPropertyTable* PropertyTable() { return &mPropertyTable; }
 
+  /* RetroZilla (card 195): lazily-allocated intrinsic size side-table */
+  PLDHashTable* GetIntrinsicSizeTable() const { return mIntrinsicSizeTable; }
+  void SetIntrinsicSizeTable(PLDHashTable* aTable) { mIntrinsicSizeTable = aTable; }
+  PRUint32 GetIntrinsicCacheGeneration() const { return mIntrinsicCacheGeneration; }
+  void BumpIntrinsicCacheGeneration() { ++mIntrinsicCacheGeneration; }
+
   /* Helper function that ensures that this prescontext is shown in its
      docshell if it's the most recent prescontext for the docshell.  Returns
      whether the prescontext is now being shown.
@@ -736,6 +743,10 @@ protected:
 #ifdef DEBUG
   PRBool                mInitialized;
 #endif
+
+  /* RetroZilla (card 195): appended at end to preserve existing member offsets */
+  PLDHashTable*         mIntrinsicSizeTable;
+  PRUint32              mIntrinsicCacheGeneration;
 
 
 protected:

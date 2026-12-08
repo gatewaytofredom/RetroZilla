@@ -38,6 +38,7 @@
 /* RetroZilla (card 031): basic CSS Grid container frame. */
 
 #include "nsGridContainerFrame.h"
+#include "nsRZIntrinsicSize.h"
 #include "nsPresContext.h"
 #include "nsHTMLReflowState.h"
 #include "nsHTMLReflowMetrics.h"
@@ -62,6 +63,8 @@ struct RZGridItem {
   nsHTMLReflowMetrics* metrics;
   PRInt32              colStart, colSpan;
   PRInt32              rowStart, rowSpan;
+  nscoord              minISize;
+  nscoord              prefISize;
 };
 
 /* Resolve a gap value (length or percent) to app units; anything else
@@ -819,18 +822,13 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   nscoord bpLeft = aReflowState.mComputedBorderPadding.left;
   nscoord bpTop  = aReflowState.mComputedBorderPadding.top;
 
-  /* Pass 1: reflow every child at the origin with the span-constrained size
-     to measure the auto tracks. */
+  /* Pass 1: collect logical children and measure auto tracks using
+     cached intrinsic sizes. */
   nsVoidArray items;
   PRInt32 cursorCol = 0, cursorRow = 0;
+  RZLogicalChildIterator iter(this, PR_TRUE, nsPoint(bpLeft, bpTop));
   nsIFrame* child;
-  for (child = GetFirstChild(nsnull); child; child = child->GetNextSibling()) {
-    if (child->GetType() == nsLayoutAtoms::textFrame) {
-      nsCOMPtr<nsITextContent> textContent(do_QueryInterface(child->GetContent()));
-      if (textContent && textContent->IsOnlyWhitespace()) {
-        continue;
-      }
-    }
+  while ((child = iter.Next()) != nsnull) {
     const nsStylePosition* cpos = child->GetStyleContext()->GetStylePosition();
     RZGridItem* it = new RZGridItem;
     if (!it) {
@@ -942,6 +940,10 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       if (rowAuto[r]) hAuto = PR_TRUE; else h += rowH[r];
     }
 
+    RZIntrinsicSizes csz = RZ_GetIntrinsicISizes(aPresContext, child, aReflowState);
+    it->minISize = csz.minISize;
+    it->prefISize = csz.prefISize;
+
     nscoord availForW = wAuto ? availW : w;
     nscoord availForH = hAuto ? NS_UNCONSTRAINEDSIZE : h;
     nsHTMLReflowState* childRS =
@@ -974,11 +976,27 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
     FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
 
-    /* grow auto tracks to fit the measured child */
+    /* grow auto tracks to fit the measured child (single-track non-fr auto
+       columns use cached intrinsic prefISize for flex/grid items or when
+       container width is indefinite) */
     for (k = 0; k < it->colSpan; k++) {
       PRInt32 c = it->colStart + k;
       if (c >= colCount) break;
-      if (colAuto[c] && childMetrics->width > colW[c]) colW[c] = childMetrics->width;
+      if (colAuto[c]) {
+        nscoord trackNeed = childMetrics->width;
+        PRUint8 cDisp = child->GetStyleDisplay()->mDisplay;
+        PRBool isChildFlexOrGrid =
+          (cDisp == NS_STYLE_DISPLAY_FLEX || cDisp == NS_STYLE_DISPLAY_INLINE_FLEX ||
+           cDisp == NS_STYLE_DISPLAY_GRID || cDisp == NS_STYLE_DISPLAY_INLINE_GRID);
+        if (it->colSpan == 1 && colFr[c] <= 0.0f && it->prefISize > 0 &&
+            (isChildFlexOrGrid || !widthDefinite)) {
+          trackNeed = it->prefISize;
+          if (widthDefinite && trackNeed > availW) {
+            trackNeed = PR_MAX(it->minISize, availW);
+          }
+        }
+        if (trackNeed > colW[c]) colW[c] = trackNeed;
+      }
     }
     for (k = 0; k < it->rowSpan; k++) {
       PRInt32 r = it->rowStart + k;
@@ -1069,7 +1087,7 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     for (k = 0; k < it->colSpan; k++) {
       PRInt32 c = it->colStart + k;
       if (c >= colCount) break;
-      if (colAuto[c]) wAuto = PR_TRUE; else w += colW[c];
+      w += colW[c];
     }
     for (k = 0; k < it->rowSpan; k++) {
       PRInt32 r = it->rowStart + k;
@@ -1120,6 +1138,34 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     (heightDefinite ? availH : contentH) + aReflowState.mComputedBorderPadding.TopBottom();
   aDesiredSize.ascent = aDesiredSize.height;
   aDesiredSize.descent = 0;
+  if (aDesiredSize.mFlags & NS_REFLOW_CALC_MAX_WIDTH) {
+    aDesiredSize.mMaximumWidth =
+      (widthDefinite ? availW : contentW) + aReflowState.mComputedBorderPadding.LeftRight();
+  }
+  if (aDesiredSize.mComputeMEW) {
+    nscoord mewContent = colGap * (colCount - 1);
+    for (k = 0; k < colCount; k++) {
+      nscoord trackMin = colW[k];
+      if (colAuto[k] || colFr[k] > 0.0f) {
+        nscoord itemMinSum = 0;
+        for (i = 0; i < nItems; i++) {
+          RZGridItem* git = NS_STATIC_CAST(RZGridItem*, items.ElementAt(i));
+          if (git->colSpan == 1 && git->colStart == k && git->minISize > itemMinSum) {
+            itemMinSum = git->minISize;
+          }
+        }
+        if (colMin[k] >= 0 && itemMinSum < colMin[k]) itemMinSum = colMin[k];
+        if (colFr[k] > 0.0f) {
+          trackMin = itemMinSum;
+        } else if (itemMinSum < trackMin) {
+          trackMin = itemMinSum;
+        }
+      }
+      mewContent += trackMin;
+    }
+    aDesiredSize.mMaxElementWidth =
+      (widthDefinite ? availW : mewContent) + aReflowState.mComputedBorderPadding.LeftRight();
+  }
   aDesiredSize.mOverflowArea.SetRect(0, 0, aDesiredSize.width, aDesiredSize.height);
 
   for (i = 0; i < nItems; i++) {
@@ -1174,6 +1220,7 @@ nsGridContainerFrame::AppendFrames(nsIAtom*  aListName,
   if (aFrameList) {
     mFrames.AppendFrames(this, aFrameList);
     nsPresContext* pc = GetPresContext();
+    RZ_InvalidateIntrinsicISizes(pc, this);
     if (pc) {
       ReflowDirtyChild(pc->PresShell(), nsnull);
     }
@@ -1192,6 +1239,7 @@ nsGridContainerFrame::InsertFrames(nsIAtom*  aListName,
   if (aFrameList) {
     mFrames.InsertFrames(this, aPrevFrame, aFrameList);
     nsPresContext* pc = GetPresContext();
+    RZ_InvalidateIntrinsicISizes(pc, this);
     if (pc) {
       ReflowDirtyChild(pc->PresShell(), nsnull);
     }
@@ -1207,8 +1255,9 @@ nsGridContainerFrame::RemoveFrame(nsIAtom*  aListName,
     return NS_ERROR_INVALID_ARG;
   }
   if (aOldFrame) {
-    mFrames.DestroyFrame(GetPresContext(), aOldFrame);
     nsPresContext* pc = GetPresContext();
+    mFrames.DestroyFrame(pc, aOldFrame);
+    RZ_InvalidateIntrinsicISizes(pc, this);
     if (pc) {
       ReflowDirtyChild(pc->PresShell(), nsnull);
     }

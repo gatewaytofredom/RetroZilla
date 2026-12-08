@@ -122,6 +122,8 @@ CPPSRCS		= \
 		nsColumnSetFrame.cpp \
 		nsGridContainerFrame.cpp \
 		nsFlexContainerFrame.cpp \
+		nsFlexLineLayout.cpp \
+		nsRZIntrinsicSize.cpp \
 		nsContainerFrame.cpp \
 		nsFirstLetterFrame.cpp \
 		nsFrame.cpp \
