@@ -239,12 +239,18 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
 
     const nsStyleCoord& minMainProp = isRow ? cpos->mMinWidth : cpos->mMinHeight;
     const nsStyleCoord& maxMainProp = isRow ? cpos->mMaxWidth : cpos->mMaxHeight;
-    RZIntrinsicSizes csz = RZ_GetIntrinsicISizes(aPresContext, child, aReflowState);
+    RZIntrinsicSizes csz;
+    csz.minISize = 0;
+    csz.prefISize = 0;
+    csz.aspectRatioNum = 0;
+    csz.aspectRatioDen = 0;
+    csz.generation = 0;
 
     nscoord measuredMain = 0;
     if (isRow) {
       /* Card 195: skip speculative Step 1 ReflowChild for row items;
          RZ_GetIntrinsicISizes provides cached min/pref inline sizes. */
+      csz = RZ_GetIntrinsicISizes(aPresContext, child, aReflowState);
       childMetrics->width = 0;
       childMetrics->height = 0;
       it->needsReflow = PR_TRUE;
@@ -262,8 +268,20 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
       }
     } else {
       if (colFitMeasure) {
-        nscoord minC = csz.minISize;
-        nscoord maxC = csz.prefISize;
+        childMetrics->mComputeMEW = PR_TRUE;
+        childMetrics->mFlags |= NS_REFLOW_CALC_MAX_WIDTH;
+      }
+      RZApplyBlockifiedInlineSize(child, *childRS, availW, widthDefinite,
+                                  availH, heightDefinite, PR_FALSE);
+      nsReflowStatus childStatus = NS_FRAME_COMPLETE;
+      child->AddStateBits(NS_FRAME_IS_DIRTY);
+      ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
+      FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+      if (colFitMeasure &&
+          (childMetrics->mMaximumWidth > 0 || childMetrics->mMaxElementWidth > 0 ||
+           !child->GetFirstChild(nsnull))) {
+        nscoord minC = childMetrics->mMaxElementWidth;
+        nscoord maxC = childMetrics->mMaximumWidth;
         if (maxC < minC) maxC = minC;
         it->minCrossContent = minC;
         it->maxCrossContent = maxC;
@@ -280,18 +298,21 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
             fitW = PR_MAX(minC, availCrossForItem);
           }
           fitW = RZClampFlexCrossSize(it, fitW, PR_FALSE, crossAvail, crossDefinite);
-          nscoord fitCW = fitW - it->crossBP;
-          if (fitCW < 0) fitCW = 0;
-          childRS->mComputedWidth = fitCW;
-          childRS->availableWidth = fitW;
+          if (fitW != childMetrics->width) {
+            nsSize fitAvail(fitW, NS_UNCONSTRAINEDSIZE);
+            nsHTMLReflowState fitRS(aPresContext, aReflowState, child, fitAvail);
+            fitRS.reason = eReflowReason_Resize;
+            nscoord fitCW = fitW - it->crossBP;
+            if (fitCW < 0) fitCW = 0;
+            fitRS.mComputedWidth = fitCW;
+            fitRS.availableWidth = fitW;
+            child->AddStateBits(NS_FRAME_IS_DIRTY);
+            nsReflowStatus fitSt = NS_FRAME_COMPLETE;
+            ReflowChild(child, aPresContext, *childMetrics, fitRS, 0, 0, 0, fitSt);
+            FinishReflowChild(child, aPresContext, &fitRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+          }
         }
       }
-      RZApplyBlockifiedInlineSize(child, *childRS, availW, widthDefinite,
-                                  availH, heightDefinite, PR_FALSE);
-      nsReflowStatus childStatus = NS_FRAME_COMPLETE;
-      child->AddStateBits(NS_FRAME_IS_DIRTY);
-      ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
-      FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
       it->needsReflow = PR_FALSE;
       measuredMain = childMetrics->height;
     }
