@@ -2,13 +2,13 @@ ID: 236
 TITLE: Make Win32 sandbox level 2 actually apply its Job Object and restricted token (or remove it)
 PRIORITY: P2
 AREA: xpfe+security
-STATUS: backlog
-CLAIMED_BY: none
+STATUS: in-progress
+CLAIMED_BY: worker-wt-sites
 DEPENDS_ON: 235
 BASE: nightly
-BRANCH: none
+BRANCH: fix/236-sec-win32-sandbox-level2-apply-job-and-token
 CREATED: 2026-12-07
-UPDATED: 2026-12-07
+UPDATED: 2026-12-08
 
 GOAL:
 `security.sandbox.win32.level=2` currently has no effect beyond log lines. `RZ_ApplyWin32Level2` (`xpfe/bootstrap/nsRZConfinement.cpp:232-290`) creates a Job Object (`gRZJobObject`, line 236) but never sets limits on it or calls `AssignProcessToJobObject`, and it creates a restricted token (lines 273-279) and then immediately `CloseHandle(hRestricted)` without ever using it. Users who opt in get a false sense of protection.
