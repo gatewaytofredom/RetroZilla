@@ -73,7 +73,7 @@ nsHttp2Stream::~nsHttp2Stream()
   NS_IF_RELEASE(mTrans);
 }
 
-NS_METHOD
+nsresult
 nsHttp2Stream::OnReadSegment(const char *segment,
                              PRUint32 count,
                              PRUint32 *countRead)
@@ -103,7 +103,7 @@ nsHttp2Stream::OnReadSegment(const char *segment,
   return NS_OK;
 }
 
-NS_METHOD
+nsresult
 nsHttp2Stream::OnWriteSegment(char *segment,
                               PRUint32 count,
                               PRUint32 *countWritten)
