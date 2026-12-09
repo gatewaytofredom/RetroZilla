@@ -2,7 +2,7 @@ ID: 252
 TITLE: Fix inverted PL_strcmp Cache-Control revalidation in imgLoader and RZFrameBytes 32-bit overflow
 PRIORITY: P1
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -50,3 +50,8 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: modules/libpr0n/src/imgLoader.cpp:RevalidateEntry:inverted-strcmp-cache-control-bypass, modules/libpr0n/src/imgContainer.cpp:RZFrameBytes:u32-overflow-budget-bypass.
 - Related hardening in imgLoader.cpp: check CreateNewProxyForRequest return value at lines 546 and 673 before dereferencing proxy.
+
+DONE-NOTES:
+- Fixed inverted `PL_strcmp(value, "true")` in `imgLoader::RevalidateEntry` (`if (value && PL_strcmp(value, "true") == 0)`) and checked `CreateNewProxyForRequest` return values (with `NS_RELEASE(request)` on error).
+- Saturated `RZFrameBytes` and `gRZDecodedBytes` (via `RZAddDecodedBytes`) in `imgContainer.cpp` to prevent 32-bit unsigned wraparound.
+- Verified negative control (`rz-img-cache-revalidate.htm` failed with `requests=1` on nightly), verified fix (`requests=2`), independent code review, and `python3 scripts/gate.py --card 252` (`GATE: PASS`).
