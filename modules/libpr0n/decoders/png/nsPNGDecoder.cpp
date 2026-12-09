@@ -352,14 +352,28 @@ info_callback(png_structp png_ptr, png_infop info_ptr)
   decoder->mFrame->GetImageBytesPerRow(&bpr);
   decoder->mFrame->GetAlphaBytesPerRow(&abpr);
   decoder->colorLine = (PRUint8 *)nsMemory::Alloc(bpr);
-  if (channels > 3)
+  if (!decoder->colorLine) {
+    longjmp(decoder->mPNG->jmpbuf, 5); // NS_ERROR_OUT_OF_MEMORY
+  }
+  if (channels > 3) {
     decoder->alphaLine = (PRUint8 *)nsMemory::Alloc(abpr);
+    if (!decoder->alphaLine) {
+      longjmp(decoder->mPNG->jmpbuf, 5); // NS_ERROR_OUT_OF_MEMORY
+    }
+  }
 
   if (interlace_type == PNG_INTERLACE_ADAM7) {
-    if (channels > 3)
+    if (channels > 3) {
+      if (width > PR_UINT32_MAX / channels) {
+        longjmp(decoder->mPNG->jmpbuf, 5); // NS_ERROR_OUT_OF_MEMORY
+      }
       decoder->ibpr = channels*width;
-    else
+    } else {
       decoder->ibpr = bpr;
+    }
+    if (decoder->ibpr == 0 || height > PR_UINT32_MAX / decoder->ibpr) {
+      longjmp(decoder->mPNG->jmpbuf, 5); // NS_ERROR_OUT_OF_MEMORY
+    }
     decoder->interlacebuf = (PRUint8 *)nsMemory::Alloc(decoder->ibpr*height);
     if (!decoder->interlacebuf) {
       longjmp(decoder->mPNG->jmpbuf, 5); // NS_ERROR_OUT_OF_MEMORY

@@ -153,6 +153,12 @@ nsresult nsImageWin::Init(PRInt32 aWidth, PRInt32 aHeight, PRInt32 aDepth,
 
   // Compute the size of the image
   mRowBytes = CalcBytesSpan(mBHead->biWidth);
+  if (mBHead->biHeight <= 0 || mRowBytes <= 0 ||
+      mRowBytes > PR_INT32_MAX / mBHead->biHeight) {
+    delete[] mBHead;
+    mBHead = nsnull;
+    return NS_ERROR_FAILURE;
+  }
   mSizeImage = mRowBytes * mBHead->biHeight; // no compression
 
   // Allocate the image bits

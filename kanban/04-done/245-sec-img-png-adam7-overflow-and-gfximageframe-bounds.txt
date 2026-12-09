@@ -1,0 +1,61 @@
+ID: 245
+TITLE: Fix Win32 PNG Adam7 interlacebuf integer overflow, gfxImageFrame overflow checks, and PNG row OOM checks
+PRIORITY: P0
+AREA: modules/libpr0n+gfx
+STATUS: done
+CLAIMED_BY: antigravity
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: fix/245-sec-img-png-adam7-overflow
+PROOF: none (security bugfix with no pref toggle; negative control verified against nightly before fix)
+CREATED: 2026-12-08
+UPDATED: 2026-12-08
+
+GOAL:
+Fix two memory-safety defects in the PNG decoder and shared/Win32 image frame allocation path discovered in the modules/libpr0n/ security audit (run-1):
+1. Win32 MinGW-w64 -O2 PNG Adam7 heap buffer overflow (fingerprint: libpr0n:png:adam7-interlacebuf-int-overflow):
+   - In gfx/src/shared/gfxImageFrame.cpp:73-82, the signed PRInt32 overflow checks (tmp / aHeight != aWidth and tmp / 4 != aWidth * aHeight) rely on signed integer overflow UB and are completely elided by MinGW-w64 GCC -O2 (confirmed via i686-w64-mingw32-objdump on obj-win32-pentium2/gfx/src/shared/gfxImageFrame.o).
+   - On Win32, nsImageWin::Init (gfx/src/windows/nsImageWin.cpp:125-156) permits dimensions up to 65535x65535 and computes mSizeImage = mRowBytes * biHeight in 32-bit arithmetic without an overflow check.
+   - In modules/libpr0n/decoders/png/nsPNGDecoder.cpp:363, Adam7 interlacebuf is allocated as nsMemory::Alloc(decoder->ibpr * height) with no 32-bit overflow check (after capping dimensions only at MOZ_PNG_MAX_DIMENSION = 1000000L). For a 65535x21846 Adam7 24-bit RGB PNG, both mSizeImage and ibpr * height wrap modulo 2^32 to 131072 bytes, causing png_progressive_combine_row in row_callback (line 421) to write past the end of interlacebuf.
+2. Unchecked nsMemory::Alloc for colorLine and alphaLine (fingerprint: libpr0n:png:unchecked-colorline-alphaline-oom-null-deref):
+   - In modules/libpr0n/decoders/png/nsPNGDecoder.cpp:354-356, colorLine and alphaLine are allocated via nsMemory::Alloc without NULL checks, leading to NULL dereference writes in row_callback (lines 461, 492) under OOM.
+
+Smallest effective fixes:
+- Replace signed overflow checks in gfxImageFrame::Init with overflow-safe unsigned/division checks (e.g. aWidth > PR_INT32_MAX / 4 / aHeight) that GCC -O2 cannot elide.
+- Add an explicit 32-bit overflow guard before mSizeImage = mRowBytes * biHeight in gfx/src/windows/nsImageWin.cpp:156.
+- Add an explicit overflow guard (height > PR_UINT32_MAX / decoder->ibpr) before allocating decoder->interlacebuf in nsPNGDecoder.cpp:363, and check decoder->colorLine and decoder->alphaLine for NULL after nsMemory::Alloc at lines 354-356 (aborting via longjmp on failure).
+
+CONTEXT / FILES:
+- modules/libpr0n/decoders/png/nsPNGDecoder.cpp (lines 226-232, 342-367, 411-425, 459-499)
+- gfx/src/shared/gfxImageFrame.cpp (lines 65-95)
+- gfx/src/windows/nsImageWin.cpp (lines 125-165)
+- mozconfig-win32-pentium2.txt
+
+OWNS:
+- modules/libpr0n/decoders/png/nsPNGDecoder.cpp
+- gfx/src/shared/gfxImageFrame.cpp
+- gfx/src/windows/nsImageWin.cpp
+- rzTests/rz-img-png-bounds.htm
+- rzTests/expectations/rz-img-png-bounds.json
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98 (no C++11, use PRUint32/PRInt32, nsnull, PR_TRUE/PR_FALSE).
+- Do not rely on signed integer overflow wrapping; use division or PRUint32/PRUint64 pre-checks so both VC6 and MinGW-w64 -O2 preserve the check.
+- No em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [x] Regression test verifies oversized Adam7 PNG (65535x21846) is cleanly rejected without decoding and normal Adam7/non-interlaced PNGs still render (test: rz-img-png-bounds.htm#png-oversize-rejected, rz-img-png-bounds.htm#png-valid-decodes)
+- [x] Disassembly of obj-win32-pentium2/gfx/src/shared/gfxImageFrame.o confirms gfxImageFrame::Init retains its product-overflow check under MinGW-w64 -O2 (manual: inspect with i686-w64-mingw32-objdump -d)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] Browser test suite passes without regressions (gate: tests)
+- [x] Reftest suite passes without regressions (gate: reftests)
+
+NOTES:
+- Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
+- Fingerprints: libpr0n:png:adam7-interlacebuf-int-overflow, libpr0n:png:unchecked-colorline-alphaline-oom-null-deref.
+- Also note: Linux GTK builds are independently bounded by SHRT_MAX (32767) in gfx/src/gtk/nsImageGTK.cpp:183, so Win32 cross-build verification is important.
+
+DONE-NOTES:
+- Replaced signed overflow UB in gfxImageFrame::Init with `aWidth > PR_INT32_MAX / 4 / aHeight`, added 32-bit overflow guard in nsImageWin::Init, and added colorLine/alphaLine NULL checks and Adam7 ibpr*height overflow guard in nsPNGDecoder.cpp.
+- Verified negative control (32767x16386 Adam7 PNG failed on nightly), verified MinGW-w64 -O2 disassembly retains `idiv` + `cmp` check, verified win95 and no_sse checks pass, and passed `python3 scripts/gate.py --card 245`.

@@ -69,14 +69,8 @@ NS_IMETHODIMP gfxImageFrame::Init(PRInt32 aX, PRInt32 aY, PRInt32 aWidth, PRInt3
     return NS_ERROR_FAILURE;
   }
 
-  /* check to make sure we don't overflow a 32-bit */
-  PRInt32 tmp = aWidth * aHeight;
-  if (tmp / aHeight != aWidth) {
-    NS_ASSERTION(0, "width or height too large\n");
-    return NS_ERROR_FAILURE;
-  }
-  tmp = tmp * 4;
-  if (tmp / 4 != aWidth * aHeight) {
+  /* check to make sure we don't overflow a 32-bit signed product */
+  if (aWidth > PR_INT32_MAX / 4 / aHeight) {
     NS_ASSERTION(0, "width or height too large\n");
     return NS_ERROR_FAILURE;
   }
