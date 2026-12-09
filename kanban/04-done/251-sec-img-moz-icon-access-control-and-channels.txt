@@ -2,7 +2,7 @@ ID: 251
 TITLE: Restrict moz-icon access from web content and fix icon URI, decoder, and platform channel defects
 PRIORITY: P1
 AREA: modules/libpr0n+caps
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -67,3 +67,8 @@ ACCEPTANCE CRITERIA:
 NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: moz-icon:protocol-handler/local-file-probe-from-web-content, icon-win:GetSpecialFolderIcon/uninitialized-stack-buffer-read, icon-uri-gtk:SetSpec-InitWithGnome/negative-size-wrap-and-uncapped-scale, icon-decoder:WriteFrom/uninitialized-retval-and-buffer-leak, icon-os2:GetFileIcon/untrusted-temp-file-create-truncate-remove.
+
+DONE-NOTES:
+- Added "moz-icon" as ChromeProtocol in nsScriptSecurityManager::protocolList[] (note: URI_IS_UI_RESOURCE does not exist in Gecko 1.8.1 nsIProtocolHandler.idl).
+- Fixed nsIconURI sizeValue > 0 && <= 255, nsIconDecoder::WriteFrom *_retval and PR_Free(buf) on all error paths, win/nsIconChannel GetSpecialFolderIcon uninitialized buffers & idList leak, gtk/nsIconChannel iconSize < 256 cap, and os2/nsIconChannel CreateUnique.
+- Verified `rz-sec-moz-icon-blocked.htm`, Win32 Pentium II build of imgicon.dll, independent code review, and full `python3 scripts/gate.py --card 251` (`PASS` on all 6 stages including `win95` and `no_sse`).
