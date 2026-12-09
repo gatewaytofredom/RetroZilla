@@ -2,7 +2,7 @@ ID: 253
 TITLE: Fix XBM decoder unbounded buffer growth, quadratic header rescanning, and signed-char isspace UB
 PRIORITY: P1
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -48,3 +48,7 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: xbm:nsXBMDecoder.cpp:ProcessData:unbounded-buffer-and-quadratic-scan-dos, xbm:nsXBMDecoder.cpp:ProcessData:signed-char-isspace-ub.
 - Hardening note in same file: check `mImage->Init` return value at line 185 and transition `mState = RECV_DONE` if `mFrame->Init` fails.
+
+DONE-NOTES:
+- Added RECV_DONE early return, 8 MB NS_XBM_MAX_SOURCE and 4096-byte NS_XBM_MAX_HEADER caps, `isspace((unsigned char)*endPtr)` cast, `Close()`/`Flush()` null guards and `mBuf` free, and `mImage->Init`/`mFrame->Init` `RECV_DONE` transitions.
+- Verified `rz-img-xbm-safety.htm` (3 assertions), independent code review, and `python3 scripts/gate.py --card 253` (`GATE: PASS`).
