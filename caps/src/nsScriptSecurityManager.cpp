@@ -1397,6 +1397,7 @@ nsScriptSecurityManager::CheckLoadURIWithPrincipal(nsIPrincipal* aPrincipal,
         //   to increase performance
         { "http",            AllowProtocol  },
         { "chrome",          ChromeProtocol },
+        { "moz-icon",        ChromeProtocol },
         { "file",            PrefControlled },
         { "https",           AllowProtocol  },
         { "mailbox",         DenyProtocol   },

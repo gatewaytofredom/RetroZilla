@@ -244,27 +244,35 @@ static DWORD GetSpecialFolderIcon(nsIFile* aFile, int aFolder, SHFILEINFO* aSFI,
     return shellResult;
 
   char fileNativePath[MAX_PATH];
+  fileNativePath[0] = '\0';
   nsCAutoString fileNativePathStr;
   aFile->GetNativePath(fileNativePathStr);
-  ::GetShortPathName(fileNativePathStr.get(), fileNativePath, sizeof(fileNativePath));
+  DWORD shortLen = ::GetShortPathName(fileNativePathStr.get(), fileNativePath,
+                                      sizeof(fileNativePath));
+  if (shortLen == 0 || shortLen >= sizeof(fileNativePath))
+    return FALSE;
 
   LPITEMIDLIST idList;
   HRESULT hr = ::SHGetSpecialFolderLocation(NULL, aFolder, &idList);
   if (SUCCEEDED(hr)) {
     char specialNativePath[MAX_PATH];
-    ::SHGetPathFromIDList(idList, specialNativePath);
-    ::GetShortPathName(specialNativePath, specialNativePath, sizeof(specialNativePath));
-  
-    if (nsDependentCString(fileNativePath).EqualsIgnoreCase(specialNativePath)) {
-      aInfoFlags |= (SHGFI_PIDL | SHGFI_SYSICONINDEX);
-      shellResult = ::SHGetFileInfo((LPCTSTR)(LPCITEMIDLIST)idList, 0, aSFI, 
-                                    sizeof(SHFILEINFO), aInfoFlags);
-      IMalloc* pMalloc;
-      hr = ::SHGetMalloc(&pMalloc);
-      if (SUCCEEDED(hr)) {
-        pMalloc->Free(idList);
-        pMalloc->Release();
+    specialNativePath[0] = '\0';
+    if (::SHGetPathFromIDList(idList, specialNativePath)) {
+      DWORD specialShortLen = ::GetShortPathName(specialNativePath,
+                                                 specialNativePath,
+                                                 sizeof(specialNativePath));
+      if (specialShortLen > 0 && specialShortLen < sizeof(specialNativePath) &&
+          nsDependentCString(fileNativePath).EqualsIgnoreCase(specialNativePath)) {
+        aInfoFlags |= (SHGFI_PIDL | SHGFI_SYSICONINDEX);
+        shellResult = ::SHGetFileInfo((LPCTSTR)(LPCITEMIDLIST)idList, 0, aSFI,
+                                      sizeof(SHFILEINFO), aInfoFlags);
       }
+    }
+    IMalloc* pMalloc;
+    hr = ::SHGetMalloc(&pMalloc);
+    if (SUCCEEDED(hr)) {
+      pMalloc->Free(idList);
+      pMalloc->Release();
     }
   }
   return shellResult;

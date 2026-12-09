@@ -457,16 +457,15 @@ HPOINTER    GetFileIcon(nsCString& file, PRBool fExists)
   if (NS_FAILED(dummyPath->AppendNative(file)))
     return 0;
 
+  if (NS_FAILED(dummyPath->CreateUnique(nsIFile::NORMAL_FILE_TYPE, 0600)))
+    return 0;
+
   nsCAutoString dummyFile;
   dummyPath->GetNativePath(dummyFile);
 
   HPOINTER  hRtn = 0;
-  FILE*     fp = fopen( dummyFile.get(), "wb+");
-  if (fp) {
-    fclose( fp);
-    hRtn = WinLoadFileIcon(dummyFile.get(), FALSE);
-    remove(dummyFile.get());
-  }
+  hRtn = WinLoadFileIcon(dummyFile.get(), FALSE);
+  dummyPath->Remove(PR_FALSE);
 
   return hRtn;
 }
