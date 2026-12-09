@@ -248,7 +248,10 @@ CSSParserImpl::ParseMaskPosition(nsresult& aErrorCode, nsCSSValue& aValue)
       if (eCSSKeyword_left == kw || eCSSKeyword_right == kw ||
           eCSSKeyword_top == kw || eCSSKeyword_bottom == kw ||
           eCSSKeyword_center == kw || eCSSKeyword_inherit == kw ||
-          eCSSKeyword__moz_initial == kw) {
+          eCSSKeyword__moz_initial == kw || eCSSKeyword_initial == kw) {
+        if (eCSSKeyword_initial == kw) {
+          kw = eCSSKeyword__moz_initial;
+        }
         v->SetIntValue(kw, eCSSUnit_Enumerated);
       }
       else {
@@ -647,8 +650,11 @@ CSSParserImpl::ParseTransformList(nsresult& aErrorCode, nsCSSProperty aPropID)
   if (eCSSToken_Ident == mToken.mType) {
     nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
     if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-        eCSSKeyword__moz_initial == kw) {
+        eCSSKeyword__moz_initial == kw || eCSSKeyword_initial == kw) {
       if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+        if (eCSSKeyword_initial == kw) {
+          kw = eCSSKeyword__moz_initial;
+        }
         first.SetIntValue(kw, eCSSUnit_Enumerated);
         AppendValue(aPropID, first);
         aErrorCode = NS_OK;
@@ -1398,7 +1404,10 @@ CSSParserImpl::ParseSizeValue(nsresult& aErrorCode, nsCSSValue& aValue)
       else {
         nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
         if (eCSSKeyword_auto == kw || eCSSKeyword_inherit == kw ||
-            eCSSKeyword__moz_initial == kw) {
+            eCSSKeyword__moz_initial == kw || eCSSKeyword_initial == kw) {
+          if (eCSSKeyword_initial == kw) {
+            kw = eCSSKeyword__moz_initial;
+          }
           v->SetIntValue(kw, eCSSUnit_Enumerated);
         }
         else {
@@ -1478,7 +1487,11 @@ CSSParserImpl::ParseObjectFit(nsresult& aErrorCode, nsCSSProperty aPropID)
   else {
     nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
     if (eCSSKeyword_fill == kw || eCSSKeyword_none == kw ||
-        eCSSKeyword_inherit == kw || eCSSKeyword__moz_initial == kw) {
+        eCSSKeyword_inherit == kw || eCSSKeyword__moz_initial == kw ||
+        eCSSKeyword_initial == kw) {
+      if (eCSSKeyword_initial == kw) {
+        kw = eCSSKeyword__moz_initial;
+      }
       value.SetIntValue(kw, eCSSUnit_Enumerated);
     }
     else {
@@ -1797,6 +1810,7 @@ CSSParserImpl::DoParseRect(nsCSSRect& aRect, nsresult& aErrorCode)
         }
         break;
       case eCSSKeyword__moz_initial:
+      case eCSSKeyword_initial:
         if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
           aRect.SetAllSidesTo(nsCSSValue(eCSSUnit_Initial));
           return PR_TRUE;
@@ -2150,8 +2164,11 @@ CSSParserImpl::ParseFilterList(nsresult& aErrorCode, nsCSSProperty aPropID)
   if (eCSSToken_Ident == mToken.mType) {
     nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
     if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-        eCSSKeyword__moz_initial == kw) {
+        eCSSKeyword__moz_initial == kw || eCSSKeyword_initial == kw) {
       if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+        if (eCSSKeyword_initial == kw) {
+          kw = eCSSKeyword__moz_initial;
+        }
         first.SetIntValue(kw, eCSSUnit_Enumerated);
         AppendValue(aPropID, first);
         aErrorCode = NS_OK;

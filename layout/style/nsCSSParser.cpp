@@ -3205,7 +3205,8 @@ PRBool CSSParserImpl::ParseVariant(nsresult& aErrorCode, nsCSSValue& aValue,
           aValue.SetInheritValue();
           return PR_TRUE;
         }
-        else if (eCSSKeyword__moz_initial == keyword) { // anything that can inherit can also take an initial val.
+        else if (eCSSKeyword__moz_initial == keyword ||
+                 eCSSKeyword_initial == keyword) { // anything that can inherit can also take an initial val.
           aValue.SetInitialValue();
           return PR_TRUE;
         }
@@ -4862,7 +4863,8 @@ PRBool CSSParserImpl::ParseFamily(nsresult& aErrorCode, nsCSSValue& aValue)
           aValue.SetInheritValue();
           return PR_TRUE;
         }
-        else if (keyword == eCSSKeyword__moz_initial) {
+        else if (keyword == eCSSKeyword__moz_initial ||
+                 keyword == eCSSKeyword_initial) {
           aValue.SetInitialValue();
           return PR_TRUE;
         }

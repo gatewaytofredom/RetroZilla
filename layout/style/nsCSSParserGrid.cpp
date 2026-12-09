@@ -399,9 +399,12 @@ CSSParserImpl::ParseGridList(nsresult& aErrorCode, nsCSSValue& aValue,
       } else if (eCSSUnit_Enumerated == item->GetUnit()) {
         PRInt32 kw = item->GetIntValue();
         if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-            eCSSKeyword__moz_initial == kw) {
+            eCSSKeyword__moz_initial == kw || eCSSKeyword_initial == kw) {
           if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
             aValue = *item;
+            if (eCSSKeyword_initial == kw) {
+              aValue.SetIntValue(eCSSKeyword__moz_initial, eCSSUnit_Enumerated);
+            }
             delete item;
             return PR_TRUE;
           }
@@ -466,7 +469,8 @@ CSSParserImpl::ParseGridGap(nsresult& aErrorCode, nsCSSProperty aPropID)
     if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
       AppendValue(aPropID, value);
       if (eCSSKeyword_inherit == value.GetIntValue() ||
-          eCSSKeyword__moz_initial == value.GetIntValue()) {
+          eCSSKeyword__moz_initial == value.GetIntValue() ||
+          eCSSKeyword_initial == value.GetIntValue()) {
         AppendValue(eCSSProperty_row_gap, value);
         AppendValue(eCSSProperty_column_gap, value);
       }
@@ -519,9 +523,12 @@ CSSParserImpl::ParseGridTemplateAreas(nsresult& aErrorCode, nsCSSProperty aPropI
   if (eCSSToken_Ident == mToken.mType) {
     nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
     if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-        eCSSKeyword__moz_initial == kw) {
+        eCSSKeyword__moz_initial == kw || eCSSKeyword_initial == kw) {
       if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
         return PR_FALSE;
+      }
+      if (eCSSKeyword_initial == kw) {
+        kw = eCSSKeyword__moz_initial;
       }
       nsCSSValue v;
       v.SetIntValue(kw, eCSSUnit_Enumerated);
@@ -584,9 +591,12 @@ CSSParserImpl::ParseGridArea(nsresult& aErrorCode, nsCSSProperty aPropID)
   if (eCSSToken_Ident == mToken.mType) {
     nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
     if (eCSSKeyword_inherit == kw || eCSSKeyword__moz_initial == kw ||
-        eCSSKeyword_auto == kw) {
+        eCSSKeyword_initial == kw || eCSSKeyword_auto == kw) {
       if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
         return PR_FALSE;
+      }
+      if (eCSSKeyword_initial == kw) {
+        kw = eCSSKeyword__moz_initial;
       }
       nsCSSValue v;
       v.SetIntValue(kw, eCSSUnit_Enumerated);
@@ -631,9 +641,12 @@ CSSParserImpl::ParseGridTemplate(nsresult& aErrorCode)
   if (eCSSToken_Ident == mToken.mType) {
     nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
     if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
-        eCSSKeyword__moz_initial == kw) {
+        eCSSKeyword__moz_initial == kw || eCSSKeyword_initial == kw) {
       if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
         return PR_FALSE;
+      }
+      if (eCSSKeyword_initial == kw) {
+        kw = eCSSKeyword__moz_initial;
       }
       nsCSSValue v;
       v.SetIntValue(kw, eCSSUnit_Enumerated);

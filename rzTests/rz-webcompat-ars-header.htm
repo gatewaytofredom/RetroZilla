@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Ars Technica header button reset and CSS initial keyword</title>
+<style>
+  *, ::backdrop, :after, :before {
+    border: 0 solid #cbccd0;
+    box-sizing: border-box;
+  }
+  button,
+  input:where([type=button]),
+  input:where([type=reset]),
+  input:where([type=submit]) {
+    -webkit-appearance: button;
+    background-color: initial;
+    background-image: none;
+  }
+  #site-header {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    background-color: rgb(24, 26, 28);
+    height: 56px;
+    padding: 0 15px;
+  }
+  .settings-bar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    height: 40px;
+    padding: 0 15px;
+  }
+  .va-sub {
+    vertical-align: sub;
+  }
+  .va-initial {
+    vertical-align: initial;
+  }
+</style>
+</head>
+<body>
+<header id="site-header">
+  <a id="header-logo" href="#">Ars Technica</a>
+  <button id="signin-btn" type="button" style="color: rgb(137, 140, 155);">Sign In</button>
+</header>
+<div class="settings-bar">
+  <button id="grid-btn" type="button" style="color: rgb(90, 93, 102);">Grid</button>
+</div>
+<div>
+  <span id="va-test" class="va-sub va-initial">text</span>
+</div>
+<div id="results"></div>
+<script>
+function addResult(id, ok, msg) {
+  var el = document.createElement('div');
+  el.textContent = (ok ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + msg;
+  document.getElementById('results').appendChild(el);
+}
+function isTransparent(bg) {
+  return bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)';
+}
+var header = document.getElementById('site-header');
+var logo = document.getElementById('header-logo');
+var signin = document.getElementById('signin-btn');
+var grid = document.getElementById('grid-btn');
+var va = document.getElementById('va-test');
+
+var csSignin = getComputedStyle(signin, null);
+var csGrid = getComputedStyle(grid, null);
+var csVa = getComputedStyle(va, null);
+
+addResult('ars-header-ok', isTransparent(csSignin.backgroundColor),
+  'signin button backgroundColor=' + csSignin.backgroundColor);
+addResult('ars-grid-btn-ok', isTransparent(csGrid.backgroundColor),
+  'grid button backgroundColor=' + csGrid.backgroundColor);
+
+var hRect = header.getBoundingClientRect();
+var lRect = logo.getBoundingClientRect();
+var sRect = signin.getBoundingClientRect();
+addResult('ars-header-layout',
+  sRect.left > lRect.right && sRect.top >= hRect.top && sRect.bottom <= hRect.bottom,
+  'logo.right=' + lRect.right + ' signin.left=' + sRect.left);
+
+addResult('ars-initial-vertical-align', csVa.verticalAlign === 'baseline',
+  'verticalAlign=' + csVa.verticalAlign);
+</script>
+</body>
+</html>
