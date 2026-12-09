@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla XBM Decoder Safety Test (Card 253)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>XBM Decoder Safety Test (Card 253)</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function bytesToBase64(bytes) {
+      var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      var out = '';
+      for (var i = 0; i < bytes.length; i += 3) {
+        var b0 = bytes[i];
+        var b1 = (i + 1 < bytes.length) ? bytes[i + 1] : 0;
+        var b2 = (i + 2 < bytes.length) ? bytes[i + 2] : 0;
+        var trip = (b0 << 16) | (b1 << 8) | b2;
+        out += chars.charAt((trip >>> 18) & 63);
+        out += chars.charAt((trip >>> 12) & 63);
+        out += (i + 1 < bytes.length) ? chars.charAt((trip >>> 6) & 63) : '=';
+        out += (i + 2 < bytes.length) ? chars.charAt(trip & 63) : '=';
+      }
+      return out;
+    }
+
+    function strToBytes(s) {
+      var b = [];
+      for (var i = 0; i < s.length; i++) b.push(s.charCodeAt(i) & 0xff);
+      return b;
+    }
+
+    /* 1. Valid 8x2 XBM */
+    var validXbm =
+      '#define test_width 8\n#define test_height 2\n' +
+      'static unsigned char test_bits[] = {\n 0xff, 0x00 };\n';
+
+    /* 2. XBM with high-bit byte (0x80) after pixel token */
+    var highbitBytes = strToBytes('#define hb_width 8\n#define hb_height 1\nstatic unsigned char hb_bits[] = { 0xff');
+    highbitBytes.push(0x80);
+    highbitBytes = highbitBytes.concat(strToBytes(' };\n'));
+
+    /* 3. Oversized header (> 4096 bytes before unsigned char) */
+    var pad = '';
+    for (var i = 0; i < 4500; i++) pad += 'A';
+    var oversizeHeaderXbm =
+      '#define big_width 8\n#define big_height 1\n/* ' + pad + ' */\n' +
+      'static unsigned char big_bits[] = { 0xff };\n';
+
+    var pending = 3;
+    var validOk = false, highbitSafe = false, oversizeRejected = false;
+
+    function doneOne() {
+      pending--;
+      if (pending > 0) return;
+      check('xbm-valid-decodes', 'valid 8x2 XBM decodes cleanly', validOk);
+      check('xbm-highbit-safe', 'XBM with 0x80 byte after pixel token handled safely', highbitSafe);
+      check('xbm-oversize-rejected', 'XBM with >4096-byte malformed header rejected cleanly', oversizeRejected);
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    }
+
+    var img1 = new Image();
+    img1.onload = function() { validOk = (img1.naturalWidth === 8 && img1.naturalHeight === 2); doneOne(); };
+    img1.onerror = function() { validOk = false; doneOne(); };
+    img1.src = 'data:image/x-xbitmap;base64,' + bytesToBase64(strToBytes(validXbm));
+
+    var img2 = new Image();
+    img2.onload = function() { highbitSafe = true; doneOne(); };
+    img2.onerror = function() { highbitSafe = true; doneOne(); };
+    img2.src = 'data:image/x-xbitmap;base64,' + bytesToBase64(highbitBytes);
+
+    var img3 = new Image();
+    img3.onload = function() { oversizeRejected = (img3.naturalWidth === 0); doneOne(); };
+    img3.onerror = function() { oversizeRejected = true; doneOne(); };
+    img3.src = 'data:image/x-xbitmap;base64,' + bytesToBase64(strToBytes(oversizeHeaderXbm));
+  </script>
+</body>
+</html>

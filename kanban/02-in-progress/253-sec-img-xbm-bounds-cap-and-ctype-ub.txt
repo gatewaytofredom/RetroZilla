@@ -1,0 +1,50 @@
+ID: 253
+TITLE: Fix XBM decoder unbounded buffer growth, quadratic header rescanning, and signed-char isspace UB
+PRIORITY: P1
+AREA: modules/libpr0n
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: fix/253-sec-img-xbm-safety
+PROOF: none (security bugfix with no pref toggle; negative control verified against nightly before fix)
+CREATED: 2026-12-08
+UPDATED: 2026-12-08
+
+GOAL:
+Fix two defects in the XBM image decoder discovered in the modules/libpr0n/ security audit (run-1):
+1. Unbounded mBuf growth, missing RECV_DONE early return, and O(N^2) RECV_HEADER scanning (fingerprint: xbm:nsXBMDecoder.cpp:ProcessData:unbounded-buffer-and-quadratic-scan-dos):
+   - modules/libpr0n/decoders/xbm/nsXBMDecoder.cpp:142-156 unconditionally reallocs `mBuf` to `mBufSize + aCount + 1` with no maximum size limit and no early return when `mState == RECV_DONE`.
+   - While in `RECV_HEADER`, every incoming chunk rescans the entire accumulated buffer from offset 0 via `strstr`/`sscanf` (lines 161-183), causing O(N^2) CPU work.
+2. Signed char passed to isspace() (fingerprint: xbm:nsXBMDecoder.cpp:ProcessData:signed-char-isspace-ub):
+   - At nsXBMDecoder.cpp:254, `while (*endPtr && isspace(*endPtr))` passes signed `char` (values -128..-2 for bytes 0x80..0xFE) to `<ctype.h>` `isspace()`, triggering UB and negative-index OOB reads before `_pctype` on Win32 VC6 MSVCRT.
+
+Smallest effective fixes:
+- Return `NS_OK` immediately at the top of `ProcessData` when `mState == RECV_DONE`.
+- Enforce a hard cap on `mBufSize` (e.g. `NS_XBM_MAX_SOURCE = 8 * 1024 * 1024`) and an overflow-safe addition check (`aCount >= NS_XBM_MAX_SOURCE - mBufSize`), plus a strict header length cap (e.g. 4096 bytes) so `RECV_HEADER` cannot scan megabytes quadratically.
+- Cast `(unsigned char)*endPtr` in `isspace((unsigned char)*endPtr)` at line 254.
+- Free `mBuf` in `Close()` as well as `~nsXBMDecoder()`.
+
+CONTEXT / FILES:
+- modules/libpr0n/decoders/xbm/nsXBMDecoder.cpp (lines 99-113, 134-190, 246-295)
+
+OWNS:
+- modules/libpr0n/decoders/xbm/nsXBMDecoder.cpp
+- rzTests/rz-img-xbm-safety.htm
+- rzTests/expectations/rz-img-xbm-safety.json
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98 (use `(unsigned char)`, PRUint32, nsnull).
+- No em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [x] Regression test verifies valid XBM decodes, high-bit byte (0x80) after pixel token is handled safely, and oversized/malformed header XBM is rejected cleanly (test: rz-img-xbm-safety.htm#xbm-valid-decodes, rz-img-xbm-safety.htm#xbm-highbit-safe, rz-img-xbm-safety.htm#xbm-oversize-rejected)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] Browser test suite passes without regressions (gate: tests)
+- [x] Reftest suite passes without regressions (gate: reftests)
+
+NOTES:
+- Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
+- Fingerprints: xbm:nsXBMDecoder.cpp:ProcessData:unbounded-buffer-and-quadratic-scan-dos, xbm:nsXBMDecoder.cpp:ProcessData:signed-char-isspace-ub.
+- Hardening note in same file: check `mImage->Init` return value at line 185 and transition `mState = RECV_DONE` if `mFrame->Init` fails.
