@@ -136,9 +136,15 @@ NS_IMETHODIMP nsJPEGEncoder::InitFromData(const PRUint8* aData,
   cinfo.err = jpeg_std_error(&errmgr.pub);
   errmgr.pub.error_exit = errorExit;
   // Establish the setjmp return context for my_error_exit to use.
+  PRUint8* volatile row = nsnull;
   if (setjmp(errmgr.setjmp_buffer)) {
     // If we get here, the JPEG code has signaled an error.
-    // We need to clean up the JPEG object, close the input file, and return.
+    // Clean up any row scratch buffer and the JPEG object.
+    if (row) {
+      delete[] NS_CONST_CAST(PRUint8*, row);
+      row = nsnull;
+    }
+    jpeg_destroy_compress(&cinfo);
     return NS_ERROR_FAILURE;
   }
 
@@ -169,19 +175,39 @@ NS_IMETHODIMP nsJPEGEncoder::InitFromData(const PRUint8* aData,
       jpeg_write_scanlines(&cinfo, NS_CONST_CAST(PRUint8**, &row), 1);
     }
   } else if (aInputFormat == INPUT_FORMAT_RGBA) {
-    PRUint8* row = new PRUint8[aWidth * 3];
-    while (cinfo.next_scanline < cinfo.image_height) {
-      StripAlpha(&aData[cinfo.next_scanline * aStride], row, aWidth);
-      jpeg_write_scanlines(&cinfo, &row, 1);
+    if (aWidth > PR_UINT32_MAX / 3) {
+      jpeg_destroy_compress(&cinfo);
+      return NS_ERROR_OUT_OF_MEMORY;
     }
-    delete[] row;
+    row = new PRUint8[aWidth * 3];
+    if (!row) {
+      jpeg_destroy_compress(&cinfo);
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    PRUint8* rowPtr = NS_CONST_CAST(PRUint8*, row);
+    while (cinfo.next_scanline < cinfo.image_height) {
+      StripAlpha(&aData[cinfo.next_scanline * aStride], rowPtr, aWidth);
+      jpeg_write_scanlines(&cinfo, &rowPtr, 1);
+    }
+    delete[] rowPtr;
+    row = nsnull;
   } else if (aInputFormat == INPUT_FORMAT_HOSTARGB) {
-    PRUint8* row = new PRUint8[aWidth * 3];
-    while (cinfo.next_scanline < cinfo.image_height) {
-      ConvertHostARGBRow(&aData[cinfo.next_scanline * aStride], row, aWidth);
-      jpeg_write_scanlines(&cinfo, &row, 1);
+    if (aWidth > PR_UINT32_MAX / 3) {
+      jpeg_destroy_compress(&cinfo);
+      return NS_ERROR_OUT_OF_MEMORY;
     }
-    delete[] row;
+    row = new PRUint8[aWidth * 3];
+    if (!row) {
+      jpeg_destroy_compress(&cinfo);
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    PRUint8* rowPtr = NS_CONST_CAST(PRUint8*, row);
+    while (cinfo.next_scanline < cinfo.image_height) {
+      ConvertHostARGBRow(&aData[cinfo.next_scanline * aStride], rowPtr, aWidth);
+      jpeg_write_scanlines(&cinfo, &rowPtr, 1);
+    }
+    delete[] rowPtr;
+    row = nsnull;
   }
 
   jpeg_finish_compress(&cinfo);
@@ -237,7 +263,7 @@ NS_IMETHODIMP nsJPEGEncoder::ReadSegments(nsWriteSegmentFun aWriter, void *aClos
   if (aCount > maxCount)
     aCount = maxCount;
   nsresult rv = aWriter(this, aClosure,
-                        NS_REINTERPRET_CAST(const char*, mImageBuffer),
+                        NS_REINTERPRET_CAST(const char*, mImageBuffer + mImageBufferReadPoint),
                         0, aCount, _retval);
   if (NS_SUCCEEDED(rv)) {
     NS_ASSERTION(*_retval <= aCount, "bad write count");
@@ -315,6 +341,11 @@ nsJPEGEncoder::initDestination(jpeg_compress_struct* cinfo)
 
   that->mImageBufferSize = 8192;
   that->mImageBuffer = (PRUint8*)PR_Malloc(that->mImageBufferSize);
+  if (!that->mImageBuffer) {
+    that->mImageBufferSize = 0;
+    that->mImageBufferUsed = 0;
+    ERREXIT(cinfo, JERR_OUT_OF_MEMORY);
+  }
   that->mImageBufferUsed = 0;
 
   cinfo->dest->next_output_byte = that->mImageBuffer;
@@ -341,7 +372,15 @@ nsJPEGEncoder::emptyOutputBuffer(jpeg_compress_struct* cinfo)
 
   that->mImageBufferUsed = that->mImageBufferSize;
 
-  // expand buffer, just double size each time
+  // expand buffer, doubling with 32-bit overflow guard
+  if (that->mImageBufferSize > PR_UINT32_MAX / 2) {
+    PR_Free(that->mImageBuffer);
+    that->mImageBuffer = nsnull;
+    that->mImageBufferSize = 0;
+    that->mImageBufferUsed = 0;
+    longjmp(((encoder_error_mgr*)(cinfo->err))->setjmp_buffer,
+            NS_ERROR_OUT_OF_MEMORY);
+  }
   that->mImageBufferSize *= 2;
 
   PRUint8* newBuf = (PRUint8*)PR_Realloc(that->mImageBuffer,
