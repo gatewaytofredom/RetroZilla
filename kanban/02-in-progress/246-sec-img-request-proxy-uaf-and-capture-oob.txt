@@ -1,0 +1,54 @@
+ID: 246
+TITLE: Fix imgRequestProxy UAF across RemoveFromLoadGroup and imgRequest source-capture OOB read on OOM
+PRIORITY: P0
+AREA: modules/libpr0n
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: fix/246-sec-img-request-proxy-uaf
+PROOF: none (security bugfix with no pref toggle; regression test and code review verified)
+CREATED: 2026-12-08
+UPDATED: 2026-12-08
+
+GOAL:
+Fix three memory-safety defects in core imglib2 request and proxy handling discovered in the modules/libpr0n/ security audit (run-1):
+1. Heap UAF in imgRequestProxy::OnStopRequest on multipart/x-mixed-replace (fingerprint: modules/libpr0n/src/imgRequestProxy.cpp:OnStopRequest:uaf-multipart-loadgroup):
+   - Neither imgRequest::OnStopRequest (imgRequest.cpp:813-820) nor imgRequestProxy::OnStopRequest (imgRequestProxy.cpp:515-544) holds a strong reference (kungFuDeathGrip) on the proxy across RemoveFromLoadGroup(lastPart). For non-final multipart parts (!lastPart), RemoveFromLoadGroup(PR_FALSE) synchronously fires window.onload via nsLoadGroup::RemoveRequest; if script drops the DOM reference to the proxy, RemoveFromLoadGroup's local death grip frees `this` before lines 540-541 write `mLoadFlags |= LOAD_BACKGROUND` and call `AddToLoadGroup()`.
+2. Heap UAF in imgRequestProxy::Cancel and imgRequest::RemoveProxy (fingerprint: modules/libpr0n/src/imgRequestProxy.cpp:Cancel:uaf-removeproxy-loadgroup):
+   - Neither imgRequestProxy::Cancel (imgRequestProxy.cpp:219-248) nor imgRequest::RemoveProxy (imgRequest.cpp:149-207) holds a kungFuDeathGrip on proxy across proxy->OnStopRequest -> RemoveFromLoadGroup, allowing freed `proxy`/`this` to be used at imgRequest.cpp:204 and written at imgRequestProxy.cpp:245.
+3. Heap OOB read on OOM and 32-bit length wrap in imgRequest::OnDataAvailable (fingerprint: modules/libpr0n/src/imgRequest.cpp:OnDataAvailable:oob-read-oom-and-u32-overflow):
+   - In imgRequest.cpp:971, `mRawSourceData.Length() + count <= (2u * 1024u * 1024u)` performs unchecked 32-bit unsigned addition.
+   - In rz_capture_source_callback (imgRequest.cpp:828-841), nsCString::Append silently fails on OOM without updating buf->Length(), yet the callback still sets `*writeCount = count` and returns NS_OK, causing memStr->ShareData(mRawSourceData.get() + oldLen, captured) at line 980 to expose out-of-bounds heap memory to mDecoder->WriteFrom.
+
+Smallest effective fixes:
+- Hold `nsCOMPtr<imgIRequest> kungFuDeathGrip(this)` at the top of imgRequestProxy::OnStopRequest and imgRequestProxy::Cancel, and hold an `nsCOMPtr<imgIRequest>` on `proxy` in imgRequest::OnStopRequest and imgRequest::RemoveProxy.
+- Rewrite the 2 MiB check in imgRequest::OnDataAvailable without addition overflow (`count <= kMax && mRawSourceData.Length() <= kMax - count`).
+- In rz_capture_source_callback, verify `buf->Length() == prevLen + count` after `Append` (returning NS_ERROR_OUT_OF_MEMORY with `*writeCount = 0` on mismatch), and verify `mRawSourceData.Length() >= oldLen + captured` before calling `memStr->ShareData`.
+
+CONTEXT / FILES:
+- modules/libpr0n/src/imgRequestProxy.cpp (lines 174-188, 219-248, 515-544)
+- modules/libpr0n/src/imgRequest.cpp (lines 149-207, 813-841, 951-998)
+
+OWNS:
+- modules/libpr0n/src/imgRequestProxy.cpp
+- modules/libpr0n/src/imgRequest.cpp
+- rzTests/rz-img-proxy-lifecycle.htm
+- rzTests/expectations/rz-img-proxy-lifecycle.json
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98 (use nsCOMPtr<imgIRequest>, nsnull, PRUint32).
+- No em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [x] Regression test exercises image cancellation and onload re-entrancy without crash or stale callback failure (test: rz-img-proxy-lifecycle.htm#cancel-onload-safe)
+- [x] Code review confirms kungFuDeathGrip covers all RemoveFromLoadGroup / listener notification paths in imgRequestProxy and imgRequest, and rz_capture_source_callback checks Append length growth (manual: code review of diff)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] Browser test suite passes without regressions (gate: tests)
+- [x] Reftest suite passes without regressions (gate: reftests)
+
+NOTES:
+- Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
+- Fingerprints: modules/libpr0n/src/imgRequestProxy.cpp:OnStopRequest:uaf-multipart-loadgroup, modules/libpr0n/src/imgRequestProxy.cpp:Cancel:uaf-removeproxy-loadgroup, modules/libpr0n/src/imgRequest.cpp:OnDataAvailable:oob-read-oom-and-u32-overflow.
+- Related hardening in the same files: snapshot mObservers before iterating in imgRequest notification loops, and check mCacheEntry overflow in OnStopFrame.

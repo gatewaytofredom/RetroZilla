@@ -149,6 +149,8 @@ nsresult imgRequest::AddProxy(imgRequestProxy *proxy, PRBool aNotify)
 nsresult imgRequest::RemoveProxy(imgRequestProxy *proxy, nsresult aStatus, PRBool aNotify)
 {
   LOG_SCOPE_WITH_PARAM(gImgLog, "imgRequest::RemoveProxy", "proxy", proxy);
+
+  nsCOMPtr<imgIRequest> kungFuDeathGrip(proxy);
   
   if (!mObservers.RemoveElement(NS_STATIC_CAST(void*, proxy))) {
     // Not one of our proxies; we're done
@@ -813,10 +815,13 @@ NS_IMETHODIMP imgRequest::OnStopRequest(nsIRequest *aRequest, nsISupports *ctxt,
   PRInt32 count = mObservers.Count();
   for (PRInt32 i = count-1; i>=0; i--) {
     imgRequestProxy *proxy = NS_STATIC_CAST(imgRequestProxy*, mObservers[i]);
-    /* calling OnStopRequest may result in the death of |proxy| so don't use the
-       pointer after this call.
+    /* calling OnStopRequest may result in the death of |proxy| so hold a ref
+       across the call and don't use the raw pointer afterward.
      */
-    if (proxy) proxy->OnStopRequest(aRequest, ctxt, status, mHadLastPart);
+    if (proxy) {
+      nsCOMPtr<imgIRequest> kungFuDeathGrip(proxy);
+      proxy->OnStopRequest(aRequest, ctxt, status, mHadLastPart);
+    }
   }
 
   return NS_OK;
@@ -834,7 +839,16 @@ static NS_METHOD rz_capture_source_callback(nsIInputStream* in,
 {
   nsCString *buf = NS_STATIC_CAST(nsCString*, closure);
   if (count > 0) {
+    PRUint32 prevLen = buf->Length();
+    if (count > PR_UINT32_MAX - prevLen) {
+      *writeCount = 0;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
     buf->Append(fromRawSegment, count);
+    if (buf->Length() != prevLen + count) {
+      *writeCount = 0;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
   }
   *writeCount = count;
   return NS_OK;
@@ -968,7 +982,9 @@ NS_IMETHODIMP imgRequest::OnDataAvailable(nsIRequest *aRequest, nsISupports *ctx
   PRUint32 wrote = 0;
   nsresult rv = NS_OK;
 
-  if (mCaptureSource && (mRawSourceData.Length() + count <= (2u * 1024u * 1024u))) {
+  const PRUint32 kMaxCaptureBytes = 2u * 1024u * 1024u;
+  if (mCaptureSource && count <= kMaxCaptureBytes &&
+      mRawSourceData.Length() <= kMaxCaptureBytes - count) {
     PRUint32 oldLen = mRawSourceData.Length();
     PRUint32 captured = 0;
     nsresult capRv = inStr->ReadSegments(rz_capture_source_callback,
@@ -977,6 +993,8 @@ NS_IMETHODIMP imgRequest::OnDataAvailable(nsIRequest *aRequest, nsISupports *ctx
       nsCOMPtr<nsIStringInputStream> memStr =
         do_CreateInstance("@mozilla.org/io/string-input-stream;1");
       if (memStr &&
+          captured <= mRawSourceData.Length() &&
+          oldLen <= mRawSourceData.Length() - captured &&
           NS_SUCCEEDED(memStr->ShareData(mRawSourceData.get() + oldLen, captured))) {
         rv = mDecoder->WriteFrom(memStr, captured, &wrote);
       } else {
