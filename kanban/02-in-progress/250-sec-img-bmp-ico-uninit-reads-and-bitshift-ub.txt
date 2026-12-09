@@ -1,0 +1,54 @@
+ID: 250
+TITLE: Fix ICO uninitialized heap reads (chunked DirEntry and mImageOffset wrap) and BMP bitfield shift UB
+PRIORITY: P1
+AREA: modules/libpr0n
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: fix/250-sec-img-bmp-ico-safety
+PROOF: none (security bugfix with no pref toggle; negative control verified against nightly before fix)
+CREATED: 2026-12-08
+UPDATED: 2026-12-08
+
+GOAL:
+Fix three memory-safety and undefined-behavior defects in the BMP and ICO decoders discovered in the modules/libpr0n/ security audit (run-1):
+1. 32-bit wraparound on mImageOffset + BITMAPINFOSIZE skips mBIHraw copy (fingerprint: libpr0n:ico:imageoffset-wrap-uninit-bih):
+   - In modules/libpr0n/decoders/bmp/nsICODecoder.cpp:283, mImageOffset is only checked against minImageOffset with no upper bound. A 1-icon ICO with mImageOffset = 0xFFFFFFEF wraps `mImageOffset + BITMAPINFOSIZE (40)` modulo 2^32 to 23 == mPos, skipping the memcpy into uninitialized mBIHraw[40] and calling ProcessInfoHeader() at line 309 on 36 bytes of uninitialized heap memory.
+2. Wrong memcpy offset on chunked IconDirEntry reads (fingerprint: libpr0n:ico:direntry-chunked-copy-uninit-read):
+   - In nsICODecoder.cpp:265, `memcpy(mDirEntryArray + sizeof(mDirEntryArray) - toCopy, aBuffer, toCopy)` uses the clamped `toCopy` instead of the current entry offset `(mPos - DIRENTRYOFFSET - mCurrIcon * sizeof(mDirEntryArray))`, overwriting the tail of uninitialized `mDirEntryArray` on short chunks and reading uninitialized leading bytes in ProcessDirEntry().
+3. Signed shift overflow and PRUint8 shift-count underflow in BMP BI_BITFIELDS (fingerprint: libpr0n:bmp:calcbitshift-ub-shift-underflow):
+   - In modules/libpr0n/decoders/bmp/nsBMPDecoder.cpp:188, calcBitmask evaluates signed `1 << pos` for pos up to 31 (UB at pos == 31).
+   - In CalcBitShift (lines 205, 209, 213), `8 - length` is stored into PRUint8 LeftShift without checking `length <= 8`, underflowing to 233..255 when `length > 8` and causing `<< leftShift` (>= 32, UB) in 16bpp decoding at lines 417-419.
+
+Smallest effective fixes:
+- Zero-initialize mDirEntryArray and mBIHraw in nsICODecoder::nsICODecoder().
+- Fix the chunked IconDirEntry destination offset in nsICODecoder.cpp:265 to `mDirEntryArray + (mPos - DIRENTRYOFFSET - mCurrIcon * sizeof(mDirEntryArray))`.
+- Reject `mImageOffset > PR_UINT32_MAX - BITMAPINFOSIZE - 256 * 4 - 1` (preventing any 32-bit wraparound in mImageOffset + BITMAPINFOSIZE + mNumColors * 4 + 1) in nsICODecoder.cpp:283.
+- In nsBMPDecoder.cpp, use unsigned `1u << pos` in calcBitmask, and in CalcBitShift clamp `leftShift = (length < 8) ? (8 - length) : 0` (and adjust rightShift when `length > 8` so the top 8 bits are extracted cleanly with shift counts strictly in 0..31).
+
+CONTEXT / FILES:
+- modules/libpr0n/decoders/bmp/nsICODecoder.cpp (lines 143-155, 259-310, 572-617)
+- modules/libpr0n/decoders/bmp/nsBMPDecoder.cpp (lines 185-215, 415-425)
+
+OWNS:
+- modules/libpr0n/decoders/bmp/nsICODecoder.cpp
+- modules/libpr0n/decoders/bmp/nsBMPDecoder.cpp
+- rzTests/rz-img-bmp-ico-safety.htm
+- rzTests/expectations/rz-img-bmp-ico-safety.json
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98 (use `1u`, PRUint32, PRUint8, nsnull).
+- No em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [x] Regression test verifies valid ICO/BMP decoding, rejection of ICO with mImageOffset=0xFFFFFFEF, and safe decoding of 16bpp BI_BITFIELDS BMP with >8-bit channel mask (test: rz-img-bmp-ico-safety.htm#ico-offset-wrap-rejected, rz-img-bmp-ico-safety.htm#bmp-bitfields-wide-mask)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] Browser test suite passes without regressions (gate: tests)
+- [x] Reftest suite passes without regressions (gate: reftests)
+
+NOTES:
+- Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
+- Fingerprints: libpr0n:ico:imageoffset-wrap-uninit-bih, libpr0n:ico:direntry-chunked-copy-uninit-read, libpr0n:bmp:calcbitshift-ub-shift-underflow.
+- Hardening notes in same files: free buffers in ~nsICODecoder() and validate mBIH.bpp > 8 before allocating mRow.

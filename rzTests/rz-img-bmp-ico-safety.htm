@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla BMP/ICO Safety &amp; Bitfields Test (Card 250)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>BMP/ICO Safety &amp; Bitfields Test (Card 250)</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function bytesToBase64(bytes) {
+      var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      var out = '';
+      for (var i = 0; i < bytes.length; i += 3) {
+        var b0 = bytes[i];
+        var b1 = (i + 1 < bytes.length) ? bytes[i + 1] : 0;
+        var b2 = (i + 2 < bytes.length) ? bytes[i + 2] : 0;
+        var trip = (b0 << 16) | (b1 << 8) | b2;
+        out += chars.charAt((trip >>> 18) & 63);
+        out += chars.charAt((trip >>> 12) & 63);
+        out += (i + 1 < bytes.length) ? chars.charAt((trip >>> 6) & 63) : '=';
+        out += (i + 2 < bytes.length) ? chars.charAt(trip & 63) : '=';
+      }
+      return out;
+    }
+
+    function pushU16LE(arr, v) {
+      arr.push(v & 0xff, (v >>> 8) & 0xff);
+    }
+
+    function pushU32LE(arr, v) {
+      arr.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
+    }
+
+    /* 1. Malformed ICO with mImageOffset = 0xFFFFFFEF (32-bit wraparound) */
+    function makeWrapIco() {
+      var b = [];
+      pushU16LE(b, 0); /* reserved */
+      pushU16LE(b, 1); /* type = icon */
+      pushU16LE(b, 1); /* count = 1 */
+      /* IconDirEntry (16 bytes) */
+      b.push(1, 1, 0, 0); /* w=1, h=1, colors=0, reserved=0 */
+      pushU16LE(b, 1); /* planes */
+      pushU16LE(b, 32); /* bpp */
+      pushU32LE(b, 48); /* bytesInRes */
+      pushU32LE(b, 0xFFFFFFEF); /* mImageOffset wraps +40 to 23 */
+      for (var i = 0; i < 48; i++) b.push(0);
+      return 'data:image/x-icon;base64,' + bytesToBase64(b);
+    }
+
+    /* 2. Valid 1x1 32bpp ICO */
+    function makeValidIco() {
+      var b = [];
+      pushU16LE(b, 0); pushU16LE(b, 1); pushU16LE(b, 1);
+      b.push(1, 1, 0, 0);
+      pushU16LE(b, 1); pushU16LE(b, 32);
+      pushU32LE(b, 48); /* 40 BIH + 4 XOR + 4 AND */
+      pushU32LE(b, 22); /* offset */
+      /* BITMAPINFOHEADER */
+      pushU32LE(b, 40);
+      pushU32LE(b, 1); pushU32LE(b, 2); /* height = 2*1 */
+      pushU16LE(b, 1); pushU16LE(b, 32);
+      pushU32LE(b, 0); pushU32LE(b, 8);
+      pushU32LE(b, 0); pushU32LE(b, 0);
+      pushU32LE(b, 0); pushU32LE(b, 0);
+      /* XOR (BGRA) */
+      b.push(0x00, 0x00, 0xff, 0xff);
+      /* AND mask (4 bytes padded) */
+      b.push(0x00, 0x00, 0x00, 0x00);
+      return 'data:image/x-icon;base64,' + bytesToBase64(b);
+    }
+
+    /* 3. 16bpp BI_BITFIELDS BMP with >8-bit red mask (0x07FF = 11 bits) */
+    function makeWideBitfieldsBmp() {
+      var b = [];
+      /* BITMAPFILEHEADER (14 bytes) */
+      b.push(0x42, 0x4d); /* BM */
+      pushU32LE(b, 14 + 40 + 12 + 4);
+      pushU16LE(b, 0); pushU16LE(b, 0);
+      pushU32LE(b, 14 + 40 + 12);
+      /* BITMAPINFOHEADER (40 bytes) */
+      pushU32LE(b, 40);
+      pushU32LE(b, 1); pushU32LE(b, 1);
+      pushU16LE(b, 1); pushU16LE(b, 16);
+      pushU32LE(b, 3); /* BI_BITFIELDS */
+      pushU32LE(b, 4);
+      pushU32LE(b, 0); pushU32LE(b, 0);
+      pushU32LE(b, 0); pushU32LE(b, 0);
+      /* Bitfields masks: R=0x07FF (11 bits), G=0x7800 (4 bits), B=0x8000 (1 bit) */
+      pushU32LE(b, 0x07FF);
+      pushU32LE(b, 0x7800);
+      pushU32LE(b, 0x8000);
+      /* 1x1 16bpp pixel padded to 4 bytes */
+      pushU16LE(b, 0xFFFF);
+      pushU16LE(b, 0x0000);
+      return 'data:image/bmp;base64,' + bytesToBase64(b);
+    }
+
+    var pending = 3;
+    var wrapRejected = false;
+    var validIcoOk = false;
+    var wideBmpOk = false;
+
+    function doneOne() {
+      pending--;
+      if (pending > 0) return;
+      check('ico-offset-wrap-rejected',
+            'ICO with mImageOffset=0xFFFFFFEF rejected cleanly (rejected=' + wrapRejected + ', validIco=' + validIcoOk + ')',
+            wrapRejected && validIcoOk);
+      check('bmp-bitfields-wide-mask',
+            '16bpp BI_BITFIELDS BMP with >8-bit mask decoded safely',
+            wideBmpOk);
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    }
+
+    var imgWrap = new Image();
+    imgWrap.onload = function() { wrapRejected = false; doneOne(); };
+    imgWrap.onerror = function() { wrapRejected = true; doneOne(); };
+    imgWrap.src = makeWrapIco();
+
+    var imgValidIco = new Image();
+    imgValidIco.onload = function() {
+      validIcoOk = (imgValidIco.naturalWidth === 1 && imgValidIco.naturalHeight === 1);
+      doneOne();
+    };
+    imgValidIco.onerror = function() { validIcoOk = false; doneOne(); };
+    imgValidIco.src = makeValidIco();
+
+    var imgBmp = new Image();
+    imgBmp.onload = function() {
+      wideBmpOk = (imgBmp.naturalWidth === 1 && imgBmp.naturalHeight === 1);
+      doneOne();
+    };
+    imgBmp.onerror = function() { wideBmpOk = false; doneOne(); };
+    imgBmp.src = makeWideBitfieldsBmp();
+  </script>
+</body>
+</html>

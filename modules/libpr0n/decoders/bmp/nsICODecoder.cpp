@@ -151,6 +151,8 @@ nsICODecoder::nsICODecoder()
   mDecodingAndMask = PR_FALSE;
   mDecodedBuffer = nsnull;
   mAlphaBuffer = nsnull;
+  memset(mDirEntryArray, 0, sizeof(mDirEntryArray));
+  memset(mBIHraw, 0, sizeof(mBIHraw));
 }
 
 nsICODecoder::~nsICODecoder()
@@ -259,10 +261,11 @@ nsresult nsICODecoder::ProcessData(const char* aBuffer, PRUint32 aCount) {
   while (mCurrIcon < mNumIcons) {
     if (mPos >= DIRENTRYOFFSET + (mCurrIcon*sizeof(mDirEntryArray)) && 
         mPos < DIRENTRYOFFSET + ((mCurrIcon+1)*sizeof(mDirEntryArray))) {
-      PRUint32 toCopy = sizeof(mDirEntryArray) - (mPos - DIRENTRYOFFSET - mCurrIcon*sizeof(mDirEntryArray));
+      PRUint32 entryOffset = mPos - DIRENTRYOFFSET - mCurrIcon*sizeof(mDirEntryArray);
+      PRUint32 toCopy = sizeof(mDirEntryArray) - entryOffset;
       if (toCopy > aCount)
         toCopy = aCount;
-      memcpy(mDirEntryArray + sizeof(mDirEntryArray) - toCopy, aBuffer, toCopy);
+      memcpy(mDirEntryArray + entryOffset, aBuffer, toCopy);
       mPos += toCopy;
       aCount -= toCopy;
       aBuffer += toCopy;
@@ -279,8 +282,10 @@ nsresult nsICODecoder::ProcessData(const char* aBuffer, PRUint32 aCount) {
         mImageOffset = e.mImageOffset;
 
         // ensure mImageOffset is >= the size of the direntry headers (bug #245631)
+        // and cannot wrap 32-bit arithmetic in BITMAPINFOSIZE + color table checks
         PRUint32 minImageOffset = DIRENTRYOFFSET + mNumIcons*sizeof(mDirEntryArray);
-        if (mImageOffset < minImageOffset)
+        if (mImageOffset < minImageOffset ||
+            mImageOffset > PR_UINT32_MAX - BITMAPINFOSIZE - 256 * 4 - 1)
           return NS_ERROR_FAILURE;
 
         colorDepth = e.mBitCount;
