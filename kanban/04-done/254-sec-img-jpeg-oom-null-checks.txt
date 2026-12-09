@@ -2,7 +2,7 @@ ID: 254
 TITLE: Fix JPEG decoder disabled OOM check in fill_input_buffer and unchecked mBuffer/mRGBRow allocations
 PRIORITY: P2
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -46,3 +46,7 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: libpr0n:jpeg:fill-input-buffer-disabled-oom-null-deref, libpr0n:jpeg:unchecked-mbuffer-mrgbrow-oom-null-deref.
 - OOM-only paths (no deterministic non-OOM trigger), hence P2.
+
+DONE-NOTES:
+- Checked new_backtrack_buflen overflow and MAX_JPEG_MARKER_LENGTH before allocation in fill_input_buffer, used temp pointers for PR_REALLOC, restored OOM guard calling my_error_exit with JERR_OUT_OF_MEMORY, added break in my_error_exit, checked mBuffer/mRGBRow for NULL, and guarded num_bytes <= 0 in skip_input_data.
+- Verified independent code review and `python3 scripts/gate.py --card 254` (`GATE: PASS`).
