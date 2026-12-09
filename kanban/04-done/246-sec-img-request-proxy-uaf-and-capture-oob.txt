@@ -2,7 +2,7 @@ ID: 246
 TITLE: Fix imgRequestProxy UAF across RemoveFromLoadGroup and imgRequest source-capture OOB read on OOM
 PRIORITY: P0
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -52,3 +52,8 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: modules/libpr0n/src/imgRequestProxy.cpp:OnStopRequest:uaf-multipart-loadgroup, modules/libpr0n/src/imgRequestProxy.cpp:Cancel:uaf-removeproxy-loadgroup, modules/libpr0n/src/imgRequest.cpp:OnDataAvailable:oob-read-oom-and-u32-overflow.
 - Related hardening in the same files: snapshot mObservers before iterating in imgRequest notification loops, and check mCacheEntry overflow in OnStopFrame.
+
+DONE-NOTES:
+- Added `nsCOMPtr<imgIRequest> kungFuDeathGrip` across `imgRequestProxy::Cancel`, `imgRequestProxy::OnStopRequest`, `imgRequest::RemoveProxy`, and `imgRequest::OnStopRequest` listener/loadgroup paths.
+- Guarded `rz_capture_source_callback` against `PRUint32` wrap and `nsCString::Append` OOM, and guarded `imgRequest::OnDataAvailable` capture bounds before `ShareData`.
+- Verified `rz-img-proxy-lifecycle.htm`, independent code review, and `python3 scripts/gate.py --card 246` (`GATE: PASS`).
