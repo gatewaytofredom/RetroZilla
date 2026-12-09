@@ -50,6 +50,7 @@
 #include "nsStyleStruct.h"
 #include "nsStyleConsts.h"
 #include "nsCSSValue.h"
+#include "nsSpaceManager.h"
 #include "pldhash.h"
 
 struct RZIntrinsicEntry : public PLDHashEntryHdr
@@ -481,10 +482,14 @@ RZProbeFrameIntrinsicISizes(nsPresContext*           aPresContext,
     probeRS.reason = eReflowReason_Resize;
   }
   nsReflowStatus probeStatus = NS_FRAME_COMPLETE;
-  aFrame->WillReflow(aPresContext);
-  aFrame->Reflow(aPresContext, probeMetrics, probeRS, probeStatus);
-  nsContainerFrame::FinishReflowChild(aFrame, aPresContext, &probeRS,
-                                      probeMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+  {
+    nsAutoSpaceManager itemSM(probeRS);
+    itemSM.CreateSpaceManagerFor(aPresContext, aFrame);
+    aFrame->WillReflow(aPresContext);
+    aFrame->Reflow(aPresContext, probeMetrics, probeRS, probeStatus);
+    nsContainerFrame::FinishReflowChild(aFrame, aPresContext, &probeRS,
+                                        probeMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+  }
 
   out.minISize = probeMetrics.mMaxElementWidth;
   if (out.minISize < 0) out.minISize = 0;

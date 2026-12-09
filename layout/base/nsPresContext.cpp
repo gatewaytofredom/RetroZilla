@@ -665,6 +665,7 @@ nsPresContext::MediaFeatureValuesChanged()
   }
 
   mInMediaFeatureChange = 1;
+  BumpIntrinsicCacheGeneration();
   RZClearStyleSetRuleCascades(styleSet);
   if (rootFrame) {
     styleSet->ClearStyleData(this);

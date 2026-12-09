@@ -277,8 +277,12 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
                                   availH, heightDefinite, PR_FALSE);
       nsReflowStatus childStatus = NS_FRAME_COMPLETE;
       child->AddStateBits(NS_FRAME_IS_DIRTY);
-      ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
-      FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+      {
+        nsAutoSpaceManager itemSM(*childRS);
+        itemSM.CreateSpaceManagerFor(aPresContext, child);
+        ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
+        FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+      }
       if (colFitMeasure &&
           (childMetrics->mMaximumWidth > 0 || childMetrics->mMaxElementWidth > 0 ||
            !child->GetFirstChild(nsnull))) {
@@ -310,8 +314,12 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
             fitRS.availableWidth = fitW;
             child->AddStateBits(NS_FRAME_IS_DIRTY);
             nsReflowStatus fitSt = NS_FRAME_COMPLETE;
-            ReflowChild(child, aPresContext, *childMetrics, fitRS, 0, 0, 0, fitSt);
-            FinishReflowChild(child, aPresContext, &fitRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+            {
+              nsAutoSpaceManager itemSM(fitRS);
+              itemSM.CreateSpaceManagerFor(aPresContext, child);
+              ReflowChild(child, aPresContext, *childMetrics, fitRS, 0, 0, 0, fitSt);
+              FinishReflowChild(child, aPresContext, &fitRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+            }
           }
         }
       }
@@ -370,8 +378,12 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
           nsHTMLReflowMetrics probeMetrics(PR_FALSE);
           nsReflowStatus probeStatus = NS_FRAME_COMPLETE;
           child->AddStateBits(NS_FRAME_IS_DIRTY);
-          ReflowChild(child, aPresContext, probeMetrics, probeRS, 0, 0, 0, probeStatus);
-          FinishReflowChild(child, aPresContext, &probeRS, probeMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+          {
+            nsAutoSpaceManager itemSM(probeRS);
+            itemSM.CreateSpaceManagerFor(aPresContext, child);
+            ReflowChild(child, aPresContext, probeMetrics, probeRS, 0, 0, 0, probeStatus);
+            FinishReflowChild(child, aPresContext, &probeRS, probeMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+          }
           contentMin = probeMetrics.height;
           it->needsReflow = PR_TRUE;
         } else {

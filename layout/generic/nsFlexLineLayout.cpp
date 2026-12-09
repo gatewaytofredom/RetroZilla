@@ -46,6 +46,7 @@
 #include "nsStyleContext.h"
 #include "nsStyleConsts.h"
 #include "nsCSSValue.h"
+#include "nsSpaceManager.h"
 nscoord
 RZFlexResolveGap(nsPresContext* aPresContext, const nsCSSValue& aValue,
                  nscoord aAvailable, PRBool aAvailableDefinite)
@@ -320,9 +321,13 @@ RZResolveFlexLines(nsFlexContainerFrame* aContainer, nsPresContext* aPresContext
         }
         it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
         nsReflowStatus st = NS_FRAME_COMPLETE;
-        aContainer->ReflowChild(it->frame, aPresContext, *it->metrics, rs2, 0, 0, 0, st);
-        nsContainerFrame::FinishReflowChild(it->frame, aPresContext, &rs2, *it->metrics,
-                                            0, 0, NS_FRAME_NO_MOVE_FRAME);
+        {
+          nsAutoSpaceManager itemSM(rs2);
+          itemSM.CreateSpaceManagerFor(aPresContext, it->frame);
+          aContainer->ReflowChild(it->frame, aPresContext, *it->metrics, rs2, 0, 0, 0, st);
+          nsContainerFrame::FinishReflowChild(it->frame, aPresContext, &rs2, *it->metrics,
+                                              0, 0, NS_FRAME_NO_MOVE_FRAME);
+        }
         it->needsReflow = PR_FALSE;
       }
       it->crossSize = aIsRow ? it->metrics->height : it->metrics->width;
@@ -584,8 +589,12 @@ RZAlignFlexLinesAndItems(nsFlexContainerFrame* aContainer, nsPresContext* aPresC
       if (needResize) {
         it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
         nsReflowStatus st = NS_FRAME_COMPLETE;
-        aContainer->ReflowChild(it->frame, aPresContext, *it->metrics, rs3, x, y, 0, st);
-        nsContainerFrame::FinishReflowChild(it->frame, aPresContext, &rs3, *it->metrics, x, y, 0);
+        {
+          nsAutoSpaceManager itemSM(rs3);
+          itemSM.CreateSpaceManagerFor(aPresContext, it->frame);
+          aContainer->ReflowChild(it->frame, aPresContext, *it->metrics, rs3, x, y, 0, st);
+          nsContainerFrame::FinishReflowChild(it->frame, aPresContext, &rs3, *it->metrics, x, y, 0);
+        }
       } else {
         it->frame->SetPosition(nsPoint(x, y));
         nsContainerFrame::PositionFrameView(it->frame);

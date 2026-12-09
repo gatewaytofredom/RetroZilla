@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla Flexbox Float BFC &amp; Media-Query Resize Intrinsic Cache Test</title>
+  <style type="text/css">
+    body { margin: 0; font: 14px/1.4 sans-serif; }
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+    #flex-upper {
+      display: flex;
+      width: 700px;
+    }
+    #flex-left {
+      flex: 1 1 46%;
+      margin-right: 4px;
+      border: 1px solid #ccc;
+    }
+    #flex-right {
+      flex: 1 1 46%;
+      border: 1px solid #ccc;
+    }
+    .tfa-wrap::after {
+      content: "";
+      display: block;
+      clear: both;
+    }
+    #tfa-float {
+      float: left;
+      margin: 8px 14px 6px 0;
+      width: 118px;
+      height: 167px;
+      background: #cfc;
+    }
+    #right-float {
+      float: right;
+      margin: 6px 0 6px 12px;
+      width: 100px;
+      height: 120px;
+      background: #ccf;
+    }
+    .para {
+      height: 50px;
+      margin: 0 0 8px 0;
+      background: #f4f4f4;
+    }
+    #mq-frame {
+      display: block;
+      width: 400px;
+      height: 80px;
+      border: 1px solid #999;
+    }
+  </style>
+</head>
+<body>
+  <div id="flex-upper">
+    <div id="flex-left">
+      <div id="tfa-box" class="tfa-wrap">
+        <div id="tfa-float">Float Left</div>
+        <div id="tfa-p1" class="para">Lead paragraph 1</div>
+        <div class="para">Paragraph 2</div>
+        <div class="para">Paragraph 3</div>
+        <div id="tfa-last" class="para">Paragraph 4</div>
+      </div>
+    </div>
+    <div id="flex-right">
+      <div id="right-box" class="tfa-wrap">
+        <div id="right-float">Float Right</div>
+        <div id="right-p1" class="para">Right paragraph 1</div>
+        <div class="para">Right paragraph 2</div>
+        <div class="para">Right paragraph 3</div>
+        <div class="para">Right paragraph 4</div>
+        <div class="para">Right paragraph 5</div>
+      </div>
+    </div>
+  </div>
+
+  <iframe id="mq-frame" src="data:text/html,<!DOCTYPE html><html><head><style>body{margin:0}.hdr{display:flex}.logo{display:flex;align-items:center}.logo-cont{float:left;max-width:120px}.logo-box{width:140px;height:22px;background:blue}@media all and (min-width:640px){.logo-cont{max-width:none}}</style></head><body><div class='hdr'><a class='logo'><span class='logo-cont'><span class='logo-box' style='display:block'></span></span></a></div></body></html>"></iframe>
+
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    var tfaFloat = document.getElementById('tfa-float').getBoundingClientRect();
+    var tfaP1 = document.getElementById('tfa-p1').getBoundingClientRect();
+    var tfaLast = document.getElementById('tfa-last').getBoundingClientRect();
+    check('flex-float-left-position',
+          'left float inside flex item stays at top of container (floatTop=' +
+          Math.round(tfaFloat.top) + ', p1Top=' + Math.round(tfaP1.top) +
+          ', lastTop=' + Math.round(tfaLast.top) + ')',
+          Math.abs(tfaFloat.top - tfaP1.top) < 16 && tfaFloat.top < tfaLast.top);
+
+    var rFloat = document.getElementById('right-float').getBoundingClientRect();
+    var rP1 = document.getElementById('right-p1').getBoundingClientRect();
+    check('flex-float-right-position',
+          'right float inside sibling flex item stays at top (rFloatTop=' +
+          Math.round(rFloat.top) + ', rP1Top=' + Math.round(rP1.top) + ')',
+          Math.abs(rFloat.top - rP1.top) < 16);
+
+    function finishTest() {
+      var iframe = document.getElementById('mq-frame');
+      var doc = iframe.contentDocument;
+      var logoBefore = doc.querySelector('.logo').getBoundingClientRect().width;
+      iframe.style.width = '700px';
+      /* Force synchronous reflow after viewport media-query change */
+      var logoAfter = doc.querySelector('.logo').getBoundingClientRect().width;
+      var contAfter = doc.querySelector('.logo-cont').getBoundingClientRect().width;
+      check('flex-mq-resize-intrinsic-width',
+            'nested flex item expands after min-width media query matches on resize (before=' +
+            Math.round(logoBefore) + ', after=' + Math.round(logoAfter) +
+            ', cont=' + Math.round(contAfter) + ')',
+            Math.round(logoBefore) === 120 && Math.round(logoAfter) >= 140 && Math.round(contAfter) >= 140);
+
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    }
+
+    window.addEventListener('load', finishTest, false);
+  </script>
+</body>
+</html>
