@@ -802,6 +802,9 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
 
   nsAutoSpaceManager autoSpaceManager(
     NS_CONST_CAST(nsHTMLReflowState&, aReflowState));
+  if (NS_FAILED(autoSpaceManager.CreateSpaceManagerFor(aPresContext, this))) {
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
 
   const nsStylePosition* pos = GetStylePosition();
   const nsRZFlexGridData* posFG = pos->FlexGrid();
@@ -1122,8 +1125,12 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       childRS->reason = eReflowReason_Initial;
     }
     nsReflowStatus childStatus = NS_FRAME_COMPLETE;
-    ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
-    FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+    {
+      nsAutoSpaceManager itemSM(*childRS);
+      itemSM.CreateSpaceManagerFor(aPresContext, child);
+      ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
+      FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+    }
 
     /* grow auto tracks to fit the measured child (single-track non-fr auto
        columns use cached intrinsic prefISize for flex/grid items or when
@@ -1296,10 +1303,14 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     }
     it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
     nsReflowStatus childStatus = NS_FRAME_COMPLETE;
-    ReflowChild(it->frame, aPresContext, *it->metrics, rsFinal, x, y,
-                0, childStatus);
-    FinishReflowChild(it->frame, aPresContext, &rsFinal, *it->metrics,
-                      x, y, 0);
+    {
+      nsAutoSpaceManager itemSM(rsFinal);
+      itemSM.CreateSpaceManagerFor(aPresContext, it->frame);
+      ReflowChild(it->frame, aPresContext, *it->metrics, rsFinal, x, y,
+                  0, childStatus);
+      FinishReflowChild(it->frame, aPresContext, &rsFinal, *it->metrics,
+                        x, y, 0);
+    }
   }
 
   /* RetroZilla: Pass 1 measured items before column widths were finalized.
