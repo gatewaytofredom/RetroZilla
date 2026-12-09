@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla Live Blank Viewport Repro (Non-blocking Module Script)</title>
+  <script type="module" src="./modules/rz-esm-math.js"></script>
+</head>
+<body>
+  <div id="ssr-content" style="width:200px;height:40px;background:#0a0;">SSR Content</div>
+  <pre id="results"></pre>
+  <script>
+    var el = document.getElementById("ssr-content");
+    var rect = el ? el.getBoundingClientRect() : null;
+    var parsedBeforeModule = !window.__rzMathLoadCount;
+    var hasLayout = !!(rect && rect.width >= 200 && rect.height >= 40);
+
+    var lines = [];
+    var failures = 0;
+    function check(id, desc, cond) {
+      lines.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + desc);
+      if (!cond) {
+        failures++;
+      }
+    }
+
+    check("blank-repro",
+          "body parsed and laid out without blocking on <head> <script type='module'>",
+          parsedBeforeModule && hasLayout);
+    check("body-rect",
+          "SSR body element has non-zero layout dimensions (" + (rect ? rect.width + "x" + rect.height : "null") + ")",
+          hasLayout);
+
+    lines.push(failures === 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
+    document.getElementById("results").textContent = lines.join("\n");
+  </script>
+</body>
+</html>

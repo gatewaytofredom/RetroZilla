@@ -1,0 +1,12 @@
+{
+  "file": "rz-live-blank-viewport-repro.htm",
+  "min_pass": 2,
+  "proof": {
+    "prefs": {
+      "content.script.module_nonblocking": false
+    },
+    "expect_fail": [
+      "blank-repro"
+    ]
+  }
+}

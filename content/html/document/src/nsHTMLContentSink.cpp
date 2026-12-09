@@ -4586,12 +4586,23 @@ HTMLContentSink::ProcessSCRIPTTag(const nsIParserNode& aNode)
     MOZ_TIMER_DEBUGLOG(("Stop: nsHTMLContentSink::ProcessSCRIPTTag()\n"));
     MOZ_TIMER_STOP(mWatch);
 
-    // Assume that we're going to block the parser with a script load.
-    // If it's an inline script, we'll be told otherwise in the call
-    // to our ScriptAvailable method.
-    mNeedToBlockParser = PR_TRUE;
+    PRBool isNonBlockingModule = PR_FALSE;
+    if (sele &&
+        nsContentUtils::GetBoolPref("content.script.module_nonblocking", PR_TRUE)) {
+      nsAutoString scriptType;
+      sele->GetScriptType(scriptType);
+      scriptType.CompressWhitespace(PR_TRUE, PR_TRUE);
+      isNonBlockingModule = scriptType.LowerCaseEqualsASCII("module");
+    }
 
-    mScriptElements.AppendObject(sele);
+    if (!isNonBlockingModule) {
+      // Assume that we're going to block the parser with a script load.
+      // If it's an inline script, we'll be told otherwise in the call
+      // to our ScriptAvailable method.
+      mNeedToBlockParser = PR_TRUE;
+
+      mScriptElements.AppendObject(sele);
+    }
   }
 
   // Now flush out tags so that the script will actually be bound to a

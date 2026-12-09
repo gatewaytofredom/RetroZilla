@@ -265,6 +265,16 @@ nsScriptLoader::~nsScriptLoader()
 
   mPendingRequests.Clear();
 
+  count = mModuleRequests.Count();
+  for (i = 0; i < count; i++) {
+    nsScriptLoadRequest* req = mModuleRequests[i];
+    if (req) {
+      req->FireScriptAvailable(NS_ERROR_ABORT, EmptyString());
+    }
+  }
+
+  mModuleRequests.Clear();
+
   for (i = 0; i < mImportMapKeys.Count(); i++) {
     delete NS_STATIC_CAST(nsCString*, mImportMapKeys[i]);
     delete NS_STATIC_CAST(nsCString*, mImportMapTargets[i]);
@@ -669,8 +679,11 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
       request->mWasPending = PR_TRUE;
       request->mLoading = PR_TRUE;
 
+      nsCOMArray<nsScriptLoadRequest>& queue =
+        UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+
       // Add the request to our pending requests list
-      mPendingRequests.AppendObject(request);
+      queue.AppendObject(request);
 
       nsCOMPtr<nsILoadGroup> loadGroup = mDocument->GetDocumentLoadGroup();
       nsCOMPtr<nsIStreamLoader> loader;
@@ -695,7 +708,7 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
         rv = NS_NewStreamLoader(getter_AddRefs(loader), channel, this, request);
       }
       if (NS_FAILED(rv)) {
-        mPendingRequests.RemoveObject(request);
+        queue.RemoveObject(request);
         return rv;
       }
 
@@ -710,11 +723,14 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
 
     request->mLineNo = aElement->GetScriptLineNumber();
 
+    nsCOMArray<nsScriptLoadRequest>& queue =
+      UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+
     // If we've got existing pending requests, add ourselves
     // to this list.
-    if (mPendingRequests.Count() > 0 || mBlockerCount > 0) {
+    if (queue.Count() > 0 || mBlockerCount > 0) {
       request->mWasPending = PR_TRUE;
-      NS_ENSURE_TRUE(mPendingRequests.AppendObject(request),
+      NS_ENSURE_TRUE(queue.AppendObject(request),
                      NS_ERROR_OUT_OF_MEMORY);
     }
     else {
@@ -948,7 +964,7 @@ nsScriptLoader::EvaluateScript(nsScriptLoadRequest* aRequest,
 void
 nsScriptLoader::ProcessPendingRequestsAsync()
 {
-  if (mPendingRequests.Count()) {
+  if (mPendingRequests.Count() || mModuleRequests.Count()) {
     nsCOMPtr<nsIEventQueue> uiThreadQueue;
     NS_GetMainEventQ(getter_AddRefs(uiThreadQueue));
     if (!uiThreadQueue) {
@@ -967,6 +983,13 @@ nsScriptLoader::ProcessPendingRequestsAsync()
   }
 }
 
+PRBool
+nsScriptLoader::UseModuleQueue(nsScriptLoadRequest* aRequest)
+{
+  return aRequest && aRequest->mIsModule &&
+         nsContentUtils::GetBoolPref("content.script.module_nonblocking", PR_TRUE);
+}
+
 void
 nsScriptLoader::ProcessPendingReqests()
 {
@@ -975,6 +998,13 @@ nsScriptLoader::ProcessPendingReqests()
     mPendingRequests.RemoveObjectAt(0);
     ProcessRequest(request);
     request = mPendingRequests.SafeObjectAt(0);
+  }
+
+  request = mModuleRequests.SafeObjectAt(0);
+  while (request && !request->mLoading && mBlockerCount == 0) {
+    mModuleRequests.RemoveObjectAt(0);
+    ProcessRequest(request);
+    request = mModuleRequests.SafeObjectAt(0);
   }
 }
 
@@ -1149,7 +1179,9 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
       }
       return NS_OK;
     }
-    mPendingRequests.RemoveObject(request);
+    nsCOMArray<nsScriptLoadRequest>& queue =
+      UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+    queue.RemoveObject(request);
     FireScriptAvailable(aStatus, request, EmptyString());
     ProcessPendingReqests();
     return NS_OK;
@@ -1167,7 +1199,9 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
       }
       return NS_OK;
     }
-    mPendingRequests.RemoveObject(request);
+    nsCOMArray<nsScriptLoadRequest>& queue =
+      UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+    queue.RemoveObject(request);
     FireScriptAvailable(NS_ERROR_NOT_AVAILABLE, request,
                         EmptyString());
     ProcessPendingReqests();
@@ -1193,7 +1227,9 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
         }
         return NS_OK;
       }
-      mPendingRequests.RemoveObject(request);
+      nsCOMArray<nsScriptLoadRequest>& queue =
+        UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+      queue.RemoveObject(request);
       FireScriptAvailable(NS_ERROR_NOT_AVAILABLE, request,
                           EmptyString());
       ProcessPendingReqests();
@@ -1224,7 +1260,9 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
         }
         return NS_OK;
       }
-      mPendingRequests.RemoveObject(request);
+      nsCOMArray<nsScriptLoadRequest>& queue =
+        UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+      queue.RemoveObject(request);
       FireScriptAvailable(rv, request, EmptyString());
       ProcessPendingReqests();
       return NS_OK;
@@ -1249,13 +1287,15 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
 
   // If we're not the first in the pending list, we mark ourselves
   // as loaded and just stay on the list.
-  NS_ASSERTION(mPendingRequests.Count() > 0, "aContext is a pending request!");
-  if (mPendingRequests[0] != request) {
+  nsCOMArray<nsScriptLoadRequest>& queue =
+    UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+  NS_ASSERTION(queue.Count() > 0, "aContext is a pending request!");
+  if (queue[0] != request) {
     request->mLoading = PR_FALSE;
     return NS_OK;
   }
 
-  mPendingRequests.RemoveObject(request);
+  queue.RemoveObject(request);
   ProcessRequest(request);
 
   // Process any pending requests
