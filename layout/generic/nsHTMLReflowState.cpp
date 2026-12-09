@@ -2024,12 +2024,20 @@ nsHTMLReflowState::ComputeBlockBoxData(nsPresContext* aPresContext,
                                        nscoord aContainingBlockWidth,
                                        nscoord aContainingBlockHeight)
 {
+  PRBool isInlineBlock = (NS_STYLE_DISPLAY_INLINE_BLOCK == mStyleDisplay->mDisplay);
+
   // Compute the content width
   if (eStyleUnit_Auto == aWidthUnit) {
     if (NS_FRAME_IS_REPLACED(mFrameType)) {
       // Block-level replaced element in the flow. A specified value of 
       // 'auto' uses the element's intrinsic width (CSS2 10.3.4)
       mComputedWidth = NS_INTRINSICSIZE;
+    } else if (isInlineBlock) {
+      // Inline-block with 'width: auto' shrink-wraps to its contents (CSS2.1 10.3.9)
+      // and 'auto' side margins resolve to 0.
+      mComputedWidth = (NS_UNCONSTRAINEDSIZE == availableWidth)
+                       ? NS_UNCONSTRAINEDSIZE : NS_SHRINKWRAPWIDTH;
+      AdjustComputedWidth(PR_FALSE);
     } else {
       // Block-level non-replaced element in the flow. 'auto' values
       // for margin-left and margin-right become 0, and the sum of the
@@ -2087,7 +2095,10 @@ nsHTMLReflowState::ComputeBlockBoxData(nsPresContext* aPresContext,
     AdjustComputedWidth(PR_TRUE); 
 
     // Now that we have the computed-width, compute the side margins
-    CalculateBlockSideMargins(cbrs->mComputedWidth, mComputedWidth);
+    // (inline-block 'auto' margins resolve to 0 and never expand to fill CB)
+    if (!isInlineBlock) {
+      CalculateBlockSideMargins(cbrs->mComputedWidth, mComputedWidth);
+    }
   }
 
   // Compute the content height

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Wikipedia portal search fieldset and inline-block layout</title>
+<style>
+  html { font-size: 62.5%; }
+  body { margin: 0; font-family: sans-serif; font-size: 1.4rem; }
+  .search-container {
+    width: 540px;
+    max-width: 95%;
+    margin: 20px auto;
+    text-align: center;
+  }
+  .pure-form fieldset {
+    margin: 0;
+    padding: .56rem 0 1.2rem;
+    border: 0;
+    word-spacing: -4px;
+  }
+  .search-container .search-input {
+    display: inline-block;
+    position: relative;
+    width: 73%;
+    vertical-align: top;
+  }
+  .pure-form input[type="search"] {
+    box-sizing: border-box;
+    border: 1px solid #a2a9b1;
+    padding: .8rem;
+  }
+  #searchInput {
+    width: 100%;
+    height: 4.4rem;
+    border-left-width: 1px;
+    border-bottom-width: 1px;
+    border-right-width: 0;
+    border-top-width: 1px;
+    padding: .8rem 9.6rem .8rem 1.2rem;
+    font-size: 1.6rem;
+    line-height: 1.6;
+  }
+  .styled-select {
+    display: block;
+    position: absolute;
+    top: 1rem;
+    bottom: 1.2rem;
+    right: 1.2rem;
+    width: 9.5rem;
+    max-width: 9.5rem;
+    height: 2.4rem;
+  }
+  .styled-select .hide-arrow {
+    width: 6.8rem;
+    max-width: 6.8rem;
+    height: 2.4rem;
+    overflow: hidden;
+    text-align: right;
+  }
+  .styled-select select {
+    box-sizing: border-box;
+    width: 11rem;
+    height: 2.4rem;
+    border: 0;
+    padding: 0 2.4rem 0 .8rem;
+    background: transparent;
+  }
+  .pure-button {
+    display: inline-block;
+    box-sizing: border-box;
+    min-height: 4.4rem;
+    margin: 0;
+    border: 1px solid #36c;
+    padding: .8rem 1.6rem;
+    background: #36c;
+    color: #fff;
+    font-size: 1.6rem;
+    vertical-align: top;
+  }
+  .search-container button .svg-search-icon {
+    display: inline-block;
+    width: 22px;
+    height: 22px;
+    text-indent: -9999px;
+    vertical-align: middle;
+  }
+  .ib-row { width: 400px; }
+  .ib-auto { display: inline-block; background: #eee; }
+</style>
+</head>
+<body>
+<div class="search-container">
+  <form class="pure-form" id="search-form">
+    <fieldset id="fs">
+      <input type="hidden" name="family" value="wikipedia">
+      <div class="search-input" id="search-input">
+        <input id="searchInput" name="search" type="search" size="20">
+        <div class="styled-select no-js" id="styled-select">
+          <div class="hide-arrow" id="hide-arrow">
+            <select id="searchLanguage" name="language">
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <button class="pure-button" id="search-btn" type="submit">
+        <i class="svg-search-icon" id="search-icon">Search</i>
+      </button>
+    </fieldset>
+  </form>
+</div>
+<div class="ib-row">
+  <span id="ib-left">L</span><div class="ib-auto" id="ib-mid">Mid</div><span id="ib-right">R</span>
+</div>
+<div id="results"></div>
+<script>
+function check(id, cond, msg) {
+  var el = document.createElement("div");
+  el.textContent = (cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg;
+  document.getElementById("results").appendChild(el);
+}
+window.addEventListener("load", function() {
+  var wrap = document.getElementById("search-input");
+  var inp = document.getElementById("searchInput");
+  var ss = document.getElementById("styled-select");
+  var btn = document.getElementById("search-btn");
+  var icon = document.getElementById("search-icon");
+
+  var wrapRect = wrap.getBoundingClientRect();
+  var inpRect = inp.getBoundingClientRect();
+  var ssRect = ss.getBoundingClientRect();
+  var btnRect = btn.getBoundingClientRect();
+
+  var csWrap = getComputedStyle(wrap, null);
+  var csBtn = getComputedStyle(btn, null);
+  var csIcon = getComputedStyle(icon, null);
+
+  check("inline-block-computed-display",
+        csWrap.display === "inline-block" && csBtn.display === "inline-block" && csIcon.display === "inline-block",
+        "wrap=" + csWrap.display + " btn=" + csBtn.display + " icon=" + csIcon.display);
+
+  check("search-input-width",
+        Math.abs(wrapRect.width - 540 * 0.73) <= 3,
+        "wrapRect.width=" + wrapRect.width.toFixed(1));
+
+  check("button-same-line",
+        Math.abs(btnRect.top - wrapRect.top) <= 2 && btnRect.left >= wrapRect.right - 2 && btnRect.left <= wrapRect.right + 6,
+        "wrapTop=" + wrapRect.top.toFixed(1) + " btnTop=" + btnRect.top.toFixed(1) + " wrapRight=" + wrapRect.right.toFixed(1) + " btnLeft=" + btnRect.left.toFixed(1));
+
+  check("input-box-sizing",
+        Math.abs(inpRect.width - wrapRect.width) <= 2,
+        "inpRect.width=" + inpRect.width.toFixed(1) + " wrapRect.width=" + wrapRect.width.toFixed(1));
+
+  check("select-inside-input",
+        ssRect.left >= wrapRect.left && ssRect.right <= wrapRect.right + 1,
+        "ss=(" + ssRect.left.toFixed(1) + ".." + ssRect.right.toFixed(1) + ") wrap=(" + wrapRect.left.toFixed(1) + ".." + wrapRect.right.toFixed(1) + ")");
+
+  var ibL = document.getElementById("ib-left").getBoundingClientRect();
+  var ibM = document.getElementById("ib-mid").getBoundingClientRect();
+  var ibR = document.getElementById("ib-right").getBoundingClientRect();
+  check("inline-block-shrink-wrap",
+        Math.abs(ibL.top - ibM.top) <= 2 && Math.abs(ibM.top - ibR.top) <= 2 && ibM.width > 0 && ibM.width < 200 && ibR.left >= ibM.right - 1,
+        "ibL=" + ibL.left.toFixed(1) + "," + ibL.top.toFixed(1) + " ibM=" + ibM.width.toFixed(1) + "x" + ibM.height.toFixed(1) + "@" + ibM.top.toFixed(1) + " ibR=" + ibR.left.toFixed(1) + "," + ibR.top.toFixed(1));
+});
+</script>
+</body>
+</html>

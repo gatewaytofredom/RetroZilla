@@ -6811,6 +6811,7 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
   else if ((NS_STYLE_POSITION_RELATIVE == aDisplay->mPosition) &&
            ((NS_STYLE_DISPLAY_BLOCK == aDisplay->mDisplay) ||
             (NS_STYLE_DISPLAY_INLINE == aDisplay->mDisplay) ||
+            (NS_STYLE_DISPLAY_INLINE_BLOCK == aDisplay->mDisplay) ||
             (NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay))) {
     if (!aHasPseudoParent && !aState.mPseudoFrames.IsEmpty()) {
       ProcessPseudoFrames(aState, aFrameItems); 
@@ -6819,9 +6820,16 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
     // RetroZilla (card 147): CSS Flexbox §4.2 blockifies inline flex items.
     if ((NS_STYLE_DISPLAY_BLOCK == aDisplay->mDisplay) ||
         (NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay) ||
+        (NS_STYLE_DISPLAY_INLINE_BLOCK == aDisplay->mDisplay) ||
         RZIsFlexContainerFrame(aParentFrame)) {
-      // Create a wrapper frame. No space manager, though
-      NS_NewRelativeItemWrapperFrame(mPresShell, &newFrame);
+      if (NS_STYLE_DISPLAY_INLINE_BLOCK == aDisplay->mDisplay) {
+        NS_NewAreaFrame(mPresShell, &newFrame,
+                        NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT |
+                        NS_BLOCK_SHRINK_WRAP);
+      } else {
+        // Create a wrapper frame. No space manager, though
+        NS_NewRelativeItemWrapperFrame(mPresShell, &newFrame);
+      }
       // XXXbz should we be passing in a non-null aContentParentFrame?
       ConstructBlock(aState, aDisplay, aContent,
                      aParentFrame, nsnull, aStyleContext, &newFrame,
@@ -6876,7 +6884,7 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
     }
     PRUint32 flags = 0;
     if (NS_STYLE_DISPLAY_INLINE_BLOCK == aDisplay->mDisplay) {
-      flags = NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT;
+      flags = NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT | NS_BLOCK_SHRINK_WRAP;
     }
     // Create the block frame
     rv = NS_NewBlockFrame(mPresShell, &newFrame, flags);
