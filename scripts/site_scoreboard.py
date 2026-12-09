@@ -43,12 +43,20 @@ import time
 from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(ROOT, "obj-linux-release", "dist", "bin")
+BIN = os.environ.get("RZ_BIN_DIR") or os.path.join(ROOT, "obj-linux-release", "dist", "bin")
 RETROZILLA = os.path.join(BIN, "retrozilla")
 RUN_MOZILLA = os.path.join(BIN, "run-mozilla.sh")
 SITES = os.path.join(ROOT, "tests", "sites.txt")
 
 VIEW_W, VIEW_H = 1024, 768
+
+# RetroZilla GTK2 chrome margins inside the trimmed browser window:
+# menu/toolbar/tab/URL bar at top (~135px), status bar at bottom (~25px),
+# thin border on left (2px), and vertical scrollbar on right (18px).
+CHROME_TOP = 135
+CHROME_BOTTOM = 25
+CHROME_LEFT = 2
+CHROME_RIGHT = 18
 
 # Known external anti-bot interstitial hosts (not engine layout bugs).
 INTERSTITIAL_HOSTS = {
@@ -69,7 +77,9 @@ SHOT_INTERVAL = 2.0         # seconds between probe screenshots
 
 JS_ERROR_RE = re.compile(
     r"JavaScript (?:error|warning)|SyntaxError|TypeError|ReferenceError|"
-    r"uncaught exception", re.IGNORECASE)
+    r"RangeError|URIError|EvalError|uncaught exception|"
+    r"^\S+\[\S+\]: file \S+, line \d+:",
+    re.IGNORECASE)
 
 
 def load_sites(path, only):
@@ -85,23 +95,37 @@ def load_sites(path, only):
     return sites
 
 
-def write_profile_prefs(home):
-    """Drop a user.js into the throwaway profile so content JS errors and
-    warnings are reported to the browser log we capture."""
-    prof = os.path.join(home, "prof")
-    os.makedirs(prof, exist_ok=True)
-    with open(os.path.join(prof, "user.js"), "w") as f:
-        f.write('user_pref("javascript.options.showInConsole", true);\n')
-        f.write('user_pref("javascript.options.strict", true);\n')
-        f.write('user_pref("browser.dom.window.dump.enabled", true);\n')
-
-
-def launch(display, home, url, log_path):
+def ensure_profile_prefs(display, home):
+    """Create the RetroZilla default profile under home and drop user.js in its
+    .retrozilla/default/*.slt/ directory (SeaMonkey ignores -profile <dir>)."""
     env = dict(os.environ, HOME=home, DISPLAY=display,
                MOZILLA_FIVE_HOME=BIN, LD_LIBRARY_PATH=BIN)
+    subprocess.run([RUN_MOZILLA, RETROZILLA, "-CreateProfile", "default"],
+                   env=env, cwd=home, timeout=30,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    slts = glob.glob(os.path.join(home, ".retrozilla", "default", "*.slt"))
+    if not slts:
+        prof = os.path.join(home, "prof")
+        os.makedirs(prof, exist_ok=True)
+        slts = [prof]
+    for slt in slts:
+        with open(os.path.join(slt, "user.js"), "w") as f:
+            f.write('user_pref("javascript.options.showInConsole", true);\n')
+            f.write('user_pref("javascript.options.strict", false);\n')
+            f.write('user_pref("browser.dom.window.dump.enabled", true);\n')
+
+
+def launch(display, home, url, log_path, js_log_path=None):
+    env = dict(os.environ, HOME=home, DISPLAY=display,
+               MOZILLA_FIVE_HOME=BIN, LD_LIBRARY_PATH=BIN)
+    if js_log_path:
+        env["NSPR_LOG_MODULES"] = "JSDiagnostics:2,sync"
+        env["NSPR_LOG_FILE"] = js_log_path
     log = open(log_path, "wb")
-    proc = subprocess.Popen([RUN_MOZILLA, RETROZILLA, "-no-remote", "-profile",
-                             os.path.join(home, "prof"), url],
+    proc = subprocess.Popen([RUN_MOZILLA, RETROZILLA, "-no-remote",
+                             "-P", "default",
+                             "-width", str(VIEW_W), "-height", str(VIEW_H),
+                             url],
                             env=env, stdout=log, stderr=subprocess.STDOUT,
                             cwd=home, preexec_fn=os.setsid)
     return proc, log
@@ -126,6 +150,7 @@ def image_stats(path):
     """
     stats = {"mean": None, "stddev": None, "entropy": None, "coverage": None}
     trimmed = path + ".trim.png"
+    cropped = path + ".crop.png"
     try:
         subprocess.run(["convert", path, "-bordercolor", "black", "-trim",
                         "+repage", trimmed],
@@ -134,6 +159,25 @@ def image_stats(path):
     except Exception:
         pass
     target = trimmed if os.path.exists(trimmed) else path
+    try:
+        dims = subprocess.check_output(
+            ["identify", "-format", "%w %h", target],
+            timeout=30, stderr=subprocess.DEVNULL, text=True).split()
+        if len(dims) == 2:
+            w, h = int(dims[0]), int(dims[1])
+            cw = w - CHROME_LEFT - CHROME_RIGHT
+            ch = h - CHROME_TOP - CHROME_BOTTOM
+            if cw > 50 and ch > 50:
+                subprocess.run(
+                    ["convert", target, "-crop",
+                     "%dx%d+%d+%d" % (cw, ch, CHROME_LEFT, CHROME_TOP),
+                     "+repage", cropped],
+                    timeout=30, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL)
+                if os.path.exists(cropped):
+                    target = cropped
+    except Exception:
+        pass
     try:
         out = subprocess.check_output(
             ["identify", "-format",
@@ -165,11 +209,12 @@ def image_stats(path):
     except Exception:
         pass
     finally:
-        if target != path:
-            try:
-                os.remove(trimmed)
-            except OSError:
-                pass
+        for tmp in (trimmed, cropped):
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     return stats
 
 
@@ -261,10 +306,11 @@ def run_site(display, url, outdir, wait):
     name = "".join(c if c.isalnum() else "-" for c in url)[:60]
     home = os.path.join(outdir, "home-" + name)
     os.makedirs(home, exist_ok=True)
-    write_profile_prefs(home)
+    ensure_profile_prefs(display, home)
     shot = os.path.join(outdir, name + ".png")
     log_path = os.path.join(outdir, name + ".log")
-    proc, log = launch(display, home, url, log_path)
+    js_log_path = os.path.join(outdir, name + ".js.log")
+    proc, log = launch(display, home, url, log_path, js_log_path=js_log_path)
     crashed = False
     rc = None
     load_ms = None
@@ -306,6 +352,15 @@ def run_site(display, url, outdir, wait):
         rc = proc.poll()
         kill_tree(proc)
         log.close()
+    if os.path.exists(js_log_path):
+        try:
+            with open(js_log_path, "rb") as jf, open(log_path, "ab") as lf:
+                data = jf.read()
+                if data:
+                    lf.write(b"\n--- JSDiagnostics ---\n")
+                    lf.write(data)
+        except OSError:
+            pass
     if crashed and rc is None:
         rc = proc.returncode
     status = "CRASH" if crashed else "OK"

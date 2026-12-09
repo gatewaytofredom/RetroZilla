@@ -24,3 +24,9 @@ https://frogfind.com/
 https://github.com/
 https://lobste.rs/
 https://en.wikipedia.org/wiki/Mozilla
+https://en.wikipedia.org/wiki/Michael_Caine
+https://www.w3.org/
+https://lwn.net/
+https://archive.org/
+https://pkg.go.dev/
+https://arstechnica.com/
