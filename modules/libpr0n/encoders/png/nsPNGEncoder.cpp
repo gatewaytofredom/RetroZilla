@@ -122,7 +122,12 @@ NS_IMETHODIMP nsPNGEncoder::InitFromData(const PRUint8* aData,
     png_destroy_write_struct(&png_ptr, nsnull);
     return NS_ERROR_FAILURE;
   }
+  PRUint8* volatile row = nsnull;
   if (setjmp(png_jmpbuf(png_ptr))) {
+    if (row) {
+      delete[] NS_CONST_CAST(PRUint8*, row);
+      row = nsnull;
+    }
     png_destroy_write_struct(&png_ptr, &info_ptr);
     return NS_ERROR_OUT_OF_MEMORY;
   }
@@ -159,21 +164,41 @@ NS_IMETHODIMP nsPNGEncoder::InitFromData(const PRUint8* aData,
   // generalize the conversions
   if (aInputFormat == INPUT_FORMAT_HOSTARGB) {
     // PNG requires RGBA with post-multiplied alpha, so we need to convert
-    PRUint8* row = new PRUint8[aWidth * 4];
-    for (PRUint32 y = 0; y < aHeight; y ++) {
-      ConvertHostARGBRow(&aData[y * aStride], row, aWidth, useTransparency);
-      png_write_row(png_ptr, row);
+    if (aWidth > PR_UINT32_MAX / 4) {
+      png_destroy_write_struct(&png_ptr, &info_ptr);
+      return NS_ERROR_OUT_OF_MEMORY;
     }
-    delete[] row;
+    row = new PRUint8[aWidth * 4];
+    if (!row) {
+      png_destroy_write_struct(&png_ptr, &info_ptr);
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    PRUint8* rowPtr = NS_CONST_CAST(PRUint8*, row);
+    for (PRUint32 y = 0; y < aHeight; y ++) {
+      ConvertHostARGBRow(&aData[y * aStride], rowPtr, aWidth, useTransparency);
+      png_write_row(png_ptr, rowPtr);
+    }
+    delete[] rowPtr;
+    row = nsnull;
 
   } else if (aInputFormat == INPUT_FORMAT_RGBA && ! useTransparency) {
     // RBGA, but we need to strip the alpha
-    PRUint8* row = new PRUint8[aWidth * 4];
-    for (PRUint32 y = 0; y < aHeight; y ++) {
-      StripAlpha(&aData[y * aStride], row, aWidth);
-      png_write_row(png_ptr, row);
+    if (aWidth > PR_UINT32_MAX / 4) {
+      png_destroy_write_struct(&png_ptr, &info_ptr);
+      return NS_ERROR_OUT_OF_MEMORY;
     }
-    delete[] row;
+    row = new PRUint8[aWidth * 4];
+    if (!row) {
+      png_destroy_write_struct(&png_ptr, &info_ptr);
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    PRUint8* rowPtr = NS_CONST_CAST(PRUint8*, row);
+    for (PRUint32 y = 0; y < aHeight; y ++) {
+      StripAlpha(&aData[y * aStride], rowPtr, aWidth);
+      png_write_row(png_ptr, rowPtr);
+    }
+    delete[] rowPtr;
+    row = nsnull;
 
   } else if (aInputFormat == INPUT_FORMAT_RGB ||
              aInputFormat == INPUT_FORMAT_RGBA) {
@@ -241,7 +266,7 @@ NS_IMETHODIMP nsPNGEncoder::ReadSegments(nsWriteSegmentFun aWriter,
   if (aCount > maxCount)
     aCount = maxCount;
   nsresult rv = aWriter(this, aClosure,
-                        NS_REINTERPRET_CAST(const char*, mImageBuffer),
+                        NS_REINTERPRET_CAST(const char*, mImageBuffer + mImageBufferReadPoint),
                         0, aCount, _retval);
   if (NS_SUCCEEDED(rv)) {
     NS_ASSERTION(*_retval <= aCount, "bad write count");
@@ -317,20 +342,39 @@ nsPNGEncoder::WriteCallback(png_structp png, png_bytep data, png_size_t size)
   if (! that->mImageBuffer)
     return;
 
-  if (that->mImageBufferUsed + size > that->mImageBufferSize) {
-    // expand buffer, just double each time
-    that->mImageBufferSize *= 2;
-    PRUint8* newBuf = (PRUint8*)PR_Realloc(that->mImageBuffer,
-                                           that->mImageBufferSize);
+  if (size > PR_UINT32_MAX - that->mImageBufferUsed) {
+    PR_Free(that->mImageBuffer);
+    that->mImageBuffer = nsnull;
+    that->mImageBufferSize = 0;
+    that->mImageBufferUsed = 0;
+    png_error(png, "OOM");
+    return;
+  }
+
+  PRUint32 needed = that->mImageBufferUsed + (PRUint32)size;
+  if (needed > that->mImageBufferSize) {
+    // expand buffer, doubling with 32-bit overflow guard
+    PRUint32 newSize = that->mImageBufferSize ? that->mImageBufferSize : 8192;
+    while (newSize < needed) {
+      if (newSize > PR_UINT32_MAX / 2) {
+        newSize = needed;
+        break;
+      }
+      newSize *= 2;
+    }
+    PRUint8* newBuf = (PRUint8*)PR_Realloc(that->mImageBuffer, newSize);
     if (! newBuf) {
-      // can't resize, just zero (this will keep us from writing more)
+      // can't resize, free and null pointer so we don't double-free
       PR_Free(that->mImageBuffer);
+      that->mImageBuffer = nsnull;
       that->mImageBufferSize = 0;
       that->mImageBufferUsed = 0;
+      png_error(png, "OOM");
       return;
     }
     that->mImageBuffer = newBuf;
+    that->mImageBufferSize = newSize;
   }
   memcpy(&that->mImageBuffer[that->mImageBufferUsed], data, size);
-  that->mImageBufferUsed += size;
+  that->mImageBufferUsed += (PRUint32)size;
 }

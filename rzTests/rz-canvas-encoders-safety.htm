@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla Canvas PNG/JPEG Encoders Safety Test (Card 247)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>Canvas PNG/JPEG Encoders Safety Test (Card 247)</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function makeNoisyCanvas(w, h) {
+      var c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      var ctx = c.getContext('2d');
+      for (var y = 0; y < h; y += 2) {
+        for (var x = 0; x < w; x += 2) {
+          var r = (x * 73 + y * 17) & 0xff;
+          var g = (x * 137 + y * 53) & 0xff;
+          var b = (x * 199 + y * 97) & 0xff;
+          ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+      return c;
+    }
+
+    var smallCanvas = makeNoisyCanvas(8, 8);
+    var bigCanvas = makeNoisyCanvas(256, 256);
+
+    var pngSmallUrl = smallCanvas.toDataURL('image/png');
+    var pngBigUrl = bigCanvas.toDataURL('image/png');
+    var jpgSmallUrl = smallCanvas.toDataURL('image/jpeg');
+    var jpgBigUrl = bigCanvas.toDataURL('image/jpeg');
+
+    var pending = 4;
+    var pngSmallOk = false, pngBigOk = false;
+    var jpgSmallOk = false, jpgBigOk = false;
+
+    function doneOne() {
+      pending--;
+      if (pending > 0) return;
+      check('png-encode-ok',
+            'small and multi-buffer PNG toDataURL decode cleanly (small=' + pngSmallOk + ', big=' + pngBigOk + ')',
+            pngSmallOk && pngBigOk && pngBigUrl.length > 12000);
+      check('jpeg-encode-ok',
+            'small and multi-buffer JPEG toDataURL decode cleanly (small=' + jpgSmallOk + ', big=' + jpgBigOk + ')',
+            jpgSmallOk && jpgBigOk && jpgBigUrl.length > 12000);
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    }
+
+    function verifyUrl(url, prefix, expW, expH, cb) {
+      if (!url || url.indexOf(prefix) !== 0) {
+        cb(false);
+        doneOne();
+        return;
+      }
+      var img = new Image();
+      img.onload = function() {
+        cb(img.naturalWidth === expW && img.naturalHeight === expH);
+        doneOne();
+      };
+      img.onerror = function() {
+        cb(false);
+        doneOne();
+      };
+      img.src = url;
+    }
+
+    verifyUrl(pngSmallUrl, 'data:image/png;base64,', 8, 8, function(ok) { pngSmallOk = ok; });
+    verifyUrl(pngBigUrl, 'data:image/png;base64,', 256, 256, function(ok) { pngBigOk = ok; });
+    verifyUrl(jpgSmallUrl, 'data:image/jpeg;base64,', 8, 8, function(ok) { jpgSmallOk = ok; });
+    verifyUrl(jpgBigUrl, 'data:image/jpeg;base64,', 256, 256, function(ok) { jpgBigOk = ok; });
+  </script>
+</body>
+</html>
