@@ -107,10 +107,13 @@ static char *il_BACat (char **destination,
 {
   if (source) {
     if (*destination) {
-      *destination = (char *) PR_REALLOC (*destination,
-                                          destination_length + source_length);
-      if (*destination == nsnull)
+      if (destination_length > ((size_t)-1) - source_length)
         return (nsnull);
+      char *newDest = (char *) PR_REALLOC (*destination,
+                                           destination_length + source_length);
+      if (newDest == nsnull)
+        return (nsnull);
+      *destination = newDest;
 
       memmove(*destination + destination_length, source, source_length);
     }
@@ -614,7 +617,8 @@ PRStatus gif_write(gif_struct *gs, const PRUint8 *buf, PRUint32 len)
       switch (*q)
       {
       case 0xf9:
-        es = gif_control_extension;
+        if (len >= 4)
+          es = gif_control_extension;
         break;
 
       case 0x01:
@@ -622,7 +626,8 @@ PRStatus gif_write(gif_struct *gs, const PRUint8 *buf, PRUint32 len)
         break;
 
       case 0xff:
-        es = gif_application_extension;
+        if (len >= 11)
+          es = gif_application_extension;
         break;
 
       case 0xfe:
@@ -692,8 +697,10 @@ PRStatus gif_write(gif_struct *gs, const PRUint8 *buf, PRUint32 len)
 
     /* Netscape-specific GIF extension: animation looping */
     case gif_netscape_extension_block:
-      if (*q)
+      if (*q >= 3)
         GETN(*q, gif_consume_netscape_extension);
+      else if (*q)
+        GETN(*q, gif_skip_block);
       else
         GETN(1, gif_image_start);
     break;
@@ -949,7 +956,10 @@ PRStatus gif_write(gif_struct *gs, const PRUint8 *buf, PRUint32 len)
         if ((ep - p) >= gather_remaining) {
           if (gs->gathered) { /* finish a prior gather */
             char *hold = (char*)gs->hold;
-            BlockAllocCat(hold, gs->gathered, (char*)p, gather_remaining);
+            if (!BlockAllocCat(hold, gs->gathered, (char*)p, gather_remaining)) {
+              gs->state = gif_oom;
+              return PR_FAILURE;
+            }
             gs->hold = (PRUint8*)hold;
             q = gs->gather_head = gs->hold;
             gs->gathered = 0;
@@ -960,7 +970,10 @@ PRStatus gif_write(gif_struct *gs, const PRUint8 *buf, PRUint32 len)
           gs->state = gs->post_gather_state;
         } else {
           char *hold = (char*)gs->hold;
-          BlockAllocCat(hold, gs->gathered, (char*)p, ep - p);
+          if (!BlockAllocCat(hold, gs->gathered, (char*)p, ep - p)) {
+            gs->state = gif_oom;
+            return PR_FAILURE;
+          }
           gs->hold = (PRUint8*)hold;
           gs->gather_head = gs->hold;
           gs->gathered += ep-p;
