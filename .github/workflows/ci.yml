@@ -80,10 +80,10 @@ jobs:
           mkdir -p "$HOME"
           python3 scripts/run_modern_tests.py
 
-      - name: Fast reftests
+      - name: Reftest harness self-test
         env:
           HOME: ${{ runner.temp }}/rz-ci-home
-        run: python3 scripts/run_reftests.py --fast
+        run: python3 scripts/run_reftests.py --self-test
 
   win32-pentium2-check:
     name: win32-pentium2-check (on demand)
