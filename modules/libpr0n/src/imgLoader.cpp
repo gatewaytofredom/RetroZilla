@@ -154,7 +154,7 @@ static PRBool RevalidateEntry(nsICacheEntryDescriptor *aEntry,
 
       aEntry->GetMetaDataElement("MustValidateIfExpired",
                                  getter_Copies(value));
-      if (PL_strcmp(value, "true")) {
+      if (value && PL_strcmp(value, "true") == 0) {
         bValidateEntry = PR_TRUE;
       }
     }
@@ -545,6 +545,10 @@ NS_IMETHODIMP imgLoader::LoadImage(nsIURI *aURI,
 
   rv = CreateNewProxyForRequest(request, aLoadGroup, aObserver,
                                 requestFlags, aRequest, _retval);
+  if (NS_FAILED(rv)) {
+    NS_RELEASE(request);
+    return rv;
+  }
 
   imgRequestProxy *proxy = (imgRequestProxy *)*_retval;
 
@@ -672,7 +676,8 @@ NS_IMETHODIMP imgLoader::LoadImageWithChannel(nsIChannel *channel, imgIDecoderOb
 
   rv = CreateNewProxyForRequest(request, loadGroup, aObserver,
                                 requestFlags, nsnull, _retval);
-  request->NotifyProxyListener(NS_STATIC_CAST(imgRequestProxy*, *_retval));
+  if (NS_SUCCEEDED(rv))
+    request->NotifyProxyListener(NS_STATIC_CAST(imgRequestProxy*, *_retval));
 
   NS_RELEASE(request);
 

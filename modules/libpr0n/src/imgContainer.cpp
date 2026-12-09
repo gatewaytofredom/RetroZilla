@@ -79,9 +79,22 @@ RZFrameBytes(gfxIImageFrame *aFrame)
     return 0;
   aFrame->GetWidth(&w);
   aFrame->GetHeight(&h);
-  if (w < 0) w = 0;
-  if (h < 0) h = 0;
-  return (PRUint32)w * (PRUint32)h * 4u;   /* 32bpp ARGB worst case */
+  if (w <= 0 || h <= 0)
+    return 0;
+  PRUint32 uw = (PRUint32)w;
+  PRUint32 uh = (PRUint32)h;
+  if (uw > PR_UINT32_MAX / 4u / uh)
+    return PR_UINT32_MAX;
+  return uw * uh * 4u;   /* 32bpp ARGB worst case */
+}
+
+static void
+RZAddDecodedBytes(PRUint32 aBytes)
+{
+  if (aBytes > PR_UINT32_MAX - gRZDecodedBytes)
+    gRZDecodedBytes = PR_UINT32_MAX;
+  else
+    gRZDecodedBytes += aBytes;
 }
 
 static void
@@ -305,7 +318,7 @@ imgContainer::RZReDecode()
           if (NS_SUCCEEDED(tmpContainer->GetCurrentFrame(getter_AddRefs(newFrame))) && newFrame) {
             tmpContainer->Clear();
             mFrame = newFrame;
-            gRZDecodedBytes += RZFrameBytes(mFrame);
+            RZAddDecodedBytes(RZFrameBytes(mFrame));
             RZTouchLRU(this);
             RZAccountAndEvict(this);
           }
@@ -459,7 +472,7 @@ NS_IMETHODIMP imgContainer::AppendFrame(gfxIImageFrame *item)
     return NS_ERROR_UNEXPECTED;
 
   mFrame = item;
-  gRZDecodedBytes += RZFrameBytes(item);
+  RZAddDecodedBytes(RZFrameBytes(item));
   RZTouchLRU(this);
   RZAccountAndEvict(this);
   return NS_OK;

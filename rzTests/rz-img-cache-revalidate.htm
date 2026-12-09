@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#00aa00"/></svg>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla imgLoader Cache-Control Revalidation Test (Card 252)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>imgLoader Cache-Control Revalidation Test (Card 252)</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function xhrGetJson(url) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', url, false);
+      xhr.send(null);
+      return eval('(' + xhr.responseText + ')');
+    }
+
+    var token = 'reval252_' + Math.floor(Math.random() * 1000000);
+    xhrGetJson('/__rz/log/reset?token=' + token);
+
+    var imgUrl = 'rz-img-cache-revalidate.htm?token=' + token;
+
+    function loadInIframe(cb) {
+      var f = document.createElement('iframe');
+      f.style.width = '30px';
+      f.style.height = '30px';
+      document.body.appendChild(f);
+      var doc = f.contentDocument;
+      doc.open();
+      doc.write('<!DOCTYPE html><html><body><img id="im" src="' + imgUrl + '"></body></html>');
+      doc.close();
+      f.onload = function() {
+        var im = f.contentDocument.getElementById('im');
+        cb(true, im ? im.naturalWidth : 0);
+      };
+    }
+
+    loadInIframe(function(ok1, w1) {
+      if (!ok1) {
+        check('no-store-revalidated', 'first iframe image load failed', false);
+        return;
+      }
+      loadInIframe(function(ok2, w2) {
+        var obs = xhrGetJson('/__rz/log?token=' + token);
+        var reqCount = obs && obs.requests ? obs.requests.length : 0;
+        check('no-store-revalidated',
+              'no-store image revalidated across documents (requests=' + reqCount + ', w2=' + w2 + ')',
+              ok2 && w2 === 16 && reqCount >= 2);
+        var summary = document.createElement('div');
+        summary.appendChild(document.createTextNode(
+          failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+        ));
+        document.getElementById('results').appendChild(summary);
+      });
+    });
+  </script>
+</body>
+</html>
