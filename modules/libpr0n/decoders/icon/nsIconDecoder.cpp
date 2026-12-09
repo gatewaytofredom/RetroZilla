@@ -99,14 +99,21 @@ NS_IMETHODIMP nsIconDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PR
 {
   nsresult rv;
 
+  *_retval = 0;
   PRUint8 * const buf = (PRUint8 *)PR_Malloc(count);
   if (!buf) return NS_ERROR_OUT_OF_MEMORY; /* we couldn't allocate the object */
  
   // read the data from the input stram...
-  PRUint32 readLen;
+  PRUint32 readLen = 0;
   rv = inStr->Read((char*)buf, count, &readLen);
-  NS_ENSURE_SUCCESS(rv, rv);
-  NS_ENSURE_TRUE(readLen >= 3, NS_ERROR_UNEXPECTED); // w, h, alphaBits
+  if (NS_FAILED(rv)) {
+    PR_Free(buf);
+    return rv;
+  }
+  if (readLen < 3) { // w, h, alphaBits
+    PR_Free(buf);
+    return NS_ERROR_UNEXPECTED;
+  }
 
   PRUint8 * const buf_end = buf + readLen;
   PRUint8 *data = buf;
@@ -118,8 +125,10 @@ NS_IMETHODIMP nsIconDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PR
   PRInt32 w = *(data++);
   PRInt32 h = *(data++);
   PRUint8 alphaBits = *(data++);
-  NS_ENSURE_TRUE(w > 0 && h > 0 && (alphaBits == 1 || alphaBits == 8),
-                 NS_ERROR_UNEXPECTED);
+  if (!(w > 0 && h > 0 && (alphaBits == 1 || alphaBits == 8))) {
+    PR_Free(buf);
+    return NS_ERROR_UNEXPECTED;
+  }
 
   mImage->Init(w, h, mObserver);
   if (mObserver)
@@ -128,8 +137,10 @@ NS_IMETHODIMP nsIconDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PR
   gfx_format format = alphaBits == 1 ? gfx_format(gfxIFormats::RGB_A1)
                                      : gfx_format(gfxIFormats::RGB_A8);
   rv = mFrame->Init(0, 0, w, h, format, 24);
-  if (NS_FAILED(rv))
+  if (NS_FAILED(rv)) {
+    PR_Free(buf);
     return rv;
+  }
 
   mImage->AppendFrame(mFrame);
   if (mObserver)
@@ -142,8 +153,10 @@ NS_IMETHODIMP nsIconDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PR
   mFrame->GetWidth(&width);
   mFrame->GetHeight(&height);
 
-  NS_ENSURE_TRUE(buf_end - data >= PRInt32(bpr + abpr) * height,
-                 NS_ERROR_UNEXPECTED);
+  if (buf_end - data < PRInt32(bpr + abpr) * height) {
+    PR_Free(buf);
+    return NS_ERROR_UNEXPECTED;
+  }
   
   PRInt32 rownum;
   for (rownum = 0; rownum < height; ++rownum, data += bpr)
@@ -156,6 +169,7 @@ NS_IMETHODIMP nsIconDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PR
   mObserver->OnDataAvailable(nsnull, mFrame, &r);
 
   PR_Free(buf);
+  *_retval = readLen;
 
   return NS_OK;
 }

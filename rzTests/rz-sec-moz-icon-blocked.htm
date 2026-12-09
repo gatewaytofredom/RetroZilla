@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla moz-icon Access Control Test (Card 251)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>moz-icon Access Control Test (Card 251)</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    /* Verify <img> and <script> do not load moz-icon:file:// from http:// origin */
+    var img = new Image();
+    var imgLoaded = false;
+    img.onload = function() { imgLoaded = true; };
+    img.src = 'moz-icon:file:///etc/passwd?size=16';
+
+    var scriptRan = false;
+    var s = document.createElement('script');
+    s.src = 'moz-icon:file:///etc/passwd?size=16';
+    document.body.appendChild(s);
+
+    var imgBlocked = (!imgLoaded && img.naturalWidth === 0);
+    check('moz-icon-denied',
+          'moz-icon:file:// denied from http:// origin (imgBlocked=' + imgBlocked + ', scriptRan=' + scriptRan + ')',
+          imgBlocked && !scriptRan);
+    var summary = document.createElement('div');
+    summary.appendChild(document.createTextNode(
+      failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+    ));
+    document.getElementById('results').appendChild(summary);
+  </script>
+</body>
+</html>

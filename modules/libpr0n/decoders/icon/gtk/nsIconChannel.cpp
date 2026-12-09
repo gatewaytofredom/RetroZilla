@@ -313,6 +313,11 @@ nsIconChannel::InitWithGnome(nsIMozIconURI *aIconURI)
     return NS_ERROR_UNEXPECTED;
   }
 
+  if (iconSize == 0 || iconSize >= 256) {
+    gdk_pixbuf_unref(buf);
+    return NS_ERROR_FAILURE;
+  }
+
   GdkPixbuf* scaled = buf;
   if (gdk_pixbuf_get_width(buf)  != iconSize &&
       gdk_pixbuf_get_height(buf) != iconSize) {

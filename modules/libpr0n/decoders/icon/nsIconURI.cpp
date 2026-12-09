@@ -292,9 +292,12 @@ nsMozIconURI::SetSpec(const nsACString &aSpec)
       if (!sizeString.IsEmpty())
       {
         PRInt32 sizeValue = atoi(sizeString);
-        // if the size value we got back is > 0 then use it
-        if (sizeValue)
+        // if the size value we got back is > 0 then use it (capped at 255)
+        if (sizeValue > 0) {
+          if (sizeValue > 255)
+            sizeValue = 255;
           mSize = sizeValue;
+        }
       }
     }
   }
