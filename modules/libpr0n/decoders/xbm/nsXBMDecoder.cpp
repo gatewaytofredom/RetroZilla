@@ -98,11 +98,21 @@ NS_IMETHODIMP nsXBMDecoder::Init(imgILoad *aLoad)
 
 NS_IMETHODIMP nsXBMDecoder::Close()
 {
-    mObserver->OnStopContainer(nsnull, mImage);
-    mObserver->OnStopDecode(nsnull, NS_OK, nsnull);
+    mState = RECV_DONE;
+    if (mObserver) {
+        mObserver->OnStopContainer(nsnull, mImage);
+        mObserver->OnStopDecode(nsnull, NS_OK, nsnull);
+    }
     mObserver = nsnull;
     mImage = nsnull;
     mFrame = nsnull;
+
+    if (mBuf) {
+        free(mBuf);
+        mBuf = nsnull;
+        mBufSize = 0;
+        mPos = nsnull;
+    }
 
     if (mAlphaRow) {
         free(mAlphaRow);
@@ -114,7 +124,8 @@ NS_IMETHODIMP nsXBMDecoder::Close()
 
 NS_IMETHODIMP nsXBMDecoder::Flush()
 {
-    mFrame->SetMutable(PR_FALSE);
+    if (mFrame)
+        mFrame->SetMutable(PR_FALSE);
     return NS_OK;
 }
 
@@ -131,24 +142,40 @@ NS_IMETHODIMP nsXBMDecoder::WriteFrom(nsIInputStream *aInStr, PRUint32 aCount, P
     return aInStr->ReadSegments(ReadSegCb, this, aCount, aRetval);
 }
 
+#define NS_XBM_MAX_SOURCE (8u * 1024u * 1024u)
+#define NS_XBM_MAX_HEADER 4096u
+
 nsresult nsXBMDecoder::ProcessData(const char* aData, PRUint32 aCount) {
     char *endPtr;
+    if (mState == RECV_DONE)
+        return NS_OK;
+
     // calculate the offset since the absolute position might no longer
     // be valid after realloc
     const PRPtrdiff posOffset = mPos ? (mPos - mBuf) : 0;
 
-    // expand the buffer to hold the new data
+    // expand the buffer to hold the new data, bounded by NS_XBM_MAX_SOURCE
     char* oldbuf = mBuf;
+    if (mBufSize >= NS_XBM_MAX_SOURCE ||
+        aCount >= NS_XBM_MAX_SOURCE - mBufSize) {
+        mState = RECV_DONE;
+        if (oldbuf) {
+            free(oldbuf);
+            mBuf = nsnull;
+            mBufSize = 0;
+            mPos = nsnull;
+        }
+        return NS_ERROR_FAILURE;
+    }
     PRUint32 newbufsize = mBufSize + aCount + 1;
-    if (newbufsize < mBufSize)
-        mBuf = nsnull;  // size wrapped around, give up
-    else
-        mBuf = (char*)realloc(mBuf, newbufsize);
+    mBuf = (char*)realloc(mBuf, newbufsize);
 
     if (!mBuf) {
         mState = RECV_DONE;
         if (oldbuf)
             free(oldbuf);
+        mBufSize = 0;
+        mPos = nsnull;
         return NS_ERROR_OUT_OF_MEMORY;
     }
     memcpy(mBuf + mBufSize, aData, aCount);
@@ -158,6 +185,10 @@ nsresult nsXBMDecoder::ProcessData(const char* aData, PRUint32 aCount) {
 
     // process latest data according to current state
     if (mState == RECV_HEADER) {
+        if (mBufSize > NS_XBM_MAX_HEADER) {
+            mState = RECV_DONE;
+            return NS_ERROR_FAILURE;
+        }
         mPos = strstr(mBuf, "#define");
         if (!mPos)
             // #define not found. return for now, waiting for more data.
@@ -182,12 +213,18 @@ nsresult nsXBMDecoder::ProcessData(const char* aData, PRUint32 aCount) {
             // Neither identifier found.  Return for now, waiting for more data.
             return NS_OK;
 
-        mImage->Init(mWidth, mHeight, mObserver);
+        nsresult rv = mImage->Init(mWidth, mHeight, mObserver);
+        if (NS_FAILED(rv)) {
+            mState = RECV_DONE;
+            return rv;
+        }
         mObserver->OnStartContainer(nsnull, mImage);
 
-        nsresult rv = mFrame->Init(0, 0, mWidth, mHeight, GFXFORMAT, 24);
-        if (NS_FAILED(rv))
+        rv = mFrame->Init(0, 0, mWidth, mHeight, GFXFORMAT, 24);
+        if (NS_FAILED(rv)) {
+            mState = RECV_DONE;
             return rv;
+        }
 
         if (mIsCursor) {
             nsCOMPtr<nsIProperties> props(do_QueryInterface(mImage));
@@ -251,7 +288,7 @@ nsresult nsXBMDecoder::ProcessData(const char* aData, PRUint32 aCount) {
                 return NS_OK;   // number at the end - might be missing a digit
             if (pixel == 0 && *endPtr == 'x')
                 return NS_OK;   // 0x at the end, actual number is missing
-            while (*endPtr && isspace(*endPtr))
+            while (*endPtr && isspace((unsigned char)*endPtr))
                 endPtr++;       // skip whitespace looking for comma
 
             if (!*endPtr) {
