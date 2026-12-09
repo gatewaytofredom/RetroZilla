@@ -2,7 +2,7 @@ ID: 248
 TITLE: Fix SVG decoder Fill heap underflow read, unbounded recursion stack overflow, Stroke DoS, and vertex cap
 PRIORITY: P0
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -57,3 +57,7 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: svg:nsSVGRenderer.cpp:SVGRaster::Fill:oob-read-xs-ys-neg1, svg:nsSVGRenderer.cpp:ParseElement-svgRenderNode:unbounded-recursion-stack-overflow, svg:nsSVGRenderer.cpp:SVGRaster::Stroke:superlinear-cpu-dos, svg:nsSVGRenderer.cpp:SVGPath::Ensure:unchecked-alloc-oom-amplification.
 - Hardening note in same file: filter non-finite edge coordinates before qsort in SVGRaster::Fill (svgCmpEdge at line 1090).
+
+DONE-NOTES:
+- Guarded SVGRaster::Fill `if (j < 0 || j == i) continue;`, clamped `py` to `[pyStart, pyEnd]` and skipped empty rows, capped `SVGXMLParser::ParseElement` at `SVG_MAX_DEPTH=256`, capped `SVGPath::Ensure` at `SVG_MAX_VERTICES=65536` with NULL-checked `nsMemory::Alloc`, and added `mScanPos` incremental scan cursor in `nsSVGDecoder`.
+- Verified `rz-img-svg-safety.htm`, `rz-img-svg.htm`, `rz-svg-compact-paths-gradients.htm`, independent code review, and `python3 scripts/gate.py --card 248` (`GATE: PASS`).
