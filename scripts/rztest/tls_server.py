@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import http.server
 import json
+import mimetypes
 import os
 import re
 import ssl
 import threading
+import time
 import urllib.parse
 
 from .obslog import ObservationLog, extract_token
@@ -205,6 +207,26 @@ class RZTestRequestHandler(http.server.SimpleHTTPRequestHandler):
             )
             body = inject(page.encode("utf-8"), name)
         else:
+            qs = urllib.parse.parse_qs(parts.query)
+            if "__rz_chunk" in qs:
+                try:
+                    chunk_size = int(qs["__rz_chunk"][0])
+                except ValueError:
+                    chunk_size = 0
+                if 1 <= chunk_size <= 4096:
+                    with open(path, "rb") as fh:
+                        body = fh.read()
+                    ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    for off in range(0, len(body), chunk_size):
+                        self.wfile.write(body[off:off + chunk_size])
+                        self.wfile.flush()
+                        time.sleep(0.002)
+                    return
             return super().do_GET()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")

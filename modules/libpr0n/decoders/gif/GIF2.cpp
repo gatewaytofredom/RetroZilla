@@ -105,7 +105,7 @@ static char *il_BACat (char **destination,
                        const char *source,
                        size_t source_length)
 {
-  if (source) {
+  if (source && source_length > 0) {
     if (*destination) {
       if (destination_length > ((size_t)-1) - source_length)
         return (nsnull);
@@ -792,12 +792,13 @@ PRStatus gif_write(gif_struct *gs, const PRUint8 *buf, PRUint32 len)
       if (gs->screen_width < width) {
         /* XXX Deviant! */
 
-        gs->rowbuf = (PRUint8*)PR_REALLOC(gs->rowbuf, width);
+        PRUint8 *newRowbuf = (PRUint8*)PR_REALLOC(gs->rowbuf, width);
 
-        if (!gs->rowbuf) {
+        if (!newRowbuf) {
           gs->state = gif_oom;
           break;
         }
+        gs->rowbuf = newRowbuf;
 
         gs->screen_width = width;
         if (gs->screen_height < gs->height)
@@ -969,14 +970,16 @@ PRStatus gif_write(gif_struct *gs, const PRUint8 *buf, PRUint32 len)
           p += gather_remaining;
           gs->state = gs->post_gather_state;
         } else {
-          char *hold = (char*)gs->hold;
-          if (!BlockAllocCat(hold, gs->gathered, (char*)p, ep - p)) {
-            gs->state = gif_oom;
-            return PR_FAILURE;
+          if (ep > p) {
+            char *hold = (char*)gs->hold;
+            if (!BlockAllocCat(hold, gs->gathered, (char*)p, ep - p)) {
+              gs->state = gif_oom;
+              return PR_FAILURE;
+            }
+            gs->hold = (PRUint8*)hold;
+            gs->gather_head = gs->hold;
+            gs->gathered += ep-p;
           }
-          gs->hold = (PRUint8*)hold;
-          gs->gather_head = gs->hold;
-          gs->gathered += ep-p;
           return PR_SUCCESS;
         }
       }
@@ -1017,6 +1020,7 @@ void gif_destroy(gif_struct *gs)
 
   PR_FREEIF(gs->rowbuf);
   PR_FREEIF(gs->hold);
+  gs->gather_head = nsnull;
 
   PR_FREEIF(gs->local_colormap);
 }

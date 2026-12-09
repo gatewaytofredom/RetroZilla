@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>GIF chunked delivery &amp; gif_destroy regression test (Card 289)</title>
+</head>
+<body>
+  <pre id="out"></pre>
+  <script>
+    (function () {
+      var out = document.getElementById("out");
+      function log(msg) {
+        out.appendChild(document.createTextNode(msg + "\n"));
+      }
+
+      var chunks = [16, 17, 23, 32, 64];
+      var remaining = chunks.length;
+      var okCount = 0;
+      var errCount = 0;
+      var done = false;
+
+      var timer = setTimeout(function () {
+        if (done)
+          return;
+        done = true;
+        log("FAIL [gif-chunked-ok]: timed out waiting for chunked GIFs (remaining=" + remaining + ")");
+      }, 3000);
+
+      function finishIfDone() {
+        if (done || remaining > 0)
+          return;
+        done = true;
+        clearTimeout(timer);
+        if (errCount === 0 && okCount === chunks.length) {
+          log("PASS [gif-chunked-ok]: decoded all " + okCount + " chunked animated GIF streams without crash");
+        } else {
+          log("FAIL [gif-chunked-ok]: ok=" + okCount + " err=" + errCount);
+        }
+      }
+
+      for (var i = 0; i < chunks.length; i++) {
+        (function (sz) {
+          var img = new Image();
+          img.onload = function () {
+            if (img.complete && img.width === 4 && img.height === 4) {
+              okCount++;
+            } else {
+              errCount++;
+            }
+            remaining--;
+            finishIfDone();
+          };
+          img.onerror = function () {
+            errCount++;
+            remaining--;
+            finishIfDone();
+          };
+          img.src = "rz-gif-chunked-destroy.gif?__rz_chunk=" + sz;
+        })(chunks[i]);
+      }
+    })();
+  </script>
+</body>
+</html>
