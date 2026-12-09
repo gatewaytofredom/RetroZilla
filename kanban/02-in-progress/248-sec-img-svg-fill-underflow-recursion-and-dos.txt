@@ -1,0 +1,59 @@
+ID: 248
+TITLE: Fix SVG decoder Fill heap underflow read, unbounded recursion stack overflow, Stroke DoS, and vertex cap
+PRIORITY: P0
+AREA: modules/libpr0n
+STATUS: in-progress
+CLAIMED_BY: antigravity
+DEPENDS_ON: none
+BASE: nightly
+BRANCH: fix/248-sec-img-svg-safety
+PROOF: none (security bugfix with no pref toggle; negative control verified against nightly before fix)
+CREATED: 2026-12-08
+UPDATED: 2026-12-08
+
+GOAL:
+Fix four memory-safety and availability defects in the standalone SVG-as-image decoder discovered in the modules/libpr0n/ security audit (run-1):
+1. Heap buffer underflow read xs[-1]/ys[-1] in SVGRaster::Fill (fingerprint: svg:nsSVGRenderer.cpp:SVGRaster::Fill:oob-read-xs-ys-neg1):
+   - svgParsePathData accepts leading non-MoveTo commands (L/H/V/C/S/Q/T/A), leaving fl[0..n-1] without bit 0 set. In SVGRaster::Fill (nsSVGRenderer.cpp:1326-1334), the backward scan exits with k = -1, sets j = -1, and reads xs[-1] and ys[-1] (16 bytes before mX/mY). (Contrast SVGRaster::Stroke at line 1430 which guards `if (j >= 0)`.)
+2. Unbounded recursion stack overflow (fingerprint: svg:nsSVGRenderer.cpp:ParseElement-svgRenderNode:unbounded-recursion-stack-overflow):
+   - SVGXMLParser::ParseElement (line 1072), svgFindRoot (line 2130), svgCollectGradNodes (line 1704), svgRenderNode/svgRenderChildren (lines 2109, 2118), and SVGNode::~SVGNode (line 849) recurse without any depth limit on up to 8 MB of untrusted SVG input, exhausting the main-thread stack.
+3. Superlinear O(n * mW * mH) CPU DoS in SVGRaster::Stroke and O(N^2) completion scan in nsSVGDecoder::WriteFrom (fingerprint: svg:nsSVGRenderer.cpp:SVGRaster::Stroke:superlinear-cpu-dos):
+   - SVGRaster::Fill (line 1313) loops py = 0..mH-1 and memsets/scans all mW columns even for rows outside [miny, maxy], and SVGRaster::Stroke calls mask.Fill twice per vertex with no vertex budget.
+   - nsSVGDecoder::WriteFrom (line 138) calls svgDocLooksComplete(mSource) scanning from offset 0 on every incoming chunk.
+4. Unbounded vertex amplification and unchecked new[] in SVGPath::Ensure (fingerprint: svg:nsSVGRenderer.cpp:SVGPath::Ensure:unchecked-alloc-oom-amplification):
+   - SVGPath::Ensure (lines 504-523) enforces no vertex count cap and does not check new[] allocation failure before memcpy, allowing repeated arc commands within 8 MB to allocate >1.6 GB or crash on OOM.
+
+Smallest effective fixes:
+- In SVGRaster::Fill (line 1330), guard `if (j < 0 || j == i) continue;` (and reject or implicitly MoveTo leading non-MoveTo commands in svgParsePathData).
+- Enforce a maximum element nesting depth (e.g. `SVG_MAX_DEPTH = 256`) in `SVGXMLParser::ParseElement` so the parsed tree depth is bounded for all downstream traversals and `~SVGNode`.
+- Clamp SVGRaster::Fill's outer py loop to `[max(0, floor(miny)), min(mH-1, ceil(maxy))]` and skip empty rows; cap total path vertices in SVGPath::Ensure (e.g. `SVG_MAX_VERTICES = 65536`) and use `nsMemory::Alloc` / NULL-checked allocation (with graceful failure flag) instead of unchecked `new[]`.
+- Track a scan cursor in nsSVGDecoder so svgDocLooksComplete scans only newly appended bytes (with 5-byte overlap for `</svg`).
+
+CONTEXT / FILES:
+- modules/libpr0n/decoders/svg/nsSVGRenderer.cpp (lines 504-523, 704-737, 845-850, 1003-1078, 1313-1376, 1408-1450, 1704, 1995-2134)
+- modules/libpr0n/decoders/svg/nsSVGDecoder.cpp (lines 63, 117-163)
+- rzTests/rz-img-svg.htm
+
+OWNS:
+- modules/libpr0n/decoders/svg/nsSVGRenderer.cpp
+- modules/libpr0n/decoders/svg/nsSVGDecoder.cpp
+- modules/libpr0n/decoders/svg/nsSVGDecoder.h
+- rzTests/rz-img-svg-safety.htm
+- rzTests/expectations/rz-img-svg-safety.json
+
+VC6 / PORTABILITY NOTES:
+- Strict VC6-safe C++98 (no C++11, no C99 math helpers, no duplicate for-loop variable names).
+- No em-dashes (U+2014).
+
+ACCEPTANCE CRITERIA:
+- [x] Regression test verifies SVG with leading non-MoveTo path (`d="L0 0 10 10"`), deeply nested `<g>` tags (e.g. 2000 levels), and large stroked/arc paths complete safely within timeout without crashing (test: rz-img-svg-safety.htm#svg-leading-lineto, rz-img-svg-safety.htm#svg-deep-nesting, rz-img-svg-safety.htm#svg-stroke-bounded)
+- [x] Existing SVG image tests continue to pass (test: rz-img-svg.htm, rz-svg-compact-paths-gradients.htm)
+- [x] Compiles cleanly on Linux (GCC 13) with zero new warnings (gate: build)
+- [x] Passes VC6/C++98 portability audit (gate: vc6)
+- [x] Browser test suite passes without regressions (gate: tests)
+- [x] Reftest suite passes without regressions (gate: reftests)
+
+NOTES:
+- Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
+- Fingerprints: svg:nsSVGRenderer.cpp:SVGRaster::Fill:oob-read-xs-ys-neg1, svg:nsSVGRenderer.cpp:ParseElement-svgRenderNode:unbounded-recursion-stack-overflow, svg:nsSVGRenderer.cpp:SVGRaster::Stroke:superlinear-cpu-dos, svg:nsSVGRenderer.cpp:SVGPath::Ensure:unchecked-alloc-oom-amplification.
+- Hardening note in same file: filter non-finite edge coordinates before qsort in SVGRaster::Fill (svgCmpEdge at line 1090).

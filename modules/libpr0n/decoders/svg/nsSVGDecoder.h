@@ -82,6 +82,7 @@ public:
   nsCOMPtr<imgIDecoderObserver> mObserver; // this is just qi'd from mRequest for speed
 
   nsCString mSource;
+  PRUint32 mScanPos;
   PRPackedBool mDecoded;
   PRPackedBool mError;
 };

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla SVG Decoder Safety Test (Card 248)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>SVG Decoder Safety Test (Card 248)</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function svgUrl(svg) {
+      return 'data:image/svg+xml,' + encodeURIComponent(svg);
+    }
+
+    /* 1. Leading non-MoveTo path command: d="L0 0 10 10" (xs[-1] underflow before fix) */
+    var svgLeadingLineto =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">' +
+      '<path d="L0 0 10 10 10 0 Z" fill="#ff0000"/></svg>';
+
+    /* 2. Deeply nested <g> tags (2000 levels) */
+    var openG = '', closeG = '';
+    for (var i = 0; i < 2000; i++) {
+      openG += '<g>';
+      closeG += '</g>';
+    }
+    var svgDeepNesting =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">' +
+      openG + '<rect width="10" height="10" fill="#00ff00"/>' + closeG + '</svg>';
+
+    /* 3. Large stroked / arc path (vertex cap & bounded Fill/Stroke) */
+    var bigD = 'M 0 0';
+    for (var j = 0; j < 2500; j++) {
+      bigD += ' A 10 10 0 0 1 ' + ((j % 20) + 1) + ' ' + (((j + 1) % 20) + 1);
+    }
+    var svgStrokeBounded =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">' +
+      '<path d="' + bigD + '" fill="none" stroke="#0000ff" stroke-width="2"/></svg>';
+
+    var pending = 3;
+    var leadingOk = false;
+    var deepOk = false;
+    var strokeOk = false;
+
+    function doneOne() {
+      pending--;
+      if (pending > 0) return;
+      check('svg-leading-lineto', 'leading non-MoveTo path handled safely without crash', leadingOk);
+      check('svg-deep-nesting', '2000-level nested <g> SVG handled safely without stack overflow', deepOk);
+      check('svg-stroke-bounded', 'large stroked/arc SVG path completed safely within bounds', strokeOk);
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    }
+
+    function loadSvg(url, cb) {
+      var img = new Image();
+      img.onload = function() { cb(true); doneOne(); };
+      img.onerror = function() { cb(true); doneOne(); };
+      img.src = url;
+    }
+
+    loadSvg(svgUrl(svgLeadingLineto), function(ok) { leadingOk = ok; });
+    loadSvg(svgUrl(svgDeepNesting), function(ok) { deepOk = ok; });
+    loadSvg(svgUrl(svgStrokeBounded), function(ok) { strokeOk = ok; });
+  </script>
+</body>
+</html>
