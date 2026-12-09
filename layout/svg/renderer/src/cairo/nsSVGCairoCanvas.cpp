@@ -279,11 +279,25 @@ nsSVGCairoCanvas::Init(nsIRenderingContext *ctx,
   if (surface) {
     surface->GetSize(&mWidth, &mHeight);
     GdkDrawable *drawable = surface->GetDrawable();
-    GdkVisual *visual = gdk_window_get_visual(drawable);
-    cairoSurf = cairo_xlib_surface_create(GDK_WINDOW_XDISPLAY(drawable),
-                                          GDK_WINDOW_XWINDOW(drawable),
-                                          GDK_VISUAL_XVISUAL(visual),
-                                          mWidth, mHeight);
+    if (drawable) {
+#ifdef MOZ_ENABLE_GTK2
+      GdkVisual *visual = gdk_drawable_get_visual(drawable);
+      if (visual) {
+        cairoSurf = cairo_xlib_surface_create(GDK_DRAWABLE_XDISPLAY(drawable),
+                                              GDK_DRAWABLE_XID(drawable),
+                                              GDK_VISUAL_XVISUAL(visual),
+                                              mWidth, mHeight);
+      }
+#else
+      GdkVisual *visual = gdk_window_get_visual(drawable);
+      if (visual) {
+        cairoSurf = cairo_xlib_surface_create(GDK_WINDOW_XDISPLAY(drawable),
+                                              GDK_WINDOW_XWINDOW(drawable),
+                                              GDK_VISUAL_XVISUAL(visual),
+                                              mWidth, mHeight);
+      }
+#endif
+    }
   }
 #endif
 
@@ -295,7 +309,12 @@ nsSVGCairoCanvas::Init(nsIRenderingContext *ctx,
   mMozContext->GetCurrentTransform(xform);
   float dx, dy;
   xform->GetTranslation(&dx, &dy);
-  
+
+  if (cairoSurf && cairo_surface_status(cairoSurf) != CAIRO_STATUS_SUCCESS) {
+    cairo_surface_destroy(cairoSurf);
+    cairoSurf = nsnull;
+  }
+
   if (!cairoSurf) {
     /* printing or some platform we don't know about yet - use an image */
     float scaledTwipsPerPx = presContext->ScaledPixelsToTwips();

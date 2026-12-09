@@ -1,0 +1,12 @@
+{
+  "file": "rz-svg-dashed-stroke-nan.htm",
+  "min_pass": 2,
+  "proof": {
+    "prefs": {
+      "svg.enabled": false
+    },
+    "expect_fail": [
+      "svg-dashed-render"
+    ]
+  }
+}

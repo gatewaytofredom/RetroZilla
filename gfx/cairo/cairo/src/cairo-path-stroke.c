@@ -649,7 +649,7 @@ _cairo_stroker_line_to_dashed (void *closure, cairo_point_t *point)
     cairo_status_t status = CAIRO_STATUS_SUCCESS;
     cairo_stroker_t *stroker = closure;
     cairo_gstate_t *gstate = stroker->gstate;
-    double mag, remain, tmp;
+    double mag, remain, prev_remain, tmp;
     double dx, dy;
     double dx2, dy2;
     cairo_point_t fd1, fd2;
@@ -667,13 +667,22 @@ _cairo_stroker_line_to_dashed (void *closure, cairo_point_t *point)
     cairo_matrix_transform_distance (&gstate->ctm_inverse, &dx, &dy);
 
     mag = sqrt (dx *dx + dy * dy);
+    if (!(mag > 0.0 && (mag - mag) == 0.0)) {
+	stroker->current_point = *point;
+	return CAIRO_STATUS_SUCCESS;
+    }
     remain = mag;
     fd1 = *p1;
-    while (remain) {
+    while (remain > 0.0 && (remain - remain) == 0.0) {
 	tmp = stroker->dash_remain;
+	if (!(tmp > 0.0 && (tmp - tmp) == 0.0))
+	    break;
 	if (tmp > remain)
 	    tmp = remain;
+	prev_remain = remain;
 	remain -= tmp;
+	if (remain >= prev_remain)
+	    remain = 0.0;
         dx2 = dx * (mag - remain)/mag;
 	dy2 = dy * (mag - remain)/mag;
 	cairo_matrix_transform_distance (&gstate->ctm, &dx2, &dy2);

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Card 288: SVG Cairo non-window GdkDrawable and dashed stroke NaN guard</title>
+  <style type="text/css">
+    body { margin: 8px; font: 14px/1.3 sans-serif; background: #fff; color: #000; }
+    .result-pass { color: green; font-weight: bold; }
+    .result-fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>SVG Dashed Stroke &amp; Cairo Visual Regression Test</h1>
+  <svg id="test-svg" xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16">
+    <path id="arrow-stem" d="M1.75 8H11" stroke="#000" stroke-width="1.5"
+          stroke-dasharray="10" stroke-dashoffset="10" fill="none"/>
+    <path id="diag-dash" d="M2 2L14 14" stroke="#06c" stroke-width="2"
+          stroke-dasharray="4 2" fill="none"/>
+    <line x1="2" y1="14" x2="14" y2="2" stroke="#c00" stroke-width="1"
+          stroke-dasharray="3,1" stroke-dashoffset="1"/>
+    <rect x="1" y="1" width="14" height="14" stroke="#888"
+          stroke-dasharray="0" fill="none"/>
+    <g transform="scale(0)">
+      <path d="M0 0L10 10" stroke="#000" stroke-dasharray="5" fill="none"/>
+    </g>
+  </svg>
+  <div id="results"></div>
+  <script type="text/javascript">
+    (function () {
+      var failures = 0;
+      function check(id, desc, cond) {
+        var div = document.getElementById('results');
+        var line = document.createElement('div');
+        line.className = cond ? 'result-pass' : 'result-fail';
+        var prefix = (cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ';
+        line.appendChild(document.createTextNode(prefix + desc));
+        div.appendChild(line);
+        if (!cond) failures++;
+      }
+
+      var svg = document.getElementById('test-svg');
+      var arrow = document.getElementById('arrow-stem');
+      var diag = document.getElementById('diag-dash');
+
+      var svgApiOk = false;
+      var renderOk = false;
+      var detail = '';
+
+      try {
+        svgApiOk = !!(svg && typeof svg.getBBox === 'function' &&
+                      arrow && typeof arrow.getTotalLength === 'function');
+        if (svgApiOk) {
+          var rect = svg.getBoundingClientRect();
+          var arrowLen = arrow.getTotalLength();
+          var diagLen = diag.getTotalLength();
+          var bbox = arrow.getBBox();
+          renderOk = (Math.abs(rect.width - 64) < 0.01 &&
+                      Math.abs(rect.height - 64) < 0.01 &&
+                      arrowLen > 9 && arrowLen < 10 &&
+                      diagLen > 16 && bbox.width > 9);
+          detail = 'rect=' + rect.width + 'x' + rect.height +
+                   ', arrowLen=' + arrowLen.toFixed(2) +
+                   ', diagLen=' + diagLen.toFixed(2);
+        } else {
+          detail = 'SVG DOM API unavailable (svg.enabled=false?)';
+        }
+      } catch (e) {
+        detail = 'exception: ' + e;
+      }
+
+      check('svg-dashed-render', 'SVG dashed stroke geometry and layout (' + detail + ')', svgApiOk && renderOk);
+      check('svg-non-zero-bbox', 'SVG arrow stem has expected bounding box', svgApiOk && renderOk);
+
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    })();
+  </script>
+</body>
+</html>
