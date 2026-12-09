@@ -251,7 +251,8 @@ nsCSSText::nsCSSText(const nsCSSText& aCopy)
     mLineHeight(aCopy.mLineHeight),
     mWhiteSpace(aCopy.mWhiteSpace),
     mWordBreak(aCopy.mWordBreak),
-    mOverflowWrap(aCopy.mOverflowWrap)
+    mOverflowWrap(aCopy.mOverflowWrap),
+    mWebkitTextFillColor(aCopy.mWebkitTextFillColor)
 {
   MOZ_COUNT_CTOR(nsCSSText);
 }

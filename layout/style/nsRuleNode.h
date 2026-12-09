@@ -468,6 +468,12 @@ protected:
                          nsStyleContext* aContext,
                          PRBool& aInherited);
 
+  void RZComputeWebkitTextFillColor(const struct nsCSSText& aTextData,
+                                    nsStyleText* aText,
+                                    const nsStyleText* aParentText,
+                                    nsStyleContext* aContext,
+                                    PRBool& aInherited);
+
   NS_HIDDEN_(const nsStyleStruct*)
     ComputePaddingData(nsStyleStruct* aStartPadding,
                        const nsRuleDataStruct& aMarginData, 

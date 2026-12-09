@@ -407,6 +407,7 @@ PRBool nsCSSDeclaration::AppendCSSValueToString(nsCSSProperty aProperty, const n
   else if (eCSSUnit_Integer == unit) {
     switch (aProperty) {
       case eCSSProperty_color:
+      case eCSSProperty__webkit_text_fill_color:
       case eCSSProperty_background_color:
       case eCSSProperty_border_top_color:
       case eCSSProperty_border_bottom_color:

@@ -128,7 +128,10 @@ static const CSSPropertyAlias gAliases[] = {
   { "-webkit-mask-repeat", eCSSProperty_mask_repeat },
   { "-webkit-mask-position", eCSSProperty_mask_position },
   /* RetroZilla (card 211): word-wrap is a legacy alias for overflow-wrap */
-  { "word-wrap", eCSSProperty_overflow_wrap }
+  { "word-wrap", eCSSProperty_overflow_wrap },
+  /* RetroZilla (card 213): standard and -webkit- aliases for background-clip */
+  { "background-clip", eCSSProperty__moz_background_clip },
+  { "-webkit-background-clip", eCSSProperty__moz_background_clip }
   // Don't forget to update the sizeof in CSSPropertyAlias above with the
   // longest string when you add stuff here.
 };
@@ -297,8 +300,13 @@ const PRInt32 nsCSSProps::kBackgroundColorKTable[] = {
 };
 
 const PRInt32 nsCSSProps::kBackgroundClipKTable[] = {
-  eCSSKeyword_border,     NS_STYLE_BG_CLIP_BORDER,
-  eCSSKeyword_padding,    NS_STYLE_BG_CLIP_PADDING,
+  eCSSKeyword_border,      NS_STYLE_BG_CLIP_BORDER,
+  eCSSKeyword_padding,     NS_STYLE_BG_CLIP_PADDING,
+  eCSSKeyword_border_box,  NS_STYLE_BG_CLIP_BORDER,
+  eCSSKeyword_padding_box, NS_STYLE_BG_CLIP_PADDING,
+  eCSSKeyword_content_box, NS_STYLE_BG_CLIP_CONTENT,
+  eCSSKeyword_content,     NS_STYLE_BG_CLIP_CONTENT,
+  eCSSKeyword_text,        NS_STYLE_BG_CLIP_TEXT,
   eCSSKeyword_UNKNOWN,-1
 };
 

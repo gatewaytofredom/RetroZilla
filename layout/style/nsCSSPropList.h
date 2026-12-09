@@ -638,6 +638,14 @@ CSS_PROP_TEXT(word-break, word_break, WordBreak, Text, mWordBreak, eCSSType_Valu
 CSS_PROP_TEXT(overflow-wrap, overflow_wrap, OverflowWrap, Text, mOverflowWrap, eCSSType_Value, kOverflowWrapKTable)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 
+/* RetroZilla (card 213): -webkit-text-fill-color (background-clip and
+   -webkit-background-clip are aliased to _moz_background_clip in
+   nsCSSProps.cpp gAliases).  Appended at the END of the list so existing
+   eCSSProperty_* enums do not shift. */
+#ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
+CSS_PROP_TEXT(-webkit-text-fill-color, _webkit_text_fill_color, WebkitTextFillColor, Text, mWebkitTextFillColor, eCSSType_Value, kBackgroundColorKTable)
+#endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
+
 // Callers that want information on the properties that are in
 // the style structs but not in the nsCSS* structs should define
 // |CSS_PROP_INCLUDE_NOT_CSS|.  (Some of these are also in nsRuleData*,

@@ -165,6 +165,18 @@ public:
    */
   static void DidPaint();
 
+  /* RetroZilla (card 213): paint text clipped to an ancestor's
+     background-clip: text background/gradient. Returns PR_TRUE if painted. */
+  static PRBool PaintTextWithBackgroundClip(nsPresContext* aPresContext,
+                                            nsIRenderingContext& aRenderingContext,
+                                            nsIFrame* aTextFrame,
+                                            const nsRect& aTextBounds,
+                                            const char* aAsciiText,
+                                            const PRUnichar* aUnicodeText,
+                                            PRUint32 aLength,
+                                            nscoord aX,
+                                            nscoord aBaselineY);
+
 
   static void DrawDashedSides(PRIntn startSide,
                               nsIRenderingContext& aContext,

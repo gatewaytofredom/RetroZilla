@@ -671,6 +671,13 @@ public:
     }
   };
 
+  static nscolor RZGetTextFillColor(const TextPaintStyle& aTextStyle) {
+    if (aTextStyle.mText && aTextStyle.mText->mHasTextFillColor) {
+      return aTextStyle.mText->mTextFillColor;
+    }
+    return aTextStyle.mColor->mColor;
+  }
+
   struct TextReflowData {
     PRInt32             mX;                   // OUT
     PRInt32             mOffset;              // IN/OUT How far along we are in the content
@@ -2631,8 +2638,17 @@ nsTextFrame::PaintUnicodeText(nsPresContext* aPresContext,
       // When there is no selection showing, use the fastest and
       // simplest rendering approach
 
-      aRenderingContext.SetColor(nsCSSRendering::TransformColor(aTextStyle.mColor->mColor,canDarkenColor));
-      aRenderingContext.DrawString(text, PRUint32(textLength), dx, dy + mAscent);
+      nscolor fillColor = RZGetTextFillColor(aTextStyle);
+      PRBool paintedClip = PR_FALSE;
+      if (NS_GET_A(fillColor) < 255) {
+        paintedClip = nsCSSRendering::PaintTextWithBackgroundClip(
+          aPresContext, aRenderingContext, this, nsRect(dx, dy, width, mRect.height),
+          nsnull, text, PRUint32(textLength), dx, dy + mAscent);
+      }
+      if (!paintedClip || NS_GET_A(fillColor) > 0) {
+        aRenderingContext.SetColor(nsCSSRendering::TransformColor(fillColor, canDarkenColor));
+        aRenderingContext.DrawString(text, PRUint32(textLength), dx, dy + mAscent);
+      }
       PaintTextDecorations(aRenderingContext, aStyleContext, aPresContext,
                            aTextStyle, dx, dy, width, PR_FALSE);
     }
@@ -3661,8 +3677,17 @@ nsTextFrame::PaintAsciiText(nsPresContext* aPresContext,
       //if selection is > content length then selection has "slid off"
       // When there is no selection showing, use the fastest and
       // simplest rendering approach
-      aRenderingContext.SetColor(nsCSSRendering::TransformColor(aTextStyle.mColor->mColor,canDarkenColor));
-      aRenderingContext.DrawString(text, PRUint32(textLength), dx, dy + mAscent);
+      nscolor fillColor = RZGetTextFillColor(aTextStyle);
+      PRBool paintedClip = PR_FALSE;
+      if (NS_GET_A(fillColor) < 255) {
+        paintedClip = nsCSSRendering::PaintTextWithBackgroundClip(
+          aPresContext, aRenderingContext, this, nsRect(dx, dy, width, mRect.height),
+          text, nsnull, PRUint32(textLength), dx, dy + mAscent);
+      }
+      if (!paintedClip || NS_GET_A(fillColor) > 0) {
+        aRenderingContext.SetColor(nsCSSRendering::TransformColor(fillColor, canDarkenColor));
+        aRenderingContext.DrawString(text, PRUint32(textLength), dx, dy + mAscent);
+      }
       PaintTextDecorations(aRenderingContext, aStyleContext,
                            aPresContext, aTextStyle, dx, dy, width, PR_FALSE);
     }

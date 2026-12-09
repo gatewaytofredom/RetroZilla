@@ -2229,6 +2229,7 @@ nsRuleNode::ComputeTextData(nsStyleStruct* aStartStruct,
            SETCOORD_LH | SETCOORD_NORMAL, aContext, mPresContext, inherited);
 
   RZComputeWordWrap(textData, text, parentText, aContext, inherited);
+  RZComputeWebkitTextFillColor(textData, text, parentText, aContext, inherited);
 
   if (inherited)
     // We inherited, and therefore can't be cached in the rule node.  We have to be put right on the

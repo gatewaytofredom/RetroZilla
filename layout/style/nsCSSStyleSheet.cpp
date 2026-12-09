@@ -1316,6 +1316,87 @@ RZCompareMediaRange(double aLhs, RZMediaRangeOp aOp, double aRhs)
   }
 }
 
+static PRBool
+RZParseMediaNumber(const nsSubstring& aVal, double* aOutNum)
+{
+  nsAutoString s(RZTrimMediaSubstring(aVal, 0, aVal.Length()));
+  PRInt32 len = s.Length();
+  if (len == 0)
+    return PR_FALSE;
+
+  PRInt32 slash = s.FindChar('/');
+  if (slash >= 0) {
+    double num = 0.0, den = 0.0;
+    if (!RZParseMediaNumber(Substring(s, 0, slash), &num) ||
+        !RZParseMediaNumber(Substring(s, slash + 1, len - slash - 1), &den) ||
+        den == 0.0) {
+      return PR_FALSE;
+    }
+    *aOutNum = num / den;
+    return PR_TRUE;
+  }
+
+  PRInt32 pos = 0;
+  if (s[pos] == '+' || s[pos] == '-')
+    pos++;
+  PRBool hasDigit = PR_FALSE;
+  while (pos < len && ((s[pos] >= '0' && s[pos] <= '9') || s[pos] == '.')) {
+    if (s[pos] >= '0' && s[pos] <= '9')
+      hasDigit = PR_TRUE;
+    pos++;
+  }
+  if (!hasDigit || pos != len)
+    return PR_FALSE;
+
+  *aOutNum = strtod(NS_ConvertUTF16toUTF8(s).get(), nsnull);
+  return PR_TRUE;
+}
+
+static PRBool
+RZParseMediaResolutionDpi(const nsSubstring& aVal, double* aOutDpi)
+{
+  nsAutoString s(RZTrimMediaSubstring(aVal, 0, aVal.Length()));
+  PRInt32 len = s.Length();
+  if (len == 0)
+    return PR_FALSE;
+
+  PRInt32 pos = 0;
+  if (s[pos] == '+' || s[pos] == '-')
+    pos++;
+  PRBool hasDigit = PR_FALSE;
+  while (pos < len && ((s[pos] >= '0' && s[pos] <= '9') || s[pos] == '.')) {
+    if (s[pos] >= '0' && s[pos] <= '9')
+      hasDigit = PR_TRUE;
+    pos++;
+  }
+  if (!hasDigit)
+    return PR_FALSE;
+
+  nsAutoString numStr(Substring(s, 0, pos));
+  double val = strtod(NS_ConvertUTF16toUTF8(numStr).get(), nsnull);
+  nsAutoString unit(RZTrimMediaSubstring(s, pos, len));
+  if (unit.IsEmpty()) {
+    if (val == 0.0) {
+      *aOutDpi = 0.0;
+      return PR_TRUE;
+    }
+    return PR_FALSE;
+  }
+  if (unit.EqualsLiteral("dpi")) {
+    *aOutDpi = val;
+    return PR_TRUE;
+  }
+  if (unit.EqualsLiteral("dpcm")) {
+    *aOutDpi = val * 2.54;
+    return PR_TRUE;
+  }
+  if (unit.EqualsLiteral("dppx") || unit.EqualsLiteral("x")) {
+    *aOutDpi = val * 96.0;
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
 /*
  * aMatch is true when we contain the desired medium or contain the
  * "all" medium or contain no media at all, which is the same as
@@ -1364,6 +1445,38 @@ nsMediaList::Matches(nsPresContext* aPresContext)
         if (feature.EqualsLiteral("prefers-reduced-motion")) {
           if (!value.EqualsLiteral("no-preference"))
             return PR_FALSE;
+          continue;
+        }
+        if (feature.EqualsLiteral("-webkit-min-device-pixel-ratio") ||
+            feature.EqualsLiteral("-webkit-max-device-pixel-ratio") ||
+            feature.EqualsLiteral("-webkit-device-pixel-ratio")) {
+          double dprVal = 0.0;
+          if (!RZParseMediaNumber(value, &dprVal))
+            return PR_FALSE;
+          double actualDpr = 1.0;
+          if (feature.EqualsLiteral("-webkit-min-device-pixel-ratio")) {
+            if (actualDpr < dprVal) return PR_FALSE;
+          } else if (feature.EqualsLiteral("-webkit-max-device-pixel-ratio")) {
+            if (actualDpr > dprVal) return PR_FALSE;
+          } else {
+            if (actualDpr != dprVal) return PR_FALSE;
+          }
+          continue;
+        }
+        if (feature.EqualsLiteral("min-resolution") ||
+            feature.EqualsLiteral("max-resolution") ||
+            feature.EqualsLiteral("resolution")) {
+          double resDpi = 0.0;
+          if (!RZParseMediaResolutionDpi(value, &resDpi))
+            return PR_FALSE;
+          double actualDpi = 96.0;
+          if (feature.EqualsLiteral("min-resolution")) {
+            if (actualDpi < resDpi) return PR_FALSE;
+          } else if (feature.EqualsLiteral("max-resolution")) {
+            if (actualDpi > resDpi) return PR_FALSE;
+          } else {
+            if (actualDpi != resDpi) return PR_FALSE;
+          }
           continue;
         }
 

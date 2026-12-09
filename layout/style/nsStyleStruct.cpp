@@ -1752,6 +1752,8 @@ nsStyleText::nsStyleText(void)
   mWhiteSpace = NS_STYLE_WHITESPACE_NORMAL;
   mWordBreak = NS_STYLE_WORD_BREAK_NORMAL;
   mOverflowWrap = NS_STYLE_OVERFLOW_WRAP_NORMAL;
+  mHasTextFillColor = PR_FALSE;
+  mTextFillColor = NS_RGB(0, 0, 0);
 
   mLetterSpacing.SetNormalValue();
   mLineHeight.SetNormalValue();
@@ -1776,8 +1778,12 @@ nsChangeHint nsStyleText::CalcDifference(const nsStyleText& aOther) const
       (mLetterSpacing == aOther.mLetterSpacing) &&
       (mLineHeight == aOther.mLineHeight) &&
       (mTextIndent == aOther.mTextIndent) &&
-      (mWordSpacing == aOther.mWordSpacing))
+      (mWordSpacing == aOther.mWordSpacing)) {
+    if (mHasTextFillColor != aOther.mHasTextFillColor ||
+        (mHasTextFillColor && mTextFillColor != aOther.mTextFillColor))
+      return NS_STYLE_HINT_VISUAL;
     return NS_STYLE_HINT_NONE;
+  }
   return NS_STYLE_HINT_REFLOW;
 }
 

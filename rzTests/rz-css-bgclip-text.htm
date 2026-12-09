@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS background-clip: text, -webkit-text-fill-color, and pixel-ratio/resolution media queries</title>
+<style>
+  body { margin: 8px; font-family: sans-serif; font-size: 16px; }
+  .title {
+    font-size: 32px;
+    font-weight: bold;
+    color: #112233;
+  }
+  @media screen and (-webkit-min-device-pixel-ratio:0) and (min-resolution:.001dpcm) {
+    .title {
+      background-image: linear-gradient(90deg, #ff0000, #0000ff);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+  }
+  #mq-dpr-fail { z-index: 1; }
+  @media (-webkit-min-device-pixel-ratio: 2) {
+    #mq-dpr-fail { z-index: 99; }
+  }
+  #mq-dpr-max-pass { z-index: 1; }
+  @media (-webkit-max-device-pixel-ratio: 1) {
+    #mq-dpr-max-pass { z-index: 42; }
+  }
+  #mq-res-fail { z-index: 1; }
+  @media (min-resolution: 2dppx) {
+    #mq-res-fail { z-index: 99; }
+  }
+  #mq-res-max-pass { z-index: 1; }
+  @media (max-resolution: 96dpi) {
+    #mq-res-max-pass { z-index: 77; }
+  }
+  #fill-parent {
+    color: rgb(10, 20, 30);
+    -webkit-text-fill-color: rgb(200, 50, 10);
+  }
+  #clip-content {
+    background-clip: content-box;
+  }
+</style>
+</head>
+<body>
+<h1 id="title" class="title">RetroZilla Gradient Text</h1>
+<div id="fill-parent"><span id="fill-child">Inherited fill</span></div>
+<div id="clip-content">Content clip</div>
+<div id="mq-dpr-fail"></div>
+<div id="mq-dpr-max-pass"></div>
+<div id="mq-res-fail"></div>
+<div id="mq-res-max-pass"></div>
+<div id="dyn"></div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  try {
+    var dyn = document.getElementById("dyn");
+    var title = document.getElementById("title");
+    var csTitle = window.getComputedStyle(title, null);
+
+    /* 1. CSSOM inline style parsing for background-clip and -webkit-background-clip */
+    dyn.style.setProperty("background-clip", "text", "");
+    assert("bgclip-inline",
+           dyn.style.getPropertyValue("background-clip") === "text",
+           "background-clip: text inline CSSOM (" + dyn.style.getPropertyValue("background-clip") + ")");
+
+    dyn.style.setProperty("-webkit-background-clip", "padding-box", "");
+    assert("webkit-bgclip-inline",
+           dyn.style.getPropertyValue("-webkit-background-clip") === "padding" ||
+           dyn.style.getPropertyValue("-webkit-background-clip") === "padding-box",
+           "-webkit-background-clip: padding-box inline CSSOM (" + dyn.style.getPropertyValue("-webkit-background-clip") + ")");
+
+    var csClipContent = window.getComputedStyle(document.getElementById("clip-content"), null);
+    assert("bgclip-content-computed",
+           csClipContent.getPropertyValue("background-clip") === "content" ||
+           csClipContent.getPropertyValue("background-clip") === "content-box",
+           "background-clip: content-box computed (" + csClipContent.getPropertyValue("background-clip") + ")");
+
+    /* 2. CSSOM inline & computed style for -webkit-text-fill-color */
+    dyn.style.setProperty("-webkit-text-fill-color", "rgb(12, 34, 56)", "");
+    var inlineFill = dyn.style.getPropertyValue("-webkit-text-fill-color");
+    assert("fill-inline",
+           inlineFill.indexOf("12") !== -1 && inlineFill.indexOf("34") !== -1 && inlineFill.indexOf("56") !== -1,
+           "-webkit-text-fill-color inline CSSOM (" + inlineFill + ")");
+
+    var csFillChild = window.getComputedStyle(document.getElementById("fill-child"), null);
+    var compFillChild = csFillChild.getPropertyValue("-webkit-text-fill-color");
+    assert("fill-inherited",
+           compFillChild.indexOf("200") !== -1 && compFillChild.indexOf("50") !== -1 && compFillChild.indexOf("10") !== -1,
+           "-webkit-text-fill-color inherits (" + compFillChild + ")");
+
+    /* 3. Media queries: -webkit-min-device-pixel-ratio and min-resolution */
+    assert("mq-neonfloppy-bgclip",
+           csTitle.getPropertyValue("background-clip") === "text",
+           "@media (-webkit-min-device-pixel-ratio:0) and (min-resolution:.001dpcm) applied background-clip: text (" + csTitle.getPropertyValue("background-clip") + ")");
+
+    assert("mq-neonfloppy-webkit-bgclip",
+           csTitle.getPropertyValue("-webkit-background-clip") === "text",
+           "getComputedStyle -webkit-background-clip is text (" + csTitle.getPropertyValue("-webkit-background-clip") + ")");
+
+    var titleFill = csTitle.getPropertyValue("-webkit-text-fill-color");
+    assert("mq-neonfloppy-fill-transparent",
+           titleFill === "transparent" || titleFill === "rgba(0, 0, 0, 0)",
+           "@media applied -webkit-text-fill-color: transparent (" + titleFill + ")");
+
+    var titleBgImg = csTitle.getPropertyValue("background-image");
+    assert("mq-neonfloppy-gradient",
+           titleBgImg !== "none",
+           "@media applied non-none background-image (" + titleBgImg + ")");
+
+    var dprFailZ = window.getComputedStyle(document.getElementById("mq-dpr-fail"), null).getPropertyValue("z-index");
+    assert("mq-dpr-min-2-false",
+           dprFailZ === "1",
+           "@media (-webkit-min-device-pixel-ratio: 2) did not match (z-index=" + dprFailZ + ")");
+
+    var dprMaxZ = window.getComputedStyle(document.getElementById("mq-dpr-max-pass"), null).getPropertyValue("z-index");
+    assert("mq-dpr-max-1-true",
+           dprMaxZ === "42",
+           "@media (-webkit-max-device-pixel-ratio: 1) matched (z-index=" + dprMaxZ + ")");
+
+    var resFailZ = window.getComputedStyle(document.getElementById("mq-res-fail"), null).getPropertyValue("z-index");
+    assert("mq-res-2dppx-false",
+           resFailZ === "1",
+           "@media (min-resolution: 2dppx) did not match (z-index=" + resFailZ + ")");
+
+    var resMaxZ = window.getComputedStyle(document.getElementById("mq-res-max-pass"), null).getPropertyValue("z-index");
+    assert("mq-res-96dpi-true",
+           resMaxZ === "77",
+           "@media (max-resolution: 96dpi) matched (z-index=" + resMaxZ + ")");
+
+    /* 4. Layout box sanity */
+    var rect = title.getBoundingClientRect();
+    assert("title-layout-nonempty",
+           rect.width > 0 && rect.height > 0,
+           "title element has non-empty layout box (" + rect.width + "x" + rect.height + ")");
+  } catch (e) {
+    out.push("FAIL [exception]: " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

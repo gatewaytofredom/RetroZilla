@@ -531,6 +531,41 @@ nsComputedDOMStyle::GetColor(nsIFrame *aFrame,
 }
 
 nsresult
+nsComputedDOMStyle::GetWebkitTextFillColor(nsIFrame *aFrame,
+                                           nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+
+  const nsStyleText* text = nsnull;
+  GetStyleData(eStyleStruct_Text, (const nsStyleStruct*&)text, aFrame);
+
+  nscolor fillColor = NS_RGB(0, 0, 0);
+  if (text && text->mHasTextFillColor) {
+    fillColor = text->mTextFillColor;
+  } else {
+    const nsStyleColor* color = nsnull;
+    GetStyleData(eStyleStruct_Color, (const nsStyleStruct*&)color, aFrame);
+    if (color) {
+      fillColor = color->mColor;
+    }
+  }
+
+  if (NS_GET_A(fillColor) == 0) {
+    val->SetIdent(nsLayoutAtoms::transparent);
+  } else {
+    nsDOMCSSRGBColor *rgb = GetDOMCSSRGBColor(fillColor);
+    if (!rgb) {
+      delete val;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    val->SetColor(rgb);
+  }
+
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
 nsComputedDOMStyle::GetOpacity(nsIFrame *aFrame,
                                nsIDOMCSSValue** aValue)
 {
@@ -4141,7 +4176,8 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     COMPUTED_STYLE_MAP_ENTRY(user_focus,                    UserFocus),
     COMPUTED_STYLE_MAP_ENTRY(user_input,                    UserInput),
     COMPUTED_STYLE_MAP_ENTRY(user_modify,                   UserModify),
-    COMPUTED_STYLE_MAP_ENTRY(user_select,                   UserSelect)
+    COMPUTED_STYLE_MAP_ENTRY(user_select,                   UserSelect),
+    COMPUTED_STYLE_MAP_ENTRY(_webkit_text_fill_color,       WebkitTextFillColor)
   };
 
   *aLength = NS_ARRAY_LENGTH(map);

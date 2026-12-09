@@ -776,3 +776,49 @@ nsRuleNode::RZComputeBoxShadow(const nsCSSMargin& aMarginData,
   aBorder->mBoxShadow = head;
 }
 
+/* RetroZilla (card 213): compute -webkit-text-fill-color into nsStyleText */
+void
+nsRuleNode::RZComputeWebkitTextFillColor(const nsCSSText& aTextData,
+                                         nsStyleText* aText,
+                                         const nsStyleText* aParentText,
+                                         nsStyleContext* aContext,
+                                         PRBool& aInherited)
+{
+  nsCSSUnit unit = aTextData.mWebkitTextFillColor.GetUnit();
+  if (eCSSUnit_Null == unit) {
+    return;
+  }
+  if (eCSSUnit_Initial == unit) {
+    aText->mHasTextFillColor = PR_FALSE;
+    aText->mTextFillColor = NS_RGB(0, 0, 0);
+    return;
+  }
+  if (eCSSUnit_Inherit == unit) {
+    aInherited = PR_TRUE;
+    aText->mHasTextFillColor = aParentText->mHasTextFillColor;
+    aText->mTextFillColor = aParentText->mTextFillColor;
+    return;
+  }
+  if (eCSSUnit_Integer == unit &&
+      NS_COLOR_CURRENTCOLOR == aTextData.mWebkitTextFillColor.GetIntValue()) {
+    aText->mHasTextFillColor = PR_FALSE;
+    aText->mTextFillColor = NS_RGB(0, 0, 0);
+    return;
+  }
+  if (eCSSUnit_Enumerated == unit &&
+      NS_STYLE_BG_COLOR_TRANSPARENT == aTextData.mWebkitTextFillColor.GetIntValue()) {
+    aText->mHasTextFillColor = PR_TRUE;
+    aText->mTextFillColor = NS_RGBA(0, 0, 0, 0);
+    return;
+  }
+  nscolor parentFill = aParentText->mHasTextFillColor
+                         ? aParentText->mTextFillColor
+                         : aContext->GetStyleColor()->mColor;
+  nscolor resolved = parentFill;
+  if (SetColor(aTextData.mWebkitTextFillColor, parentFill,
+               mPresContext, aContext, resolved, aInherited)) {
+    aText->mHasTextFillColor = PR_TRUE;
+    aText->mTextFillColor = resolved;
+  }
+}
+

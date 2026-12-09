@@ -2797,24 +2797,62 @@ RZResolveBgSize(const nsCSSValue& aValue, nscoord aArea, nscoord aImageSize,
   return aImageSize; /* auto and anything else */
 }
 
-static void
-RZPaintGradient(nsPresContext* aPresContext, nsIRenderingContext& aRC,
-                const nsRect& aArea, const nsCSSValue& aValue)
+struct RZGradientSpec {
+  PRBool radial;
+  float cx, cy, dx, dy, sx, sy, L, R;
+  RZGradientStop** stops;
+  PRUint32 nStops;
+
+  RZGradientSpec()
+    : radial(PR_FALSE), cx(0.0f), cy(0.0f), dx(0.0f), dy(1.0f),
+      sx(0.0f), sy(0.0f), L(1.0f), R(1.0f), stops(nsnull), nStops(0) {}
+
+  ~RZGradientSpec() {
+    PRUint32 i;
+    for (i = 0; i < nStops; i++) {
+      delete stops[i];
+    }
+    delete[] stops;
+  }
+
+  nscolor ColorAt(float t) const {
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    return RZGradientColorAt(stops, (PRInt32)nStops, t);
+  }
+
+  nscolor ColorAtPoint(float x, float y) const {
+    float t;
+    if (radial) {
+      float ddx = x - cx, ddy = y - cy;
+      t = (float)sqrt(ddx * ddx + ddy * ddy) / R;
+    } else {
+      t = ((x - sx) * dx + (y - sy) * dy) / L;
+    }
+    return ColorAt(t);
+  }
+};
+
+static PRBool
+RZBuildGradientSpec(nsPresContext* aPresContext, const nsRect& aArea,
+                    const nsCSSValue& aValue, RZGradientSpec& aOut)
 {
   if (eCSSUnit_Array != aValue.GetUnit()) {
-    return;
+    return PR_FALSE;
   }
   nsCSSValue::Array* arr = aValue.GetArrayValue();
   if (!arr || arr->Count() < 2) {
-    return;
+    return PR_FALSE;
   }
   nsAutoString name;
   arr->Item(0).GetStringValue(name);
-  PRBool radial = name.EqualsLiteral("radial-gradient");
+  aOut.radial = name.EqualsLiteral("radial-gradient");
 
   float w = (float)aArea.width, h = (float)aArea.height;
-  float cx = (float)aArea.x + w / 2.0f, cy = (float)aArea.y + h / 2.0f;
-  float dx = 0.0f, dy = 1.0f; /* default: to bottom */
+  aOut.cx = (float)aArea.x + w / 2.0f;
+  aOut.cy = (float)aArea.y + h / 2.0f;
+  aOut.dx = 0.0f;
+  aOut.dy = 1.0f; /* default: to bottom */
 
   PRUint32 i = 1;
   if (i < arr->Count()) {
@@ -2829,21 +2867,19 @@ RZPaintGradient(nsPresContext* aPresContext, nsIRenderingContext& aRC,
       else if (d.Find(NS_LITERAL_STRING("top").get()) != kNotFound) ty = -1.0f;
       if (0.0f == tx && 0.0f == ty) ty = 1.0f;
       float len = (float)sqrt(tx * tx + ty * ty);
-      dx = tx / len;
-      dy = ty / len;
+      aOut.dx = tx / len;
+      aOut.dy = ty / len;
       i++;
     }
     else if (v.IsAngularUnit()) {
       float rad = RZGradientAngleToRadians(v);
-      dx = (float)sin(rad);
-      dy = -(float)cos(rad);
+      aOut.dx = (float)sin(rad);
+      aOut.dy = -(float)cos(rad);
       i++;
     }
   }
 
-  /* collect color stops */
   nsVoidArray stopList;
-  PRUint32 nStops = 0;
   for (; i < arr->Count(); i++) {
     const nsCSSValue& sv = arr->Item((PRUint16)i);
     if (eCSSUnit_Array != sv.GetUnit()) continue;
@@ -2861,10 +2897,6 @@ RZPaintGradient(nsPresContext* aPresContext, nsIRenderingContext& aRC,
         gs->pos = pv.GetPercentValue();
       }
       else {
-        /* length: resolved against the gradient line length below */
-        gs->pos = -1.0f; /* marker: length, resolved later */
-        gs->color = gs->color;
-        /* stash the raw twips value in pos via a second pass */
         float p2t = aPresContext->ScaledPixelsToTwips();
         if (eCSSUnit_Pixel == pv.GetUnit()) {
           gs->pos = pv.GetFloatValue() * p2t;
@@ -2873,118 +2905,233 @@ RZPaintGradient(nsPresContext* aPresContext, nsIRenderingContext& aRC,
           gs->pos = (float)pv.GetLengthTwips();
         }
         gs->hasPos = PR_TRUE;
-        /* mark as absolute: use a flag via sign convention is unsafe;
-           store as fraction later using RZ_GRAD_LEN marker */
       }
     }
     stopList.AppendElement(gs);
-    nStops++;
+    aOut.nStops++;
   }
-  if (0 == nStops) {
-    return;
+  if (0 == aOut.nStops) {
+    return PR_FALSE;
   }
-  RZGradientStop** stops = new RZGradientStop*[nStops];
-  for (i = 0; i < nStops; i++) {
-    stops[i] = NS_STATIC_CAST(RZGradientStop*, stopList.ElementAt(i));
+  aOut.stops = new RZGradientStop*[aOut.nStops];
+  for (i = 0; i < aOut.nStops; i++) {
+    aOut.stops[i] = NS_STATIC_CAST(RZGradientStop*, stopList.ElementAt(i));
   }
-  /* gradient line length for linear gradients (corner-to-corner) */
-  float L = (float)fabs(w * dx) + (float)fabs(h * dy);
-  if (L <= 0.0f) L = 1.0f;
-  /* resolve absolute (length) stop positions to fractions */
+
+  aOut.L = (float)fabs(w * aOut.dx) + (float)fabs(h * aOut.dy);
+  if (aOut.L <= 0.0f) aOut.L = 1.0f;
+
   PRInt32 si;
-  for (si = 0; si < (PRInt32)nStops; si++) {
-    if (stops[si]->hasPos && stops[si]->pos >= 0.0f &&
-        stops[si]->pos > 1.0f) {
-      /* heuristic: a value > 1 was an absolute length in twips */
-      stops[si]->pos = stops[si]->pos / L;
+  for (si = 0; si < (PRInt32)aOut.nStops; si++) {
+    if (aOut.stops[si]->hasPos && aOut.stops[si]->pos >= 0.0f &&
+        aOut.stops[si]->pos > 1.0f) {
+      aOut.stops[si]->pos = aOut.stops[si]->pos / aOut.L;
     }
   }
-  /* default positions: evenly spaced */
+
   PRInt32 firstAuto = -1, lastAuto = -1;
-  for (si = 0; si < (PRInt32)nStops; si++) {
-    if (!stops[si]->hasPos) {
+  for (si = 0; si < (PRInt32)aOut.nStops; si++) {
+    if (!aOut.stops[si]->hasPos) {
       if (firstAuto == -1) firstAuto = si;
       lastAuto = si;
     }
   }
   if (firstAuto != -1) {
-    float p0 = firstAuto == 0 ? 0.0f : stops[firstAuto - 1]->pos;
-    float p1 = lastAuto == (PRInt32)nStops - 1 ? 1.0f : stops[lastAuto + 1]->pos;
+    float p0 = firstAuto == 0 ? 0.0f : aOut.stops[firstAuto - 1]->pos;
+    float p1 = lastAuto == (PRInt32)aOut.nStops - 1 ? 1.0f : aOut.stops[lastAuto + 1]->pos;
     PRInt32 n = lastAuto - firstAuto + 1;
     for (si = firstAuto; si <= lastAuto; si++) {
-      stops[si]->pos = p0 + (p1 - p0) * (float)(si - firstAuto) / (float)n;
+      aOut.stops[si]->pos = p0 + (p1 - p0) * (float)(si - firstAuto) / (float)n;
     }
   }
-  for (si = 0; si < (PRInt32)nStops; si++) {
-    if (stops[si]->pos < 0.0f) stops[si]->pos = 0.0f;
-    if (stops[si]->pos > 1.0f) stops[si]->pos = 1.0f;
+  for (si = 0; si < (PRInt32)aOut.nStops; si++) {
+    if (aOut.stops[si]->pos < 0.0f) aOut.stops[si]->pos = 0.0f;
+    if (aOut.stops[si]->pos > 1.0f) aOut.stops[si]->pos = 1.0f;
   }
 
-  float sx = cx - dx * L / 2.0f, sy = cy - dy * L / 2.0f;
-  /* radial radius: farthest corner from center */
-  float R = 0.0f;
-  {
-    float cxs[4] = { (float)aArea.x, (float)aArea.x + w, (float)aArea.x, (float)aArea.x + w };
-    float cys[4] = { (float)aArea.y, (float)aArea.y, (float)aArea.y + h, (float)aArea.y + h };
-    PRInt32 ci;
-    for (ci = 0; ci < 4; ci++) {
-      float ddx = cxs[ci] - cx, ddy = cys[ci] - cy;
-      float dd = (float)sqrt(ddx * ddx + ddy * ddy);
-      if (dd > R) R = dd;
-    }
-    if (R <= 0.0f) R = 1.0f;
+  aOut.sx = aOut.cx - aOut.dx * aOut.L / 2.0f;
+  aOut.sy = aOut.cy - aOut.dy * aOut.L / 2.0f;
+
+  aOut.R = 0.0f;
+  float cxs[4] = { (float)aArea.x, (float)aArea.x + w, (float)aArea.x, (float)aArea.x + w };
+  float cys[4] = { (float)aArea.y, (float)aArea.y, (float)aArea.y + h, (float)aArea.y + h };
+  PRInt32 ci;
+  for (ci = 0; ci < 4; ci++) {
+    float ddx = cxs[ci] - aOut.cx, ddy = cys[ci] - aOut.cy;
+    float dd = (float)sqrt(ddx * ddx + ddy * ddy);
+    if (dd > aOut.R) aOut.R = dd;
+  }
+  if (aOut.R <= 0.0f) aOut.R = 1.0f;
+  return PR_TRUE;
+}
+
+static void
+RZPaintGradient(nsPresContext* aPresContext, nsIRenderingContext& aRC,
+                const nsRect& aArea, const nsCSSValue& aValue)
+{
+  RZGradientSpec spec;
+  if (!RZBuildGradientSpec(aPresContext, aArea, aValue, spec)) {
+    return;
   }
 
   nscoord x0 = aArea.x, y0 = aArea.y;
   nscoord x1 = aArea.x + aArea.width, y1 = aArea.y + aArea.height;
-  if (!radial && (0.0f == dx || 0.0f == dy)) {
-    /* axis-aligned linear gradient: one FillRect per scanline/column */
-    if (0.0f != dy) {
+  if (!spec.radial && (0.0f == spec.dx || 0.0f == spec.dy)) {
+    if (0.0f != spec.dy) {
       nscoord y;
       for (y = y0; y < y1; y++) {
-        float t = ((float)y - sy) / L;
-        if (t < 0.0f) t = 0.0f;
-        if (t > 1.0f) t = 1.0f;
-        aRC.SetColor(RZGradientColorAt(stops, (PRInt32)nStops, t));
+        float t = ((float)y - spec.sy) / spec.L;
+        aRC.SetColor(spec.ColorAt(t));
         aRC.FillRect(nsRect(x0, y, aArea.width, 1));
       }
     }
     else {
       nscoord x;
       for (x = x0; x < x1; x++) {
-        float t = ((float)x - sx) / L;
-        if (t < 0.0f) t = 0.0f;
-        if (t > 1.0f) t = 1.0f;
-        aRC.SetColor(RZGradientColorAt(stops, (PRInt32)nStops, t));
+        float t = ((float)x - spec.sx) / spec.L;
+        aRC.SetColor(spec.ColorAt(t));
         aRC.FillRect(nsRect(x, y0, 1, aArea.height));
       }
     }
   }
   else {
-    /* diagonal linear or radial: per-pixel */
     nscoord x, y;
     for (y = y0; y < y1; y++) {
       for (x = x0; x < x1; x++) {
-        float t;
-        if (radial) {
-          float ddx = (float)x - cx, ddy = (float)y - cy;
-          t = (float)sqrt(ddx * ddx + ddy * ddy) / R;
-        }
-        else {
-          t = (((float)x - sx) * dx + ((float)y - sy) * dy) / L;
-        }
-        if (t < 0.0f) t = 0.0f;
-        if (t > 1.0f) t = 1.0f;
-        aRC.SetColor(RZGradientColorAt(stops, (PRInt32)nStops, t));
+        aRC.SetColor(spec.ColorAtPoint((float)x, (float)y));
         aRC.FillRect(nsRect(x, y, 1, 1));
       }
     }
   }
+}
 
-  for (i = 0; i < nStops; i++) {
-    delete stops[i];
+PRBool
+nsCSSRendering::PaintTextWithBackgroundClip(nsPresContext* aPresContext,
+                                            nsIRenderingContext& aRenderingContext,
+                                            nsIFrame* aTextFrame,
+                                            const nsRect& aTextBounds,
+                                            const char* aAsciiText,
+                                            const PRUnichar* aUnicodeText,
+                                            PRUint32 aLength,
+                                            nscoord aX,
+                                            nscoord aBaselineY)
+{
+  if (!aTextFrame || aLength == 0 ||
+      aTextBounds.width <= 0 || aTextBounds.height <= 0) {
+    return PR_FALSE;
   }
-  delete[] stops;
+
+  nsIFrame* bgFrame = nsnull;
+  nsPoint bgOrigin(0, 0);
+  nsIFrame* child = aTextFrame;
+  nsIFrame* f = aTextFrame->GetParent();
+  while (f) {
+    bgOrigin -= child->GetPosition();
+    if (f->GetStyleBackground()->mBackgroundClip == NS_STYLE_BG_CLIP_TEXT) {
+      bgFrame = f;
+      break;
+    }
+    if (f->GetType() != nsLayoutAtoms::inlineFrame) {
+      break;
+    }
+    child = f;
+    f = f->GetParent();
+  }
+  if (!bgFrame) {
+    return PR_FALSE;
+  }
+
+  const nsStyleBackground* bg = bgFrame->GetStyleBackground();
+  if (eCSSUnit_Array == bg->mBackGradient.GetUnit()) {
+    nsRect bgArea(bgOrigin.x, bgOrigin.y,
+                  bgFrame->GetSize().width, bgFrame->GetSize().height);
+    if (bgArea.width <= 0) bgArea.width = aTextBounds.width;
+    if (bgArea.height <= 0) bgArea.height = aTextBounds.height;
+
+    RZGradientSpec spec;
+    if (!RZBuildGradientSpec(aPresContext, bgArea, bg->mBackGradient, spec)) {
+      return PR_FALSE;
+    }
+
+    float p2t = aPresContext->ScaledPixelsToTwips();
+    nscoord stripStep = PR_MAX(1, NSToCoordRound(2.0f * p2t));
+    nscoord cellStep = PR_MAX(1, NSToCoordRound(4.0f * p2t));
+    nscoord x0 = aTextBounds.x, y0 = aTextBounds.y;
+    nscoord x1 = aTextBounds.x + aTextBounds.width;
+    nscoord y1 = aTextBounds.y + aTextBounds.height;
+
+    if (!spec.radial && (0.0f == spec.dx || 0.0f == spec.dy)) {
+      if (0.0f != spec.dy) {
+        nscoord y;
+        for (y = y0; y < y1; y += stripStep) {
+          nscoord sh = PR_MIN(stripStep, y1 - y);
+          float midY = (float)y + (float)sh * 0.5f;
+          float t = (midY - spec.sy) / spec.L;
+          aRenderingContext.PushState();
+          aRenderingContext.SetClipRect(nsRect(x0, y, aTextBounds.width, sh),
+                                        nsClipCombine_kIntersect);
+          aRenderingContext.SetColor(spec.ColorAt(t));
+          if (aAsciiText) {
+            aRenderingContext.DrawString(aAsciiText, aLength, aX, aBaselineY);
+          } else {
+            aRenderingContext.DrawString(aUnicodeText, aLength, aX, aBaselineY);
+          }
+          aRenderingContext.PopState();
+        }
+      } else {
+        nscoord x;
+        for (x = x0; x < x1; x += stripStep) {
+          nscoord sw = PR_MIN(stripStep, x1 - x);
+          float midX = (float)x + (float)sw * 0.5f;
+          float t = (midX - spec.sx) / spec.L;
+          aRenderingContext.PushState();
+          aRenderingContext.SetClipRect(nsRect(x, y0, sw, aTextBounds.height),
+                                        nsClipCombine_kIntersect);
+          aRenderingContext.SetColor(spec.ColorAt(t));
+          if (aAsciiText) {
+            aRenderingContext.DrawString(aAsciiText, aLength, aX, aBaselineY);
+          } else {
+            aRenderingContext.DrawString(aUnicodeText, aLength, aX, aBaselineY);
+          }
+          aRenderingContext.PopState();
+        }
+      }
+    } else {
+      nscoord y;
+      for (y = y0; y < y1; y += cellStep) {
+        nscoord ch = PR_MIN(cellStep, y1 - y);
+        nscoord x;
+        for (x = x0; x < x1; x += cellStep) {
+          nscoord cw = PR_MIN(cellStep, x1 - x);
+          float midX = (float)x + (float)cw * 0.5f;
+          float midY = (float)y + (float)ch * 0.5f;
+          aRenderingContext.PushState();
+          aRenderingContext.SetClipRect(nsRect(x, y, cw, ch),
+                                        nsClipCombine_kIntersect);
+          aRenderingContext.SetColor(spec.ColorAtPoint(midX, midY));
+          if (aAsciiText) {
+            aRenderingContext.DrawString(aAsciiText, aLength, aX, aBaselineY);
+          } else {
+            aRenderingContext.DrawString(aUnicodeText, aLength, aX, aBaselineY);
+          }
+          aRenderingContext.PopState();
+        }
+      }
+    }
+    return PR_TRUE;
+  }
+
+  if (!(bg->mBackgroundFlags & NS_STYLE_BG_COLOR_TRANSPARENT)) {
+    aRenderingContext.SetColor(bg->mBackgroundColor);
+    if (aAsciiText) {
+      aRenderingContext.DrawString(aAsciiText, aLength, aX, aBaselineY);
+    } else {
+      aRenderingContext.DrawString(aUnicodeText, aLength, aX, aBaselineY);
+    }
+    return PR_TRUE;
+  }
+
+  return PR_FALSE;
 }
 
 void
@@ -3832,10 +3979,15 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
   else {
     // The background is rendered over the 'background-clip' area.
     bgClipArea = aBorderArea;
-    if (aColor.mBackgroundClip != NS_STYLE_BG_CLIP_BORDER) {
-      NS_ASSERTION(aColor.mBackgroundClip == NS_STYLE_BG_CLIP_PADDING,
-                   "unknown background-clip value");
+    if (aColor.mBackgroundClip == NS_STYLE_BG_CLIP_PADDING) {
       bgClipArea.Deflate(aBorder.GetBorder());
+    }
+    else if (aColor.mBackgroundClip == NS_STYLE_BG_CLIP_CONTENT) {
+      bgClipArea.Deflate(aBorder.GetBorder());
+      nsMargin padding;
+      if (aPadding.GetPadding(padding)) {
+        bgClipArea.Deflate(padding);
+      }
     }
   }
 
@@ -3848,6 +4000,11 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
   RZInsetShadowGuard insetShadowGuard(aPresContext, aRenderingContext,
                                       aBorderArea, aBorder,
                                       aForFrame->GetStyleContext());
+
+  if (aColor.mBackgroundClip == NS_STYLE_BG_CLIP_TEXT) {
+    // Background is clipped to descendant text glyphs in nsTextFrame.
+    return;
+  }
 
   nsRect dirtyRect;
   if (!dirtyRect.IntersectRect(bgClipArea, aDirtyRect)) {
@@ -4415,7 +4572,9 @@ nsCSSRendering::PaintRoundedBackground(nsPresContext* aPresContext,
 
   // Adjust for background-clip, if necessary
   if (aColor.mBackgroundClip != NS_STYLE_BG_CLIP_BORDER) {
-    NS_ASSERTION(aColor.mBackgroundClip == NS_STYLE_BG_CLIP_PADDING, "unknown background-clip value");
+    NS_ASSERTION(aColor.mBackgroundClip == NS_STYLE_BG_CLIP_PADDING ||
+                 aColor.mBackgroundClip == NS_STYLE_BG_CLIP_CONTENT,
+                 "unknown background-clip value");
 
     // Get the radius to the outer edge of the padding.
     // -moz-border-radius is the radius to the outer edge of the border.

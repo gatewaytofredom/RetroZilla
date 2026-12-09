@@ -176,6 +176,7 @@ private:
 
   /* Font properties */
   nsresult GetColor(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetWebkitTextFillColor(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetFontFamily(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetFontStyle(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetFontSize(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
