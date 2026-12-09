@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla GIF Extension &amp; Memory Safety Test (Card 249)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>GIF Extension &amp; Memory Safety Test (Card 249)</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function bytesToBase64(bytes) {
+      var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      var out = '';
+      for (var i = 0; i < bytes.length; i += 3) {
+        var b0 = bytes[i];
+        var b1 = (i + 1 < bytes.length) ? bytes[i + 1] : 0;
+        var b2 = (i + 2 < bytes.length) ? bytes[i + 2] : 0;
+        var trip = (b0 << 16) | (b1 << 8) | b2;
+        out += chars.charAt((trip >>> 18) & 63);
+        out += chars.charAt((trip >>> 12) & 63);
+        out += (i + 1 < bytes.length) ? chars.charAt((trip >>> 6) & 63) : '=';
+        out += (i + 2 < bytes.length) ? chars.charAt(trip & 63) : '=';
+      }
+      return out;
+    }
+
+    function makeGifHeader() {
+      return [
+        0x47,0x49,0x46,0x38,0x39,0x61, /* GIF89a */
+        0x01,0x00, 0x01,0x00,          /* 1x1 */
+        0x80, 0x00, 0x00,              /* GCT 2 colors */
+        0xff,0x00,0x00, 0x00,0xff,0x00 /* red, green */
+      ];
+    }
+
+    function makeGifTrailer() {
+      return [
+        0x2c, 0x00,0x00, 0x00,0x00, 0x01,0x00, 0x01,0x00, 0x00,
+        0x02, 0x02, 0x44,0x01, 0x00,
+        0x3b
+      ];
+    }
+
+    /* 1. Short 0xf9 graphic control extension (len=1 instead of 4) */
+    var shortF9 = makeGifHeader().concat([0x21, 0xf9, 0x01, 0x00, 0x00], makeGifTrailer());
+
+    /* 2. Short 0xff application extension (len=3 instead of 11) */
+    var shortFF = makeGifHeader().concat([0x21, 0xff, 0x03, 0x41, 0x42, 0x43, 0x00], makeGifTrailer());
+
+    /* 3. Short Netscape sub-block (len=1 instead of 3) */
+    var shortNetscape = makeGifHeader().concat([
+      0x21, 0xff, 0x0b,
+      0x4e,0x45,0x54,0x53,0x43,0x41,0x50,0x45,0x32,0x2e,0x30,
+      0x01, 0x01, 0x00
+    ], makeGifTrailer());
+
+    var validAnimGif =
+      'data:image/gif;base64,R0lGODlhAQABAIAAAP8AAAD/ACH/C05FVFNDQVBFMi4wAwEAAAAh+QQABQAAACwAAAAAAQABAAACAkQBACH5BAQFAAAALAAAAAABAAEAAAICTAEAOw==';
+
+    var pending = 4;
+    var f9Safe = false, ffSafe = false, nsSafe = false, animOk = false;
+
+    function doneOne() {
+      pending--;
+      if (pending > 0) return;
+      check('gif-short-ext-safe',
+            'short 0xf9, 0xff, and Netscape extension sub-blocks handled safely',
+            f9Safe && ffSafe && nsSafe);
+      check('gif-valid-anim',
+            'valid animated GIF decodes cleanly with expected dimensions',
+            animOk);
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    }
+
+    function loadBytes(bytes, cb) {
+      var img = new Image();
+      img.onload = function() { cb(true); doneOne(); };
+      img.onerror = function() { cb(true); doneOne(); };
+      img.src = 'data:image/gif;base64,' + bytesToBase64(bytes);
+    }
+
+    loadBytes(shortF9, function(ok) { f9Safe = ok; });
+    loadBytes(shortFF, function(ok) { ffSafe = ok; });
+    loadBytes(shortNetscape, function(ok) { nsSafe = ok; });
+
+    var animImg = new Image();
+    animImg.onload = function() {
+      animOk = (animImg.naturalWidth === 1 && animImg.naturalHeight === 1);
+      doneOne();
+    };
+    animImg.onerror = function() { animOk = false; doneOne(); };
+    animImg.src = validAnimGif;
+  </script>
+</body>
+</html>

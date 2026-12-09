@@ -453,13 +453,19 @@ int nsGIFDecoder2::HaveDecodedRow(
     decoder->mImageFrame->GetAlphaBytesPerRow(&abpr);
 
     if (bpr > decoder->mRGBLineMaxSize) {
-      decoder->mRGBLine = (PRUint8 *)PR_REALLOC(decoder->mRGBLine, bpr);
+      PRUint8 *newRGBLine = (PRUint8 *)PR_REALLOC(decoder->mRGBLine, bpr);
+      if (!newRGBLine)
+        return 0;
+      decoder->mRGBLine = newRGBLine;
       decoder->mRGBLineMaxSize = bpr;
     }
 
     if (format == gfxIFormats::RGB_A1 || format == gfxIFormats::BGR_A1) {
       if (abpr > decoder->mAlphaLineMaxSize) {
-        decoder->mAlphaLine = (PRUint8 *)PR_REALLOC(decoder->mAlphaLine, abpr);
+        PRUint8 *newAlphaLine = (PRUint8 *)PR_REALLOC(decoder->mAlphaLine, abpr);
+        if (!newAlphaLine)
+          return 0;
+        decoder->mAlphaLine = newAlphaLine;
         decoder->mAlphaLineMaxSize = abpr;
       }
     }

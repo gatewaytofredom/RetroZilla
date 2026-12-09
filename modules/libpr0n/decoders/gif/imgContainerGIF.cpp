@@ -647,12 +647,16 @@ nsresult imgContainerGIF::DoComposite(gfxIImageFrame** aFrameToUse,
       nsresult rv;
       mCompositingPrevFrame = do_CreateInstance("@mozilla.org/gfx/image/frame;2",
                                                 &rv);
-      if (NS_FAILED(rv))
+      if (NS_FAILED(rv)) {
+        mCompositingPrevFrame = nsnull;
         return rv;
+      }
       rv = mCompositingPrevFrame->Init(0, 0, mSize.width, mSize.height,
                                        gfxIFormats::RGB_A1, 24);
-      if (NS_FAILED(rv))
+      if (NS_FAILED(rv)) {
+        mCompositingPrevFrame = nsnull;
         return rv;
+      }
     }
     CopyFrameImage(mCompositingFrame, mCompositingPrevFrame);
   }
@@ -1053,10 +1057,10 @@ void imgContainerGIF::BlackenFrame(gfxIImageFrame *aFrame,
 PRBool imgContainerGIF::CopyFrameImage(gfxIImageFrame *aSrcFrame,
                                        gfxIImageFrame *aDstFrame)
 {
-  PRUint8* aDataSrc;
-  PRUint8* aDataDest;
-  PRUint32 aDataLengthSrc;
-  PRUint32 aDataLengthDest;
+  PRUint8* aDataSrc = nsnull;
+  PRUint8* aDataDest = nsnull;
+  PRUint32 aDataLengthSrc = 0;
+  PRUint32 aDataLengthDest = 0;
 
   if (!aSrcFrame || !aDstFrame)
     return PR_FALSE;
@@ -1065,9 +1069,9 @@ PRBool imgContainerGIF::CopyFrameImage(gfxIImageFrame *aSrcFrame,
     return PR_FALSE;
 
   // Copy Image Over
-  aSrcFrame->GetImageData(&aDataSrc, &aDataLengthSrc);
-  aDstFrame->GetImageData(&aDataDest, &aDataLengthDest);
-  if (!aDataDest || !aDataSrc || aDataLengthDest != aDataLengthSrc) {
+  if (NS_FAILED(aSrcFrame->GetImageData(&aDataSrc, &aDataLengthSrc)) ||
+      NS_FAILED(aDstFrame->GetImageData(&aDataDest, &aDataLengthDest)) ||
+      !aDataDest || !aDataSrc || aDataLengthDest != aDataLengthSrc) {
     aDstFrame->UnlockImageData();
     return PR_FALSE;
   }
@@ -1077,12 +1081,17 @@ PRBool imgContainerGIF::CopyFrameImage(gfxIImageFrame *aSrcFrame,
   // Copy Alpha/Mask Over
   // If no mask, lockAlpha will tell us
   if (NS_SUCCEEDED(aDstFrame->LockAlphaData())) {
-    aSrcFrame->GetAlphaData(&aDataSrc, &aDataLengthSrc);
-    aDstFrame->GetAlphaData(&aDataDest, &aDataLengthDest);
-    if (aDataDest && aDataSrc && aDataLengthDest == aDataLengthSrc)
+    aDataSrc = nsnull;
+    aDataDest = nsnull;
+    aDataLengthSrc = 0;
+    aDataLengthDest = 0;
+    if (NS_SUCCEEDED(aSrcFrame->GetAlphaData(&aDataSrc, &aDataLengthSrc)) &&
+        NS_SUCCEEDED(aDstFrame->GetAlphaData(&aDataDest, &aDataLengthDest)) &&
+        aDataDest && aDataSrc && aDataLengthDest == aDataLengthSrc) {
       memcpy(aDataDest, aDataSrc, aDataLengthSrc);
-    else
+    } else if (aDataDest && aDataLengthDest > 0) {
       memset(aDataDest, 0xFF, aDataLengthDest);
+    }
 
     aDstFrame->UnlockAlphaData();
   }
