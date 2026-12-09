@@ -2,7 +2,7 @@ ID: 249
 TITLE: Fix GIF extension sub-block OOB reads, gif_gather/linebuf OOM crashes, and CopyFrameImage uninit reads
 PRIORITY: P0
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -57,3 +57,7 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: libpr0n:gif:extension-subblock-oob-read, libpr0n:gif:gather-oom-null-deref-and-oob-read, libpr0n:gif:linebuf-realloc-unchecked-null-deref, libpr0n:gif:copyframeimage-unchecked-getimagedata-uninit-and-null-deref.
 - Hardening notes in same files: add missing `break` on `rows_remaining == 0` in gif_sub_block (GIF2.cpp:882) and NULL check in BlackenFrame (imgContainerGIF.cpp:979).
+
+DONE-NOTES:
+- Enforced minimum sub-block lengths in GIF2.cpp (0xf9>=4, 0xff>=11, Netscape>=3), preserved pointer in il_BACat on realloc failure, transitioned gif_gather to gif_oom on BlockAllocCat NULL, used temp pointers for PR_REALLOC in nsGIFDecoder2::HaveDecodedRow, and initialized/checked GetImageData/GetAlphaData and mCompositingPrevFrame in imgContainerGIF.
+- Verified `rz-img-gif-safety.htm`, independent code review, and `python3 scripts/gate.py --card 249` (`GATE: PASS`).
