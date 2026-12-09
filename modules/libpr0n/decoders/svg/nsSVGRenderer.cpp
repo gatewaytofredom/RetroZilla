@@ -442,24 +442,27 @@ static SVGMatrix svgParseTransformList(const char *s)
 /* flattened path (polygon soup)                                       */
 /* ------------------------------------------------------------------ */
 
+#define SVG_MAX_VERTICES 65536
+#define SVG_MAX_DEPTH    256
+
 class SVGPath {
 public:
   SVGPath() : mX(nsnull), mY(nsnull), mF(nsnull), mCount(0), mCap(0) {}
-  ~SVGPath() { delete[] mX; delete[] mY; delete[] mF; }
+  ~SVGPath() { nsMemory::Free(mX); nsMemory::Free(mY); nsMemory::Free(mF); }
 
   void Clear() { mCount = 0; }
 
   void MoveTo(double x, double y)
   {
-    Ensure(1);
+    if (!Ensure(1)) return;
     mX[mCount] = x; mY[mCount] = y; mF[mCount] = 1;
     mCount++;
   }
 
   void LineTo(double x, double y)
   {
-    Ensure(1);
-    mX[mCount] = x; mY[mCount] = y; mF[mCount] = 0;
+    if (!Ensure(1)) return;
+    mX[mCount] = x; mY[mCount] = y; mF[mCount] = (mCount == 0) ? 1 : 0;
     mCount++;
   }
 
@@ -501,25 +504,40 @@ public:
   const PRUint8 *F() const { return mF; }
 
 private:
-  void Ensure(PRInt32 extra)
+  PRBool Ensure(PRInt32 extra)
   {
     PRInt32 ncap;
     double *nx;
     double *ny;
     PRUint8 *nf;
-    if (mCount + extra <= mCap) return;
+    if (extra <= 0 || mCount > SVG_MAX_VERTICES - extra) return PR_FALSE;
+    if (mCount + extra <= mCap) return PR_TRUE;
     ncap = mCap ? mCap * 2 : 64;
-    while (ncap < mCount + extra) ncap *= 2;
-    nx = new double[ncap];
-    ny = new double[ncap];
-    nf = new PRUint8[ncap];
+    while (ncap < mCount + extra) {
+      if (ncap > SVG_MAX_VERTICES / 2) {
+        ncap = SVG_MAX_VERTICES;
+        break;
+      }
+      ncap *= 2;
+    }
+    if (ncap > SVG_MAX_VERTICES) ncap = SVG_MAX_VERTICES;
+    nx = (double *)nsMemory::Alloc(sizeof(double) * (size_t)ncap);
+    ny = (double *)nsMemory::Alloc(sizeof(double) * (size_t)ncap);
+    nf = (PRUint8 *)nsMemory::Alloc(sizeof(PRUint8) * (size_t)ncap);
+    if (!nx || !ny || !nf) {
+      if (nx) nsMemory::Free(nx);
+      if (ny) nsMemory::Free(ny);
+      if (nf) nsMemory::Free(nf);
+      return PR_FALSE;
+    }
     if (mCount > 0) {
       memcpy(nx, mX, sizeof(double) * (size_t)mCount);
       memcpy(ny, mY, sizeof(double) * (size_t)mCount);
       memcpy(nf, mF, sizeof(PRUint8) * (size_t)mCount);
     }
-    delete[] mX; delete[] mY; delete[] mF;
+    nsMemory::Free(mX); nsMemory::Free(mY); nsMemory::Free(mF);
     mX = nx; mY = ny; mF = nf; mCap = ncap;
+    return PR_TRUE;
   }
 
   double *mX;
@@ -939,7 +957,7 @@ public:
   {
     SkipMisc();
     if (mPos >= mLen || mD[mPos] != '<') return nsnull;
-    return ParseElement();
+    return ParseElement(0);
   }
 
 private:
@@ -1000,13 +1018,14 @@ private:
     return mPos > start;
   }
 
-  SVGNode *ParseElement()
+  SVGNode *ParseElement(PRInt32 depth)
   {
     /* mPos at '<' of an open tag */
     SVGNode *node;
     nsCString name;
     PRBool selfClose = PR_FALSE;
 
+    if (depth >= SVG_MAX_DEPTH) return nsnull;
     if (mPos >= mLen || mD[mPos] != '<') return nsnull;
     mPos++;
     if (!ReadName(name)) return nsnull;
@@ -1069,7 +1088,7 @@ private:
         continue;
       }
       {
-        SVGNode *child = ParseElement();
+        SVGNode *child = ParseElement(depth + 1);
         if (child) node->mChildren.AppendElement(child);
         else { mPos++; }
       }
@@ -1310,8 +1329,14 @@ public:
     cov = (double *)nsMemory::Alloc(sizeof(double) * (size_t)mW);
     if (!cov) { nsMemory::Free(edges); return; }
 
-    for (py = 0; py < mH; py++) {
+    PRInt32 pyStart = (PRInt32)floor(miny);
+    PRInt32 pyEnd = (PRInt32)ceil(maxy);
+    if (pyStart < 0) pyStart = 0;
+    if (pyEnd >= mH) pyEnd = mH - 1;
+
+    for (py = pyStart; py <= pyEnd; py++) {
       PRInt32 sy;
+      PRBool rowAnyEdges = PR_FALSE;
       memset(cov, 0, sizeof(double) * (size_t)mW);
       for (sy = 0; sy < 2; sy++) {
         double y = py + (sy + 0.5) / 2.0;
@@ -1328,7 +1353,7 @@ public:
             PRInt32 k;
             for (k = i; k >= 0; k--) if (fl[k] & 1) break;
             j = k;
-            if (j == i) continue;
+            if (j < 0 || j == i) continue;
           }
           x0 = xs[i]; y0 = ys[i];
           x1 = xs[j]; y1 = ys[j];
@@ -1338,6 +1363,7 @@ public:
           ne++;
         }
         if (ne == 0) continue;
+        rowAnyEdges = PR_TRUE;
         qsort(edges, (size_t)ne, sizeof(SVGXEdge), svgCmpEdge);
         winding = 0;
         inside = PR_FALSE;
@@ -1356,6 +1382,7 @@ public:
           }
         }
       }
+      if (!rowAnyEdges) continue;
       /* blend the row once with the accumulated coverage (2x2 supersampling) */
       for (i = 0; i < mW; i++) {
         if (cov[i] > 0) {

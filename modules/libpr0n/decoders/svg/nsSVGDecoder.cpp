@@ -63,11 +63,12 @@ PRLogModuleInfo *gSVGLog = PR_NewLogModule("SVGDecoder");
 #define NS_SVG_MAX_SOURCE (8u * 1024u * 1024u)
 
 /* case-insensitive search for "</svg" in the buffered source */
-static PRBool svgDocLooksComplete(const nsCString &src);
+static PRBool svgDocLooksComplete(const nsCString &src, PRUint32 *aScanPos);
 
 NS_IMPL_ISUPPORTS1(nsSVGDecoder, imgIDecoder)
 
 nsSVGDecoder::nsSVGDecoder() :
+  mScanPos(0),
   mDecoded(PR_FALSE),
   mError(PR_FALSE)
 {
@@ -135,19 +136,21 @@ NS_IMETHODIMP nsSVGDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PRU
 
   /* SVG must be parsed as a whole; try to decode as soon as the document
    * looks complete so the image is available before OnStopRequest */
-  if (!mDecoded && svgDocLooksComplete(mSource))
+  if (!mDecoded && svgDocLooksComplete(mSource, &mScanPos))
     DecodeIfComplete(PR_FALSE);
 
   return NS_OK;
 }
 
 /* case-insensitive search for "</svg" in the buffered source */
-static PRBool svgDocLooksComplete(const nsCString &src)
+static PRBool svgDocLooksComplete(const nsCString &src, PRUint32 *aScanPos)
 {
   PRUint32 len = src.Length();
   PRUint32 i;
   if (len < 5) return PR_FALSE;
-  for (i = 0; i + 5 <= len; i++) {
+  i = *aScanPos;
+  if (i > len - 5) i = len - 5;
+  for (; i + 5 <= len; i++) {
     const char *p = src.get() + i;
     if (p[0] == '<' && p[1] == '/') {
       char c2 = p[2];
@@ -159,6 +162,7 @@ static PRBool svgDocLooksComplete(const nsCString &src)
       if (c2 == 's' && c3 == 'v' && c4 == 'g') return PR_TRUE;
     }
   }
+  *aScanPos = (len > 4) ? (len - 4) : 0;
   return PR_FALSE;
 }
 
@@ -171,7 +175,7 @@ nsresult nsSVGDecoder::DecodeIfComplete(PRBool aForce)
   nsresult rv;
 
   if (mDecoded) return NS_OK;
-  if (!aForce && !svgDocLooksComplete(mSource)) return NS_OK;
+  if (!aForce && !svgDocLooksComplete(mSource, &mScanPos)) return NS_OK;
   if (mSource.IsEmpty()) return NS_ERROR_FAILURE;
 
   mDecoded = PR_TRUE;
