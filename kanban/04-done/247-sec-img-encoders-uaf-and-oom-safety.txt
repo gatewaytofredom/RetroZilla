@@ -2,7 +2,7 @@ ID: 247
 TITLE: Fix PNG and JPEG encoder dangling-pointer double-free, buffer-growth overflow, and setjmp leaks
 PRIORITY: P0
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -52,3 +52,7 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: png-encoder:WriteCallback/dangling-pointer-uaf-double-free-on-realloc-failure, jpeg-encoder:emptyOutputBuffer/32bit-size-wrap-double-free-and-setjmp-leak.
 - Optional companion fix in the same files: fix ReadSegments in both encoders (nsPNGEncoder.cpp:244, nsJPEGEncoder.cpp:240) to pass `mImageBuffer + mImageBufferReadPoint`.
+
+DONE-NOTES:
+- Fixed nsPNGEncoder::WriteCallback overflow/doubling/nulling/png_error, nsJPEGEncoder::initDestination NULL check, emptyOutputBuffer overflow guard, setjmp row+cinfo cleanup, and ReadSegments offset in both encoders.
+- Verified `rz-canvas-encoders-safety.htm`, independent code review, and `python3 scripts/gate.py --card 247` (`GATE: PASS`).
