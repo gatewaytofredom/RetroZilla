@@ -1374,6 +1374,8 @@ nsStyleDisplay::nsStyleDisplay(const nsStyleDisplay& aSource)
   mTransformOrigin = aSource.mTransformOrigin;
   /* RetroZilla (card 036) */
   mObjectFit = aSource.mObjectFit;
+  /* RetroZilla (card 214) */
+  mFilter = aSource.mFilter;
 }
 
 nsChangeHint nsStyleDisplay::CalcDifference(const nsStyleDisplay& aOther) const
@@ -1388,7 +1390,8 @@ nsChangeHint nsStyleDisplay::CalcDifference(const nsStyleDisplay& aOther) const
       || mOverflowY != aOther.mOverflowY
       // might need to create a view to handle change from 1.0 to partial opacity
       || (mOpacity != aOther.mOpacity
-          && ((mOpacity < 1.0) != (aOther.mOpacity < 1.0))))
+          && ((mOpacity < 1.0) != (aOther.mOpacity < 1.0)))
+      || (HasFilter() != aOther.HasFilter()))
     NS_UpdateHint(hint, nsChangeHint_ReconstructFrame);
 
   if (mFloats != aOther.mFloats)
@@ -1406,6 +1409,10 @@ nsChangeHint nsStyleDisplay::CalcDifference(const nsStyleDisplay& aOther) const
       || mClip != aOther.mClip
       || mOpacity != aOther.mOpacity)
     NS_UpdateHint(hint, nsChangeHint_SyncFrameView);
+
+  /* RetroZilla (card 214): active filter changes update the view and repaint */
+  if (!(mFilter == aOther.mFilter))
+    NS_UpdateHint(hint, NS_CombineHint(nsChangeHint_SyncFrameView, nsChangeHint_RepaintFrame));
 
   /* RetroZilla (card 035/036): transform/object-fit changes only need a repaint */
   if (!(mTransform == aOther.mTransform)

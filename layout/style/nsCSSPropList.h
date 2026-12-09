@@ -646,6 +646,11 @@ CSS_PROP_TEXT(overflow-wrap, overflow_wrap, OverflowWrap, Text, mOverflowWrap, e
 CSS_PROP_TEXT(-webkit-text-fill-color, _webkit_text_fill_color, WebkitTextFillColor, Text, mWebkitTextFillColor, eCSSType_Value, kBackgroundColorKTable)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 
+/* RetroZilla (card 214): CSS filter (-webkit-filter is aliased to filter
+   in nsCSSProps.cpp gAliases).  Appended at the END of the list so
+   existing eCSSProperty_* enums do not shift. */
+CSS_PROP_DISPLAY(filter, filter, Filter, Display, mFilter, eCSSType_Value, nsnull)
+
 // Callers that want information on the properties that are in
 // the style structs but not in the nsCSS* structs should define
 // |CSS_PROP_INCLUDE_NOT_CSS|.  (Some of these are also in nsRuleData*,

@@ -933,6 +933,13 @@ struct nsStyleDisplay : public nsStyleStruct {
      marker for cover/contain/scale-down) */
   nsCSSValue mObjectFit;        // [reset]
 
+  /* RetroZilla (card 214): CSS filter function list or none */
+  nsCSSValue mFilter;           // [reset]
+
+  PRBool HasFilter() const {
+    return eCSSUnit_Array == mFilter.GetUnit();
+  }
+
   PRBool IsBlockLevel() const {return (NS_STYLE_DISPLAY_BLOCK == mDisplay) ||
                                       (NS_STYLE_DISPLAY_LIST_ITEM == mDisplay) ||
                                       (NS_STYLE_DISPLAY_TABLE == mDisplay) ||

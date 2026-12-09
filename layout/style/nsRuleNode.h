@@ -468,6 +468,12 @@ protected:
                          nsStyleContext* aContext,
                          PRBool& aInherited);
 
+  void RZComputeFilter(const struct nsCSSDisplay& aDisplayData,
+                       nsStyleDisplay* aDisplay,
+                       const nsStyleDisplay* aParentDisplay,
+                       nsStyleContext* aContext,
+                       PRBool& aInherited);
+
   void RZComputeWebkitTextFillColor(const struct nsCSSText& aTextData,
                                     nsStyleText* aText,
                                     const nsStyleText* aParentText,

@@ -822,3 +822,30 @@ nsRuleNode::RZComputeWebkitTextFillColor(const nsCSSText& aTextData,
   }
 }
 
+/* RetroZilla (card 214): compute CSS filter into nsStyleDisplay */
+void
+nsRuleNode::RZComputeFilter(const nsCSSDisplay& aDisplayData,
+                            nsStyleDisplay* aDisplay,
+                            const nsStyleDisplay* aParentDisplay,
+                            nsStyleContext* aContext,
+                            PRBool& aInherited)
+{
+  nsCSSUnit unit = aDisplayData.mFilter.GetUnit();
+  if (eCSSUnit_Null == unit) {
+    return;
+  }
+  if (eCSSUnit_Enumerated == unit) {
+    PRInt32 kw = aDisplayData.mFilter.GetIntValue();
+    if (eCSSKeyword_inherit == kw) {
+      aInherited = PR_TRUE;
+      aDisplay->mFilter = aParentDisplay->mFilter;
+    } else {
+      aDisplay->mFilter.Reset();
+    }
+    return;
+  }
+  if (eCSSUnit_Array == unit) {
+    aDisplay->mFilter = aDisplayData.mFilter;
+  }
+}
+

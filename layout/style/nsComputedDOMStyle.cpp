@@ -2577,6 +2577,48 @@ nsComputedDOMStyle::GetTransform(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
 }
 
 nsresult
+nsComputedDOMStyle::GetFilter(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStyleDisplay* displayData = nsnull;
+  GetStyleData(eStyleStruct_Display, (const nsStyleStruct*&)displayData, aFrame);
+  nsAutoString out;
+  if (displayData && eCSSUnit_Array == displayData->mFilter.GetUnit()) {
+    nsCSSValue::Array* list = displayData->mFilter.GetArrayValue();
+    if (list) {
+      PRUint32 i;
+      for (i = 0; i < list->Count(); i++) {
+        if (i > 0) out.Append(PRUnichar(' '));
+        const nsCSSValue& fnVal = list->Item((PRUint16)i);
+        if (eCSSUnit_Array == fnVal.GetUnit()) {
+          nsCSSValue::Array* fn = fnVal.GetArrayValue();
+          if (fn && fn->Count() >= 1) {
+            nsAutoString name;
+            fn->Item(0).GetStringValue(name);
+            out.Append(name);
+            out.Append(PRUnichar('('));
+            PRUint32 j;
+            for (j = 1; j < fn->Count(); j++) {
+              if (j > 1) out.AppendLiteral(", ");
+              RZAppendCSSValueString(fn->Item((PRUint16)j), eCSSProperty_filter, out);
+            }
+            out.Append(PRUnichar(')'));
+          }
+        }
+      }
+    }
+  } else if (displayData && eCSSUnit_Null != displayData->mFilter.GetUnit()) {
+    RZAppendCSSValueString(displayData->mFilter, eCSSProperty_filter, out);
+  }
+  if (out.IsEmpty()) {
+    out.AssignLiteral("none");
+  }
+  val->SetString(out);
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
 nsComputedDOMStyle::GetTransformOrigin(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
 {
   nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
@@ -4046,6 +4088,7 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     COMPUTED_STYLE_MAP_ENTRY(display,                       Display),
     // COMPUTED_STYLE_MAP_ENTRY(elevation,                  Elevation),
     COMPUTED_STYLE_MAP_ENTRY(empty_cells,                   EmptyCells),
+    COMPUTED_STYLE_MAP_ENTRY(filter,                        Filter),
     COMPUTED_STYLE_MAP_ENTRY(float,                         CssFloat),
     //// COMPUTED_STYLE_MAP_ENTRY(font,                     Font),
     COMPUTED_STYLE_MAP_ENTRY(font_family,                   FontFamily),

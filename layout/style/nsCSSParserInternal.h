@@ -392,6 +392,8 @@ protected:
      container-type / container-name / container, @container rules */
   PRBool ParseIndividualTransform(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseBoxShadow(nsresult& aErrorCode, nsCSSProperty aPropID);
+  /* RetroZilla (card 214): CSS filter */
+  PRBool ParseFilterList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseContainerTypeOrName(nsresult& aErrorCode, nsCSSProperty aPropID,
                                   nsCSSValue& aValue);
   PRBool ParseContainer(nsresult& aErrorCode);

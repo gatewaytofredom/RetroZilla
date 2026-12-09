@@ -63,6 +63,7 @@ CPPSRCS		= \
 		nsView.cpp \
 		nsScrollPortView.cpp \
 		nsViewManager.cpp \
+		nsRZViewFilter.cpp \
 		$(NULL)
 
 

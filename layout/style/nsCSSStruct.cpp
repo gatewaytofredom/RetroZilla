@@ -525,7 +525,9 @@ nsCSSDisplay::nsCSSDisplay(const nsCSSDisplay& aCopy)
     mTransform(aCopy.mTransform),
     mTransformOrigin(aCopy.mTransformOrigin),
     /* RetroZilla (card 036) */
-    mObjectFit(aCopy.mObjectFit)
+    mObjectFit(aCopy.mObjectFit),
+    /* RetroZilla (card 214) */
+    mFilter(aCopy.mFilter)
     // end temp
 {
   MOZ_COUNT_CTOR(nsCSSDisplay);

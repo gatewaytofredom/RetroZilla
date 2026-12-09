@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS filter (brightness, contrast, grayscale, opacity) and -webkit-filter</title>
+<style>
+  body { margin: 8px; font-family: monospace; font-size: 14px; }
+  .box { width: 48px; height: 48px; display: inline-block; background: rgb(100, 120, 140); margin: 4px; }
+  #f-bright { filter: brightness(133%); }
+  #f-webkit { -webkit-filter: brightness(133%); }
+  #f-contrast { filter: contrast(150%); }
+  #f-gray { filter: grayscale(100%); }
+  #f-opacity { filter: opacity(50%); }
+  #f-multi { filter: brightness(120%) contrast(110%) grayscale(0.5); }
+  #f-none { filter: none; }
+</style>
+</head>
+<body>
+<div id="f-bright" class="box"></div>
+<div id="f-webkit" class="box"></div>
+<div id="f-contrast" class="box"></div>
+<div id="f-gray" class="box"></div>
+<div id="f-opacity" class="box"></div>
+<div id="f-multi" class="box"></div>
+<div id="f-none" class="box"></div>
+<div id="dyn" class="box"></div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  try {
+    var csBright = getComputedStyle(document.getElementById("f-bright"), null);
+    var vBright = csBright.getPropertyValue("filter");
+    assert("computed-brightness",
+           vBright.indexOf("brightness") !== -1 && vBright.indexOf("133%") !== -1,
+           "getComputedStyle filter brightness(133%) = " + vBright);
+
+    var csWebkit = getComputedStyle(document.getElementById("f-webkit"), null);
+    var vWebkit = csWebkit.getPropertyValue("-webkit-filter");
+    assert("computed-webkit-filter",
+           vWebkit.indexOf("brightness") !== -1 && vWebkit.indexOf("133%") !== -1,
+           "getComputedStyle -webkit-filter brightness(133%) = " + vWebkit);
+
+    var csContrast = getComputedStyle(document.getElementById("f-contrast"), null).filter;
+    assert("computed-contrast",
+           csContrast.indexOf("contrast") !== -1 && csContrast.indexOf("150%") !== -1,
+           "getComputedStyle.filter contrast(150%) = " + csContrast);
+
+    var csGray = getComputedStyle(document.getElementById("f-gray"), null).filter;
+    assert("computed-grayscale",
+           csGray.indexOf("grayscale") !== -1 && csGray.indexOf("100%") !== -1,
+           "getComputedStyle.filter grayscale(100%) = " + csGray);
+
+    var csOpacity = getComputedStyle(document.getElementById("f-opacity"), null).filter;
+    assert("computed-opacity",
+           csOpacity.indexOf("opacity") !== -1 && csOpacity.indexOf("50%") !== -1,
+           "getComputedStyle.filter opacity(50%) = " + csOpacity);
+
+    var csMulti = getComputedStyle(document.getElementById("f-multi"), null).filter;
+    assert("computed-multi",
+           csMulti.indexOf("brightness") !== -1 &&
+           csMulti.indexOf("contrast") !== -1 &&
+           csMulti.indexOf("grayscale") !== -1,
+           "getComputedStyle.filter multi = " + csMulti);
+
+    var csNone = getComputedStyle(document.getElementById("f-none"), null).filter;
+    assert("computed-none", csNone === "none", "getComputedStyle.filter none = " + csNone);
+
+    var dyn = document.getElementById("dyn");
+    dyn.style.filter = "brightness(1.33)";
+    assert("style-setter-filter",
+           dyn.style.filter.indexOf("brightness") !== -1 &&
+           dyn.style.filter.indexOf("1.33") !== -1,
+           "element.style.filter setter/getter = " + dyn.style.filter);
+
+    dyn.style.setProperty("-webkit-filter", "contrast(80%)", "");
+    assert("style-webkit-alias",
+           dyn.style.getPropertyValue("filter").indexOf("contrast") !== -1 &&
+           dyn.style.getPropertyValue("-webkit-filter").indexOf("80%") !== -1,
+           "style -webkit-filter alias = " + dyn.style.getPropertyValue("filter"));
+
+    dyn.style.filter = "brightness()";
+    assert("default-arg",
+           dyn.style.filter.indexOf("brightness") !== -1,
+           "brightness() empty arg defaults to 1 = " + dyn.style.filter);
+
+    dyn.style.filter = "none";
+    assert("style-none", dyn.style.filter === "none", "style.filter none = " + dyn.style.filter);
+
+    dyn.style.filter = "brightness(-10%)";
+    assert("reject-negative", dyn.style.filter === "none",
+           "negative brightness rejected, kept none = " + dyn.style.filter);
+
+    dyn.style.filter = "brightness(10px)";
+    assert("reject-length", dyn.style.filter === "none",
+           "length arg rejected, kept none = " + dyn.style.filter);
+
+    dyn.style.filter = "unknownfilter(1)";
+    assert("reject-unknown", dyn.style.filter === "none",
+           "unknown filter function rejected, kept none = " + dyn.style.filter);
+  } catch (e) {
+    out.push("FAIL [exception]: " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

@@ -297,6 +297,7 @@ private:
   nsresult GetObjectFit(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetTransform(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetTransformOrigin(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetFilter(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
 
   /* User interface properties */
   nsresult GetCursor(nsIFrame *aFrame, nsIDOMCSSValue** aValue);

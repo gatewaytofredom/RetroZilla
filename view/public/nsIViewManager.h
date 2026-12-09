@@ -566,6 +566,9 @@ public:
    * (aFromScroll is false) or scrolled (aFromScroll is true).
    */
   NS_IMETHOD SynthesizeMouseMove(PRBool aFromScroll)=0;
+
+  /* RetroZilla (card 214): set CSS color filter on view */
+  NS_IMETHOD SetViewFilter(nsIView *aView, const nsRZViewFilter& aFilter)=0;
 };
 
 // Paint timing mode flags

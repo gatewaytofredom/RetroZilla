@@ -298,6 +298,9 @@ struct nsCSSDisplay : public nsCSSStruct  {
 
   /* RetroZilla (card 036) */
   nsCSSValue mObjectFit;
+
+  /* RetroZilla (card 214) */
+  nsCSSValue mFilter;
 };
 
 struct nsRuleDataDisplay : public nsCSSDisplay {

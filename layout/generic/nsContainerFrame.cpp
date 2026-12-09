@@ -772,8 +772,54 @@ nsContainerFrame::SyncFrameViewProperties(nsPresContext*  aPresContext,
     
   const nsStyleDisplay* display = aStyleContext->GetStyleDisplay();
 
-  // Set the view's opacity
-  vm->SetViewOpacity(aView, display->mOpacity);
+  // Set the view's opacity and CSS color filter
+  float effectiveOpacity = display->mOpacity;
+  nsRZViewFilter viewFilter;
+  if (display->HasFilter()) {
+    nsCSSValue::Array* list = display->mFilter.GetArrayValue();
+    if (list) {
+      PRUint32 i;
+      for (i = 0; i < list->Count(); i++) {
+        const nsCSSValue& fnVal = list->Item((PRUint16)i);
+        if (eCSSUnit_Array != fnVal.GetUnit()) {
+          continue;
+        }
+        nsCSSValue::Array* fn = fnVal.GetArrayValue();
+        if (!fn || fn->Count() < 2) {
+          continue;
+        }
+        nsAutoString name;
+        fn->Item(0).GetStringValue(name);
+        const nsCSSValue& arg = fn->Item(1);
+        float amt = 1.0f;
+        if (eCSSUnit_Number == arg.GetUnit()) {
+          amt = arg.GetFloatValue();
+        } else if (eCSSUnit_Percent == arg.GetUnit()) {
+          amt = arg.GetPercentValue();
+        }
+        if (amt < 0.0f) {
+          amt = 0.0f;
+        }
+        if (name.EqualsLiteral("opacity")) {
+          if (amt > 1.0f) amt = 1.0f;
+          effectiveOpacity *= amt;
+        } else if (viewFilter.mCount < NS_RZ_MAX_FILTER_OPS) {
+          PRUint8 opType = eRZFilterOp_Brightness;
+          if (name.EqualsLiteral("contrast")) {
+            opType = eRZFilterOp_Contrast;
+          } else if (name.EqualsLiteral("grayscale")) {
+            opType = eRZFilterOp_Grayscale;
+            if (amt > 1.0f) amt = 1.0f;
+          }
+          viewFilter.mOps[viewFilter.mCount].mType = opType;
+          viewFilter.mOps[viewFilter.mCount].mAmount = amt;
+          viewFilter.mCount++;
+        }
+      }
+    }
+  }
+  vm->SetViewOpacity(aView, effectiveOpacity);
+  vm->SetViewFilter(aView, viewFilter);
 
   // Make sure visibility is correct
   if (0 == (aFlags & NS_FRAME_NO_VISIBILITY)) {
@@ -838,7 +884,7 @@ nsContainerFrame::FrameNeedsView(nsIFrame* aFrame)
 
   nsStyleContext* sc = aFrame->GetStyleContext();
   const nsStyleDisplay* display = sc->GetStyleDisplay();
-  if (display->mOpacity != 1.0f) {
+  if (display->mOpacity != 1.0f || display->HasFilter()) {
     return PR_TRUE;
   }
 

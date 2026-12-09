@@ -44,6 +44,43 @@
 #include <stdio.h>
 #include "nsIWidget.h"
 
+/* RetroZilla (card 214): compact CSS color filter descriptor for views */
+enum nsRZFilterOpType {
+  eRZFilterOp_Brightness = 0,
+  eRZFilterOp_Contrast   = 1,
+  eRZFilterOp_Grayscale  = 2
+};
+
+struct nsRZFilterOp {
+  PRUint8 mType;
+  float   mAmount;
+};
+
+#define NS_RZ_MAX_FILTER_OPS 8
+
+struct nsRZViewFilter {
+  PRUint8      mCount;
+  nsRZFilterOp mOps[NS_RZ_MAX_FILTER_OPS];
+
+  nsRZViewFilter() : mCount(0) {}
+
+  PRBool HasColorFilter() const { return mCount > 0; }
+
+  PRBool Equals(const nsRZViewFilter& aOther) const {
+    if (mCount != aOther.mCount) {
+      return PR_FALSE;
+    }
+    PRUint8 i;
+    for (i = 0; i < mCount; i++) {
+      if (mOps[i].mType != aOther.mOps[i].mType ||
+          mOps[i].mAmount != aOther.mOps[i].mAmount) {
+        return PR_FALSE;
+      }
+    }
+    return PR_TRUE;
+  }
+};
+
 class nsIViewManager;
 class nsIScrollableView;
 class nsViewManager;
@@ -255,6 +292,10 @@ public:
    */
   float GetOpacity() const { return mOpacity; }
 
+  /* RetroZilla (card 214): CSS color filter on view */
+  const nsRZViewFilter& GetColorFilter() const { return mColorFilter; }
+  PRBool HasColorFilter() const { return mColorFilter.HasColorFilter(); }
+
   /**
    * Used to ask a view if it has any areas within its bounding box
    * that are transparent. This is not the same as opacity - opacity can
@@ -375,6 +416,7 @@ protected:
   nsRect            mDimBounds; // relative to parent
   float             mOpacity;
   PRUint32          mVFlags;
+  nsRZViewFilter    mColorFilter;
 
   virtual ~nsIView() {}
 };

@@ -380,6 +380,19 @@ PRBool nsCSSDeclaration::AppendCSSValueToString(nsCSSProperty aProperty, const n
     aResult.Append(buffer);
   }
   else if (eCSSUnit_Array <= unit && unit <= eCSSUnit_Counters) {
+    if (eCSSProperty_filter == aProperty && eCSSUnit_Array == unit) {
+      nsCSSValue::Array *array = aValue.GetArrayValue();
+      if (array->Count() >= 2 &&
+          eCSSUnit_String == array->Item(0).GetUnit()) {
+        nsAutoString fnName;
+        array->Item(0).GetStringValue(fnName);
+        aResult.Append(fnName);
+        aResult.Append(PRUnichar('('));
+        AppendCSSValueToString(aProperty, array->Item(1), aResult);
+        aResult.Append(PRUnichar(')'));
+        return PR_TRUE;
+      }
+    }
     switch (unit) {
       case eCSSUnit_Counter:  aResult.AppendLiteral("counter(");  break;
       case eCSSUnit_Counters: aResult.AppendLiteral("counters("); break;
@@ -455,6 +468,16 @@ PRBool nsCSSDeclaration::AppendCSSValueToString(nsCSSProperty aProperty, const n
       }
       else {
         AppendASCIItoUTF16(nsCSSProps::LookupPropertyValue(aProperty, NS_STYLE_TEXT_DECORATION_NONE), aResult);
+      }
+    }
+    else if (eCSSProperty_filter == aProperty) {
+      PRInt32 intValue = aValue.GetIntValue();
+      if (eCSSKeyword_none == intValue) {
+        aResult.AppendLiteral("none");
+      } else if (eCSSKeyword_inherit == intValue) {
+        aResult.AppendLiteral("inherit");
+      } else if (eCSSKeyword__moz_initial == intValue) {
+        aResult.AppendLiteral("initial");
       }
     }
     else if (eCSSProperty_azimuth == aProperty) {

@@ -2137,3 +2137,153 @@ CSSParserImpl::ParseBoxShadow(nsresult& aErrorCode, nsCSSProperty aPropID)
   return PR_TRUE;
 }
 
+/* RetroZilla (card 214): parse CSS filter function list:
+   none | inherit | -moz-initial |
+   [ brightness(...) | contrast(...) | grayscale(...) | opacity(...) ]+ */
+PRBool
+CSSParserImpl::ParseFilterList(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  nsCSSValue first;
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType) {
+    nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+    if (eCSSKeyword_none == kw || eCSSKeyword_inherit == kw ||
+        eCSSKeyword__moz_initial == kw) {
+      if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+        first.SetIntValue(kw, eCSSUnit_Enumerated);
+        AppendValue(aPropID, first);
+        aErrorCode = NS_OK;
+        return PR_TRUE;
+      }
+      return PR_FALSE;
+    }
+  }
+  UngetToken();
+
+  nsVoidArray fns;
+  PRBool ok = PR_TRUE;
+  while (ok) {
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      ok = PR_FALSE;
+      break;
+    }
+    if (eCSSToken_Function != mToken.mType) {
+      ok = PR_FALSE;
+      break;
+    }
+
+    nsAutoString fnName;
+    if (mToken.mIdent.LowerCaseEqualsLiteral("brightness")) {
+      fnName.AssignLiteral("brightness");
+    } else if (mToken.mIdent.LowerCaseEqualsLiteral("contrast")) {
+      fnName.AssignLiteral("contrast");
+    } else if (mToken.mIdent.LowerCaseEqualsLiteral("grayscale")) {
+      fnName.AssignLiteral("grayscale");
+    } else if (mToken.mIdent.LowerCaseEqualsLiteral("opacity")) {
+      fnName.AssignLiteral("opacity");
+    } else {
+      ok = PR_FALSE;
+      break;
+    }
+
+    if (!ExpectSymbol(aErrorCode, '(', PR_TRUE)) {
+      ok = PR_FALSE;
+      break;
+    }
+
+    nsCSSValue arg;
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      ok = PR_FALSE;
+      break;
+    }
+    if (mToken.IsSymbol(')')) {
+      arg.SetFloatValue(1.0f, eCSSUnit_Number);
+    } else {
+      UngetToken();
+      if (!ParseVariant(aErrorCode, arg, VARIANT_NUMBER | VARIANT_PERCENT, nsnull)) {
+        ok = PR_FALSE;
+        break;
+      }
+      if (eCSSUnit_Number == arg.GetUnit()) {
+        if (arg.GetFloatValue() < 0.0f) {
+          ok = PR_FALSE;
+          break;
+        }
+      } else if (eCSSUnit_Percent == arg.GetUnit()) {
+        if (arg.GetPercentValue() < 0.0f) {
+          ok = PR_FALSE;
+          break;
+        }
+      } else {
+        ok = PR_FALSE;
+        break;
+      }
+      if (!ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+        ok = PR_FALSE;
+        break;
+      }
+    }
+
+    nsCSSValue::Array* fnArr = nsCSSValue::Array::Create(2);
+    if (!fnArr) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    fnArr->Item(0).SetStringValue(fnName, eCSSUnit_String);
+    fnArr->Item(1) = arg;
+
+    nsCSSValue* fnVal = new nsCSSValue();
+    if (!fnVal) {
+      fnArr->Release();
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      ok = PR_FALSE;
+      break;
+    }
+    fnVal->SetArrayValue(fnArr, eCSSUnit_Array);
+    fns.AppendElement(fnVal);
+
+    if (ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      break;
+    }
+  }
+
+  if (!ok) {
+    PRInt32 j;
+    for (j = 0; j < fns.Count(); j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, fns.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+
+  PRInt32 count = fns.Count();
+  if (0 == count) {
+    return PR_FALSE;
+  }
+
+  nsCSSValue::Array* arr = nsCSSValue::Array::Create((PRUint16)count);
+  if (!arr) {
+    aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+    PRInt32 j;
+    for (j = 0; j < count; j++) {
+      delete NS_STATIC_CAST(nsCSSValue*, fns.ElementAt(j));
+    }
+    return PR_FALSE;
+  }
+
+  PRInt32 i;
+  for (i = 0; i < count; i++) {
+    nsCSSValue* elem = NS_STATIC_CAST(nsCSSValue*, fns.ElementAt(i));
+    arr->Item((PRUint16)i) = *elem;
+    delete elem;
+  }
+
+  nsCSSValue listValue;
+  listValue.SetArrayValue(arr, eCSSUnit_Array);
+  AppendValue(aPropID, listValue);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+

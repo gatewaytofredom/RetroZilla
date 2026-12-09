@@ -131,7 +131,9 @@ static const CSSPropertyAlias gAliases[] = {
   { "word-wrap", eCSSProperty_overflow_wrap },
   /* RetroZilla (card 213): standard and -webkit- aliases for background-clip */
   { "background-clip", eCSSProperty__moz_background_clip },
-  { "-webkit-background-clip", eCSSProperty__moz_background_clip }
+  { "-webkit-background-clip", eCSSProperty__moz_background_clip },
+  /* RetroZilla (card 214): -webkit-filter alias for filter */
+  { "-webkit-filter", eCSSProperty_filter }
   // Don't forget to update the sizeof in CSSPropertyAlias above with the
   // longest string when you add stuff here.
 };

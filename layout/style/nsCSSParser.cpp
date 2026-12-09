@@ -3822,6 +3822,9 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
   /* RetroZilla (card 211): box-shadow */
   case eCSSProperty_box_shadow:
     return ParseBoxShadow(aErrorCode, aPropID);
+  /* RetroZilla (card 214): CSS filter */
+  case eCSSProperty_filter:
+    return ParseFilterList(aErrorCode, aPropID);
   /* RetroZilla (card 036) */
   case eCSSProperty_background_size:
     return ParseBackgroundSize(aErrorCode, aPropID);
@@ -4023,6 +4026,7 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_aspect_ratio:
   case eCSSProperty_transform:
   case eCSSProperty_transform_origin:
+  case eCSSProperty_filter:
   /* RetroZilla (card 170): individual transforms + container shorthand are
      not single value properties */
   case eCSSProperty_translate:

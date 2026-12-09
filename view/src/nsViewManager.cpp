@@ -1090,7 +1090,9 @@ static void SortByZOrder(DisplayZTreeNode *aNode, nsVoidArray &aBuffer, nsVoidAr
 
   if (nsnull != aNode->mView) {
     // Hixie says only non-translucent elements can have z-index:auto
-    autoZIndex = aNode->mView->GetZIndexIsAuto() && aNode->mView->GetOpacity() == 1.0f;
+    autoZIndex = aNode->mView->GetZIndexIsAuto() &&
+                 aNode->mView->GetOpacity() == 1.0f &&
+                 !aNode->mView->HasColorFilter();
     explicitZIndex = BuildExtendedZIndex(aNode->mView);
   }
 
@@ -1274,6 +1276,12 @@ void nsViewManager::AddCoveringWidgetsToOpaqueRegion(nsRegion &aRgn, nsIDeviceCo
   }
 }
 
+extern void RZApplyViewColorFilter(const nsRZViewFilter& aFilter,
+                                   nsIDrawingSurface* aBlack,
+                                   nsIDrawingSurface* aWhite,
+                                   PRInt32 aWidth,
+                                   PRInt32 aHeight);
+
 PRBool nsViewManager::BuildRenderingDisplayList(nsIView* aRootView,
   const nsRegion& aRegion, nsVoidArray* aDisplayList, PLArenaPool &aPool,
   PRBool aIgnoreCoveringWidgets, PRBool aIgnoreOutsideClipping,
@@ -1393,6 +1401,13 @@ void nsViewManager::RenderViews(nsView *aRootView, nsIRenderingContext& aRC,
         damageRectInPixels -= buffers->mOffset;
         damageRectInPixels *= mTwipsToPixels;
         if (damageRectInPixels.width > 0 && damageRectInPixels.height > 0) {
+          if (element->mView->HasColorFilter() && doneBuffers->mBlack) {
+            RZApplyViewColorFilter(element->mView->GetColorFilter(),
+                                   doneBuffers->mBlack,
+                                   doneBuffers->mWhite,
+                                   damageRectInPixels.width,
+                                   damageRectInPixels.height);
+          }
           nsIRenderingContext* targets[2] = { buffers->mBlackCX, buffers->mWhiteCX };
           for (int j = 0; j < 2; j++) {
             if (targets[j]) {
@@ -3321,6 +3336,21 @@ NS_IMETHODIMP nsViewManager::SetViewOpacity(nsIView *aView, float aOpacity)
   return NS_OK;
 }
 
+NS_IMETHODIMP nsViewManager::SetViewFilter(nsIView *aView, const nsRZViewFilter& aFilter)
+{
+  nsView* view = NS_STATIC_CAST(nsView*, aView);
+
+  if (!view->GetColorFilter().Equals(aFilter)) {
+    view->SetColorFilter(aFilter);
+
+    if (IsViewInserted(view)) {
+      UpdateView(view, NS_VMREFRESH_NO_SYNC);
+    }
+  }
+
+  return NS_OK;
+}
+
 NS_IMETHODIMP nsViewManager::SetViewObserver(nsIViewObserver *aObserver)
 {
   mObserver = aObserver;
@@ -3800,7 +3830,7 @@ PRBool nsViewManager::CreateDisplayList(nsView *aView,
     anyChildren = PR_FALSE;
   }
 
-  PRBool hasFilter = aView->GetOpacity() != 1.0f;
+  PRBool hasFilter = aView->GetOpacity() != 1.0f || aView->HasColorFilter();
   if (hasFilter) {
     // -> to refresh-frame coordinates (relative to aRealView)
     bounds.x -= aOriginX;

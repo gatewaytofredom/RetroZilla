@@ -206,6 +206,7 @@ public:
    * @param opacity new opacity value
    */
   NS_IMETHOD  SetOpacity(float opacity);
+  void        SetColorFilter(const nsRZViewFilter& aFilter) { mColorFilter = aFilter; }
   /**
    * Used set the transparency status of the content in a view. see
    * HasTransparency().

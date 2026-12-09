@@ -2605,6 +2605,7 @@ nsRuleNode::ComputeDisplayData(nsStyleStruct* aStartStruct,
   if (eCSSUnit_Null != displayData.mTransformOrigin.GetUnit()) {
     display->mTransformOrigin = displayData.mTransformOrigin;
   }
+  RZComputeFilter(displayData, display, parentDisplay, aContext, inherited);
   /* RetroZilla (card 170): compose the individual transform properties
      translate -> rotate -> scale ahead of 'transform' (spec order) into
      mTransform, so the existing transform paint path (nsFrame.cpp)
