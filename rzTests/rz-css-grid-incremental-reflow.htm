@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla CSS Grid Incremental Reflow Test (Card 244)</title>
+  <style type="text/css">
+    body { margin: 0; font: 14px/1.4 sans-serif; }
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+    .grid {
+      display: grid;
+      grid-template-columns: 150px 1fr;
+      gap: 10px;
+      width: 600px;
+    }
+    .sidebar { background: #eef; padding: 8px; }
+    .main { background: #f4f4f4; padding: 8px; }
+    .main-box { height: 80px; background: #dfd; }
+    .footer { background: #fee; padding: 6px; height: 30px; }
+    .auto-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 10px;
+      width: 500px;
+      margin-top: 12px;
+    }
+    .auto-a { background: #cdf; height: 40px; }
+    .auto-b { background: #fdc; height: 40px; }
+  </style>
+</head>
+<body>
+  <div id="grid" class="grid">
+    <div id="sidebar" class="sidebar"><div id="side-inner" style="height:40px">Side</div></div>
+    <div id="main" class="main"><div id="main-box" class="main-box">Main content</div></div>
+    <div id="footer-left" class="footer">Footer L</div>
+    <div id="footer-right" class="footer">Footer R</div>
+  </div>
+
+  <div id="auto-grid" class="auto-grid">
+    <div id="auto-a" class="auto-a" style="width:100px">A</div>
+    <div id="auto-b" class="auto-b">B</div>
+  </div>
+
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function approx(a, b) {
+      return Math.abs(a - b) < 2;
+    }
+
+    var main0 = document.getElementById('main').getBoundingClientRect();
+    var mainBox0 = document.getElementById('main-box').getBoundingClientRect();
+    var footL0 = document.getElementById('footer-left').getBoundingClientRect();
+    var footR0 = document.getElementById('footer-right').getBoundingClientRect();
+
+    /* 1. Incremental update to sidebar that does not change row height */
+    document.getElementById('side-inner').appendChild(document.createTextNode(' updated'));
+    var main1 = document.getElementById('main').getBoundingClientRect();
+    var mainBox1 = document.getElementById('main-box').getBoundingClientRect();
+    var footL1 = document.getElementById('footer-left').getBoundingClientRect();
+
+    check('incr-sibling-preserved',
+          'clean sibling geometry preserved after incremental update (w=' +
+          Math.round(main1.width) + ', h=' + Math.round(main1.height) + ')',
+          approx(main1.left, main0.left) && approx(main1.top, main0.top) &&
+          approx(main1.width, main0.width) && approx(main1.height, main0.height) &&
+          approx(mainBox1.width, mainBox0.width) && approx(footL1.top, footL0.top));
+
+    /* 2. Incremental update that grows sidebar height beyond row 1 */
+    document.getElementById('side-inner').style.height = '180px';
+    var main2 = document.getElementById('main').getBoundingClientRect();
+    var footL2 = document.getElementById('footer-left').getBoundingClientRect();
+    var footR2 = document.getElementById('footer-right').getBoundingClientRect();
+
+    check('incr-row-shift',
+          'clean sibling keeps size while row 2 shifts down (footLTop=' +
+          Math.round(footL2.top) + ', prev=' + Math.round(footL0.top) + ')',
+          approx(main2.width, main0.width) && approx(main2.height, main0.height) &&
+          footL2.top > footL0.top + 60 && approx(footL2.top, footR2.top));
+
+    /* 3. Incremental update that grows an auto column */
+    var autoB0 = document.getElementById('auto-b').getBoundingClientRect();
+    document.getElementById('auto-a').style.width = '200px';
+    var autoB1 = document.getElementById('auto-b').getBoundingClientRect();
+
+    check('incr-auto-col-resize',
+          '1fr sibling shrinks when auto column grows (b0=' +
+          Math.round(autoB0.width) + ', b1=' + Math.round(autoB1.width) + ')',
+          approx(autoB0.width - autoB1.width, 100) && approx(autoB1.left - autoB0.left, 100));
+  </script>
+</body>
+</html>

@@ -54,6 +54,7 @@
 #include "nsCRT.h"
 #include "nsIPresShell.h"
 #include "nsSpaceManager.h"
+#include "nsReflowPath.h"
 
 /* Per-child placement record used between the measuring pass and the
    positioning pass of Reflow(). */
@@ -65,6 +66,7 @@ struct RZGridItem {
   PRInt32              rowStart, rowSpan;
   nscoord              minISize;
   nscoord              prefISize;
+  PRBool               wasDirty;
 };
 
 /* Resolve a CSS length value (px, rem, em, fixed length, viewport, or 0)
@@ -972,6 +974,9 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
 
   nscoord bpLeft = aReflowState.mComputedBorderPadding.left;
   nscoord bpTop  = aReflowState.mComputedBorderPadding.top;
+  PRBool isIncremental =
+    (aReflowState.reason == eReflowReason_Incremental ||
+     aReflowState.reason == eReflowReason_Dirty);
 
   /* Pass 1: collect logical children and measure auto tracks using
      cached intrinsic sizes. */
@@ -1096,40 +1101,64 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     it->minISize = csz.minISize;
     it->prefISize = csz.prefISize;
 
-    nscoord availForW = wAuto ? availW : w;
-    nscoord availForH = hAuto ? NS_UNCONSTRAINEDSIZE : h;
-    nsHTMLReflowState* childRS =
-      new nsHTMLReflowState(aPresContext, aReflowState, child,
-                            nsSize(availForW, availForH));
+    PRBool onPath = (aReflowState.reason == eReflowReason_Incremental &&
+                     aReflowState.path &&
+                     aReflowState.path->GetSubtreeFor(child) != nsnull);
+    PRBool childDirty = onPath ||
+      (child->GetStateBits() & (NS_FRAME_FIRST_REFLOW |
+                                NS_FRAME_IS_DIRTY |
+                                NS_FRAME_HAS_DIRTY_CHILDREN)) != 0;
+    it->wasDirty = childDirty;
+
     nsHTMLReflowMetrics* childMetrics = new nsHTMLReflowMetrics(PR_FALSE);
-    if (!childRS || !childMetrics) {
-      delete childRS;
-      delete childMetrics;
+    if (!childMetrics) {
       delete it;
       continue;
     }
-    if (!wAuto) {
-      nscoord cw = w - childRS->mComputedBorderPadding.LeftRight();
-      if (cw < 0) cw = 0;
-      childRS->mComputedWidth = cw;
-    }
-    if (!hAuto) {
-      nscoord ch = h - childRS->mComputedBorderPadding.TopBottom();
-      if (ch < 0) ch = 0;
-      childRS->mComputedHeight = ch;
-    }
-    it->reflowState = childRS;
     it->metrics = childMetrics;
-    if (child->GetStateBits() & NS_FRAME_FIRST_REFLOW) {
-      child->AddStateBits(NS_FRAME_IS_DIRTY);
-      childRS->reason = eReflowReason_Initial;
-    }
-    nsReflowStatus childStatus = NS_FRAME_COMPLETE;
-    {
-      nsAutoSpaceManager itemSM(*childRS);
-      itemSM.CreateSpaceManagerFor(aPresContext, child);
-      ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
-      FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+
+    if (isIncremental && !childDirty) {
+      /* Incremental reflow fast path (card 244): clean grid items reuse their
+         cached size and overflow rect in Pass 1 instead of running a full
+         speculative ReflowChild. */
+      nsSize prevSize = child->GetSize();
+      it->reflowState = nsnull;
+      childMetrics->width = prevSize.width;
+      childMetrics->height = prevSize.height;
+      childMetrics->mOverflowArea = child->GetOverflowRect();
+    } else {
+      nscoord availForW = wAuto ? availW : w;
+      nscoord availForH = hAuto ? NS_UNCONSTRAINEDSIZE : h;
+      nsHTMLReflowState* childRS =
+        new nsHTMLReflowState(aPresContext, aReflowState, child,
+                              nsSize(availForW, availForH));
+      if (!childRS) {
+        delete childMetrics;
+        delete it;
+        continue;
+      }
+      if (!wAuto) {
+        nscoord cw = w - childRS->mComputedBorderPadding.LeftRight();
+        if (cw < 0) cw = 0;
+        childRS->mComputedWidth = cw;
+      }
+      if (!hAuto) {
+        nscoord ch = h - childRS->mComputedBorderPadding.TopBottom();
+        if (ch < 0) ch = 0;
+        childRS->mComputedHeight = ch;
+      }
+      it->reflowState = childRS;
+      if (child->GetStateBits() & NS_FRAME_FIRST_REFLOW) {
+        child->AddStateBits(NS_FRAME_IS_DIRTY);
+        childRS->reason = eReflowReason_Initial;
+      }
+      nsReflowStatus childStatus = NS_FRAME_COMPLETE;
+      {
+        nsAutoSpaceManager itemSM(*childRS);
+        itemSM.CreateSpaceManagerFor(aPresContext, child);
+        ReflowChild(child, aPresContext, *childMetrics, *childRS, 0, 0, 0, childStatus);
+        FinishReflowChild(child, aPresContext, childRS, *childMetrics, 0, 0, NS_FRAME_NO_MOVE_FRAME);
+      }
     }
 
     /* grow auto tracks to fit the measured child (single-track non-fr auto
@@ -1286,30 +1315,43 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     for (k = 0; k < it->colStart; k++) x += colW[k];
     for (k = 0; k < it->rowStart; k++) y += rowH[k];
 
-    nsSize availFinal(wAuto ? availW : w, hAuto ? NS_UNCONSTRAINEDSIZE : h);
-    nsHTMLReflowState rsFinal(aPresContext, aReflowState, it->frame, availFinal);
-    rsFinal.reason = eReflowReason_Resize;
-    if (!wAuto) {
-      nscoord cw = w - rsFinal.mComputedBorderPadding.LeftRight();
-      if (cw < 0) cw = 0;
-      rsFinal.mComputedWidth = cw;
-      rsFinal.availableWidth = w;
-    }
-    if (!hAuto) {
-      nscoord ch = h - rsFinal.mComputedBorderPadding.TopBottom();
-      if (ch < 0) ch = 0;
-      rsFinal.mComputedHeight = ch;
-      rsFinal.availableHeight = h;
-    }
-    it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
-    nsReflowStatus childStatus = NS_FRAME_COMPLETE;
-    {
-      nsAutoSpaceManager itemSM(rsFinal);
-      itemSM.CreateSpaceManagerFor(aPresContext, it->frame);
-      ReflowChild(it->frame, aPresContext, *it->metrics, rsFinal, x, y,
-                  0, childStatus);
-      FinishReflowChild(it->frame, aPresContext, &rsFinal, *it->metrics,
-                        x, y, 0);
+    nsSize curSize = it->frame->GetSize();
+    if (isIncremental && !it->wasDirty &&
+        curSize.width == w && (hAuto || curSize.height == h)) {
+      /* Incremental reflow fast path (card 244): clean sibling grid items whose
+         track sizes did not change only need repositioning if moved. */
+      nsPoint curPos = it->frame->GetPosition();
+      if (curPos.x != x || curPos.y != y) {
+        it->frame->SetPosition(nsPoint(x, y));
+        nsContainerFrame::PositionFrameView(it->frame);
+        nsContainerFrame::PositionChildViews(it->frame);
+      }
+    } else {
+      nsSize availFinal(wAuto ? availW : w, hAuto ? NS_UNCONSTRAINEDSIZE : h);
+      nsHTMLReflowState rsFinal(aPresContext, aReflowState, it->frame, availFinal);
+      rsFinal.reason = eReflowReason_Resize;
+      if (!wAuto) {
+        nscoord cw = w - rsFinal.mComputedBorderPadding.LeftRight();
+        if (cw < 0) cw = 0;
+        rsFinal.mComputedWidth = cw;
+        rsFinal.availableWidth = w;
+      }
+      if (!hAuto) {
+        nscoord ch = h - rsFinal.mComputedBorderPadding.TopBottom();
+        if (ch < 0) ch = 0;
+        rsFinal.mComputedHeight = ch;
+        rsFinal.availableHeight = h;
+      }
+      it->frame->AddStateBits(NS_FRAME_IS_DIRTY);
+      nsReflowStatus childStatus = NS_FRAME_COMPLETE;
+      {
+        nsAutoSpaceManager itemSM(rsFinal);
+        itemSM.CreateSpaceManagerFor(aPresContext, it->frame);
+        ReflowChild(it->frame, aPresContext, *it->metrics, rsFinal, x, y,
+                    0, childStatus);
+        FinishReflowChild(it->frame, aPresContext, &rsFinal, *it->metrics,
+                          x, y, 0);
+      }
     }
   }
 
