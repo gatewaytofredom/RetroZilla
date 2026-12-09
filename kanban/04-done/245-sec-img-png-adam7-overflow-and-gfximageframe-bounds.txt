@@ -2,7 +2,7 @@ ID: 245
 TITLE: Fix Win32 PNG Adam7 interlacebuf integer overflow, gfxImageFrame overflow checks, and PNG row OOM checks
 PRIORITY: P0
 AREA: modules/libpr0n+gfx
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -55,3 +55,7 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: libpr0n:png:adam7-interlacebuf-int-overflow, libpr0n:png:unchecked-colorline-alphaline-oom-null-deref.
 - Also note: Linux GTK builds are independently bounded by SHRT_MAX (32767) in gfx/src/gtk/nsImageGTK.cpp:183, so Win32 cross-build verification is important.
+
+DONE-NOTES:
+- Replaced signed overflow UB in gfxImageFrame::Init with `aWidth > PR_INT32_MAX / 4 / aHeight`, added 32-bit overflow guard in nsImageWin::Init, and added colorLine/alphaLine NULL checks and Adam7 ibpr*height overflow guard in nsPNGDecoder.cpp.
+- Verified negative control (32767x16386 Adam7 PNG failed on nightly), verified MinGW-w64 -O2 disassembly retains `idiv` + `cmp` check, verified win95 and no_sse checks pass, and passed `python3 scripts/gate.py --card 245`.
