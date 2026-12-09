@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla imgRequestProxy Lifecycle &amp; Cancel Re-entrancy Test (Card 246)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>imgRequestProxy Lifecycle &amp; Cancel Re-entrancy Test (Card 246)</h1>
+  <div id="stage"></div>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    var VALID_PNG =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    var stage = document.getElementById('stage');
+    var onloadFired = 0;
+    var cancelSafe = true;
+
+    /* Test 1: Cancel pending image load by replacing src and removing node */
+    try {
+      for (var i = 0; i < 10; i++) {
+        var img = document.createElement('img');
+        img.onload = function() {
+          onloadFired++;
+          if (this.parentNode) {
+            this.parentNode.removeChild(this);
+          }
+        };
+        img.onerror = function() {
+          if (this.parentNode) {
+            this.parentNode.removeChild(this);
+          }
+        };
+        stage.appendChild(img);
+        img.src = VALID_PNG;
+        if (i % 2 === 0) {
+          /* Immediately cancel and drop DOM reference */
+          img.src = '';
+          if (img.parentNode) {
+            img.parentNode.removeChild(img);
+          }
+        }
+      }
+    } catch (e) {
+      cancelSafe = false;
+    }
+
+    /* Test 2: Re-entrant onload that triggers window.stop() / new image load */
+    var reentrantOk = false;
+    var img2 = new Image();
+    img2.onload = function() {
+      reentrantOk = (img2.naturalWidth === 1 && img2.naturalHeight === 1);
+      img2.onload = null;
+      img2.src = '';
+      finish();
+    };
+    img2.onerror = function() {
+      reentrantOk = false;
+      finish();
+    };
+    img2.src = VALID_PNG;
+
+    var finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      check('cancel-onload-safe',
+            'image cancellation and onload re-entrancy completed safely (reentrantOk=' + reentrantOk + ', onloadFired=' + onloadFired + ')',
+            cancelSafe && reentrantOk);
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    }
+  </script>
+</body>
+</html>

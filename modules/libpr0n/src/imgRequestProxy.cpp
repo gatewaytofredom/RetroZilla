@@ -218,6 +218,8 @@ NS_IMETHODIMP imgRequestProxy::GetStatus(nsresult *aStatus)
 /* void cancel (in nsresult status); */
 NS_IMETHODIMP imgRequestProxy::Cancel(nsresult status)
 {
+  nsCOMPtr<imgIRequest> kungFuDeathGrip(this);
+
   if (!mOwner)
     return NS_ERROR_FAILURE;
 
@@ -515,6 +517,8 @@ void imgRequestProxy::OnStartRequest(nsIRequest *request, nsISupports *ctxt)
 void imgRequestProxy::OnStopRequest(nsIRequest *request, nsISupports *ctxt,
                                     nsresult statusCode, PRBool lastPart)
 {
+  nsCOMPtr<imgIRequest> kungFuDeathGrip(this);
+
 #ifdef PR_LOGGING
   nsCAutoString name;
   GetName(name);
