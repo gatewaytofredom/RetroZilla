@@ -185,32 +185,37 @@ static void calcBitmask(PRUint32 aMask, PRUint8& aBegin, PRUint8& aLength)
     PRBool started = PR_FALSE;
     aBegin = aLength = 0;
     for (pos = 0; pos <= 31; pos++) {
-        if (!started && (aMask & (1 << pos))) {
+        if (!started && (aMask & (1u << pos))) {
             aBegin = pos;
             started = PR_TRUE;
         }
-        else if (started && !(aMask & (1 << pos))) {
+        else if (started && !(aMask & (1u << pos))) {
             aLength = pos - aBegin;
             break;
         }
+    }
+    if (started && aLength == 0)
+        aLength = 32 - aBegin;
+}
+
+static void calcChannelShifts(PRUint32 aMask, PRUint8& aRightShift, PRUint8& aLeftShift)
+{
+    PRUint8 begin, length;
+    calcBitmask(aMask, begin, length);
+    if (length > 8) {
+        aRightShift = begin + (length - 8);
+        aLeftShift = 0;
+    } else {
+        aRightShift = begin;
+        aLeftShift = 8 - length;
     }
 }
 
 NS_METHOD nsBMPDecoder::CalcBitShift()
 {
-    PRUint8 begin, length;
-    // red
-    calcBitmask(mBitFields.red, begin, length);
-    mBitFields.redRightShift = begin;
-    mBitFields.redLeftShift = 8 - length;
-    // green
-    calcBitmask(mBitFields.green, begin, length);
-    mBitFields.greenRightShift = begin;
-    mBitFields.greenLeftShift = 8 - length;
-    // blue
-    calcBitmask(mBitFields.blue, begin, length);
-    mBitFields.blueRightShift = begin;
-    mBitFields.blueLeftShift = 8 - length;
+    calcChannelShifts(mBitFields.red,   mBitFields.redRightShift,   mBitFields.redLeftShift);
+    calcChannelShifts(mBitFields.green, mBitFields.greenRightShift, mBitFields.greenLeftShift);
+    calcChannelShifts(mBitFields.blue,  mBitFields.blueRightShift,  mBitFields.blueLeftShift);
     return NS_OK;
 }
 
