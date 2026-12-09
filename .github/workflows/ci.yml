@@ -54,7 +54,6 @@ jobs:
             libglib2.0-dev \
             libgtk2.0-dev \
             libidl-dev \
-            liborbit2-dev \
             libxft-dev \
             libxt-dev \
             pkg-config \
