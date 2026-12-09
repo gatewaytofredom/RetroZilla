@@ -2,7 +2,7 @@ ID: 250
 TITLE: Fix ICO uninitialized heap reads (chunked DirEntry and mImageOffset wrap) and BMP bitfield shift UB
 PRIORITY: P1
 AREA: modules/libpr0n
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -52,3 +52,7 @@ NOTES:
 - Source: security-audit run-1 (modules/libpr0n/, 2026-12-08).
 - Fingerprints: libpr0n:ico:imageoffset-wrap-uninit-bih, libpr0n:ico:direntry-chunked-copy-uninit-read, libpr0n:bmp:calcbitshift-ub-shift-underflow.
 - Hardening notes in same files: free buffers in ~nsICODecoder() and validate mBIH.bpp > 8 before allocating mRow.
+
+DONE-NOTES:
+- Zero-initialized mDirEntryArray and mBIHraw in nsICODecoder::nsICODecoder(), fixed chunked IconDirEntry copy offset, rejected mImageOffset > PR_UINT32_MAX - BITMAPINFOSIZE - 256 * 4 - 1, used 1u << pos in calcBitmask (with bit-31 handling), and clamped/shifted wide bitfield masks in CalcBitShift.
+- Verified `rz-img-bmp-ico-safety.htm`, independent code review, and `python3 scripts/gate.py --card 250` (`GATE: PASS`).
