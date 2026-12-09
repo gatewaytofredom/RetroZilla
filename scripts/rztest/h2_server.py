@@ -555,6 +555,13 @@ class H2ConnectionHandler:
                 pass
             return
 
+        if sname == "large-headers-body":
+            size = int(sarg) if (sarg and sarg.isdigit()) else 6000
+            extra = [("x-pad-" + str(i), "p" * 230) for i in range(10)]
+            body_bytes = b"A" * size
+            self._send_simple(sid, 200, "text/plain", body_bytes, extra_headers=extra)
+            return
+
         if sname == "trailers":
             self._send_response_headers(
                 sid,

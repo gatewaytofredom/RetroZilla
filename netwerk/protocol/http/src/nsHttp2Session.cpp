@@ -483,7 +483,7 @@ nsHttp2Session::ProcessIncomingFrame()
       return HandlePingFrame(hdr, payload, len);
     case NS_HTTP2_FRAME_RST_STREAM:
       return HandleRstStreamFrame(hdr, payload, len);
-    case NS_HTTP2_FRAME_GOAWAY:
+      case NS_HTTP2_FRAME_GOAWAY:
       return HandleGoAwayFrame(hdr, payload, len);
     case NS_HTTP2_FRAME_HEADERS:
     case NS_HTTP2_FRAME_CONTINUATION:
@@ -821,12 +821,15 @@ nsHttp2Session::DeliverStreamResponse(nsHttp2Stream *stream)
 {
   PRUint32 totalDelivered = 0;
   while (stream->RespOffset() < stream->RespBuf().Length()) {
+    PRUint32 offsetBefore = stream->RespOffset();
     PRUint32 n = 0;
     nsresult rv = stream->Transaction()->WriteSegments(stream, 8192, &n);
-    if (n > 0) {
-      totalDelivered += n;
+    PRUint32 consumed = stream->RespOffset() - offsetBefore;
+    if (consumed > 0) {
+      totalDelivered += consumed;
     }
-    if (rv == NS_BASE_STREAM_WOULD_BLOCK || (NS_SUCCEEDED(rv) && n == 0)) {
+    if (rv == NS_BASE_STREAM_WOULD_BLOCK ||
+        (NS_SUCCEEDED(rv) && consumed == 0)) {
       break;
     }
     if (NS_FAILED(rv)) {

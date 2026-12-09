@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTTP/2 large-headers flow-control window test</title>
+</head>
+<body>
+  <h1>RetroZilla HTTP/2 large-headers flow-control window test</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    function rzLine(text) {
+      var div = document.getElementById("results");
+      var line = document.createElement("div");
+      line.appendChild(document.createTextNode(text));
+      div.appendChild(line);
+    }
+
+    function rzAssertTag(cond, id, msg) {
+      rzLine((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+    }
+
+    var STREAM_COUNT = 16;
+    var BODY_SIZE = 6000;
+
+    function runBurst() {
+      var promises = [];
+      var i;
+      for (i = 1; i <= STREAM_COUNT; i++) {
+        (function (idx) {
+          var p = fetch("/__rz/h2/large-headers-body=6000/stream-" + idx).then(function (resp) {
+            return resp.text().then(function (txt) {
+              return { ok: resp.ok, status: resp.status, len: txt.length };
+            });
+          });
+          promises.push(p);
+        })(i);
+      }
+      return Promise.all(promises);
+    }
+
+    function fetchObsLog() {
+      return new Promise(function (resolve) {
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", "/__rz/log", true);
+        xhr.onload = function () {
+          try {
+            resolve(JSON.parse(xhr.responseText));
+          } catch (e) {
+            resolve(null);
+          }
+        };
+        xhr.onerror = function () { resolve(null); };
+        xhr.send(null);
+      });
+    }
+
+    runBurst().then(function (results) {
+      var okCount = 0;
+      var i;
+      for (i = 0; i < results.length; i++) {
+        if (results[i].ok && results[i].status === 200 && results[i].len === BODY_SIZE) {
+          okCount++;
+        }
+      }
+      rzAssertTag(okCount === STREAM_COUNT, "h2-large-headers-window",
+                  "all " + STREAM_COUNT + " large-header 6KB streams completed (" + okCount + ")");
+      return fetchObsLog();
+    }).then(function (obs) {
+      var conns = (obs && obs.connections) ? obs.connections : [];
+      var h2Count = 0;
+      var i;
+      for (i = 0; i < conns.length; i++) {
+        if (conns[i].alpn === "h2") {
+          h2Count++;
+        }
+      }
+      rzAssertTag(h2Count >= 1, "h2-negotiated", "ALPN h2 negotiated (" + h2Count + ")");
+      rzLine("DONE");
+    }).catch(function (err) {
+      rzAssertTag(false, "h2-large-headers-window", "exception: " + err);
+      rzLine("DONE");
+    });
+  </script>
+</body>
+</html>
