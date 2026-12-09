@@ -1003,6 +1003,52 @@ PRBool CSSParserImpl::ParseLayerRule(nsresult& aErrorCode,
   return ok;
 }
 
+static PRBool RZIsFontFormatSupported(const nsAString& aFormat)
+{
+  if (aFormat.LowerCaseEqualsLiteral("woff") ||
+      aFormat.LowerCaseEqualsLiteral("truetype") ||
+      aFormat.LowerCaseEqualsLiteral("opentype") ||
+      aFormat.LowerCaseEqualsLiteral("truetype-aat")) {
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
+static PRBool RZIsFontURLSupported(const nsAString& aURL)
+{
+  nsAutoString lower(aURL);
+  ToLowerCase(lower);
+
+  if (StringBeginsWith(lower, NS_LITERAL_STRING("data:"))) {
+    if (lower.Find("font/eot") != kNotFound ||
+        lower.Find("vnd.ms-fontobject") != kNotFound ||
+        lower.Find("font/woff2") != kNotFound ||
+        lower.Find("image/svg+xml") != kNotFound) {
+      return PR_FALSE;
+    }
+    return PR_TRUE;
+  }
+
+  PRInt32 qIdx = lower.FindChar(PRUnichar('?'));
+  PRInt32 hIdx = lower.FindChar(PRUnichar('#'));
+  PRInt32 endIdx = lower.Length();
+  if (qIdx != kNotFound && qIdx < endIdx) {
+    endIdx = qIdx;
+  }
+  if (hIdx != kNotFound && hIdx < endIdx) {
+    endIdx = hIdx;
+  }
+
+  nsAutoString path(Substring(lower, 0, endIdx));
+  if (StringEndsWith(path, NS_LITERAL_STRING(".eot")) ||
+      StringEndsWith(path, NS_LITERAL_STRING(".woff2")) ||
+      StringEndsWith(path, NS_LITERAL_STRING(".svg")) ||
+      StringEndsWith(path, NS_LITERAL_STRING(".svgz"))) {
+    return PR_FALSE;
+  }
+  return PR_TRUE;
+}
+
 PRBool CSSParserImpl::ParseFontFaceRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData)
 {
   /* RetroZilla (card 173): @font-face rules are parsed into a real
@@ -1052,42 +1098,85 @@ PRBool CSSParserImpl::ParseFontFaceRule(nsresult& aErrorCode, RuleAppendFunc aAp
       }
       SkipDeclaration(aErrorCode, PR_TRUE);
     } else if (prop.LowerCaseEqualsLiteral("src")) {
-      /* src: [ url(...) format("...") | local(...) ] [, ...]
-         Take the first url() entry; consume the rest of the declaration. */
+      /* src: [ url(...) [format("...")]? | local(...) ] [, ...]
+         Per CSS Fonts cascade, a later valid src: overrides an earlier one.
+         Within a single src:, skip unsupported formats (embedded-opentype,
+         woff2, svg) and .eot URLs in favor of woff / truetype / opentype. */
+      nsAutoString declSrcURL;
+      PRBool declHaveSrc = PR_FALSE;
+      nsAutoString candURL;
+      PRBool haveCand = PR_FALSE;
+      PRBool candRejected = PR_FALSE;
+
       for (;;) {
         if (!GetToken(aErrorCode, PR_TRUE))
           return PR_FALSE;
         if (eCSSToken_Symbol == mToken.mType) {
-          if (';' == mToken.mSymbol)
-            break;
-          if ('}' == mToken.mSymbol) {
-            UngetToken();
+          if (';' == mToken.mSymbol || '}' == mToken.mSymbol) {
+            if (!declHaveSrc && haveCand && !candRejected &&
+                !candURL.IsEmpty() && RZIsFontURLSupported(candURL)) {
+              declSrcURL = candURL;
+              declHaveSrc = PR_TRUE;
+            }
+            if ('}' == mToken.mSymbol) {
+              UngetToken();
+            }
             break;
           }
-          continue; /* commas and other separators */
+          if (',' == mToken.mSymbol) {
+            if (!declHaveSrc && haveCand && !candRejected &&
+                !candURL.IsEmpty() && RZIsFontURLSupported(candURL)) {
+              declSrcURL = candURL;
+              declHaveSrc = PR_TRUE;
+            }
+            candURL.Truncate();
+            haveCand = PR_FALSE;
+            candRejected = PR_FALSE;
+            continue;
+          }
+          continue; /* other separators */
         }
         if (eCSSToken_Function == mToken.mType) {
-          if (!haveSrc && mToken.mIdent.LowerCaseEqualsLiteral("url")) {
+          if (!declHaveSrc && mToken.mIdent.LowerCaseEqualsLiteral("url")) {
             if (ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
               if (GetURLToken(aErrorCode, PR_TRUE) &&
                   (eCSSToken_String == mToken.mType ||
                    eCSSToken_URL == mToken.mType)) {
-                srcURL = mToken.mIdent;
-                haveSrc = PR_TRUE;
+                candURL = mToken.mIdent;
+                haveCand = PR_TRUE;
+                candRejected = PR_FALSE;
                 ExpectSymbol(aErrorCode, ')', PR_TRUE);
               } else {
                 /* We are inside the parens: skip to their close. */
                 SkipUntil(aErrorCode, ')');
               }
             }
+          } else if (!declHaveSrc && haveCand &&
+                     mToken.mIdent.LowerCaseEqualsLiteral("format")) {
+            if (ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+              if (GetToken(aErrorCode, PR_TRUE) &&
+                  (eCSSToken_String == mToken.mType ||
+                   eCSSToken_Ident == mToken.mType)) {
+                if (!RZIsFontFormatSupported(mToken.mIdent)) {
+                  candRejected = PR_TRUE;
+                }
+              } else {
+                candRejected = PR_TRUE;
+              }
+              SkipUntil(aErrorCode, ')');
+            }
           } else {
-            /* local(...), format(...), and any later url(...) entries:
+            /* local(...), or url(...)/format(...) after a valid candidate:
                consume the '(' first so SkipUntil stops at the right ')'. */
             if (ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
               SkipUntil(aErrorCode, ')');
             }
           }
         }
+      }
+      if (declHaveSrc && !declSrcURL.IsEmpty()) {
+        srcURL = declSrcURL;
+        haveSrc = PR_TRUE;
       }
     } else if (prop.LowerCaseEqualsLiteral("font-weight")) {
       if (!GetToken(aErrorCode, PR_TRUE))
