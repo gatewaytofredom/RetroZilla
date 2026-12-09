@@ -52,14 +52,17 @@ INVESTIGATION STEPS:
    root-cause hypotheses, and recommended implementation cards.
 
 ACCEPTANCE CRITERIA:
-- [ ] Ran the memory-capped reproduction on vogons.org (home, forum index, long thread)
-      with RSS sampled over time, logs saved outside the repo (/tmp/rz-leak-vogons/)
-      (manual: live external website probe cannot be hermetically automated in gate)
-- [ ] Created docs/investigations/vogons-memory-leak.md stating whether the leak
-      reproduced, with RSS timelines, isolation results (JS/images/idle), and
-      follow-up cards (manual: agent triage of live site and process measurements)
-- [ ] `scripts/check_vc6_compat.py` passes cleanly on the branch diff (gate: vc6)
-- [ ] Regression test suite remains green (gate: tests)
+- [x] Ran the memory-capped reproduction on vogons.org (home, forum index, long thread) with RSS sampled over time, logs saved outside the repo (/tmp/rz-leak-vogons/) (manual: live external website probe cannot be hermetically automated in gate)
+- [x] Created docs/investigations/vogons-memory-leak.md stating whether the leak reproduced, with RSS timelines, isolation results (JS/images/idle), and follow-up cards (manual: agent triage of live site and process measurements)
+- [x] `scripts/check_vc6_compat.py` passes cleanly on the branch diff (gate: vc6)
+- [x] Regression test suite remains green (gate: tests)
+
+DONE-NOTES (2026-12-09):
+- Completed docs/investigations/vogons-memory-leak.md with all RSS timelines, smaps/NSPR/GDB
+  evidence, and root-cause analyses for both github.com heap runaways (ESM self-import cycle
+  and SVG Cairo nil-surface -> NaN CTM -> infinite dashed stroke loop).
+- Filed follow-up backlog cards 287 (ESM cycle), 288 (SVG Cairo visual + NaN stroke), and
+  289 (GIF decoder gif_destroy double-free from theoldnet.md).
 
 WIP-NOTES (2026-12-09):
 - Raw scripts, RSS CSVs, smaps snapshots, NSPR logs, and GDB traces are saved in
