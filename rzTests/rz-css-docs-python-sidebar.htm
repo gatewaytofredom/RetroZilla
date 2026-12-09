@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla CSS docs.python.org Sidebar Transform Test</title>
+<style type="text/css">
+  body { margin: 0; padding: 0; }
+  .toggler__input { display: none; }
+  .menu-wrapper {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    transform: translateX(calc(-100% - 10px));
+    width: 300px;
+    height: 100%;
+    background-color: #eee;
+    overflow-y: auto;
+  }
+  .toggler__input:checked ~ .menu-wrapper {
+    transform: translateX(0);
+  }
+  .document {
+    margin-left: 16px;
+    width: 500px;
+  }
+  #nested-calc {
+    width: 200px;
+    height: 40px;
+    transform: translateX(calc(-50% - 20px));
+  }
+  #nonview-box {
+    width: 150px;
+    height: 40px;
+    transform: translateX(calc(-100% - 10px));
+  }
+  .result-pass { color: green; font-weight: bold; }
+  .result-fail { color: red; font-weight: bold; }
+</style>
+</head>
+<body>
+  <div class="mobile-nav">
+    <input type="checkbox" id="menuToggler" class="toggler__input">
+    <div class="menu-wrapper" id="sidebar">
+      <nav class="menu">
+        <h3>Theme</h3>
+        <h3>Download</h3>
+        <h3>Docs by version</h3>
+      </nav>
+    </div>
+  </div>
+  <div class="document" id="main">
+    <h1>Python documentation</h1>
+    <div id="nested-calc">nested calc</div>
+    <div id="nonview-box">nonview box</div>
+    <div id="results">running...</div>
+  </div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, name, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'result-pass' : 'result-fail';
+      line.appendChild(document.createTextNode(
+        (cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + name));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+    try {
+      var sidebar = document.getElementById('sidebar');
+      var toggler = document.getElementById('menuToggler');
+      var cs = document.defaultView.getComputedStyle(sidebar, null);
+      var tf = cs.getPropertyValue('transform');
+      check('transform-parsed', 'computed transform contains translateX',
+            tf && tf.indexOf('translateX') !== -1);
+      check('sidebar-width', 'sidebar layout width is 300px',
+            sidebar.offsetWidth === 300);
+
+      var closedRect = sidebar.getBoundingClientRect();
+      check('sidebar-hidden',
+            'closed sidebar rect is offscreen left (right=' + closedRect.right + ' <= 0)',
+            closedRect.right <= 0 && closedRect.left <= -305);
+
+      toggler.checked = true;
+      var openRect = sidebar.getBoundingClientRect();
+      check('sidebar-open-checked',
+            'checked toggler slides sidebar to x=0 (left=' + openRect.left + ', right=' + openRect.right + ')',
+            Math.abs(openRect.left) <= 1 && Math.abs(openRect.right - 300) <= 1);
+      toggler.checked = false;
+
+      var mainLeft = document.getElementById('main').getBoundingClientRect().left;
+      var nested = document.getElementById('nested-calc');
+      var nestedRect = nested.getBoundingClientRect();
+      check('calc-nested-units',
+            'calc(-50% - 20px) on 200px box shifts left by 120 (got ' + (nestedRect.left - mainLeft) + ')',
+            Math.abs((nestedRect.left - mainLeft) - (-120)) <= 1);
+
+      var nonview = document.getElementById('nonview-box');
+      var nonviewRect = nonview.getBoundingClientRect();
+      check('non-view-child-transform',
+            'non-view block with calc(-100% - 10px) shifts right edge by -10 relative to container (got ' + (nonviewRect.right - mainLeft) + ')',
+            (nonviewRect.right - mainLeft) <= -9);
+    } catch (ex) {
+      check('exception', 'unexpected exception: ' + ex, false);
+    }
+    var summary = document.createElement('div');
+    summary.appendChild(document.createTextNode(
+      failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'));
+    document.getElementById('results').appendChild(summary);
+  </script>
+</body>
+</html>

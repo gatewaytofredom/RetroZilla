@@ -45,6 +45,7 @@ class nsIAtom;
 class nsIScrollableView;
 class nsIScrollableFrame;
 class nsIDOMEvent;
+class nsCSSValue;
 
 #include "prtypes.h"
 #include "nsStyleContext.h"
@@ -285,6 +286,19 @@ public:
   static nsPoint TranslateWidgetToView(nsPresContext* aPresContext, 
                                        nsIWidget* aWidget, nsIntPoint aPt,
                                        nsIView* aView);
+
+  /**
+   * Evaluate a CSS math AST node (calc/min/max/clamp) for a transform
+   * argument, resolving percentages against aRef.
+   */
+  static PRBool RZEvalTransformMath(const nsCSSValue& aNode,
+                                    nsIFrame* aFrame,
+                                    nsPresContext* aPresContext,
+                                    float aRef,
+                                    float aScaleTwips,
+                                    PRInt32 aDepth,
+                                    double& aOutVal,
+                                    PRBool& aOutIsLength);
 
 };
 

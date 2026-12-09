@@ -6051,13 +6051,59 @@ PresShell::Paint(nsIView              *aView,
     // applies
     PRBool  setClipRect = SetClipRect(aRenderingContext, frame);
 
-    rv = frame->Paint(mPresContext, aRenderingContext, aDirtyRect,
+    /* Apply CSS transforms from frame and its ancestors so view-backed
+       frames (e.g. position: fixed, overflow: auto) and their child
+       views (scrolled content, scrollbars) are transformed together. */
+    nsIFrame* rzFrames[16];
+    float rzMats[16][6];
+    PRInt32 rzCount = 0;
+    nsIFrame* rzRoot = GetRootFrame();
+    nsIFrame* rzAnc = frame;
+    while (rzAnc && rzAnc != rzRoot && rzCount < 16) {
+      if (rzAnc->RZGetTransformMatrix(rzMats[rzCount])) {
+        rzFrames[rzCount] = rzAnc;
+        rzCount++;
+      }
+      rzAnc = rzAnc->GetParent();
+    }
+    nsRect paintDirty = aDirtyRect;
+    if (rzCount > 0) {
+      aRenderingContext.PushState();
+      PRInt32 rzi;
+      for (rzi = rzCount - 1; rzi >= 0; rzi--) {
+        nsIFrame* anc = rzFrames[rzi];
+        if (anc == frame) {
+          aRenderingContext.Translate(NSToCoordRound(rzMats[rzi][4]),
+                                      NSToCoordRound(rzMats[rzi][5]));
+          if (0.0f == rzMats[rzi][1] && 0.0f == rzMats[rzi][2]) {
+            aRenderingContext.Scale(rzMats[rzi][0], rzMats[rzi][3]);
+          }
+        } else {
+          nsPoint delta = frame->GetOffsetTo(anc);
+          aRenderingContext.Translate(-delta.x, -delta.y);
+          aRenderingContext.Translate(NSToCoordRound(rzMats[rzi][4]),
+                                      NSToCoordRound(rzMats[rzi][5]));
+          if (0.0f == rzMats[rzi][1] && 0.0f == rzMats[rzi][2]) {
+            aRenderingContext.Scale(rzMats[rzi][0], rzMats[rzi][3]);
+          }
+          aRenderingContext.Translate(delta.x, delta.y);
+        }
+      }
+      nsSize sz = frame->GetSize();
+      paintDirty = frame->GetOverflowRect();
+      paintDirty.UnionRect(paintDirty, nsRect(0, 0, sz.width, sz.height));
+    }
+
+    rv = frame->Paint(mPresContext, aRenderingContext, paintDirty,
                       NS_FRAME_PAINT_LAYER_BACKGROUND);
-    rv = frame->Paint(mPresContext, aRenderingContext, aDirtyRect,
+    rv = frame->Paint(mPresContext, aRenderingContext, paintDirty,
                       NS_FRAME_PAINT_LAYER_FLOATS);
-    rv = frame->Paint(mPresContext, aRenderingContext, aDirtyRect,
+    rv = frame->Paint(mPresContext, aRenderingContext, paintDirty,
                       NS_FRAME_PAINT_LAYER_FOREGROUND);
-                      
+
+    if (rzCount > 0)
+      aRenderingContext.PopState();
+
     if (setClipRect)
       aRenderingContext.PopState();
 

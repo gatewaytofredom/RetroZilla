@@ -2694,10 +2694,44 @@ nsGenericElement::GetBoundingClientRect(nsIDOMClientRect** aResult)
         nsIFrame* root = presShell->GetRootFrame();
         nsPoint off = root ? frame->GetOffsetTo(root) : frame->GetPosition();
         nsSize size = frame->GetSize();
-        x = off.x;
-        y = off.y;
-        w = size.width;
-        h = size.height;
+        nsRect bounds(off.x, off.y, size.width, size.height);
+        nsIFrame* rzF;
+        for (rzF = frame; rzF && rzF != root; rzF = rzF->GetParent()) {
+          float m[6];
+          if (!rzF->RZGetTransformMatrix(m)) {
+            continue;
+          }
+          nsPoint fOff = root ? rzF->GetOffsetTo(root) : rzF->GetPosition();
+          float lx0 = (float)(bounds.x - fOff.x);
+          float ly0 = (float)(bounds.y - fOff.y);
+          float lx1 = lx0 + (float)bounds.width;
+          float ly1 = ly0 + (float)bounds.height;
+          float cx[4] = { lx0, lx1, lx0, lx1 };
+          float cy[4] = { ly0, ly0, ly1, ly1 };
+          float minX = 0.0f, maxX = 0.0f, minY = 0.0f, maxY = 0.0f;
+          PRInt32 ci;
+          for (ci = 0; ci < 4; ci++) {
+            float tx = m[0] * cx[ci] + m[2] * cy[ci] + m[4];
+            float ty = m[1] * cx[ci] + m[3] * cy[ci] + m[5];
+            if (0 == ci) {
+              minX = maxX = tx;
+              minY = maxY = ty;
+            } else {
+              if (tx < minX) minX = tx;
+              if (tx > maxX) maxX = tx;
+              if (ty < minY) minY = ty;
+              if (ty > maxY) maxY = ty;
+            }
+          }
+          bounds.x = fOff.x + NSToCoordFloor(minX);
+          bounds.y = fOff.y + NSToCoordFloor(minY);
+          bounds.width = NSToCoordCeil(maxX) - NSToCoordFloor(minX);
+          bounds.height = NSToCoordCeil(maxY) - NSToCoordFloor(minY);
+        }
+        x = bounds.x;
+        y = bounds.y;
+        w = bounds.width;
+        h = bounds.height;
         if (root) {
           nsIScrollableFrame* scroll = nsnull;
           if (NS_SUCCEEDED(root->QueryInterface(NS_GET_IID(nsIScrollableFrame),
@@ -2709,13 +2743,6 @@ nsGenericElement::GetBoundingClientRect(nsIDOMClientRect** aResult)
           }
         }
         nsPresContext* pc = presShell->GetPresContext();
-        nsRect localRect(0, 0, size.width, size.height);
-        if (pc && frame->RZGetTransformedBounds(pc, localRect)) {
-          x += localRect.x;
-          y += localRect.y;
-          w = localRect.width;
-          h = localRect.height;
-        }
         if (pc) {
           double tw2px = (double)pc->TwipsToPixels();
           x *= tw2px;

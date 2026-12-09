@@ -51,6 +51,7 @@
 #include "nsIPrivateDOMEvent.h"
 #include "nsIDOMEvent.h"
 #include "nsGUIEvent.h"
+#include "nsCSSValue.h"
 
 /**
  * A namespace class for static layout utilities.
@@ -537,4 +538,193 @@ nsLayoutUtils::TranslateWidgetToView(nsPresContext* aPresContext,
   nsPoint refPointTwips(NSIntPixelsToTwips(aPt.x, pixelsToTwips),
                         NSIntPixelsToTwips(aPt.y, pixelsToTwips));
   return refPointTwips - viewToWidget - aView->GetOffsetTo(baseView);
+}
+
+PRBool
+nsLayoutUtils::RZEvalTransformMath(const nsCSSValue& aNode,
+                                   nsIFrame* aFrame,
+                                   nsPresContext* aPresContext,
+                                   float aRef,
+                                   float aScaleTwips,
+                                   PRInt32 aDepth,
+                                   double& aOutVal,
+                                   PRBool& aOutIsLength)
+{
+  if (aDepth > 32) {
+    return PR_FALSE;
+  }
+  nsCSSUnit unit = aNode.GetUnit();
+  if (eCSSUnit_Pixel == unit) {
+    aOutVal = (double)aNode.GetFloatValue() * (double)aScaleTwips;
+    aOutIsLength = PR_TRUE;
+    return PR_TRUE;
+  }
+  if (eCSSUnit_Percent == unit) {
+    aOutVal = (double)aRef * (double)aNode.GetPercentValue();
+    aOutIsLength = PR_TRUE;
+    return PR_TRUE;
+  }
+  if (eCSSUnit_Number == unit) {
+    aOutVal = (double)aNode.GetFloatValue();
+    aOutIsLength = PR_FALSE;
+    return PR_TRUE;
+  }
+  if (aNode.IsFixedLengthUnit()) {
+    aOutVal = (double)aNode.GetLengthTwips();
+    aOutIsLength = PR_TRUE;
+    return PR_TRUE;
+  }
+  if (eCSSUnit_EM == unit || eCSSUnit_Char == unit) {
+    nscoord fsz = aFrame ? aFrame->GetStyleFont()->mFont.size : 0;
+    aOutVal = (double)aNode.GetFloatValue() * (double)fsz;
+    aOutIsLength = PR_TRUE;
+    return PR_TRUE;
+  }
+  if (eCSSUnit_RootEM == unit) {
+    nscoord rootSize = 0;
+    if (aFrame) {
+      nsStyleContext* root = aFrame->GetStyleContext();
+      while (root && root->GetParent()) {
+        root = root->GetParent();
+      }
+      if (root) {
+        rootSize = root->GetStyleFont()->mFont.size;
+      }
+    }
+    aOutVal = (double)aNode.GetFloatValue() * (double)rootSize;
+    aOutIsLength = PR_TRUE;
+    return PR_TRUE;
+  }
+  if (aPresContext &&
+      (eCSSUnit_ViewportWidth == unit || eCSSUnit_ViewportHeight == unit ||
+       eCSSUnit_ViewportMin == unit || eCSSUnit_ViewportMax == unit)) {
+    nsRect vis = aPresContext->GetVisibleArea();
+    nscoord dim = vis.width;
+    if (eCSSUnit_ViewportHeight == unit) {
+      dim = vis.height;
+    } else if (eCSSUnit_ViewportMin == unit) {
+      dim = vis.width < vis.height ? vis.width : vis.height;
+    } else if (eCSSUnit_ViewportMax == unit) {
+      dim = vis.width > vis.height ? vis.width : vis.height;
+    }
+    aOutVal = (double)dim * ((double)aNode.GetFloatValue() / 100.0);
+    aOutIsLength = PR_TRUE;
+    return PR_TRUE;
+  }
+  if (eCSSUnit_Array != unit) {
+    return PR_FALSE;
+  }
+  nsCSSValue::Array* arr = aNode.GetArrayValue();
+  if (!arr || arr->Count() < 2 ||
+      eCSSUnit_Enumerated != arr->Item(0).GetUnit()) {
+    return PR_FALSE;
+  }
+  PRInt32 fn = arr->Item(0).GetIntValue();
+  if (NS_CSS_MATH_CALC == fn) {
+    return RZEvalTransformMath(arr->Item(1), aFrame, aPresContext,
+                               aRef, aScaleTwips, aDepth + 1,
+                               aOutVal, aOutIsLength);
+  }
+  if (NS_CSS_MATH_ADD == fn || NS_CSS_MATH_SUB == fn) {
+    if (arr->Count() < 3) return PR_FALSE;
+    double lhs = 0.0, rhs = 0.0;
+    PRBool lhsLen = PR_FALSE, rhsLen = PR_FALSE;
+    if (!RZEvalTransformMath(arr->Item(1), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, lhs, lhsLen) ||
+        !RZEvalTransformMath(arr->Item(2), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, rhs, rhsLen)) {
+      return PR_FALSE;
+    }
+    if (lhsLen != rhsLen) {
+      if (lhsLen && rhs == 0.0) {
+        rhsLen = PR_TRUE;
+      } else if (rhsLen && lhs == 0.0) {
+        lhsLen = PR_TRUE;
+      } else {
+        return PR_FALSE;
+      }
+    }
+    aOutVal = (NS_CSS_MATH_ADD == fn) ? (lhs + rhs) : (lhs - rhs);
+    aOutIsLength = lhsLen;
+    return PR_TRUE;
+  }
+  if (NS_CSS_MATH_MUL == fn) {
+    if (arr->Count() < 3) return PR_FALSE;
+    double lhs = 0.0, rhs = 0.0;
+    PRBool lhsLen = PR_FALSE, rhsLen = PR_FALSE;
+    if (!RZEvalTransformMath(arr->Item(1), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, lhs, lhsLen) ||
+        !RZEvalTransformMath(arr->Item(2), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, rhs, rhsLen)) {
+      return PR_FALSE;
+    }
+    if (lhsLen && rhsLen) {
+      return PR_FALSE;
+    }
+    aOutVal = lhs * rhs;
+    aOutIsLength = lhsLen || rhsLen;
+    return PR_TRUE;
+  }
+  if (NS_CSS_MATH_DIV == fn) {
+    if (arr->Count() < 3) return PR_FALSE;
+    double lhs = 0.0, rhs = 0.0;
+    PRBool lhsLen = PR_FALSE, rhsLen = PR_FALSE;
+    if (!RZEvalTransformMath(arr->Item(1), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, lhs, lhsLen) ||
+        !RZEvalTransformMath(arr->Item(2), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, rhs, rhsLen)) {
+      return PR_FALSE;
+    }
+    if (rhsLen || rhs == 0.0) {
+      return PR_FALSE;
+    }
+    aOutVal = lhs / rhs;
+    aOutIsLength = lhsLen;
+    return PR_TRUE;
+  }
+  if (NS_CSS_MATH_CLAMP == fn) {
+    if (arr->Count() < 4) return PR_FALSE;
+    double lo = 0.0, val = 0.0, hi = 0.0;
+    PRBool loLen = PR_FALSE, valLen = PR_FALSE, hiLen = PR_FALSE;
+    if (!RZEvalTransformMath(arr->Item(1), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, lo, loLen) ||
+        !RZEvalTransformMath(arr->Item(2), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, val, valLen) ||
+        !RZEvalTransformMath(arr->Item(3), aFrame, aPresContext,
+                             aRef, aScaleTwips, aDepth + 1, hi, hiLen)) {
+      return PR_FALSE;
+    }
+    if (val > hi) val = hi;
+    if (val < lo) val = lo;
+    aOutVal = val;
+    aOutIsLength = valLen || loLen || hiLen;
+    return PR_TRUE;
+  }
+  if (NS_CSS_MATH_MIN == fn || NS_CSS_MATH_MAX == fn) {
+    double best = 0.0;
+    PRBool bestLen = PR_FALSE;
+    PRUint32 i;
+    for (i = 1; i < arr->Count(); i++) {
+      double cur = 0.0;
+      PRBool curLen = PR_FALSE;
+      if (!RZEvalTransformMath(arr->Item((PRUint16)i), aFrame, aPresContext,
+                               aRef, aScaleTwips, aDepth + 1, cur, curLen)) {
+        return PR_FALSE;
+      }
+      if (1 == i) {
+        best = cur;
+        bestLen = curLen;
+      } else {
+        if ((NS_CSS_MATH_MIN == fn && cur < best) ||
+            (NS_CSS_MATH_MAX == fn && cur > best)) {
+          best = cur;
+        }
+        bestLen = bestLen || curLen;
+      }
+    }
+    aOutVal = best;
+    aOutIsLength = bestLen;
+    return PR_TRUE;
+  }
+  return PR_FALSE;
 }

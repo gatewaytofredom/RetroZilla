@@ -281,9 +281,26 @@ nsContainerFrame::PaintChild(nsPresContext*      aPresContext,
       {
         nsIRenderingContext::AutoPushTranslation
           translate(&aRenderingContext, kidRect.x, kidRect.y);
-  
+
+        float rzM[6];
+        PRBool rzTransformed = aFrame->RZGetTransformMatrix(rzM);
+        if (rzTransformed) {
+          aRenderingContext.PushState();
+          aRenderingContext.Translate(NSToCoordRound(rzM[4]),
+                                      NSToCoordRound(rzM[5]));
+          if (0.0f == rzM[1] && 0.0f == rzM[2]) {
+            aRenderingContext.Scale(rzM[0], rzM[3]);
+          }
+          damageArea = aFrame->GetOverflowRect();
+          damageArea.UnionRect(damageArea, nsRect(0, 0, kidRect.width, kidRect.height));
+        }
+
         // Paint the kid
         aFrame->Paint(aPresContext, aRenderingContext, damageArea, aWhichLayer, aFlags);
+
+        if (rzTransformed) {
+          aRenderingContext.PopState();
+        }
       }
 
 #ifdef NS_DEBUG

@@ -1040,6 +1040,13 @@ public:
   virtual nsIntRect GetScreenRectExternal() const;
 
   /**
+   * Compute this frame's 2D CSS transform matrix [a, b, c, d, e, f] in
+   * app units (twips), including transform-origin. Returns PR_FALSE when
+   * there is no transform.
+   */
+  PRBool RZGetTransformMatrix(float aOut[6]) const;
+
+  /**
    * Returns the offset from this frame to the closest geometric parent that
    * has a view. Also returns the containing view or null in case of error
    */
@@ -1149,13 +1156,6 @@ public:
    * @return the rect relative to this frame's origin
    */
   nsRect GetOverflowRect() const;
-
-  /**
-   * Apply this frame's CSS 2D transform (if any) to aInOutRect in local
-   * coordinates. Returns PR_TRUE if a transform was applied.
-   */
-  PRBool RZGetTransformedBounds(nsPresContext* aPresContext,
-                                nsRect& aInOutRect) const;
 
   /**
    * Set/unset the NS_FRAME_OUTSIDE_CHILDREN flag and store the overflow area
