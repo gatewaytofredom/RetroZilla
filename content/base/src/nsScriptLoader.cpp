@@ -116,6 +116,36 @@ public:
   JSContext* mPromiseCx;
   JSObject* mResolveFn;
   JSObject* mRejectFn;
+
+  PRBool MatchesModuleSpec(const nsACString& aSpec) const
+  {
+    if (aSpec.IsEmpty()) {
+      return PR_FALSE;
+    }
+    if (!mModuleSpec.IsEmpty() && mModuleSpec.Equals(aSpec)) {
+      return PR_TRUE;
+    }
+    nsCAutoString uriSpec;
+    if (mURI && NS_SUCCEEDED(mURI->GetSpec(uriSpec)) && uriSpec.Equals(aSpec)) {
+      return PR_TRUE;
+    }
+    if (mFinalURI && NS_SUCCEEDED(mFinalURI->GetSpec(uriSpec)) && uriSpec.Equals(aSpec)) {
+      return PR_TRUE;
+    }
+    return PR_FALSE;
+  }
+
+  PRBool IsModuleInAncestorChain(const nsACString& aSpec) const
+  {
+    const nsScriptLoadRequest* cur = this;
+    while (cur) {
+      if (cur->MatchesModuleSpec(aSpec)) {
+        return PR_TRUE;
+      }
+      cur = cur->mParentModule;
+    }
+    return PR_FALSE;
+  }
 };
 
 nsScriptLoadRequest::nsScriptLoadRequest(nsIScriptElement* aElement,
@@ -1790,6 +1820,7 @@ nsScriptLoader::FetchModuleDependencies(nsScriptLoadRequest* aRequest,
     prompter = do_QueryInterface(docshell);
   }
 
+  nsVoidArray seenKeys;
   PRInt32 i;
   for (i = 0; i < specs.Count(); i++) {
     nsCString* rawSpec = NS_STATIC_CAST(nsCString*, specs[i]);
@@ -1801,8 +1832,23 @@ nsScriptLoader::FetchModuleDependencies(nsScriptLoadRequest* aRequest,
     nsCAutoString key;
     if (NS_SUCCEEDED(ResolveModuleSpecifier(*rawSpec, baseURI,
                                             getter_AddRefs(depURI), key))) {
+      PRBool alreadySeen = PR_FALSE;
+      PRInt32 j;
+      for (j = 0; j < seenKeys.Count(); j++) {
+        nsCString* seen = NS_STATIC_CAST(nsCString*, seenKeys[j]);
+        if (seen && seen->Equals(key)) {
+          alreadySeen = PR_TRUE;
+          break;
+        }
+      }
       PRBool evaluated = PR_FALSE;
-      if (!LookupModuleNamespace(key, &evaluated)) {
+      if (!alreadySeen &&
+          !LookupModuleNamespace(key, &evaluated) &&
+          !aRequest->IsModuleInAncestorChain(key)) {
+        nsCString* seenCopy = new nsCString(key);
+        if (seenCopy) {
+          seenKeys.AppendElement(seenCopy);
+        }
         nsRefPtr<nsScriptLoadRequest> depReq =
           new nsScriptLoadRequest(nsnull, nsnull, aRequest->mJSVersion, PR_FALSE);
         if (depReq) {
@@ -1829,6 +1875,10 @@ nsScriptLoader::FetchModuleDependencies(nsScriptLoadRequest* aRequest,
     delete rawSpec;
   }
   specs.Clear();
+  for (i = 0; i < seenKeys.Count(); i++) {
+    delete NS_STATIC_CAST(nsCString*, seenKeys[i]);
+  }
+  seenKeys.Clear();
   return NS_OK;
 }
 
