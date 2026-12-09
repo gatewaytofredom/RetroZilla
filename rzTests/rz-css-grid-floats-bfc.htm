@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla CSS Grid Float / BFC Isolation Test (Card 255)</title>
+  <style type="text/css">
+    body { margin: 0; font: 14px/1.4 sans-serif; }
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+    .grid1 {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 10px;
+      width: 600px;
+    }
+    .outer-grid {
+      display: grid;
+      grid-template: min-content 1fr / 120px minmax(0, 1fr);
+      grid-template-areas: 'nav main';
+      gap: 12px;
+      width: 700px;
+    }
+    .nav { grid-area: nav; background: #eee; height: 200px; }
+    .main-wrap { grid-area: main; }
+    .inner-grid { display: grid; }
+    .infobox {
+      float: right;
+      clear: right;
+      width: 140px;
+      height: 120px;
+      background: #ccf;
+    }
+    .fig-left {
+      float: left;
+      clear: left;
+      width: 100px;
+      height: 80px;
+      background: #cfc;
+    }
+    .para { height: 60px; margin: 0 0 10px 0; background: #f4f4f4; }
+  </style>
+</head>
+<body>
+  <div class="grid1">
+    <div>Sidebar</div>
+    <div id="g1-item">
+      <div id="g1-float" class="infobox">Infobox</div>
+      <div id="g1-p1" class="para">Paragraph 1</div>
+      <div class="para">Paragraph 2</div>
+      <div class="para">Paragraph 3</div>
+      <div id="g1-last" class="para">Paragraph 4</div>
+    </div>
+  </div>
+
+  <div class="outer-grid">
+    <div class="nav">TOC</div>
+    <div class="main-wrap">
+      <div id="inner-grid" class="inner-grid">
+        <div>
+          <section>
+            <div id="n-infobox" class="infobox">Nested Infobox</div>
+            <div id="n-p1" class="para">Lead paragraph</div>
+            <div class="para">Second paragraph</div>
+          </section>
+          <section>
+            <div id="n-fig" class="fig-left">Figure</div>
+            <div id="n-p3" class="para">Section 2 paragraph</div>
+            <div class="para">Section 2 paragraph 2</div>
+            <div class="para">Section 2 paragraph 3</div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    var g1Float = document.getElementById('g1-float').getBoundingClientRect();
+    var g1P1 = document.getElementById('g1-p1').getBoundingClientRect();
+    var g1Last = document.getElementById('g1-last').getBoundingClientRect();
+    check('grid-float-position',
+          'float inside grid item aligns with top paragraph (floatTop=' + Math.round(g1Float.top) +
+          ', p1Top=' + Math.round(g1P1.top) + ', lastTop=' + Math.round(g1Last.top) + ')',
+          Math.abs(g1Float.top - g1P1.top) < 5 && g1Float.top < g1Last.top);
+
+    var nInfobox = document.getElementById('n-infobox').getBoundingClientRect();
+    var nP1 = document.getElementById('n-p1').getBoundingClientRect();
+    var nFig = document.getElementById('n-fig').getBoundingClientRect();
+    var nP3 = document.getElementById('n-p3').getBoundingClientRect();
+    check('nested-grid-float-position',
+          'floats inside nested grids align with their sections (infoTop=' + Math.round(nInfobox.top) +
+          ', p1Top=' + Math.round(nP1.top) + ', figTop=' + Math.round(nFig.top) +
+          ', p3Top=' + Math.round(nP3.top) + ')',
+          Math.abs(nInfobox.top - nP1.top) < 5 && Math.abs(nFig.top - nP3.top) < 5 && nInfobox.top < nFig.top);
+
+    var summary = document.createElement('div');
+    summary.appendChild(document.createTextNode(
+      failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+    ));
+    document.getElementById('results').appendChild(summary);
+  </script>
+</body>
+</html>
