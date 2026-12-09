@@ -79,8 +79,15 @@ nsHTMLContainerFrame::Paint(nsPresContext*      aPresContext,
   if (NS_FRAME_PAINT_LAYER_BACKGROUND == aWhichLayer) {
     PaintSelf(aPresContext, aRenderingContext, aDirtyRect);
   }
-    
-  PaintChildren(aPresContext, aRenderingContext, aDirtyRect, aWhichLayer, aFlags);
+
+  nsRect rzDirty(aDirtyRect);
+  PRBool rzChildTransformed = RZPushTransform(aPresContext, aRenderingContext, rzDirty);
+  PaintChildren(aPresContext, aRenderingContext,
+                rzChildTransformed ? rzDirty : aDirtyRect,
+                aWhichLayer, aFlags);
+  if (rzChildTransformed) {
+    aRenderingContext.PopState();
+  }
   return NS_OK;
 }
 

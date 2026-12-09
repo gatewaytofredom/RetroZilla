@@ -233,6 +233,10 @@ public:
   virtual nsIFrame* GetNextInFlow() const;
   NS_IMETHOD  SetNextInFlow(nsIFrame*);
   NS_IMETHOD  GetOffsetFromView(nsPoint& aOffset, nsIView** aView) const;
+
+  PRBool RZPushTransform(nsPresContext* aPresContext,
+                         nsIRenderingContext& aRenderingContext,
+                         nsRect& aOutPaintDirty);
   NS_IMETHOD  GetOriginToViewOffset(nsPoint& aOffset, nsIView **aView) const;
   virtual nsIAtom* GetType() const;
   virtual PRBool IsContainingBlock() const;

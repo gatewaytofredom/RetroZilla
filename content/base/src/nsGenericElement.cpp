@@ -2709,6 +2709,13 @@ nsGenericElement::GetBoundingClientRect(nsIDOMClientRect** aResult)
           }
         }
         nsPresContext* pc = presShell->GetPresContext();
+        nsRect localRect(0, 0, size.width, size.height);
+        if (pc && frame->RZGetTransformedBounds(pc, localRect)) {
+          x += localRect.x;
+          y += localRect.y;
+          w = localRect.width;
+          h = localRect.height;
+        }
         if (pc) {
           double tw2px = (double)pc->TwipsToPixels();
           x *= tw2px;

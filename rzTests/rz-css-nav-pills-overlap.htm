@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RetroZilla Nav Pills and Fixed Drawer Transform Overlap Test</title>
+<style>
+  html { font-size: 16px; }
+  body { margin: 0; font-family: sans-serif; }
+  .header-bar {
+    height: 48px;
+    background: #007d9c;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+  }
+  .hero {
+    height: 120px;
+    background: #f0f8ff;
+    padding: 16px;
+  }
+  .nav-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 300px;
+    height: 100%;
+    background: #fff;
+    transform: translate(100%);
+    z-index: 30;
+  }
+  #lob-nav ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    gap: 0.5rem;
+  }
+  #lob-nav li.push-right {
+    margin-left: auto;
+  }
+  li .tags {
+    margin-right: 0.25em;
+    display: inline-block;
+    vertical-align: middle;
+    padding: 0;
+    list-style: none;
+  }
+  li .tags li {
+    display: inline-block;
+  }
+  li .tags a.tag {
+    border: 1px solid #d5d4a6;
+    background: #fffcd7;
+    padding: 0 4px;
+    text-decoration: none;
+  }
+  .result-pass { color: green; font-weight: bold; }
+  .result-fail { color: red; font-weight: bold; }
+</style>
+</head>
+<body>
+  <header class="header-bar" id="pkg-header">
+    <span>Go</span>
+  </header>
+  <div class="hero" id="pkg-hero">
+    Hero content
+  </div>
+  <aside class="nav-drawer" id="pkg-drawer">
+    <nav>
+      <ul>
+        <li>Why Go</li>
+        <li>Getting Started</li>
+        <li>Learn</li>
+      </ul>
+    </nav>
+  </aside>
+
+  <nav id="lob-nav">
+    <ul>
+      <li id="nav-1"><a href="#active">Active</a></li>
+      <li id="nav-2"><a href="#recent">Recent</a></li>
+      <li id="nav-3"><a href="#comments">Comments</a></li>
+      <li id="nav-4" class="push-right"><a href="#login">Login</a></li>
+    </ul>
+  </nav>
+
+  <ol>
+    <li class="story">
+      <ul class="tags" id="tags-ul">
+        <li id="tag-1"><a class="tag" href="#c">c</a></li>
+        <li id="tag-2"><a class="tag" href="#go">go</a></li>
+        <li id="tag-3"><a class="tag" href="#rust">rust</a></li>
+      </ul>
+    </li>
+  </ol>
+
+  <div id="results"></div>
+  <script>
+    var failures = 0;
+    function check(id, msg, cond) {
+      var div = document.getElementById("results");
+      var line = document.createElement("div");
+      line.className = cond ? "result-pass" : "result-fail";
+      line.appendChild(document.createTextNode(
+        (cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg
+      ));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    try {
+      var drawer = document.getElementById("pkg-drawer");
+      var header = document.getElementById("pkg-header");
+      var hero = document.getElementById("pkg-hero");
+      var dr = drawer.getBoundingClientRect();
+      var hr = header.getBoundingClientRect();
+      var er = hero.getBoundingClientRect();
+      var vw = document.documentElement.clientWidth || window.innerWidth;
+
+      var noOverlap = (dr.left >= vw - 1) && (dr.left >= hr.right - 1) && (dr.left >= er.right - 1);
+      check("header-no-overlap",
+        "fixed drawer with translate(100%) shifted off-screen (left=" +
+        Math.round(dr.left) + ", vw=" + vw + ", heroRight=" + Math.round(er.right) + ")",
+        noOverlap);
+
+      var n1 = document.getElementById("nav-1").getBoundingClientRect();
+      var n2 = document.getElementById("nav-2").getBoundingClientRect();
+      var navGap = n2.left - n1.right;
+      check("inline-pills",
+        "flex nav rem gap applied (gap=" + Math.round(navGap) + "px)",
+        navGap >= 4);
+
+      var tagsUl = document.getElementById("tags-ul");
+      var tag1 = document.getElementById("tag-1");
+      var tag2 = document.getElementById("tag-2");
+      var csUl = getComputedStyle(tagsUl, null);
+      var csLi = getComputedStyle(tag1, null);
+      var t1 = tag1.getBoundingClientRect();
+      var t2 = tag2.getBoundingClientRect();
+      var inlineOk = (csUl.display === "inline-block") &&
+                     (csLi.display === "inline-block") &&
+                     (Math.abs(t1.top - t2.top) < 4) &&
+                     (t2.left >= t1.right - 1);
+      check("inline-pills",
+        "tag pills render inline-block horizontally (ul=" + csUl.display +
+        ", li=" + csLi.display + ", t1=(" + Math.round(t1.left) + "," + Math.round(t1.top) +
+        "), t2=(" + Math.round(t2.left) + "," + Math.round(t2.top) + "))",
+        inlineOk);
+    } catch (ex) {
+      check("inline-pills", "exception: " + ex, false);
+    }
+  </script>
+</body>
+</html>

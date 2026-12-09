@@ -981,10 +981,41 @@ static float RZAngleToRadians(const nsCSSValue& aValue)
   return 0.0f;
 }
 
+static nsRect
+RZTransformRect(const RZAffine& aMatrix, const nsRect& aRect)
+{
+  float cx[4] = {
+    (float)aRect.x, (float)aRect.XMost(),
+    (float)aRect.x, (float)aRect.XMost()
+  };
+  float cy[4] = {
+    (float)aRect.y, (float)aRect.y,
+    (float)aRect.YMost(), (float)aRect.YMost()
+  };
+  float minX = 0.0f, maxX = 0.0f, minY = 0.0f, maxY = 0.0f;
+  PRInt32 ci;
+  for (ci = 0; ci < 4; ++ci) {
+    float tx, ty;
+    RZAffineTransformPoint(aMatrix, cx[ci], cy[ci], tx, ty);
+    if (0 == ci) {
+      minX = maxX = tx;
+      minY = maxY = ty;
+    } else {
+      if (tx < minX) minX = tx;
+      if (tx > maxX) maxX = tx;
+      if (ty < minY) minY = ty;
+      if (ty > maxY) maxY = ty;
+    }
+  }
+  return nsRect(NSToCoordFloor(minX), NSToCoordFloor(minY),
+                NSToCoordCeil(maxX) - NSToCoordFloor(minX),
+                NSToCoordCeil(maxY) - NSToCoordFloor(minY));
+}
+
 /* Build the frame's CSS transform matrix (including transform-origin).
    Returns PR_FALSE when there is no transform. */
 static PRBool
-RZComputeTransform(nsIFrame* aFrame, nsPresContext* aPresContext,
+RZComputeTransform(const nsIFrame* aFrame, nsPresContext* aPresContext,
                    RZAffine& aMatrix, const nsSize* aSizeOverride = nsnull)
 {
   const nsStyleDisplay* disp = aFrame->GetStyleDisplay();
@@ -1162,6 +1193,46 @@ nsFrame::PaintSelf(nsPresContext*      aPresContext,
   if (rzTransformed) {
     aRenderingContext.PopState();
   }
+}
+
+PRBool
+nsFrame::RZPushTransform(nsPresContext* aPresContext,
+                         nsIRenderingContext& aRenderingContext,
+                         nsRect& aOutPaintDirty)
+{
+  RZAffine rzMatrix;
+  if (!RZComputeTransform(this, aPresContext, rzMatrix)) {
+    return PR_FALSE;
+  }
+  aRenderingContext.PushState();
+  aRenderingContext.Translate(NSToCoordRound(rzMatrix.e),
+                              NSToCoordRound(rzMatrix.f));
+  if (0.0f == rzMatrix.b && 0.0f == rzMatrix.c) {
+    aRenderingContext.Scale(rzMatrix.a, rzMatrix.d);
+  }
+  aOutPaintDirty = GetOverflowRect();
+  if (aOutPaintDirty.width < mRect.width) {
+    aOutPaintDirty.width = mRect.width;
+  }
+  if (aOutPaintDirty.height < mRect.height) {
+    aOutPaintDirty.height = mRect.height;
+  }
+  return PR_TRUE;
+}
+
+PRBool
+nsIFrame::RZGetTransformedBounds(nsPresContext* aPresContext,
+                                 nsRect& aInOutRect) const
+{
+  if (!aPresContext) {
+    return PR_FALSE;
+  }
+  RZAffine rzMatrix;
+  if (!RZComputeTransform(this, aPresContext, rzMatrix)) {
+    return PR_FALSE;
+  }
+  aInOutRect = RZTransformRect(rzMatrix, aInOutRect);
+  return PR_TRUE;
 }
 
 nsresult
@@ -4693,26 +4764,8 @@ nsIFrame::FinishAndStoreOverflow(nsRect* aOverflowArea, nsSize aNewSize)
       aNewSize.width > 0 && aNewSize.height > 0) {
     RZAffine rzMatrix;
     if (RZComputeTransform(this, GetPresContext(), rzMatrix, &aNewSize)) {
-      float cx[4] = { 0.0f, (float)aNewSize.width, 0.0f, (float)aNewSize.width };
-      float cy[4] = { 0.0f, 0.0f, (float)aNewSize.height, (float)aNewSize.height };
-      float minX = 0.0f, maxX = 0.0f, minY = 0.0f, maxY = 0.0f;
-      PRInt32 ci;
-      for (ci = 0; ci < 4; ++ci) {
-        float tx, ty;
-        RZAffineTransformPoint(rzMatrix, cx[ci], cy[ci], tx, ty);
-        if (0 == ci) {
-          minX = maxX = tx;
-          minY = maxY = ty;
-        } else {
-          if (tx < minX) minX = tx;
-          if (tx > maxX) maxX = tx;
-          if (ty < minY) minY = ty;
-          if (ty > maxY) maxY = ty;
-        }
-      }
-      nsRect txRect(NSToCoordFloor(minX), NSToCoordFloor(minY),
-                    NSToCoordCeil(maxX) - NSToCoordFloor(minX),
-                    NSToCoordCeil(maxY) - NSToCoordFloor(minY));
+      nsRect txRect = RZTransformRect(rzMatrix,
+                                      nsRect(0, 0, aNewSize.width, aNewSize.height));
       if (txRect.x < 0 || txRect.y < 0 ||
           txRect.XMost() > aNewSize.width || txRect.YMost() > aNewSize.height) {
         outlineRect.UnionRect(outlineRect, txRect);

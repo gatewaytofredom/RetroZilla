@@ -6351,6 +6351,10 @@ nsBlockFrame::Paint(nsPresContext*      aPresContext,
 
   const nsStyleDisplay* disp = GetStyleDisplay();
 
+  nsRect rzDirty(aDirtyRect);
+  PRBool rzChildTransformed = RZPushTransform(aPresContext, aRenderingContext, rzDirty);
+  const nsRect& childDirty = rzChildTransformed ? rzDirty : aDirtyRect;
+
   // If overflow is hidden then set the clip rect so that children don't
   // leak out of us. Note that because overflow'-clip' only applies to
   // the content area we do this after painting the border and background
@@ -6362,14 +6366,18 @@ nsBlockFrame::Paint(nsPresContext*      aPresContext,
   // Child elements have the opportunity to override the visibility
   // property and display even if the parent is hidden
   if (NS_FRAME_PAINT_LAYER_FLOATS == aWhichLayer) {
-    PaintFloats(aPresContext, aRenderingContext, aDirtyRect);
+    PaintFloats(aPresContext, aRenderingContext, childDirty);
   }
 
   PaintDecorationsAndChildren(aPresContext, aRenderingContext,
-                              aDirtyRect, aWhichLayer, PR_TRUE);
+                              childDirty, aWhichLayer, PR_TRUE);
 
   if (NS_STYLE_OVERFLOW_CLIP == disp->mOverflowX)
     aRenderingContext.PopState();
+
+  if (rzChildTransformed) {
+    aRenderingContext.PopState();
+  }
 
 #if 0
   if ((NS_FRAME_PAINT_LAYER_DEBUG == aWhichLayer) && GetShowFrameBorders()) {

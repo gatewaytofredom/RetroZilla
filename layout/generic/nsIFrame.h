@@ -1151,6 +1151,13 @@ public:
   nsRect GetOverflowRect() const;
 
   /**
+   * Apply this frame's CSS 2D transform (if any) to aInOutRect in local
+   * coordinates. Returns PR_TRUE if a transform was applied.
+   */
+  PRBool RZGetTransformedBounds(nsPresContext* aPresContext,
+                                nsRect& aInOutRect) const;
+
+  /**
    * Set/unset the NS_FRAME_OUTSIDE_CHILDREN flag and store the overflow area
    * as a frame property in the frame manager so that it can be retrieved
    * later without reflowing the frame.

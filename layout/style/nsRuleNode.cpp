@@ -4146,7 +4146,14 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
     } \
   } else if (eCSSUnit_Null != posData.field_.GetUnit()) { \
     nsRZFlexGridData* fg = pos->EnsureFlexGrid(mPresContext); \
-    if (fg) fg->field_ = posData.field_; \
+    if (fg) { \
+      fg->field_ = posData.field_; \
+      if (fg->field_.IsRelativeLengthUnit()) { \
+        nscoord twips = CalcLength(fg->field_, nsnull, aContext, mPresContext, inherited); \
+        float px = (float)twips / mPresContext->ScaledPixelsToTwips(); \
+        fg->field_.SetFloatValue(px, eCSSUnit_Pixel); \
+      } \
+    } \
   }
 
   RZ_COMPUTE_GRID_VAL(mGridTemplateColumns)
