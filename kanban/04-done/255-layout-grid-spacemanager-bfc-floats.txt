@@ -2,7 +2,7 @@ ID: 255
 TITLE: Isolate CSS Grid container and grid item nsSpaceManager (BFC) so floats stay in place
 PRIORITY: P0
 AREA: layout/generic
-STATUS: in-progress
+STATUS: done
 CLAIMED_BY: antigravity
 DEPENDS_ON: none
 BASE: nightly
@@ -43,3 +43,7 @@ ACCEPTANCE CRITERIA:
 
 NOTES:
 - Diagnosed against https://en.wikipedia.org/wiki/Michael_Caine where nested `.mw-page-container-inner` and `main.mw-body` (`display: grid`) pushed `.infobox` and `<figure>` floats to y=416844px.
+
+DONE-NOTES:
+- Added `autoSpaceManager.CreateSpaceManagerFor(aPresContext, this)` in `nsGridContainerFrame::Reflow` and per-item `nsAutoSpaceManager` isolation around Pass 1 and Pass 2 `ReflowChild` calls.
+- Verified negative control (`rz-css-grid-floats-bfc.htm` failed on `nightly`), verified fix on `rz-css-grid-floats-bfc.htm` + all 8 grid tests + live Michael Caine Wikipedia DOM (`scrollH` 418501->25040, `infobox` y 416844->212), independent code review, and `python3 scripts/gate.py --card 255` (`GATE: PASS`).
