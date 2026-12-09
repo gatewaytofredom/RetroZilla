@@ -209,9 +209,18 @@ NS_IMETHODIMP nsJPEGDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PR
   if (inStr) {
     if (!mBuffer) {
       mBuffer = (JOCTET *)PR_Malloc(count);
+      if (!mBuffer) {
+        *_retval = 0;
+        return NS_ERROR_OUT_OF_MEMORY;
+      }
       mBufferSize = count;
     } else if (count > mBufferSize) {
-      mBuffer = (JOCTET *)PR_Realloc(mBuffer, count);
+      JOCTET *newBuf = (JOCTET *)PR_Realloc(mBuffer, count);
+      if (!newBuf) {
+        *_retval = 0;
+        return NS_ERROR_OUT_OF_MEMORY;
+      }
+      mBuffer = newBuf;
       mBufferSize = count;
     }
 
@@ -367,6 +376,10 @@ NS_IMETHODIMP nsJPEGDecoder::WriteFrom(nsIInputStream *inStr, PRUint32 count, PR
 #if defined(XP_WIN) || defined(XP_OS2) || defined(XP_BEOS) || defined(XP_MAC) || defined(XP_MACOSX) || defined(MOZ_WIDGET_PHOTON)
     // allocate buffer to do byte flipping / padding
     mRGBRow = (PRUint8*) PR_MALLOC(row_stride);
+    if (!mRGBRow) {
+      mInfo.err->msg_code = JERR_OUT_OF_MEMORY;
+      my_error_exit((j_common_ptr)&mInfo);
+    }
 #endif
 
     mState = JPEG_START_DECOMPRESS;
@@ -588,6 +601,7 @@ my_error_exit (j_common_ptr cinfo)
   switch (cinfo->err->msg_code) {
   case JERR_OUT_OF_MEMORY:
       error_code = NS_ERROR_OUT_OF_MEMORY;
+      break;
   default:
       error_code = NS_ERROR_FAILURE;
   }
@@ -667,6 +681,9 @@ METHODDEF(void)
 skip_input_data (j_decompress_ptr jd, long num_bytes)
 {
   decoder_source_mgr *src = (decoder_source_mgr *)jd->src;
+
+  if (num_bytes <= 0)
+    return;
 
   if (num_bytes > (long)src->pub.bytes_in_buffer) {
     /*
@@ -748,36 +765,37 @@ fill_input_buffer (j_decompress_ptr jd)
       }
 
       /* Save remainder of netlib buffer in backtrack buffer */
+      if (src->pub.bytes_in_buffer > PR_UINT32_MAX - src->decoder->mBackBufferLen) {
+        src->decoder->mInfo.err->msg_code = JERR_OUT_OF_MEMORY;
+        my_error_exit((j_common_ptr)&src->decoder->mInfo);
+      }
       PRUint32 new_backtrack_buflen = src->pub.bytes_in_buffer + src->decoder->mBackBufferLen;
 
+      /* Check for malformed MARKER segment lengths before allocating. */
+      if (new_backtrack_buflen > MAX_JPEG_MARKER_LENGTH) {
+        my_error_exit((j_common_ptr)(&src->decoder->mInfo));
+      }
 
       /* Make sure backtrack buffer is big enough to hold new data. */
       if (src->decoder->mBackBufferSize < new_backtrack_buflen) {
 
         /* Round up to multiple of 16 bytes. */
         PRUint32 roundup_buflen = ((new_backtrack_buflen + 15) >> 4) << 4;
+        JOCTET *newBackBuf;
         if (src->decoder->mBackBufferSize) {
-            src->decoder->mBackBuffer =
-          (JOCTET *)PR_REALLOC(src->decoder->mBackBuffer, roundup_buflen);
+          newBackBuf = (JOCTET *)PR_REALLOC(src->decoder->mBackBuffer, roundup_buflen);
         } else {
-          src->decoder->mBackBuffer = (JOCTET*)PR_MALLOC(roundup_buflen);
+          newBackBuf = (JOCTET *)PR_MALLOC(roundup_buflen);
         }
 
         /* Check for OOM */
-        if (!src->decoder->mBackBuffer) {
-#if 0
-          j_common_ptr cinfo = (j_common_ptr)(&src->js->jd);
-          cinfo->err->msg_code = JERR_OUT_OF_MEMORY;
-          my_error_exit(cinfo);
-#endif
+        if (!newBackBuf) {
+          src->decoder->mInfo.err->msg_code = JERR_OUT_OF_MEMORY;
+          my_error_exit((j_common_ptr)&src->decoder->mInfo);
         }
-          
-        src->decoder->mBackBufferSize = (size_t)roundup_buflen;
 
-        /* Check for malformed MARKER segment lengths. */
-        if (new_backtrack_buflen > MAX_JPEG_MARKER_LENGTH) {
-          my_error_exit((j_common_ptr)(&src->decoder->mInfo));
-        }
+        src->decoder->mBackBuffer = newBackBuf;
+        src->decoder->mBackBufferSize = (size_t)roundup_buflen;
       }
 
 
