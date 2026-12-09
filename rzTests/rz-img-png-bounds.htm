@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla PNG Adam7 &amp; gfxImageFrame Bounds Test (Card 245)</title>
+  <style type="text/css">
+    .pass { color: green; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>PNG Adam7 &amp; gfxImageFrame Bounds Test (Card 245)</h1>
+  <div id="results"></div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, desc, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'pass' : 'fail';
+      line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + desc));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function makeCrcTable() {
+      var t = [];
+      for (var n = 0; n < 256; n++) {
+        var c = n;
+        for (var k = 0; k < 8; k++) {
+          c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        t[n] = c >>> 0;
+      }
+      return t;
+    }
+    var CRC_TABLE = makeCrcTable();
+
+    function crc32(bytes, start, len) {
+      var c = 0xffffffff;
+      for (var i = 0; i < len; i++) {
+        c = CRC_TABLE[(c ^ bytes[start + i]) & 0xff] ^ (c >>> 8);
+      }
+      return (c ^ 0xffffffff) >>> 0;
+    }
+
+    function pushU32(arr, v) {
+      arr.push((v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff);
+    }
+
+    function makeChunk(type, data) {
+      var out = [];
+      pushU32(out, data.length);
+      for (var i = 0; i < 4; i++) out.push(type.charCodeAt(i));
+      for (var j = 0; j < data.length; j++) out.push(data[j] & 0xff);
+      var c = crc32(out, 4, 4 + data.length);
+      pushU32(out, c);
+      return out;
+    }
+
+    function bytesToBase64(bytes) {
+      var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      var out = '';
+      for (var i = 0; i < bytes.length; i += 3) {
+        var b0 = bytes[i];
+        var b1 = (i + 1 < bytes.length) ? bytes[i + 1] : 0;
+        var b2 = (i + 2 < bytes.length) ? bytes[i + 2] : 0;
+        var trip = (b0 << 16) | (b1 << 8) | b2;
+        out += chars.charAt((trip >>> 18) & 63);
+        out += chars.charAt((trip >>> 12) & 63);
+        out += (i + 1 < bytes.length) ? chars.charAt((trip >>> 6) & 63) : '=';
+        out += (i + 2 < bytes.length) ? chars.charAt(trip & 63) : '=';
+      }
+      return out;
+    }
+
+    function makeSyntheticAdam7Png(w, h) {
+      var bytes = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+      var ihdr = [];
+      pushU32(ihdr, w);
+      pushU32(ihdr, h);
+      ihdr.push(8, 2, 0, 0, 1); /* 8-bit RGB, Adam7 interlaced */
+      var c1 = makeChunk('IHDR', ihdr);
+      /* minimal zlib stream for IDAT */
+      var c2 = makeChunk('IDAT', [0x78, 0x9c, 0x63, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01]);
+      var c3 = makeChunk('IEND', []);
+      bytes = bytes.concat(c1, c2, c3);
+      return 'data:image/png;base64,' + bytesToBase64(bytes);
+    }
+
+    /* Valid 1x1 red PNG (non-interlaced RGBA) */
+    var VALID_PNG_1X1 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    /* Valid 2x2 Adam7 interlaced RGB PNG */
+    var VALID_ADAM7_2X2 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAGK06rlAAAAEUlEQVR4nGP4zwAEEOL/fwYAH+8E/M5f5kcAAAAASUVORK5CYII=';
+
+    var pending = 4;
+    var oversize64kRejected = false;
+    var oversize32kRejected = false;
+    var validPlainOk = false;
+    var validAdam7Ok = false;
+
+    function doneOne() {
+      pending--;
+      if (pending > 0) return;
+      check('png-oversize-rejected',
+            'oversized Adam7 PNGs rejected cleanly (64k=' + oversize64kRejected + ', 32k=' + oversize32kRejected + ')',
+            oversize64kRejected && oversize32kRejected);
+      check('png-valid-decodes',
+            'valid PNGs decode (plain=' + validPlainOk + ', adam7=' + validAdam7Ok + ')',
+            validPlainOk && validAdam7Ok);
+      var summary = document.createElement('div');
+      summary.appendChild(document.createTextNode(
+        failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECKS FAILED'
+      ));
+      document.getElementById('results').appendChild(summary);
+    }
+
+    function testOversize(w, h, cb) {
+      var img = new Image();
+      img.onload = function() { cb(false); doneOne(); };
+      img.onerror = function() { cb(true); doneOne(); };
+      img.src = makeSyntheticAdam7Png(w, h);
+    }
+
+    function testValid(src, expW, expH, cb) {
+      var img = new Image();
+      img.onload = function() {
+        cb(img.naturalWidth === expW && img.naturalHeight === expH);
+        doneOne();
+      };
+      img.onerror = function() { cb(false); doneOne(); };
+      img.src = src;
+    }
+
+    testOversize(65535, 21846, function(ok) { oversize64kRejected = ok; });
+    testOversize(32767, 16386, function(ok) { oversize32kRejected = ok; });
+    testValid(VALID_PNG_1X1, 1, 1, function(ok) { validPlainOk = ok; });
+    testValid(VALID_ADAM7_2X2, 2, 2, function(ok) { validAdam7Ok = ok; });
+  </script>
+</body>
+</html>
