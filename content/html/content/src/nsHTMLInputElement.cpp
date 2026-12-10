@@ -126,6 +126,7 @@ static NS_DEFINE_CID(kXULControllersCID,  NS_XULCONTROLLERS_CID);
 #define BF_IN_INTERNAL_ACTIVATE 8
 #define BF_CHECKED_IS_TOGGLED 9
 #define BF_SETTING_FILE_FOCUS 10
+#define BF_INDETERMINATE 11
 
 #define GET_BOOLBIT(bitfield, field) (((bitfield) & (0x01 << (field))) \
                                         ? PR_TRUE : PR_FALSE)
@@ -608,6 +609,22 @@ nsHTMLInputElement::AfterSetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
       }
     }
   }
+
+  if (aNotify &&
+      (aName == nsHTMLAtoms::placeholder ||
+       aName == nsHTMLAtoms::value ||
+       aName == nsHTMLAtoms::readonly ||
+       aName == nsHTMLAtoms::type)) {
+    nsIDocument* document = GetCurrentDoc();
+    if (document) {
+      mozAutoDocUpdate(document, UPDATE_CONTENT_STATE, PR_TRUE);
+      document->ContentStatesChanged(this, nsnull,
+                                     NS_EVENT_STATE_PLACEHOLDER_SHOWN |
+                                     NS_EVENT_STATE_MOZ_READONLY |
+                                     NS_EVENT_STATE_MOZ_READWRITE |
+                                     NS_EVENT_STATE_INDETERMINATE);
+    }
+  }
 }
 
 // nsIDOMHTMLInputElement
@@ -863,6 +880,11 @@ nsHTMLInputElement::SetValueInternal(const nsAString& aValue,
     if (frameOwnsValue) {
       nsCOMPtr<nsPresContext> presContext = GetPresContext();
       formControlFrame->SetProperty(presContext, nsHTMLAtoms::value, aValue);
+      nsIDocument* document = GetCurrentDoc();
+      if (document) {
+        mozAutoDocUpdate(document, UPDATE_CONTENT_STATE, PR_TRUE);
+        document->ContentStatesChanged(this, nsnull, NS_EVENT_STATE_PLACEHOLDER_SHOWN);
+      }
       return NS_OK;
     }
 
@@ -874,6 +896,13 @@ nsHTMLInputElement::SetValueInternal(const nsAString& aValue,
     mValue = ToNewUTF8String(aValue);
 
     SetValueChanged(PR_TRUE);
+    if (mValue) {
+      nsIDocument* document = GetCurrentDoc();
+      if (document) {
+        mozAutoDocUpdate(document, UPDATE_CONTENT_STATE, PR_TRUE);
+        document->ContentStatesChanged(this, nsnull, NS_EVENT_STATE_PLACEHOLDER_SHOWN);
+      }
+    }
     return mValue ? NS_OK : NS_ERROR_OUT_OF_MEMORY;
   }
 
@@ -1167,7 +1196,9 @@ nsHTMLInputElement::SetCheckedInternal(PRBool aChecked, PRBool aNotify)
     nsIDocument* document = GetCurrentDoc();
     if (document) {
       mozAutoDocUpdate(document, UPDATE_CONTENT_STATE, aNotify);
-      document->ContentStatesChanged(this, nsnull, NS_EVENT_STATE_CHECKED);
+      document->ContentStatesChanged(this, nsnull,
+                                     NS_EVENT_STATE_CHECKED |
+                                     NS_EVENT_STATE_INDETERMINATE);
     }
   }
 
@@ -2173,6 +2204,29 @@ nsHTMLInputElement::GetTextLength(PRInt32* aTextLength)
 }
 
 NS_IMETHODIMP
+nsHTMLInputElement::GetIndeterminate(PRBool* aIndeterminate)
+{
+  NS_ENSURE_ARG_POINTER(aIndeterminate);
+  *aIndeterminate = GET_BOOLBIT(mBitField, BF_INDETERMINATE);
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLInputElement::SetIndeterminate(PRBool aIndeterminate)
+{
+  PRBool oldVal = GET_BOOLBIT(mBitField, BF_INDETERMINATE);
+  SET_BOOLBIT(mBitField, BF_INDETERMINATE, aIndeterminate);
+  if (oldVal != (aIndeterminate ? PR_TRUE : PR_FALSE)) {
+    nsIDocument* document = GetCurrentDoc();
+    if (document) {
+      mozAutoDocUpdate(document, UPDATE_CONTENT_STATE, PR_TRUE);
+      document->ContentStatesChanged(this, nsnull, NS_EVENT_STATE_INDETERMINATE);
+    }
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
 nsHTMLInputElement::SetSelectionRange(PRInt32 aSelectionStart,
                                       PRInt32 aSelectionEnd)
 {
@@ -2756,6 +2810,54 @@ nsHTMLInputElement::IntrinsicState() const
        mType == NS_FORM_INPUT_RADIO)) {
     state |= NS_EVENT_STATE_CHECKED;
   }
+
+  state &= ~(NS_EVENT_STATE_MOZ_READONLY | NS_EVENT_STATE_MOZ_READWRITE);
+  PRBool isEditableType = NS_IsFormInputTextLike(mType) ||
+    mType == NS_FORM_INPUT_NUMBER ||
+    mType == NS_FORM_INPUT_DATE ||
+    mType == NS_FORM_INPUT_TIME ||
+    mType == NS_FORM_INPUT_DATETIME_LOCAL ||
+    mType == NS_FORM_INPUT_MONTH ||
+    mType == NS_FORM_INPUT_WEEK;
+  if (isEditableType && !(state & NS_EVENT_STATE_DISABLED) &&
+      !HasAttr(kNameSpaceID_None, nsHTMLAtoms::readonly)) {
+    state |= NS_EVENT_STATE_MOZ_READWRITE;
+  } else {
+    state |= NS_EVENT_STATE_MOZ_READONLY;
+  }
+
+  if (mType == NS_FORM_INPUT_CHECKBOX &&
+      GET_BOOLBIT(mBitField, BF_INDETERMINATE)) {
+    state |= NS_EVENT_STATE_INDETERMINATE;
+  } else if (mType == NS_FORM_INPUT_RADIO &&
+             !GET_BOOLBIT(mBitField, BF_CHECKED)) {
+    nsHTMLInputElement* mutableThis = NS_CONST_CAST(nsHTMLInputElement*, this);
+    nsCOMPtr<nsIRadioGroupContainer> container = mutableThis->GetRadioGroupContainer();
+    nsAutoString name;
+    if (container && mutableThis->GetNameIfExists(name)) {
+      nsCOMPtr<nsIDOMHTMLInputElement> currentRadio;
+      container->GetCurrentRadioButton(name, getter_AddRefs(currentRadio));
+      if (!currentRadio) {
+        state |= NS_EVENT_STATE_INDETERMINATE;
+      }
+    } else {
+      state |= NS_EVENT_STATE_INDETERMINATE;
+    }
+  }
+
+  if (NS_IsFormInputTextLike(mType) &&
+      HasAttr(kNameSpaceID_None, nsHTMLAtoms::placeholder)) {
+    nsAutoString ph;
+    if (GetAttr(kNameSpaceID_None, nsHTMLAtoms::placeholder, ph) == NS_CONTENT_ATTR_HAS_VALUE &&
+        !ph.IsEmpty()) {
+      nsAutoString val;
+      NS_CONST_CAST(nsHTMLInputElement*, this)->GetValue(val);
+      if (val.IsEmpty()) {
+        state |= NS_EVENT_STATE_PLACEHOLDER_SHOWN;
+      }
+    }
+  }
+
   return state;
 }
 

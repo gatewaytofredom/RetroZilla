@@ -51,6 +51,7 @@ interface nsIDOMNSHTMLInputElement : nsISupports
 	
            attribute long             selectionStart;
            attribute long             selectionEnd;
+           attribute boolean          indeterminate;
 
 	/* convenience */
   void                      setSelectionRange(in long selectionStart,

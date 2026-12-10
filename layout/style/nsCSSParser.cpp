@@ -41,6 +41,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsCSSParserInternal.h"
+#include "nsCSSSelectorModern.h"
 
 /* RetroZilla (card 193): the CSSParserImpl class declaration, shared
    scanner macros and inline helpers now live in nsCSSParserInternal.h.
@@ -1895,6 +1896,11 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
             nsCSSPseudoClasses::IsPseudoClass(pseudo)) ||
            (parsingPseudoElement &&
             nsCSSPseudoElements::slotted == pseudo)) {
+    if (RZIsModernPseudoClass(pseudo) && !RZIsModernPseudosEnabled()) {
+      REPORT_UNEXPECTED_TOKEN(PEPseudoSelUnknown);
+      UngetToken();
+      return eSelectorParsingStatus_Error;
+    }
     aDataMask |= SEL_MASK_PCLASS;
     if (nsCSSPseudoClasses::lang == pseudo) {
       nsSelectorParsingStatus parsingStatus = ParseLangSelector(aSelector, aErrorCode);

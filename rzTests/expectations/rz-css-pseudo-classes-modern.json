@@ -1,0 +1,14 @@
+{
+  "file": "rz-css-pseudo-classes-modern.htm",
+  "min_pass": 20,
+  "proof": {
+    "prefs": {
+      "layout.css.modern-pseudos.enabled": false
+    },
+    "expect_fail": [
+      "of-type",
+      "ui-and-link",
+      "focus-visible"
+    ]
+  }
+}

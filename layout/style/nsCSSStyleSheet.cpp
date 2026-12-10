@@ -3555,6 +3555,7 @@ inline PRBool IsEventPseudo(nsIAtom* aAtom)
   return nsCSSPseudoClasses::active == aAtom || 
          nsCSSPseudoClasses::mozDragOver == aAtom || 
          nsCSSPseudoClasses::focus == aAtom || 
+         nsCSSPseudoClasses::focusVisible == aAtom ||
          nsCSSPseudoClasses::hover == aAtom ||
          nsCSSPseudoClasses::target == aAtom; 
          // XXX selected, enabled, disabled, selection?
@@ -3564,6 +3565,7 @@ inline PRBool IsLinkPseudo(nsIAtom* aAtom)
 {
   return PRBool ((nsCSSPseudoClasses::link == aAtom) || 
                  (nsCSSPseudoClasses::visited == aAtom) ||
+                 (nsCSSPseudoClasses::anyLink == aAtom) ||
                  (nsCSSPseudoClasses::mozAnyLink == aAtom));
 }
 
@@ -3917,6 +3919,9 @@ static PRBool SelectorMatches(RuleProcessorData &data,
         else if (nsCSSPseudoClasses::focus == pseudoClass->mAtom) {
           result = STATE_CHECK(NS_EVENT_STATE_FOCUS);
         }
+        else if (nsCSSPseudoClasses::focusVisible == pseudoClass->mAtom) {
+          result = STATE_CHECK(NS_EVENT_STATE_FOCUS_VISIBLE);
+        }
         else if (nsCSSPseudoClasses::hover == pseudoClass->mAtom) {
           result = STATE_CHECK(NS_EVENT_STATE_HOVER);
         }
@@ -3930,7 +3935,8 @@ static PRBool SelectorMatches(RuleProcessorData &data,
     }
     else if (IsLinkPseudo(pseudoClass->mAtom)) {
       if (data.mIsHTMLLink || data.mIsSimpleXLink) {
-        if (nsCSSPseudoClasses::mozAnyLink == pseudoClass->mAtom) {
+        if (nsCSSPseudoClasses::mozAnyLink == pseudoClass->mAtom ||
+            nsCSSPseudoClasses::anyLink == pseudoClass->mAtom) {
           result = localTrue;
         }
         else if (nsCSSPseudoClasses::link == pseudoClass->mAtom) {
@@ -3977,17 +3983,37 @@ static PRBool SelectorMatches(RuleProcessorData &data,
     else if (nsCSSPseudoClasses::outOfRange == pseudoClass->mAtom) {
       result = STATE_CHECK(NS_EVENT_STATE_OUTOFRANGE);
     }
-    else if (nsCSSPseudoClasses::mozReadOnly == pseudoClass->mAtom) {
+    else if (nsCSSPseudoClasses::mozReadOnly == pseudoClass->mAtom ||
+             nsCSSPseudoClasses::readOnly == pseudoClass->mAtom) {
       result = STATE_CHECK(NS_EVENT_STATE_MOZ_READONLY);
     }
-    else if (nsCSSPseudoClasses::mozReadWrite == pseudoClass->mAtom) {
+    else if (nsCSSPseudoClasses::mozReadWrite == pseudoClass->mAtom ||
+             nsCSSPseudoClasses::readWrite == pseudoClass->mAtom) {
       result = STATE_CHECK(NS_EVENT_STATE_MOZ_READWRITE);
+    }
+    else if (nsCSSPseudoClasses::indeterminate == pseudoClass->mAtom) {
+      result = STATE_CHECK(NS_EVENT_STATE_INDETERMINATE);
+    }
+    else if (nsCSSPseudoClasses::placeholderShown == pseudoClass->mAtom) {
+      result = STATE_CHECK(NS_EVENT_STATE_PLACEHOLDER_SHOWN);
     }
     else if (nsCSSPseudoClasses::mozIsHTML == pseudoClass->mAtom) {
       result =
         (data.mIsHTMLContent &&
          data.mContent->GetNameSpaceID() == kNameSpaceID_None) ? localTrue :
                                                                  localFalse;
+    }
+    else if (nsCSSPseudoClasses::firstOfType == pseudoClass->mAtom ||
+             nsCSSPseudoClasses::lastOfType == pseudoClass->mAtom ||
+             nsCSSPseudoClasses::onlyOfType == pseudoClass->mAtom) {
+      PRBool foundStart = PR_FALSE, foundEnd = PR_FALSE;
+      PRBool checkStart = (nsCSSPseudoClasses::lastOfType != pseudoClass->mAtom);
+      PRBool checkEnd = (nsCSSPseudoClasses::firstOfType != pseudoClass->mAtom);
+      PRBool okStart = !checkStart ||
+        (1 == RZSiblingIndex(data, PR_FALSE, PR_TRUE, foundStart) && foundStart);
+      PRBool okEnd = !checkEnd ||
+        (1 == RZSiblingIndex(data, PR_TRUE, PR_TRUE, foundEnd) && foundEnd);
+      result = (okStart && okEnd) ? localTrue : localFalse;
     }
     else if (nsCSSPseudoClasses::nthChild == pseudoClass->mAtom ||
              nsCSSPseudoClasses::nthLastChild == pseudoClass->mAtom ||
@@ -4662,6 +4688,7 @@ PRBool IsStateSelector(nsCSSSelector& aSelector)
         (pseudoClass->mAtom == nsCSSPseudoClasses::checked) ||
         (pseudoClass->mAtom == nsCSSPseudoClasses::mozDragOver) || 
         (pseudoClass->mAtom == nsCSSPseudoClasses::focus) || 
+        (pseudoClass->mAtom == nsCSSPseudoClasses::focusVisible) ||
         (pseudoClass->mAtom == nsCSSPseudoClasses::hover) ||
         (pseudoClass->mAtom == nsCSSPseudoClasses::target) ||
         (pseudoClass->mAtom == nsCSSPseudoClasses::link) ||
@@ -4675,7 +4702,11 @@ PRBool IsStateSelector(nsCSSSelector& aSelector)
         (pseudoClass->mAtom == nsCSSPseudoClasses::inRange) ||
         (pseudoClass->mAtom == nsCSSPseudoClasses::outOfRange) ||
         (pseudoClass->mAtom == nsCSSPseudoClasses::mozReadOnly) ||
-        (pseudoClass->mAtom == nsCSSPseudoClasses::mozReadWrite)) {
+        (pseudoClass->mAtom == nsCSSPseudoClasses::mozReadWrite) ||
+        (pseudoClass->mAtom == nsCSSPseudoClasses::readOnly) ||
+        (pseudoClass->mAtom == nsCSSPseudoClasses::readWrite) ||
+        (pseudoClass->mAtom == nsCSSPseudoClasses::indeterminate) ||
+        (pseudoClass->mAtom == nsCSSPseudoClasses::placeholderShown)) {
       return PR_TRUE;
     }
   }

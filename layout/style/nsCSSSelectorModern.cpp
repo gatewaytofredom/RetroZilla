@@ -51,6 +51,26 @@ RZIsHasSelectorEnabled()
   return nsContentUtils::GetBoolPref("layout.css.has-selector.enabled", PR_TRUE);
 }
 
+PRBool
+RZIsModernPseudosEnabled()
+{
+  return nsContentUtils::GetBoolPref("layout.css.modern-pseudos.enabled", PR_TRUE);
+}
+
+PRBool
+RZIsModernPseudoClass(nsIAtom* aAtom)
+{
+  return aAtom == nsCSSPseudoClasses::anyLink ||
+         aAtom == nsCSSPseudoClasses::focusVisible ||
+         aAtom == nsCSSPseudoClasses::firstOfType ||
+         aAtom == nsCSSPseudoClasses::lastOfType ||
+         aAtom == nsCSSPseudoClasses::onlyOfType ||
+         aAtom == nsCSSPseudoClasses::readOnly ||
+         aAtom == nsCSSPseudoClasses::readWrite ||
+         aAtom == nsCSSPseudoClasses::indeterminate ||
+         aAtom == nsCSSPseudoClasses::placeholderShown;
+}
+
 static PRBool
 IsPseudoElementTagAtom(nsIAtom* aAtom)
 {

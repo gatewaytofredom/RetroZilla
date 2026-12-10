@@ -337,6 +337,7 @@ protected:
   nsIFrame* mCurrentFocusFrame;
   PRInt32 mCurrentTabIndex;
   EFocusedWithType mLastFocusedWith;
+  PRPackedBool mInChangeFocusWith;
 
   // DocShell Traversal Data Memebers
   nsCOMPtr<nsIContent> mLastContentFocus;

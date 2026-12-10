@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Modern CSS Pseudo-Classes</title>
+<style>
+  .item { color: rgb(0, 0, 0); background-color: rgb(255, 255, 255); border-top: 1px solid black; }
+  .item:first-of-type { color: rgb(1, 0, 0); }
+  .item:last-of-type { background-color: rgb(0, 2, 0); }
+  .item:only-of-type { border-top-width: 5px; }
+
+  a { color: rgb(10, 10, 10); }
+  a:any-link { color: rgb(0, 0, 200); }
+
+  .ro-check { color: rgb(10, 10, 10); background-color: rgb(255, 255, 255); }
+  .ro-check:read-only { color: rgb(100, 100, 100); }
+  .ro-check:read-write { background-color: rgb(200, 255, 200); }
+
+  .indet { margin-top: 1px; }
+  .indet:indeterminate { margin-top: 7px; }
+  .ph:placeholder-shown { margin-top: 9px; }
+
+  #btn-fv { outline: 1px solid black; border-top: 1px solid black; }
+  #btn-fv:focus, #btn-fv:focus-visible { border-top-width: 11px; }
+  #btn-fv:focus-visible { outline-width: 4px; }
+</style>
+</head>
+<body>
+<h1>Modern CSS Pseudo-Classes</h1>
+
+<div id="sibs">
+  <span>s1</span>
+  <p id="p1" class="item">p1</p>
+  <span>s2</span>
+  <p id="p2" class="item">p2</p>
+  <em id="em-only" class="item">em1</em>
+  <p id="p3" class="item">p3</p>
+</div>
+
+<div id="links">
+  <a id="a-href" href="https://example.com">Link</a>
+  <a id="a-nohref">Anchor</a>
+</div>
+
+<form id="frm">
+  <div id="div-ro" class="ro-check">Static</div>
+  <input id="inp-rw" class="ro-check" type="text" value="abc">
+  <input id="inp-ro" class="ro-check" type="text" readonly value="abc">
+  <input id="inp-dis" class="ro-check" type="text" disabled value="abc">
+  <textarea id="ta-rw" class="ro-check"></textarea>
+
+  <input id="cb-indet" class="indet" type="checkbox">
+  <input id="rad-1" class="indet" type="radio" name="rg">
+  <input id="rad-2" class="indet" type="radio" name="rg">
+
+  <input id="inp-ph" class="ph" type="text" placeholder="Type here">
+  <textarea id="ta-ph" class="ph" placeholder="Notes"></textarea>
+
+  <button id="btn-fv" type="button">Focus Me</button>
+</form>
+
+<div id="out"></div>
+<script type="text/javascript">
+function cs(id, prop) {
+  var el = document.getElementById(id);
+  return window.getComputedStyle(el, null).getPropertyValue(prop);
+}
+function report(cond, id, msg) {
+  var out = document.getElementById("out");
+  var div = document.createElement("div");
+  div.appendChild(document.createTextNode((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg));
+  if (!cond) div.style.color = "red";
+  out.appendChild(div);
+}
+
+// 1. *-of-type
+report(cs("p1", "color") === "rgb(1, 0, 0)" && cs("p2", "color") === "rgb(0, 0, 0)",
+       "of-type", ":first-of-type matches first <p> only");
+report(cs("p3", "background-color") === "rgb(0, 2, 0)" && cs("p2", "background-color") === "rgb(255, 255, 255)",
+       "of-type", ":last-of-type matches last <p> only");
+report(cs("em-only", "border-top-width") === "5px" && cs("p1", "border-top-width") === "1px",
+       "of-type", ":only-of-type matches unique <em> only");
+
+// 2. :any-link
+report(cs("a-href", "color") === "rgb(0, 0, 200)" && cs("a-nohref", "color") === "rgb(10, 10, 10)",
+       "ui-and-link", ":any-link matches <a href> and not <a> without href");
+
+// 3. :read-only / :read-write
+report(cs("div-ro", "color") === "rgb(100, 100, 100)",
+       "ui-and-link", ":read-only matches non-editable div");
+report(cs("inp-rw", "background-color") === "rgb(200, 255, 200)" && cs("inp-rw", "color") === "rgb(10, 10, 10)",
+       "ui-and-link", ":read-write matches editable text input");
+report(cs("inp-ro", "color") === "rgb(100, 100, 100)" && cs("inp-dis", "color") === "rgb(100, 100, 100)",
+       "ui-and-link", ":read-only matches readonly and disabled inputs");
+report(cs("ta-rw", "background-color") === "rgb(200, 255, 200)",
+       "ui-and-link", ":read-write matches editable textarea");
+
+// Dynamic readonly toggle
+var inpRw = document.getElementById("inp-rw");
+inpRw.setAttribute("readonly", "readonly");
+report(cs("inp-rw", "color") === "rgb(100, 100, 100)",
+       "ui-and-link", "dynamic readonly attribute updates :read-only");
+inpRw.removeAttribute("readonly");
+report(cs("inp-rw", "background-color") === "rgb(200, 255, 200)",
+       "ui-and-link", "removing readonly attribute restores :read-write");
+
+// 4. :indeterminate
+var cb = document.getElementById("cb-indet");
+report(cs("cb-indet", "margin-top") !== "7px",
+       "ui-and-link", "checkbox not :indeterminate initially");
+cb.indeterminate = true;
+report(cb.indeterminate === true && cs("cb-indet", "margin-top") === "7px",
+       "ui-and-link", "checkbox :indeterminate matches when indeterminate=true");
+report(cs("rad-1", "margin-top") === "7px" && cs("rad-2", "margin-top") === "7px",
+       "ui-and-link", "unchecked radio group matches :indeterminate");
+document.getElementById("rad-1").checked = true;
+report(cs("rad-1", "margin-top") !== "7px",
+       "ui-and-link", "checked radio no longer matches :indeterminate");
+
+// 5. :placeholder-shown
+var inpPh = document.getElementById("inp-ph");
+var taPh = document.getElementById("ta-ph");
+report(cs("inp-ph", "margin-top") === "9px" && cs("ta-ph", "margin-top") === "9px",
+       "ui-and-link", ":placeholder-shown matches empty input and textarea with placeholder");
+inpPh.value = "hello";
+report(cs("inp-ph", "margin-top") !== "9px",
+       "ui-and-link", ":placeholder-shown stops matching when input has value");
+inpPh.value = "";
+report(cs("inp-ph", "margin-top") === "9px",
+       "ui-and-link", ":placeholder-shown resumes matching when input cleared");
+
+// 6. :focus-visible
+var btn = document.getElementById("btn-fv");
+btn.focus();
+report(cs("btn-fv", "border-top-width") === "11px",
+       "focus-visible", "selector list with :focus-visible is not dropped");
+report(cs("btn-fv", "outline-width") === "4px",
+       "focus-visible", ":focus-visible matches programmatic focus on button");
+btn.blur();
+report(cs("btn-fv", "outline-width") === "1px",
+       "focus-visible", ":focus-visible stops matching after blur");
+</script>
+</body>
+</html>

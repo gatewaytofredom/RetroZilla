@@ -49,6 +49,13 @@ struct RuleProcessorData;
 /* Returns PR_TRUE when layout.css.has-selector.enabled is true (default). */
 PRBool RZIsHasSelectorEnabled();
 
+/* Returns PR_TRUE when layout.css.modern-pseudos.enabled is true (default). */
+PRBool RZIsModernPseudosEnabled();
+
+/* Returns PR_TRUE if aAtom is one of the modern pseudo-classes gated by
+   layout.css.modern-pseudos.enabled. */
+PRBool RZIsModernPseudoClass(nsIAtom* aAtom);
+
 /* Defined in nsCSSStyleSheet.cpp: match a single compound selector or a
    right-to-left selector chain starting at aSelector. */
 PRBool RZSelectorMatchesSingle(RuleProcessorData& aData,

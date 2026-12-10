@@ -58,6 +58,7 @@ CSS_PSEUDO_CLASS(mozBoundElement, ":-moz-bound-element")
 CSS_PSEUDO_CLASS(root, ":root")
 
 CSS_PSEUDO_CLASS(link, ":link")
+CSS_PSEUDO_CLASS(anyLink, ":any-link")
 CSS_PSEUDO_CLASS(mozAnyLink, ":-moz-any-link") // what matches :link or :visited
 CSS_PSEUDO_CLASS(visited, ":visited")
 
@@ -66,6 +67,7 @@ CSS_PSEUDO_CLASS(checked, ":checked")
 CSS_PSEUDO_CLASS(disabled, ":disabled")
 CSS_PSEUDO_CLASS(enabled, ":enabled")
 CSS_PSEUDO_CLASS(focus, ":focus")
+CSS_PSEUDO_CLASS(focusVisible, ":focus-visible")
 CSS_PSEUDO_CLASS(hover, ":hover")
 CSS_PSEUDO_CLASS(mozDragOver, ":-moz-drag-over")
 CSS_PSEUDO_CLASS(target, ":target")
@@ -76,7 +78,10 @@ CSS_PSEUDO_CLASS(lastChild, ":last-child")
 CSS_PSEUDO_CLASS(lastNode, ":-moz-last-node")
 CSS_PSEUDO_CLASS(onlyChild, ":only-child")
 
-// CSS Selectors Level 4 structural pseudo-classes
+// CSS Selectors Level 3/4 structural pseudo-classes
+CSS_PSEUDO_CLASS(firstOfType, ":first-of-type")
+CSS_PSEUDO_CLASS(lastOfType, ":last-of-type")
+CSS_PSEUDO_CLASS(onlyOfType, ":only-of-type")
 CSS_PSEUDO_CLASS(nthChild, ":nth-child")
 CSS_PSEUDO_CLASS(nthLastChild, ":nth-last-child")
 CSS_PSEUDO_CLASS(nthOfType, ":nth-of-type")
@@ -91,7 +96,7 @@ CSS_PSEUDO_CLASS(hostContext, ":host-context")
 // Match nodes that are HTML but not XHTML
 CSS_PSEUDO_CLASS(mozIsHTML, ":-moz-is-html")
 
-// CSS 3 UI
+// CSS 3 / 4 UI
 // http://www.w3.org/TR/2004/CR-css3-ui-20040511/#pseudo-classes
 CSS_PSEUDO_CLASS(required, ":required")
 CSS_PSEUDO_CLASS(optional, ":optional")
@@ -99,5 +104,9 @@ CSS_PSEUDO_CLASS(valid, ":valid")
 CSS_PSEUDO_CLASS(invalid, ":invalid")
 CSS_PSEUDO_CLASS(inRange, ":in-range")
 CSS_PSEUDO_CLASS(outOfRange, ":out-of-range")
+CSS_PSEUDO_CLASS(readOnly, ":read-only")
+CSS_PSEUDO_CLASS(readWrite, ":read-write")
 CSS_PSEUDO_CLASS(mozReadOnly, ":-moz-read-only")
 CSS_PSEUDO_CLASS(mozReadWrite, ":-moz-read-write")
+CSS_PSEUDO_CLASS(indeterminate, ":indeterminate")
+CSS_PSEUDO_CLASS(placeholderShown, ":placeholder-shown")

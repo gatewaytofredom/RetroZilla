@@ -282,6 +282,7 @@ public:
                                 nsAttrValue& aResult);
 
   NS_IMETHOD_(PRBool) IsAttributeMapped(const nsIAtom* aAttribute) const;
+  virtual PRInt32 IntrinsicState() const;
 
   /**
    * Get the base target for any links within this piece

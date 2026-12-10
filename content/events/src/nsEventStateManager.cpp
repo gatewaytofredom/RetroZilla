@@ -247,6 +247,7 @@ nsEventStateManager::nsEventStateManager()
     mCurrentFocusFrame(nsnull),
     mCurrentTabIndex(0),
     mLastFocusedWith(eEventFocusedByUnknown),
+    mInChangeFocusWith(PR_FALSE),
     mPresContext(nsnull),
     mLClickCount(0),
     mMClickCount(0),
@@ -3244,8 +3245,10 @@ nsEventStateManager::ChangeFocusWith(nsIContent* aFocusContent,
                                      EFocusedWithType aFocusedWith)
 {
   mLastFocusedWith = aFocusedWith;
+  mInChangeFocusWith = PR_TRUE;
   if (!aFocusContent) {
     SetContentState(nsnull, NS_EVENT_STATE_FOCUS);
+    mInChangeFocusWith = PR_FALSE;
     return NS_OK;
   }
 
@@ -3291,6 +3294,7 @@ nsEventStateManager::ChangeFocusWith(nsIContent* aFocusContent,
   if (suppressFocusScroll)
     focusController->SetSuppressFocusScroll(PR_FALSE);
 
+  mInChangeFocusWith = PR_FALSE;
   return NS_OK;
 }
 
@@ -3946,6 +3950,20 @@ nsEventStateManager::GetContentState(nsIContent *aContent, PRInt32& aState)
 
   if (aContent == mCurrentFocus) {
     aState |= NS_EVENT_STATE_FOCUS;
+    PRBool alwaysVisible = PR_FALSE;
+    if (aContent->IsContentOfType(nsIContent::eHTML_FORM_CONTROL)) {
+      nsCOMPtr<nsIFormControl> formControl(do_QueryInterface(aContent));
+      if (formControl) {
+        PRInt32 controlType = formControl->GetType();
+        if (NS_IsFormInputTextLike(controlType) ||
+            controlType == NS_FORM_TEXTAREA) {
+          alwaysVisible = PR_TRUE;
+        }
+      }
+    }
+    if (mLastFocusedWith != eEventFocusedByMouse || alwaysVisible) {
+      aState |= NS_EVENT_STATE_FOCUS_VISIBLE;
+    }
   }
   if (aContent == mDragOverContent) {
     aState |= NS_EVENT_STATE_DRAGOVER;
@@ -4048,6 +4066,9 @@ nsEventStateManager::SetContentState(nsIContent *aContent, PRInt32 aState)
   }
 
   if ((aState & NS_EVENT_STATE_FOCUS)) {
+    if (!mInChangeFocusWith) {
+      mLastFocusedWith = eEventFocusedByUnknown;
+    }
     EnsureDocument(mPresContext);
     if (aContent && (aContent == mCurrentFocus) && gLastFocusedDocument == mDocument) {
       // gLastFocusedDocument appears to always be correct, that is why
@@ -4125,6 +4146,9 @@ nsEventStateManager::SetContentState(nsIContent *aContent, PRInt32 aState)
   }
 
   PRInt32 simpleStates = aState & ~(NS_EVENT_STATE_ACTIVE|NS_EVENT_STATE_HOVER);
+  if (simpleStates & NS_EVENT_STATE_FOCUS) {
+    simpleStates |= NS_EVENT_STATE_FOCUS_VISIBLE;
+  }
 
   if (aContent && simpleStates != 0) {
     // notify about new content too

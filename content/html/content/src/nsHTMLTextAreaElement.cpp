@@ -164,6 +164,10 @@ protected:
   nsresult SetValueInternal(const nsAString& aValue,
                             nsITextControlFrame* aFrame);
   nsresult GetSelectionRange(PRInt32* aSelectionStart, PRInt32* aSelectionEnd);
+
+  virtual PRInt32 IntrinsicState() const;
+  virtual void AfterSetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
+                            const nsAString* aValue, PRBool aNotify);
 };
 
 
@@ -489,7 +493,58 @@ nsHTMLTextAreaElement::SetValueInternal(const nsAString& aValue,
     SetValueChanged(PR_TRUE);
   }
 
+  nsIDocument* document = GetCurrentDoc();
+  if (document) {
+    mozAutoDocUpdate(document, UPDATE_CONTENT_STATE, PR_TRUE);
+    document->ContentStatesChanged(this, nsnull, NS_EVENT_STATE_PLACEHOLDER_SHOWN);
+  }
+
   return NS_OK;
+}
+
+PRInt32
+nsHTMLTextAreaElement::IntrinsicState() const
+{
+  PRInt32 state = nsGenericHTMLFormElement::IntrinsicState();
+  state &= ~(NS_EVENT_STATE_MOZ_READONLY | NS_EVENT_STATE_MOZ_READWRITE);
+  if (!(state & NS_EVENT_STATE_DISABLED) &&
+      !HasAttr(kNameSpaceID_None, nsHTMLAtoms::readonly)) {
+    state |= NS_EVENT_STATE_MOZ_READWRITE;
+  } else {
+    state |= NS_EVENT_STATE_MOZ_READONLY;
+  }
+
+  if (HasAttr(kNameSpaceID_None, nsHTMLAtoms::placeholder)) {
+    nsAutoString ph;
+    if (GetAttr(kNameSpaceID_None, nsHTMLAtoms::placeholder, ph) == NS_CONTENT_ATTR_HAS_VALUE &&
+        !ph.IsEmpty()) {
+      nsAutoString val;
+      NS_CONST_CAST(nsHTMLTextAreaElement*, this)->GetValue(val);
+      if (val.IsEmpty()) {
+        state |= NS_EVENT_STATE_PLACEHOLDER_SHOWN;
+      }
+    }
+  }
+  return state;
+}
+
+void
+nsHTMLTextAreaElement::AfterSetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
+                                    const nsAString* aValue, PRBool aNotify)
+{
+  nsGenericHTMLFormElement::AfterSetAttr(aNameSpaceID, aName, aValue, aNotify);
+  if (aNotify && aNameSpaceID == kNameSpaceID_None &&
+      (aName == nsHTMLAtoms::placeholder ||
+       aName == nsHTMLAtoms::readonly)) {
+    nsIDocument* document = GetCurrentDoc();
+    if (document) {
+      mozAutoDocUpdate(document, UPDATE_CONTENT_STATE, PR_TRUE);
+      document->ContentStatesChanged(this, nsnull,
+                                     NS_EVENT_STATE_PLACEHOLDER_SHOWN |
+                                     NS_EVENT_STATE_MOZ_READONLY |
+                                     NS_EVENT_STATE_MOZ_READWRITE);
+    }
+  }
 }
 
 NS_IMETHODIMP 
