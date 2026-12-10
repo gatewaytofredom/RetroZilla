@@ -154,6 +154,7 @@ class nsGlobalWindow;
 /* RetroZilla (card 176): defined in nsHTMLDialogElement.cpp; installs the
    <dialog> show()/showModal()/close()/returnValue JS API shim */
 PRBool RZInstallDialogShim(nsGlobalWindow* aWin, JSObject* aGlobal);
+PRBool RZInstallHTML5MiscShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 
 // XXX todo: add in missing out-of-memory checks
 
@@ -4763,5 +4764,8 @@ RZInstallDOMShims(nsGlobalWindow* aWin, JSObject* aGlobal)
   /* RetroZilla (card 176): install the <dialog> JS API after the details
      chunk so the dialog shim's "open" getter (which keeps the <details>
      behavior too) wins. */
-  return RZInstallDialogShim(aWin, aGlobal);
+  if (!RZInstallDialogShim(aWin, aGlobal)) {
+    return PR_FALSE;
+  }
+  return RZInstallHTML5MiscShim(aWin, aGlobal);
 }

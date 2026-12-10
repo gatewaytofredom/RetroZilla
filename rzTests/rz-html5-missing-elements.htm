@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTML5 Missing Elements</title>
+  <style type="text/css">
+    .result-pass { color: green; font-weight: bold; }
+    .result-fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>RetroZilla HTML5 Missing Elements</h1>
+
+  <div id="dl-wrap"><datalist id="dl"><option value="a">A</option></datalist></div>
+
+  <progress id="prog1" value="30" max="100"></progress>
+  <progress id="prog2"></progress>
+  <meter id="mtr" min="10" max="50" value="25"></meter>
+  <meter id="mtr-clamp" min="0" max="10" value="42"></meter>
+  <output id="out">initial</output>
+  <bdi id="bdi-el">user</bdi>
+  <ruby id="ruby-el">base<rp id="rp-el">(</rp><rt id="rt-el">anno</rt><rp>)</rp></ruby>
+  <data id="data-el" value="123">item</data>
+  <search id="search-el"><input id="inp" value="keep-me"></search>
+  <slot id="slot-el">slotted</slot>
+  <video id="vid-el"><track id="trk-el" src="a.vtt"><span id="after-track">after</span></video>
+  <audio id="aud-el"></audio>
+
+  <h2>Automated checks</h2>
+  <div id="results">running...</div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, name, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'result-pass' : 'result-fail';
+      var text = (cond ? 'PASS' : 'FAIL') + ' [' + id + ']: ' + name;
+      line.appendChild(document.createTextNode(text));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    function disp(id) {
+      return window.getComputedStyle(document.getElementById(id), null).display;
+    }
+
+    try {
+      document.getElementById('results').innerHTML = '';
+
+      /* 1. datalist-hidden */
+      var dl = document.getElementById('dl');
+      var opts = dl.getElementsByTagName('option');
+      var dlOk = (dl.tagName.toLowerCase() == 'datalist') &&
+        (disp('dl') == 'none') &&
+        (dl.offsetHeight == 0) &&
+        (opts.length == 1) &&
+        (opts[0].getAttribute('value') == 'a');
+      check('datalist-hidden', 'datalist is display:none and retains option child', dlOk);
+
+      /* 2. tags-registered */
+      var tagsOk =
+        (document.getElementById('prog1').tagName.toLowerCase() == 'progress') &&
+        (disp('prog1') == 'inline-block') &&
+        (document.getElementById('mtr').tagName.toLowerCase() == 'meter') &&
+        (disp('mtr') == 'inline-block') &&
+        (document.getElementById('out').tagName.toLowerCase() == 'output') &&
+        (disp('out') == 'inline') &&
+        (document.getElementById('bdi-el').tagName.toLowerCase() == 'bdi') &&
+        (disp('bdi-el') == 'inline') &&
+        (document.getElementById('ruby-el').tagName.toLowerCase() == 'ruby') &&
+        (disp('ruby-el') == 'inline') &&
+        (document.getElementById('rt-el').tagName.toLowerCase() == 'rt') &&
+        (disp('rt-el') == 'inline') &&
+        (document.getElementById('rp-el').tagName.toLowerCase() == 'rp') &&
+        (disp('rp-el') == 'none') &&
+        (document.getElementById('data-el').tagName.toLowerCase() == 'data') &&
+        (disp('data-el') == 'inline') &&
+        (document.getElementById('search-el').tagName.toLowerCase() == 'search') &&
+        (disp('search-el') == 'block') &&
+        (document.getElementById('slot-el').tagName.toLowerCase() == 'slot') &&
+        (disp('slot-el') == 'contents') &&
+        (document.getElementById('vid-el').tagName.toLowerCase() == 'video') &&
+        (disp('vid-el') == 'inline-block') &&
+        (document.getElementById('aud-el').tagName.toLowerCase() == 'audio') &&
+        (disp('aud-el') == 'inline-block') &&
+        (document.getElementById('trk-el').tagName.toLowerCase() == 'track') &&
+        (disp('trk-el') == 'none');
+      check('tags-registered', 'all 14 HTML5 elements parse with expected UA display', tagsOk);
+
+      /* 3. track-void */
+      var vid = document.getElementById('vid-el');
+      var trk = document.getElementById('trk-el');
+      var afterTrk = document.getElementById('after-track');
+      var trackOk = (trk.parentNode == vid) &&
+        (trk.childNodes.length == 0) &&
+        (afterTrk.parentNode == vid);
+      check('track-void', 'track parses as void element without swallowing sibling', trackOk);
+
+      /* 4. progress-meter-output DOM reflection */
+      var p1 = document.getElementById('prog1');
+      var p2 = document.getElementById('prog2');
+      var m1 = document.getElementById('mtr');
+      var m2 = document.getElementById('mtr-clamp');
+      var out = document.getElementById('out');
+      var inp = document.getElementById('inp');
+
+      var domOk = (p1.value === 30) && (p1.max === 100) && (Math.abs(p1.position - 0.3) < 0.001) &&
+        (p2.value === 0) && (p2.max === 1) && (p2.position === -1) &&
+        (m1.min === 10) && (m1.max === 50) && (m1.value === 25) &&
+        (m2.value === 10) &&
+        (out.value === 'initial') &&
+        (inp.value === 'keep-me');
+      p1.value = 60;
+      out.value = 'updated';
+      domOk = domOk && (p1.value === 60) && (Math.abs(p1.position - 0.6) < 0.001) && (out.value === 'updated');
+      check('progress-meter-output', 'progress, meter, and output DOM property reflection works', domOk);
+    } catch (e) {
+      check('exception', 'unexpected error: ' + e, false);
+    }
+  </script>
+</body>
+</html>

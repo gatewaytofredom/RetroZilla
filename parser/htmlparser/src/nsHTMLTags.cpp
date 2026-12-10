@@ -302,6 +302,34 @@ static const PRUnichar sHTMLTagUnicodeName_source[] =
 /* RetroZilla (card 176): HTML5 <dialog> element */
 static const PRUnichar sHTMLTagUnicodeName_dialog[] =
   {'d', 'i', 'a', 'l', 'o', 'g', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_datalist[] =
+  {'d', 'a', 't', 'a', 'l', 'i', 's', 't', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_progress[] =
+  {'p', 'r', 'o', 'g', 'r', 'e', 's', 's', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_meter[] =
+  {'m', 'e', 't', 'e', 'r', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_output[] =
+  {'o', 'u', 't', 'p', 'u', 't', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_bdi[] =
+  {'b', 'd', 'i', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_ruby[] =
+  {'r', 'u', 'b', 'y', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_rt[] =
+  {'r', 't', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_rp[] =
+  {'r', 'p', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_data[] =
+  {'d', 'a', 't', 'a', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_search[] =
+  {'s', 'e', 'a', 'r', 'c', 'h', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_slot[] =
+  {'s', 'l', 'o', 't', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_video[] =
+  {'v', 'i', 'd', 'e', 'o', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_audio[] =
+  {'a', 'u', 'd', 'i', 'o', '\0'};
+static const PRUnichar sHTMLTagUnicodeName_track[] =
+  {'t', 'r', 'a', 'c', 'k', '\0'};
 
 // static array of unicode tag names
 #define HTML_TAG(_tag, _classname) sHTMLTagUnicodeName_##_tag,

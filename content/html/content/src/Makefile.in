@@ -96,6 +96,7 @@ CPPSRCS		= \
 		nsHTMLDelElement.cpp \
 		nsHTMLDetailsElement.cpp \
 		nsHTMLDialogElement.cpp \
+		nsHTML5MiscShim.cpp \
 		nsHTMLDivElement.cpp \
 		nsHTMLFieldSetElement.cpp \
 		nsHTMLFontElement.cpp \

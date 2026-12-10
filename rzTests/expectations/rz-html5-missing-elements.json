@@ -1,0 +1,13 @@
+{
+  "file": "rz-html5-missing-elements.htm",
+  "min_pass": 4,
+  "proof": {
+    "prefs": {
+      "html5.parser.modern_elements.enabled": false
+    },
+    "expect_fail": [
+      "datalist-hidden",
+      "progress-meter-output"
+    ]
+  }
+}

@@ -199,6 +199,21 @@ HTML_TAG(template, Template)
    (nsHTMLDialogElement) for show()/showModal()/close()/returnValue and the
    cancel/close events; a closed <dialog> is hidden by the UA stylesheet */
 HTML_TAG(dialog, Dialog)
+/* RetroZilla: additional HTML5 elements */
+HTML_TAG(datalist, Span)
+HTML_TAG(progress, Span)
+HTML_TAG(meter, Span)
+HTML_TAG(output, Span)
+HTML_TAG(bdi, Span)
+HTML_TAG(ruby, Span)
+HTML_TAG(rt, Span)
+HTML_TAG(rp, Span)
+HTML_TAG(data, Span)
+HTML_TAG(search, Div)
+HTML_TAG(slot, Span)
+HTML_TAG(video, Span)
+HTML_TAG(audio, Span)
+HTML_TAG(track, Span)
 
 
 /* These are not for tags. But they will be included in the nsHTMLTag

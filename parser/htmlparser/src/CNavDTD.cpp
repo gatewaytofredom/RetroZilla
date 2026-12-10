@@ -133,6 +133,19 @@ static PRBool RZModernBlocksEnabled(void)
   return enabled;
 }
 
+static PRBool RZModernElementsEnabled(void)
+{
+  PRBool enabled = PR_TRUE;
+  nsCOMPtr<nsIPrefBranch> prefs = do_GetService(NS_PREFSERVICE_CONTRACTID);
+  if (prefs) {
+    PRBool val = PR_TRUE;
+    if (NS_SUCCEEDED(prefs->GetBoolPref("html5.parser.modern_elements.enabled", &val))) {
+      enabled = val;
+    }
+  }
+  return enabled;
+}
+
 /* RetroZilla (card 150): HTML5 foreign content helpers.  <svg> is a known
    HTML tag; <math> parses as a userdefined tag, so match its name
    case-insensitively. */
@@ -1335,7 +1348,10 @@ nsresult CNavDTD::HandleDefaultStartToken(CToken* aToken,eHTMLTags aChildTag,nsC
             eHTMLTags theAncestor=gHTMLElements[aChildTag].mRequiredAncestor;
             if(eHTMLTag_unknown!=theAncestor){
               theChildAgrees=HasOpenContainer(theAncestor) ||
-                             HasOpenContainer(eHTMLTag_template);
+                             HasOpenContainer(eHTMLTag_template) ||
+                             (theAncestor == eHTMLTag_select &&
+                              HasOpenContainer(eHTMLTag_datalist) &&
+                              RZModernElementsEnabled());
             }
             
             if(theChildAgrees && theChildIsContainer) {
@@ -3158,7 +3174,11 @@ PRBool CNavDTD::CanOmit(eHTMLTags aParent,eHTMLTags aChild,PRBool& aParentContai
 
   theAncestor=gHTMLElements[aChild].mRequiredAncestor;
   if(eHTMLTag_unknown!=theAncestor){
-    if(!HasOpenContainer(theAncestor) && !HasOpenContainer(eHTMLTag_template)) {
+    if(!HasOpenContainer(theAncestor) &&
+       !HasOpenContainer(eHTMLTag_template) &&
+       !(theAncestor == eHTMLTag_select &&
+         HasOpenContainer(eHTMLTag_datalist) &&
+         RZModernElementsEnabled())) {
       if(!CanPropagate(aParent,aChild,aParentContains)) {
         return PR_TRUE;
       }

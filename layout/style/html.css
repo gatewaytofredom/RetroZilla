@@ -55,12 +55,20 @@ bdo[dir] {
 
 html, div, map, dt, isindex, form,
 article, aside, details, figcaption, figure, footer, header, hgroup,
-main, nav, section, summary {
+main, nav, search, section, summary {
   display: block;
 }
 
-mark, time {
+mark, time, bdi, data, output, ruby, rt {
   display: inline;
+}
+
+slot {
+  display: contents;
+}
+
+progress, meter, video, audio {
+  display: inline-block;
 }
 
 /* RetroZilla (card 174): HTML5 <details>/<summary> disclosure widget.
@@ -494,8 +502,8 @@ tr:focus, tt:focus, u:focus, ul:focus, var:focus {
 }
 
 /* hidden elements */
-area, base, basefont, head, meta, script, style, title,
-noembed, param {
+area, base, basefont, datalist, head, meta, rp, script, style, title,
+track, noembed, param {
    display: none;
 }
 
