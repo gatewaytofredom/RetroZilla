@@ -45,6 +45,9 @@
 
 extern "C" {
 
+#ifdef __GNUC__
+__attribute__((used))
+#endif
 static nsresult __stdcall
 PrepareAndDispatch(nsXPTCStubBase* self, PRUint32 methodIndex,
                    PRUint32* args, PRUint32* stackBytesToPop)
@@ -161,20 +164,41 @@ __declspec(naked) nsresult __stdcall nsXPTCStubBase::Stub##n() \
 
 #else
 
+/* MinGW GCC x86 stdcall SharedStub: pops 'this' + return address + exact
+ * stackBytesToPop returned by PrepareAndDispatch, matching MSVC SharedStub.
+ * Required when callers are compiled with -fomit-frame-pointer. */
+__asm__ (
+    ".text\n\t"
+    ".align 16\n\t"
+    "_RZ_XPTC_SharedStub:\n\t"
+    "pushl %ebp\n\t"
+    "movl  %esp, %ebp\n\t"
+    "pushl %ecx\n\t"             /* reserve stackBytesToPop at -4(%ebp) */
+    "leal  -4(%ebp), %eax\n\t"
+    "pushl %eax\n\t"             /* &stackBytesToPop */
+    "leal  12(%ebp), %eax\n\t"
+    "pushl %eax\n\t"             /* args */
+    "pushl %ecx\n\t"             /* methodIndex */
+    "movl  8(%ebp), %eax\n\t"
+    "pushl %eax\n\t"             /* self */
+    "call  _PrepareAndDispatch@16\n\t"
+    "movl  4(%ebp), %edx\n\t"    /* return address */
+    "movl  -4(%ebp), %ecx\n\t"   /* stackBytesToPop */
+    "addl  $8, %ecx\n\t"         /* +4 for 'this', +4 for retaddr */
+    "movl  %ebp, %esp\n\t"
+    "popl  %ebp\n\t"
+    "addl  %ecx, %esp\n\t"       /* pop retaddr + this + stdcall args */
+    "jmpl  *%edx\n\t"
+);
+
 #define STUB_ENTRY(n) \
-nsresult __stdcall nsXPTCStubBase::Stub##n() \
+__attribute__((naked)) nsresult __stdcall nsXPTCStubBase::Stub##n() \
 { \
-  PRUint32 *args, stackBytesToPop = 0; \
-  nsresult result = 0; \
-  nsXPTCStubBase *obj; \
   __asm__ __volatile__ ( \
-    "leal   0x0c(%%ebp), %%ecx\n\t"    /* args */ \
-    "movl   0x08(%%ebp), %%edx\n\t"    /* this */ \
-    : "=c" (args), \
-      "=d" (obj)); \
-  result = PrepareAndDispatch(obj, n, args, &stackBytesToPop); \
-  return result; \
-}   
+    "movl  $%c0, %%ecx\n\t" \
+    "jmp   _RZ_XPTC_SharedStub\n\t" \
+    : : "i" (n)); \
+}
 
 #endif /* __GNUC__ */
 

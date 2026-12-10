@@ -112,3 +112,10 @@ include $(topsrcdir)/config/rules.mk
 DEFINES		+= -DEXPORT_XPTC_API -D_IMPL_NS_COM -D_IMPL_NS_BASE
 
 LOCAL_INCLUDES	+= -I$(srcdir)/../..
+
+# xptcinvoke_gcc_x86_unix.cpp and xptcstubs.cpp inline assembly hardcode
+# frame-pointer offsets (0x8(%ebp), 0xc(%ebp)). Force a frame pointer even
+# when global CXXFLAGS include -fomit-frame-pointer (e.g. Pentium II builds).
+ifdef GNU_CXX
+CXXFLAGS	+= -fno-omit-frame-pointer
+endif
