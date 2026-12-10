@@ -12,7 +12,7 @@
 		@media screen and (min-width: abc) { #mal2 { background: rgb(255, 0, 0); } }
 		/* unknown feature -> must not match, must not crash */
 		@media (prefers-color-scheme: dark) { #unk { background: rgb(255, 0, 0); } }
-		@media (orientation: landscape) { #unk2 { background: rgb(255, 0, 0); } }
+		@media (orientation: invalid) { #unk2 { background: rgb(255, 0, 0); } }
 	</style>
 </head>
 <body>
@@ -38,7 +38,7 @@
 		check('malformed (min-width:) does not match', bg('mal1') != 'rgb(255, 0, 0)');
 		check('malformed (min-width: abc) does not match', bg('mal2') != 'rgb(255, 0, 0)');
 		check('unknown feature does not match', bg('unk') != 'rgb(255, 0, 0)');
-		check('unknown orientation does not match', bg('unk2') != 'rgb(255, 0, 0)');
+		check('invalid orientation does not match', bg('unk2') != 'rgb(255, 0, 0)');
 	</script>
 </body>
 </html>

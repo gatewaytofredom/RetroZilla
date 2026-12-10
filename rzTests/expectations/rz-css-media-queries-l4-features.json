@@ -1,0 +1,14 @@
+{
+  "file": "rz-css-media-queries-l4-features.htm",
+  "min_pass": 13,
+  "proof": {
+    "prefs": {
+      "layout.css.media-queries-l4.enabled": false
+    },
+    "expect_fail": [
+      "interaction-features",
+      "orientation-aspect",
+      "not-negation"
+    ]
+  }
+}

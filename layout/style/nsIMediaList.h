@@ -40,12 +40,67 @@
 
 #include "nsIDOMMediaList.h"
 #include "nsAString.h"
+#include "nsString.h"
 #include "nsCOMArray.h"
+#include "nsCOMPtr.h"
 #include "nsIAtom.h"
 #include "nsVoidArray.h"
 class nsPresContext;
 class nsICSSStyleSheet;
 class nsCSSStyleSheet;
+
+struct nsMediaExpression {
+  nsAutoString mExpr;
+  nsMediaExpression(const nsAString& aExpr) : mExpr(aExpr) {}
+};
+
+class nsMediaQuery {
+public:
+  nsMediaQuery() : mNegated(PR_FALSE), mOnly(PR_FALSE) {}
+  ~nsMediaQuery() {
+    for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
+      delete NS_STATIC_CAST(nsMediaExpression*, mExpressions[i]);
+    }
+    mExpressions.Clear();
+  }
+
+  nsresult AppendExpression(const nsAString& aExpr) {
+    nsMediaExpression* expr = new nsMediaExpression(aExpr);
+    if (!expr)
+      return NS_ERROR_OUT_OF_MEMORY;
+    if (!mExpressions.AppendElement((void*)expr)) {
+      delete expr;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    return NS_OK;
+  }
+
+  PRInt32 ExpressionCount() const { return mExpressions.Count(); }
+  const nsAString& ExpressionAt(PRInt32 aIndex) const {
+    return NS_STATIC_CAST(nsMediaExpression*, mExpressions[aIndex])->mExpr;
+  }
+
+  nsMediaQuery* Clone() const {
+    nsMediaQuery* copy = new nsMediaQuery();
+    if (!copy)
+      return nsnull;
+    copy->mNegated = mNegated;
+    copy->mOnly = mOnly;
+    copy->mMediaType = mMediaType;
+    for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
+      if (NS_FAILED(copy->AppendExpression(ExpressionAt(i)))) {
+        delete copy;
+        return nsnull;
+      }
+    }
+    return copy;
+  }
+
+  PRBool mNegated;
+  PRBool mOnly;
+  nsCOMPtr<nsIAtom> mMediaType;
+  nsVoidArray mExpressions;
+};
 
 class nsMediaList : public nsIDOMMediaList {
 public:
@@ -62,8 +117,8 @@ public:
   nsresult AppendAtom(nsIAtom* aMediumAtom) {
     return mArray.AppendObject(aMediumAtom) ? NS_OK : NS_ERROR_OUT_OF_MEMORY;
   }
-  nsresult AppendExpression(const nsAString& aExpr) {
-    return mExpressions.AppendElement((void*)new nsAutoString(aExpr))
+  nsresult AppendQuery(nsMediaQuery* aQuery) {
+    return mQueries.AppendElement((void*)aQuery)
            ? NS_OK : NS_ERROR_OUT_OF_MEMORY;
   }
 
@@ -71,10 +126,16 @@ public:
 
   PRInt32 Count() { return mArray.Count(); }
   nsIAtom* MediumAt(PRInt32 aIndex) { return mArray[aIndex]; }
-  void Clear() { mArray.Clear(); mExpressions.Clear(); }
-  PRInt32 ExpressionCount() { return mExpressions.Count(); }
-  nsAString& ExpressionAt(PRInt32 aIndex) {
-    return *NS_STATIC_CAST(nsAutoString*, mExpressions[aIndex]);
+  void ClearQueries() {
+    for (PRInt32 i = 0; i < mQueries.Count(); i++) {
+      delete NS_STATIC_CAST(nsMediaQuery*, mQueries[i]);
+    }
+    mQueries.Clear();
+  }
+  void Clear() { mArray.Clear(); ClearQueries(); }
+  PRInt32 QueryCount() { return mQueries.Count(); }
+  nsMediaQuery* QueryAt(PRInt32 aIndex) {
+    return NS_STATIC_CAST(nsMediaQuery*, mQueries[aIndex]);
   }
 
 protected:
@@ -84,7 +145,7 @@ protected:
   nsresult Append(const nsAString & aOldMedium);
 
   nsCOMArray<nsIAtom> mArray;
-  nsVoidArray mExpressions;
+  nsVoidArray mQueries;
   // not refcounted; sheet will let us know when it goes away
   // mStyleSheet is the sheet that needs to be dirtied when this medialist
   // changes

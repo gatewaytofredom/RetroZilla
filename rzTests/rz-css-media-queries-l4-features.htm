@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla CSS Media Queries L4: interaction, orientation, aspect-ratio, not negation</title>
+  <style type="text/css">
+    @media (hover: hover) { #hover-hover { background-color: rgb(0, 128, 0); } }
+    @media (hover: none) { #hover-none { background-color: rgb(255, 0, 0); } }
+    @media (any-hover: hover) { #any-hover { background-color: rgb(0, 128, 0); } }
+    @media (pointer: fine) { #pointer-fine { background-color: rgb(0, 128, 0); } }
+    @media (pointer: coarse) { #pointer-coarse { background-color: rgb(255, 0, 0); } }
+    @media (any-pointer: fine) { #any-pointer { background-color: rgb(0, 128, 0); } }
+    @media (hover) { #bare-hover { background-color: rgb(0, 128, 0); } }
+    @media (pointer) { #bare-pointer { background-color: rgb(0, 128, 0); } }
+
+    @media not all and (min-width: 99999px) { #not-all-huge { background-color: rgb(0, 128, 0); } }
+    @media not (min-width: 99999px) { #not-huge { background-color: rgb(0, 128, 0); } }
+    @media not all and (min-width: 1px) { #not-all-tiny { background-color: rgb(255, 0, 0); } }
+    @media not print { #not-print { background-color: rgb(0, 128, 0); } }
+    @media not all and (min-width: 1px), not (min-width: 99999px) { #not-comma { background-color: rgb(0, 128, 0); } }
+  </style>
+</head>
+<body>
+  <div id="hover-hover"></div>
+  <div id="hover-none"></div>
+  <div id="any-hover"></div>
+  <div id="pointer-fine"></div>
+  <div id="pointer-coarse"></div>
+  <div id="any-pointer"></div>
+  <div id="bare-hover"></div>
+  <div id="bare-pointer"></div>
+  <div id="not-all-huge"></div>
+  <div id="not-huge"></div>
+  <div id="not-all-tiny"></div>
+  <div id="not-print"></div>
+  <div id="not-comma"></div>
+
+  <iframe id="land" style="width: 400px; height: 200px; border: 0;"></iframe>
+  <iframe id="port" style="width: 200px; height: 400px; border: 0;"></iframe>
+  <div id="out"></div>
+
+  <script type="text/javascript">
+    window.onload = function() {
+      var out = document.getElementById('out');
+      function report(id, cond, msg) {
+        var line = document.createElement('div');
+        var tag = id ? (' [' + id + ']') : '';
+        line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + tag + ': ' + msg));
+        out.appendChild(line);
+      }
+      function bg(doc, id) {
+        return doc.defaultView.getComputedStyle(doc.getElementById(id), null).backgroundColor;
+      }
+
+      var green = 'rgb(0, 128, 0)';
+      var red = 'rgb(255, 0, 0)';
+
+      var interactionOk =
+        bg(document, 'hover-hover') === green &&
+        bg(document, 'hover-none') !== red &&
+        bg(document, 'any-hover') === green &&
+        bg(document, 'pointer-fine') === green &&
+        bg(document, 'pointer-coarse') !== red &&
+        bg(document, 'any-pointer') === green &&
+        bg(document, 'bare-hover') === green &&
+        bg(document, 'bare-pointer') === green;
+      report('interaction-features', interactionOk, 'hover, any-hover, pointer, any-pointer, and bare boolean queries');
+
+      report(null, bg(document, 'hover-hover') === green, '(hover: hover) matches');
+      report(null, bg(document, 'pointer-fine') === green, '(pointer: fine) matches');
+      report(null, bg(document, 'bare-hover') === green, 'bare (hover) matches');
+      report(null, bg(document, 'bare-pointer') === green, 'bare (pointer) matches');
+
+      var land = document.getElementById('land');
+      var ldoc = land.contentDocument;
+      ldoc.open();
+      ldoc.write(
+        '<!DOCTYPE html><html><head><style type="text/css">' +
+        '@media (orientation: landscape) { #o-land { background-color: rgb(0, 128, 0); } }' +
+        '@media (orientation: portrait) { #o-port { background-color: rgb(255, 0, 0); } }' +
+        '@media (min-aspect-ratio: 16/9) { #ar-min { background-color: rgb(0, 128, 0); } }' +
+        '@media (max-aspect-ratio: 4/3) { #ar-max { background-color: rgb(255, 0, 0); } }' +
+        '@media (aspect-ratio: 2/1) { #ar-exact { background-color: rgb(0, 128, 0); } }' +
+        '@media (min-aspect-ratio: 1.5) { #ar-num { background-color: rgb(0, 128, 0); } }' +
+        '</style></head><body>' +
+        '<div id="o-land"></div><div id="o-port"></div>' +
+        '<div id="ar-min"></div><div id="ar-max"></div>' +
+        '<div id="ar-exact"></div><div id="ar-num"></div>' +
+        '</body></html>'
+      );
+      ldoc.close();
+      var dummy1 = ldoc.body.offsetWidth;
+
+      var port = document.getElementById('port');
+      var pdoc = port.contentDocument;
+      pdoc.open();
+      pdoc.write(
+        '<!DOCTYPE html><html><head><style type="text/css">' +
+        '@media (orientation: portrait) { #o-port { background-color: rgb(0, 128, 0); } }' +
+        '@media (orientation: landscape) { #o-land { background-color: rgb(255, 0, 0); } }' +
+        '@media (max-aspect-ratio: 3/4) { #ar-max { background-color: rgb(0, 128, 0); } }' +
+        '</style></head><body>' +
+        '<div id="o-port"></div><div id="o-land"></div><div id="ar-max"></div>' +
+        '</body></html>'
+      );
+      pdoc.close();
+      var dummy2 = pdoc.body.offsetWidth;
+
+      var orientOk =
+        bg(ldoc, 'o-land') === green &&
+        bg(ldoc, 'o-port') !== red &&
+        bg(ldoc, 'ar-min') === green &&
+        bg(ldoc, 'ar-max') !== red &&
+        bg(ldoc, 'ar-exact') === green &&
+        bg(ldoc, 'ar-num') === green &&
+        bg(pdoc, 'o-port') === green &&
+        bg(pdoc, 'o-land') !== red &&
+        bg(pdoc, 'ar-max') === green;
+      report('orientation-aspect', orientOk, 'orientation and aspect-ratio queries');
+
+      report(null, bg(ldoc, 'o-land') === green, 'landscape orientation matches');
+      report(null, bg(pdoc, 'o-port') === green, 'portrait orientation matches');
+      report(null, bg(ldoc, 'ar-min') === green, 'min-aspect-ratio: 16/9 matches');
+      report(null, bg(ldoc, 'ar-exact') === green, 'aspect-ratio: 2/1 matches');
+
+      var notOk =
+        bg(document, 'not-all-huge') === green &&
+        bg(document, 'not-huge') === green &&
+        bg(document, 'not-all-tiny') !== red &&
+        bg(document, 'not-print') === green &&
+        bg(document, 'not-comma') === green;
+      report('not-negation', notOk, 'not negation in @media queries');
+
+      report(null, bg(document, 'not-all-huge') === green, '@media not all and (min-width: 99999px) matches');
+      report(null, bg(document, 'not-huge') === green, '@media not (min-width: 99999px) matches');
+    };
+  </script>
+</body>
+</html>

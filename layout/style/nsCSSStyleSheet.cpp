@@ -1017,9 +1017,7 @@ nsMediaList::nsMediaList()
 
 nsMediaList::~nsMediaList()
 {
-  for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
-    delete NS_STATIC_CAST(nsAutoString*, mExpressions[i]);
-  }
+  ClearQueries();
 }
 
 nsresult
@@ -1399,6 +1397,184 @@ RZParseMediaResolutionDpi(const nsSubstring& aVal, double* aOutDpi)
   return PR_FALSE;
 }
 
+static PRBool
+RZEvaluateMediaExpression(const nsAString& aExpr,
+                          nsPresContext* aPresContext,
+                          double aWidth,
+                          double aHeight,
+                          PRBool aL4Enabled)
+{
+  nsAutoString lower(aExpr);
+  ToLowerCase(lower);
+  lower = RZTrimMediaSubstring(lower, 0, lower.Length());
+  if (lower.Length() >= 2 && lower[0] == '(' &&
+      lower[lower.Length() - 1] == ')') {
+    lower = RZTrimMediaSubstring(lower, 1, lower.Length() - 1);
+  }
+  if (lower.IsEmpty())
+    return PR_FALSE;
+
+  PRInt32 colon = lower.FindChar(':');
+  if (colon >= 0) {
+    nsAutoString feature(RZTrimMediaSubstring(lower, 0, colon));
+    nsAutoString value(RZTrimMediaSubstring(lower, colon + 1, lower.Length()));
+
+    if (feature.EqualsLiteral("prefers-color-scheme"))
+      return value.EqualsLiteral("light");
+    if (feature.EqualsLiteral("prefers-reduced-motion"))
+      return value.EqualsLiteral("no-preference");
+    if (feature.EqualsLiteral("hover") || feature.EqualsLiteral("any-hover"))
+      return aL4Enabled && value.EqualsLiteral("hover");
+    if (feature.EqualsLiteral("pointer") || feature.EqualsLiteral("any-pointer"))
+      return aL4Enabled && value.EqualsLiteral("fine");
+    if (feature.EqualsLiteral("orientation")) {
+      if (!aL4Enabled)
+        return PR_FALSE;
+      aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+      if (value.EqualsLiteral("landscape"))
+        return aWidth > aHeight;
+      if (value.EqualsLiteral("portrait"))
+        return aHeight >= aWidth;
+      return PR_FALSE;
+    }
+    if (feature.EqualsLiteral("aspect-ratio") ||
+        feature.EqualsLiteral("min-aspect-ratio") ||
+        feature.EqualsLiteral("max-aspect-ratio")) {
+      if (!aL4Enabled)
+        return PR_FALSE;
+      aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+      double ratioVal = 0.0;
+      if (!RZParseMediaNumber(value, &ratioVal) || ratioVal <= 0.0 || aHeight <= 0.0)
+        return PR_FALSE;
+      double actualRatio = aWidth / aHeight;
+      if (feature.EqualsLiteral("min-aspect-ratio"))
+        return actualRatio + 1e-9 >= ratioVal;
+      if (feature.EqualsLiteral("max-aspect-ratio"))
+        return actualRatio - 1e-9 <= ratioVal;
+      double diff = actualRatio - ratioVal;
+      return (diff >= -1e-9 && diff <= 1e-9);
+    }
+    if (feature.EqualsLiteral("-webkit-min-device-pixel-ratio") ||
+        feature.EqualsLiteral("-webkit-max-device-pixel-ratio") ||
+        feature.EqualsLiteral("-webkit-device-pixel-ratio")) {
+      double dprVal = 0.0;
+      if (!RZParseMediaNumber(value, &dprVal))
+        return PR_FALSE;
+      double actualDpr = 1.0;
+      if (feature.EqualsLiteral("-webkit-min-device-pixel-ratio"))
+        return actualDpr >= dprVal;
+      if (feature.EqualsLiteral("-webkit-max-device-pixel-ratio"))
+        return actualDpr <= dprVal;
+      return actualDpr == dprVal;
+    }
+    if (feature.EqualsLiteral("min-resolution") ||
+        feature.EqualsLiteral("max-resolution") ||
+        feature.EqualsLiteral("resolution")) {
+      double resDpi = 0.0;
+      if (!RZParseMediaResolutionDpi(value, &resDpi))
+        return PR_FALSE;
+      double actualDpi = 96.0;
+      if (feature.EqualsLiteral("min-resolution"))
+        return actualDpi >= resDpi;
+      if (feature.EqualsLiteral("max-resolution"))
+        return actualDpi <= resDpi;
+      return actualDpi == resDpi;
+    }
+
+    PRBool isMin = PR_FALSE, isMax = PR_FALSE, isExact = PR_FALSE;
+    PRBool isWidth = PR_FALSE, isHeight = PR_FALSE;
+    if (feature.EqualsLiteral("min-width")) {
+      isMin = PR_TRUE; isWidth = PR_TRUE;
+    } else if (feature.EqualsLiteral("max-width")) {
+      isMax = PR_TRUE; isWidth = PR_TRUE;
+    } else if (feature.EqualsLiteral("min-height")) {
+      isMin = PR_TRUE; isHeight = PR_TRUE;
+    } else if (feature.EqualsLiteral("max-height")) {
+      isMax = PR_TRUE; isHeight = PR_TRUE;
+    } else if (feature.EqualsLiteral("width")) {
+      isExact = PR_TRUE; isWidth = PR_TRUE;
+    } else if (feature.EqualsLiteral("height")) {
+      isExact = PR_TRUE; isHeight = PR_TRUE;
+    } else {
+      return PR_FALSE;
+    }
+
+    aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+    double val = 0.0;
+    if (!RZParseMediaLengthPx(value, &val))
+      return PR_FALSE;
+    double actual = isWidth ? aWidth : aHeight;
+    if (isMin) return actual >= val;
+    if (isMax) return actual <= val;
+    return (!isExact || actual == val);
+  }
+
+  /* Media Queries Level 4 range syntax or bare boolean feature */
+  PRInt32 op1Pos = 0, op1End = 0;
+  RZMediaRangeOp op1 = RZFindRangeOp(lower, 0, &op1Pos, &op1End);
+  if (op1 == eRZMediaOpNone) {
+    if (!aL4Enabled)
+      return PR_FALSE;
+    if (lower.EqualsLiteral("hover") || lower.EqualsLiteral("any-hover") ||
+        lower.EqualsLiteral("pointer") || lower.EqualsLiteral("any-pointer") ||
+        lower.EqualsLiteral("orientation") || lower.EqualsLiteral("resolution") ||
+        lower.EqualsLiteral("prefers-color-scheme"))
+      return PR_TRUE;
+    if (lower.EqualsLiteral("width")) {
+      aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+      return aWidth > 0.0;
+    }
+    if (lower.EqualsLiteral("height")) {
+      aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+      return aHeight > 0.0;
+    }
+    if (lower.EqualsLiteral("aspect-ratio")) {
+      aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+      return (aWidth > 0.0 && aHeight > 0.0);
+    }
+    return PR_FALSE;
+  }
+
+  nsAutoString left(RZTrimMediaSubstring(lower, 0, op1Pos));
+  PRInt32 op2Pos = 0, op2End = 0;
+  RZMediaRangeOp op2 = RZFindRangeOp(lower, op1End, &op2Pos, &op2End);
+  if (op2 == eRZMediaOpNone) {
+    nsAutoString right(RZTrimMediaSubstring(lower, op1End, lower.Length()));
+    PRBool leftFeat = (left.EqualsLiteral("width") || left.EqualsLiteral("height"));
+    PRBool rightFeat = (right.EqualsLiteral("width") || right.EqualsLiteral("height"));
+    if (leftFeat == rightFeat)
+      return PR_FALSE;
+    aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+    double val = 0.0;
+    if (!RZParseMediaLengthPx(leftFeat ? right : left, &val))
+      return PR_FALSE;
+    if (leftFeat) {
+      double actual = left.EqualsLiteral("width") ? aWidth : aHeight;
+      return RZCompareMediaRange(actual, op1, val);
+    }
+    double actual = right.EqualsLiteral("width") ? aWidth : aHeight;
+    return RZCompareMediaRange(val, op1, actual);
+  }
+
+  nsAutoString mid(RZTrimMediaSubstring(lower, op1End, op2Pos));
+  nsAutoString right(RZTrimMediaSubstring(lower, op2End, lower.Length()));
+  if (!mid.EqualsLiteral("width") && !mid.EqualsLiteral("height"))
+    return PR_FALSE;
+  PRBool bothLess = ((op1 == eRZMediaOpLT || op1 == eRZMediaOpLE) &&
+                     (op2 == eRZMediaOpLT || op2 == eRZMediaOpLE));
+  PRBool bothGreater = ((op1 == eRZMediaOpGT || op1 == eRZMediaOpGE) &&
+                        (op2 == eRZMediaOpGT || op2 == eRZMediaOpGE));
+  if (!bothLess && !bothGreater)
+    return PR_FALSE;
+  aPresContext->SetHasViewportMediaQueries(PR_TRUE);
+  double val1 = 0.0, val2 = 0.0;
+  if (!RZParseMediaLengthPx(left, &val1) || !RZParseMediaLengthPx(right, &val2))
+    return PR_FALSE;
+  double actual = mid.EqualsLiteral("width") ? aWidth : aHeight;
+  return RZCompareMediaRange(val1, op1, actual) &&
+         RZCompareMediaRange(actual, op2, val2);
+}
+
 /*
  * aMatch is true when we contain the desired medium or contain the
  * "all" medium or contain no media at all, which is the same as
@@ -1407,165 +1583,39 @@ RZParseMediaResolutionDpi(const nsSubstring& aVal, double* aOutDpi)
 PRBool
 nsMediaList::Matches(nsPresContext* aPresContext)
 {
-  PRBool mediumMatch = (-1 != mArray.IndexOf(aPresContext->Medium()) ||
-                        -1 != mArray.IndexOf(nsLayoutAtoms::all) ||
-                        mArray.Count() == 0);
+  if (mQueries.Count() == 0) {
+    return (-1 != mArray.IndexOf(aPresContext->Medium()) ||
+            -1 != mArray.IndexOf(nsLayoutAtoms::all) ||
+            mArray.Count() == 0);
+  }
 
-  if (!mediumMatch)
-    return PR_FALSE;
+  PRBool l4Enabled = nsContentUtils::GetBoolPref(
+    "layout.css.media-queries-l4.enabled", PR_TRUE);
+  nsRect visArea = aPresContext->GetVisibleArea();
+  float t2p = aPresContext->TwipsToPixels();
+  double width = (double)(PRInt32)(visArea.width * t2p + 0.5f);
+  double height = (double)(PRInt32)(visArea.height * t2p + 0.5f);
 
-  /* Evaluate media query expressions */
-  if (mExpressions.Count() > 0) {
-    nsRect visArea = aPresContext->GetVisibleArea();
-    /* RetroZilla (card 170): the visible area is in twips, but query values
-       are in CSS px; compare in px. */
-    float t2p = aPresContext->TwipsToPixels();
-    double width = (double)(PRInt32)(visArea.width * t2p + 0.5f);
-    double height = (double)(PRInt32)(visArea.height * t2p + 0.5f);
-
-    for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
-      nsAutoString lower(*NS_STATIC_CAST(nsAutoString*, mExpressions[i]));
-      ToLowerCase(lower);
-      lower = RZTrimMediaSubstring(lower, 0, lower.Length());
-      if (lower.Length() >= 2 && lower[0] == '(' &&
-          lower[lower.Length() - 1] == ')') {
-        lower = RZTrimMediaSubstring(lower, 1, lower.Length() - 1);
-      }
-      if (lower.IsEmpty())
-        return PR_FALSE;
-
-      PRInt32 colon = lower.FindChar(':');
-      if (colon >= 0) {
-        nsAutoString feature(RZTrimMediaSubstring(lower, 0, colon));
-        nsAutoString value(RZTrimMediaSubstring(lower, colon + 1, lower.Length()));
-
-        if (feature.EqualsLiteral("prefers-color-scheme")) {
-          if (!value.EqualsLiteral("light"))
-            return PR_FALSE;
-          continue;
-        }
-        if (feature.EqualsLiteral("prefers-reduced-motion")) {
-          if (!value.EqualsLiteral("no-preference"))
-            return PR_FALSE;
-          continue;
-        }
-        if (feature.EqualsLiteral("-webkit-min-device-pixel-ratio") ||
-            feature.EqualsLiteral("-webkit-max-device-pixel-ratio") ||
-            feature.EqualsLiteral("-webkit-device-pixel-ratio")) {
-          double dprVal = 0.0;
-          if (!RZParseMediaNumber(value, &dprVal))
-            return PR_FALSE;
-          double actualDpr = 1.0;
-          if (feature.EqualsLiteral("-webkit-min-device-pixel-ratio")) {
-            if (actualDpr < dprVal) return PR_FALSE;
-          } else if (feature.EqualsLiteral("-webkit-max-device-pixel-ratio")) {
-            if (actualDpr > dprVal) return PR_FALSE;
-          } else {
-            if (actualDpr != dprVal) return PR_FALSE;
-          }
-          continue;
-        }
-        if (feature.EqualsLiteral("min-resolution") ||
-            feature.EqualsLiteral("max-resolution") ||
-            feature.EqualsLiteral("resolution")) {
-          double resDpi = 0.0;
-          if (!RZParseMediaResolutionDpi(value, &resDpi))
-            return PR_FALSE;
-          double actualDpi = 96.0;
-          if (feature.EqualsLiteral("min-resolution")) {
-            if (actualDpi < resDpi) return PR_FALSE;
-          } else if (feature.EqualsLiteral("max-resolution")) {
-            if (actualDpi > resDpi) return PR_FALSE;
-          } else {
-            if (actualDpi != resDpi) return PR_FALSE;
-          }
-          continue;
-        }
-
-        PRBool isMin = PR_FALSE, isMax = PR_FALSE, isExact = PR_FALSE;
-        PRBool isWidth = PR_FALSE, isHeight = PR_FALSE;
-        if (feature.EqualsLiteral("min-width")) {
-          isMin = PR_TRUE; isWidth = PR_TRUE;
-        } else if (feature.EqualsLiteral("max-width")) {
-          isMax = PR_TRUE; isWidth = PR_TRUE;
-        } else if (feature.EqualsLiteral("min-height")) {
-          isMin = PR_TRUE; isHeight = PR_TRUE;
-        } else if (feature.EqualsLiteral("max-height")) {
-          isMax = PR_TRUE; isHeight = PR_TRUE;
-        } else if (feature.EqualsLiteral("width")) {
-          isExact = PR_TRUE; isWidth = PR_TRUE;
-        } else if (feature.EqualsLiteral("height")) {
-          isExact = PR_TRUE; isHeight = PR_TRUE;
-        } else {
-          /* Unknown expression: never match (and never crash) */
-          return PR_FALSE;
-        }
-
-        aPresContext->SetHasViewportMediaQueries(PR_TRUE);
-
-        double val = 0.0;
-        if (!RZParseMediaLengthPx(value, &val))
-          return PR_FALSE;
-
-        double actual = isWidth ? width : height;
-        if (isMin && actual < val) return PR_FALSE;
-        if (isMax && actual > val) return PR_FALSE;
-        if (isExact && actual != val) return PR_FALSE;
-      } else {
-        /* Media Queries Level 4 range syntax */
-        PRInt32 op1Pos = 0, op1End = 0;
-        RZMediaRangeOp op1 = RZFindRangeOp(lower, 0, &op1Pos, &op1End);
-        if (op1 == eRZMediaOpNone)
-          return PR_FALSE;
-
-        nsAutoString left(RZTrimMediaSubstring(lower, 0, op1Pos));
-        PRInt32 op2Pos = 0, op2End = 0;
-        RZMediaRangeOp op2 = RZFindRangeOp(lower, op1End, &op2Pos, &op2End);
-
-        if (op2 == eRZMediaOpNone) {
-          nsAutoString right(RZTrimMediaSubstring(lower, op1End, lower.Length()));
-          PRBool leftFeat = (left.EqualsLiteral("width") || left.EqualsLiteral("height"));
-          PRBool rightFeat = (right.EqualsLiteral("width") || right.EqualsLiteral("height"));
-          if (leftFeat == rightFeat)
-            return PR_FALSE;
-          aPresContext->SetHasViewportMediaQueries(PR_TRUE);
-          double val = 0.0;
-          if (!RZParseMediaLengthPx(leftFeat ? right : left, &val))
-            return PR_FALSE;
-          if (leftFeat) {
-            double actual = left.EqualsLiteral("width") ? width : height;
-            if (!RZCompareMediaRange(actual, op1, val))
-              return PR_FALSE;
-          } else {
-            double actual = right.EqualsLiteral("width") ? width : height;
-            if (!RZCompareMediaRange(val, op1, actual))
-              return PR_FALSE;
-          }
-        } else {
-          nsAutoString mid(RZTrimMediaSubstring(lower, op1End, op2Pos));
-          nsAutoString right(RZTrimMediaSubstring(lower, op2End, lower.Length()));
-          if (!mid.EqualsLiteral("width") && !mid.EqualsLiteral("height"))
-            return PR_FALSE;
-          PRBool bothLess = ((op1 == eRZMediaOpLT || op1 == eRZMediaOpLE) &&
-                             (op2 == eRZMediaOpLT || op2 == eRZMediaOpLE));
-          PRBool bothGreater = ((op1 == eRZMediaOpGT || op1 == eRZMediaOpGE) &&
-                                (op2 == eRZMediaOpGT || op2 == eRZMediaOpGE));
-          if (!bothLess && !bothGreater)
-            return PR_FALSE;
-          aPresContext->SetHasViewportMediaQueries(PR_TRUE);
-          double val1 = 0.0, val2 = 0.0;
-          if (!RZParseMediaLengthPx(left, &val1) ||
-              !RZParseMediaLengthPx(right, &val2))
-            return PR_FALSE;
-          double actual = mid.EqualsLiteral("width") ? width : height;
-          if (!RZCompareMediaRange(val1, op1, actual) ||
-              !RZCompareMediaRange(actual, op2, val2))
-            return PR_FALSE;
+  for (PRInt32 qi = 0; qi < mQueries.Count(); qi++) {
+    nsMediaQuery* q = NS_STATIC_CAST(nsMediaQuery*, mQueries[qi]);
+    PRBool queryMatch = (!q->mMediaType ||
+                         q->mMediaType == nsLayoutAtoms::all ||
+                         q->mMediaType == aPresContext->Medium());
+    if (queryMatch) {
+      for (PRInt32 ei = 0; ei < q->ExpressionCount(); ei++) {
+        if (!RZEvaluateMediaExpression(q->ExpressionAt(ei), aPresContext,
+                                       width, height, l4Enabled)) {
+          queryMatch = PR_FALSE;
+          break;
         }
       }
     }
+    if (l4Enabled && q->mNegated)
+      queryMatch = !queryMatch;
+    if (queryMatch)
+      return PR_TRUE;
   }
-  return PR_TRUE;
+  return PR_FALSE;
 }
 
 nsresult
@@ -1585,10 +1635,13 @@ nsMediaList::Clone(nsMediaList** aResult)
     return NS_ERROR_OUT_OF_MEMORY;
   if (!result->mArray.AppendObjects(mArray))
     return NS_ERROR_OUT_OF_MEMORY;
-  for (PRInt32 i = 0; i < mExpressions.Count(); i++) {
-    nsresult rv = result->AppendExpression(
-      *NS_STATIC_CAST(nsAutoString*, mExpressions[i]));
-    if (NS_FAILED(rv)) return rv;
+  for (PRInt32 i = 0; i < mQueries.Count(); i++) {
+    nsMediaQuery* q = NS_STATIC_CAST(nsMediaQuery*, mQueries[i]);
+    nsMediaQuery* qCopy = q->Clone();
+    if (!qCopy || NS_FAILED(result->AppendQuery(qCopy))) {
+      delete qCopy;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
   }
   NS_ADDREF(*aResult = result);
   return NS_OK;

@@ -199,10 +199,27 @@ PRBool CSSParserImpl::GatherURL(nsresult& aErrorCode, nsString& aURL)
   return PR_FALSE;
 }
 
+static nsMediaQuery*
+RZEnsureMediaQuery(nsMediaList* aMedia, nsMediaQuery*& aCur)
+{
+  if (!aCur) {
+    aCur = new nsMediaQuery();
+    if (!aCur)
+      return nsnull;
+    if (NS_FAILED(aMedia->AppendQuery(aCur))) {
+      delete aCur;
+      aCur = nsnull;
+      return nsnull;
+    }
+  }
+  return aCur;
+}
+
 PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
                                   nsMediaList* aMedia,
                                   PRUnichar aStopSymbol)
 {
+  nsMediaQuery* curQuery = nsnull;
   for (;;) {
     if (!GetToken(aErrorCode, PR_TRUE)) {
       REPORT_UNEXPECTED_EOF(PEGatherMediaEOF);
@@ -256,9 +273,11 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
           }
         }
         if (done) {
-          /* If preceded by a media type like "screen", that was already
-             appended. Store the expression. */
-          aMedia->AppendExpression(expr);
+          nsMediaQuery* q = RZEnsureMediaQuery(aMedia, curQuery);
+          if (!q || NS_FAILED(q->AppendExpression(expr))) {
+            aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+            return PR_FALSE;
+          }
         }
         /* After expression, expect ',' or stop */
         if (!GetToken(aErrorCode, PR_TRUE)) {
@@ -272,6 +291,7 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
           return PR_TRUE;
         } else if (eCSSToken_Symbol == mToken.mType &&
                    mToken.mSymbol == ',') {
+          curQuery = nsnull;
           continue;
         } else if (eCSSToken_Ident == mToken.mType) {
           nsAutoString lowerIdent(mToken.mIdent);
@@ -292,32 +312,44 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
       break;
     }
     ToLowerCase(mToken.mIdent);  // case insensitive from CSS - must be lower cased
-    /* Skip "and", "not", "only" keywords in media queries */
     if (mToken.mIdent.EqualsLiteral("and") ||
         mToken.mIdent.EqualsLiteral("not") ||
         mToken.mIdent.EqualsLiteral("only")) {
+      nsMediaQuery* q = RZEnsureMediaQuery(aMedia, curQuery);
+      if (!q) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      if (mToken.mIdent.EqualsLiteral("not")) {
+        q->mNegated = PR_TRUE;
+      } else if (mToken.mIdent.EqualsLiteral("only")) {
+        q->mOnly = PR_TRUE;
+      }
       if (!GetToken(aErrorCode, PR_TRUE)) {
         if (aStopSymbol == PRUnichar(0))
           return PR_TRUE;
         break;
       }
-      if (eCSSToken_Symbol == mToken.mType && mToken.mSymbol == '(') {
-        /* Re-process as expression */
+      if (eCSSToken_Symbol == mToken.mType &&
+          mToken.mSymbol == aStopSymbol) {
         UngetToken();
+        return PR_TRUE;
+      }
+      if (eCSSToken_Symbol == mToken.mType && mToken.mSymbol == ',') {
+        curQuery = nsnull;
         continue;
       }
-      if (eCSSToken_Ident == mToken.mType &&
-          (mToken.mIdent.EqualsLiteral("and") ||
-           mToken.mIdent.EqualsLiteral("not") ||
-           mToken.mIdent.EqualsLiteral("only"))) {
-        continue;
-      }
-      /* It was a media type after "and"? Unlikely but handle */
       UngetToken();
       continue;
     }
     nsCOMPtr<nsIAtom> medium = do_GetAtom(mToken.mIdent);
     aMedia->AppendAtom(medium);
+    nsMediaQuery* q = RZEnsureMediaQuery(aMedia, curQuery);
+    if (!q) {
+      aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+      return PR_FALSE;
+    }
+    q->mMediaType = medium;
 
     if (!GetToken(aErrorCode, PR_TRUE)) {
       if (aStopSymbol == PRUnichar(0))
@@ -347,6 +379,8 @@ PRBool CSSParserImpl::GatherMedia(nsresult& aErrorCode,
       REPORT_UNEXPECTED_TOKEN(PEGatherMediaNotComma);
       UngetToken();
       break;
+    } else {
+      curQuery = nsnull;
     }
   }
   return PR_FALSE;
