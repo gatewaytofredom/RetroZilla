@@ -480,6 +480,12 @@ nsTextInputListener::EditAction()
   // no undo items; JS could change the value and we'd still need to save it)
   mFrame->SetValueChanged(PR_TRUE);
 
+  if (mFrame->GetContent() &&
+      mFrame->GetContent()->HasAttr(kNameSpaceID_None, nsHTMLAtoms::placeholder)) {
+    nsSize sz = mFrame->GetSize();
+    mFrame->Invalidate(nsRect(0, 0, sz.width, sz.height), PR_FALSE);
+  }
+
   // Fire input event
   mFrame->FireOnInput();
 
@@ -1299,6 +1305,8 @@ nsTextControlFrame::nsTextControlFrame(nsIPresShell* aShell)
   mNotifyOnInput = PR_TRUE;
   mSuggestedWidth = NS_FORMSIZE_NOTSET;
   mSuggestedHeight = NS_FORMSIZE_NOTSET;
+  mTextSelImpl = nsnull;
+  mTextListener = nsnull;
   mScrollableView = nsnull;
   mDidPreDestroy = PR_FALSE;
   mHasFocus = PR_FALSE;
@@ -1415,30 +1423,30 @@ nsTextControlFrame::PreDestroy(nsPresContext* aPresContext)
   mEditor = 0;
   
 //unregister self from content
-  mTextListener->SetFrame(nsnull);
   nsFormControlFrame::RegUnRegAccessKey(aPresContext, NS_STATIC_CAST(nsIFrame*, this), PR_FALSE);
   if (mTextListener)
   {
+    mTextListener->SetFrame(nsnull);
     nsCOMPtr<nsIDOMEventReceiver> erP = do_QueryInterface(mContent);
     if (erP)
     {
       erP->RemoveEventListenerByIID(NS_STATIC_CAST(nsIDOMFocusListener  *,mTextListener), NS_GET_IID(nsIDOMFocusListener));
-    }
 
-    nsCOMPtr<nsIDOMEventGroup> systemGroup;
-    erP->GetSystemEventGroup(getter_AddRefs(systemGroup));
-    nsCOMPtr<nsIDOM3EventTarget> dom3Targ = do_QueryInterface(mContent);
-    if (dom3Targ) {
-      // cast because of ambiguous base
-      nsIDOMEventListener *listener = NS_STATIC_CAST(nsIDOMKeyListener*,
-                                                     mTextListener);
+      nsCOMPtr<nsIDOMEventGroup> systemGroup;
+      erP->GetSystemEventGroup(getter_AddRefs(systemGroup));
+      nsCOMPtr<nsIDOM3EventTarget> dom3Targ = do_QueryInterface(mContent);
+      if (dom3Targ) {
+        // cast because of ambiguous base
+        nsIDOMEventListener *listener = NS_STATIC_CAST(nsIDOMKeyListener*,
+                                                       mTextListener);
 
-      dom3Targ->RemoveGroupedEventListener(NS_LITERAL_STRING("keydown"),
-                                           listener, PR_FALSE, systemGroup);
-      dom3Targ->RemoveGroupedEventListener(NS_LITERAL_STRING("keypress"),
-                                           listener, PR_FALSE, systemGroup);
-      dom3Targ->RemoveGroupedEventListener(NS_LITERAL_STRING("keyup"),
-                                           listener, PR_FALSE, systemGroup);
+        dom3Targ->RemoveGroupedEventListener(NS_LITERAL_STRING("keydown"),
+                                             listener, PR_FALSE, systemGroup);
+        dom3Targ->RemoveGroupedEventListener(NS_LITERAL_STRING("keypress"),
+                                             listener, PR_FALSE, systemGroup);
+        dom3Targ->RemoveGroupedEventListener(NS_LITERAL_STRING("keyup"),
+                                             listener, PR_FALSE, systemGroup);
+      }
     }
   }
 
@@ -1473,7 +1481,7 @@ nsTextControlFrame::GetType() const
 PRBool nsTextControlFrame::IsSingleLineTextControl() const
 {
   PRInt32 type = GetFormControlType();
-  return (type == NS_FORM_INPUT_TEXT) || (type == NS_FORM_INPUT_PASSWORD);
+  return NS_IsFormInputTextLike(type);
 }
 
 PRBool nsTextControlFrame::IsTextArea() const
@@ -2105,9 +2113,121 @@ nsTextControlFrame::Paint(nsPresContext*      aPresContext,
     rv = nsStackFrame::Paint(aPresContext, aRenderingContext, aDirtyRect, NS_FRAME_PAINT_LAYER_FLOATS);
     if (NS_FAILED(rv)) return rv;
     rv = nsStackFrame::Paint(aPresContext, aRenderingContext, aDirtyRect, NS_FRAME_PAINT_LAYER_FOREGROUND);
+    if (NS_SUCCEEDED(rv)) {
+      PaintPlaceholder(aPresContext, aRenderingContext);
+    }
   }
   DO_GLOBAL_REFLOW_COUNT_DSP("nsTextControlFrame", &aRenderingContext);
   return rv;
+}
+
+PRBool
+nsTextControlFrame::ShouldShowPlaceholder(nsAString& aPlaceholder)
+{
+  if (!mContent || mHasFocus) {
+    return PR_FALSE;
+  }
+  if (!nsContentUtils::GetBoolPref("dom.forms.placeholder.enabled", PR_TRUE)) {
+    return PR_FALSE;
+  }
+
+  if (mEditor && mUseEditor) {
+    PRBool isEmpty = PR_FALSE;
+    if (NS_FAILED(mEditor->GetDocumentIsEmpty(&isEmpty)) || !isEmpty) {
+      return PR_FALSE;
+    }
+  } else {
+    nsAutoString val;
+    GetValue(val, PR_TRUE);
+    if (!val.IsEmpty()) {
+      return PR_FALSE;
+    }
+  }
+
+  if (!mContent->GetAttr(kNameSpaceID_None, nsHTMLAtoms::placeholder, aPlaceholder) ||
+      aPlaceholder.IsEmpty()) {
+    return PR_FALSE;
+  }
+
+  if (IsSingleLineTextControl()) {
+    nsAutoString stripped(aPlaceholder);
+    RemoveNewlines(stripped);
+    aPlaceholder.Assign(stripped);
+    if (aPlaceholder.IsEmpty()) {
+      return PR_FALSE;
+    }
+  }
+
+  return PR_TRUE;
+}
+
+void
+nsTextControlFrame::PaintPlaceholder(nsPresContext* aPresContext,
+                                     nsIRenderingContext& aRenderingContext)
+{
+  nsAutoString placeholder;
+  if (!ShouldShowPlaceholder(placeholder)) {
+    return;
+  }
+
+  nsRect innerRect(0, 0, mRect.width, mRect.height);
+  nsMargin borderPadding;
+  GetBorderAndPadding(borderPadding);
+  innerRect.Deflate(borderPadding);
+  if (innerRect.width <= 0 || innerRect.height <= 0) {
+    return;
+  }
+
+  nsCOMPtr<nsIFontMetrics> fm =
+    aPresContext->GetMetricsFor(GetStyleFont()->mFont);
+  if (!fm) {
+    return;
+  }
+
+  nscoord ascent = 0;
+  nscoord lineHeight = 0;
+  fm->GetMaxAscent(ascent);
+  fm->GetHeight(lineHeight);
+  if (lineHeight <= 0) {
+    return;
+  }
+
+  aRenderingContext.PushState();
+  aRenderingContext.SetClipRect(innerRect, nsClipCombine_kIntersect);
+  aRenderingContext.SetColor(NS_RGB(0x75, 0x75, 0x75));
+  aRenderingContext.SetFont(fm);
+
+  nscoord x = innerRect.x + NSIntPixelsToTwips(2, aPresContext->PixelsToTwips());
+  if (IsSingleLineTextControl()) {
+    nscoord y = innerRect.y + (innerRect.height - lineHeight) / 2 + ascent;
+    if (y < innerRect.y + ascent) {
+      y = innerRect.y + ascent;
+    }
+    aRenderingContext.DrawString(placeholder, x, y);
+  } else {
+    nscoord y = innerRect.y + ascent;
+    PRUint32 len = placeholder.Length();
+    PRUint32 start = 0;
+    PRUint32 i;
+    for (i = 0; i <= len; ++i) {
+      if (i == len || placeholder.CharAt(i) == PRUnichar('\n')) {
+        PRUint32 lineLen = i - start;
+        if (lineLen > 0 && placeholder.CharAt(start + lineLen - 1) == PRUnichar('\r')) {
+          --lineLen;
+        }
+        if (lineLen > 0) {
+          aRenderingContext.DrawString(placeholder.get() + start, lineLen, x, y);
+        }
+        y += lineHeight;
+        if (y - ascent >= innerRect.YMost()) {
+          break;
+        }
+        start = i + 1;
+      }
+    }
+  }
+
+  aRenderingContext.PopState();
 }
 
 NS_IMETHODIMP
@@ -2874,6 +2994,10 @@ nsTextControlFrame::AttributeChanged(nsIContent*     aChild,
     }    
     mEditor->SetFlags(flags);
   }
+  else if (nsHTMLAtoms::placeholder == aAttribute)
+  {
+    Invalidate(nsRect(0, 0, mRect.width, mRect.height), PR_FALSE);
+  }
   // Allow the base class to handle common attributes supported
   // by all form elements... 
   else {
@@ -3200,6 +3324,9 @@ nsTextControlFrame::SetValue(const nsAString& aValue)
         // Since this code doesn't handle user-generated changes, reset
         // mFocusedValue so the onchange event doesn't fire incorrectly.
         InitFocusedValue();
+      }
+      if (AttributeExists(nsHTMLAtoms::placeholder)) {
+        Invalidate(nsRect(0, 0, mRect.width, mRect.height), PR_FALSE);
       }
     }
 

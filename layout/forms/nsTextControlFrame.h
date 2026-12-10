@@ -217,7 +217,12 @@ public: //for methods who access nsTextControlFrame directly
 
   void SetHasFocus(PRBool aHasFocus)
   {
-    mHasFocus = aHasFocus;
+    if (mHasFocus != aHasFocus) {
+      mHasFocus = aHasFocus;
+      if (AttributeExists(nsHTMLAtoms::placeholder)) {
+        Invalidate(nsRect(0, 0, mRect.width, mRect.height), PR_FALSE);
+      }
+    }
   };
 
   /* called to free up native keybinding services */
@@ -301,6 +306,9 @@ private:
                                 nsIDOMNode *aEndNode, PRInt32 aEndOffset);
   nsresult SelectAllContents();
   nsresult SetSelectionEndPoints(PRInt32 aSelStart, PRInt32 aSelEnd);
+  PRBool ShouldShowPlaceholder(nsAString& aPlaceholder);
+  void PaintPlaceholder(nsPresContext* aPresContext,
+                        nsIRenderingContext& aRenderingContext);
 
 private:
   nsCOMPtr<nsIEditor> mEditor;

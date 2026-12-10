@@ -63,6 +63,7 @@ interface nsIDOMHTMLInputElement : nsIDOMHTMLElement
            attribute boolean               disabled;
            attribute long                  maxLength;
            attribute DOMString             name;
+           attribute DOMString             placeholder;
            attribute boolean               readOnly;
   // Modified in DOM Level 2:
            attribute unsigned long         size;

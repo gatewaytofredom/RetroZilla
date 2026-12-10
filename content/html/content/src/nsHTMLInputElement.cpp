@@ -439,6 +439,18 @@ nsHTMLInputElement::CloneNode(PRBool aDeep, nsIDOMNode** aReturn)
   switch (mType) {
     case NS_FORM_INPUT_TEXT:
     case NS_FORM_INPUT_PASSWORD:
+    case NS_FORM_INPUT_EMAIL:
+    case NS_FORM_INPUT_URL:
+    case NS_FORM_INPUT_TEL:
+    case NS_FORM_INPUT_SEARCH:
+    case NS_FORM_INPUT_NUMBER:
+    case NS_FORM_INPUT_RANGE:
+    case NS_FORM_INPUT_DATE:
+    case NS_FORM_INPUT_TIME:
+    case NS_FORM_INPUT_DATETIME_LOCAL:
+    case NS_FORM_INPUT_MONTH:
+    case NS_FORM_INPUT_WEEK:
+    case NS_FORM_INPUT_COLOR:
       if (GET_BOOLBIT(mBitField, BF_VALUE_CHANGED)) {
         // We don't have our default value anymore.  Set our value on
         // the clone.
@@ -536,8 +548,7 @@ nsHTMLInputElement::AfterSetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
   //
   if (aName == nsHTMLAtoms::value &&
       !GET_BOOLBIT(mBitField, BF_VALUE_CHANGED) &&
-      (mType == NS_FORM_INPUT_TEXT ||
-       mType == NS_FORM_INPUT_PASSWORD ||
+      (NS_IsFormInputTextLike(mType) ||
        mType == NS_FORM_INPUT_FILE)) {
     Reset();
   }
@@ -570,8 +581,7 @@ nsHTMLInputElement::AfterSetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
     // If we are changing type from File/Text/Passwd to other input types
     // we need save the mValue into value attribute
     if (mValue &&
-        mType != NS_FORM_INPUT_TEXT &&
-        mType != NS_FORM_INPUT_PASSWORD &&
+        !NS_IsFormInputTextLike(mType) &&
         mType != NS_FORM_INPUT_FILE) {
       SetAttr(kNameSpaceID_None, nsHTMLAtoms::value,
               NS_ConvertUTF8toUCS2(mValue), PR_FALSE);
@@ -618,6 +628,26 @@ NS_IMPL_STRING_ATTR(nsHTMLInputElement, Alt, alt)
 NS_IMPL_BOOL_ATTR(nsHTMLInputElement, Disabled, disabled)
 NS_IMPL_INT_ATTR(nsHTMLInputElement, MaxLength, maxlength)
 NS_IMPL_STRING_ATTR(nsHTMLInputElement, Name, name)
+
+NS_IMETHODIMP
+nsHTMLInputElement::GetPlaceholder(nsAString& aPlaceholder)
+{
+  if (!nsContentUtils::GetBoolPref("dom.forms.placeholder.enabled", PR_TRUE)) {
+    aPlaceholder.Truncate();
+    return NS_OK;
+  }
+  return GetAttrHelper(nsHTMLAtoms::placeholder, aPlaceholder);
+}
+
+NS_IMETHODIMP
+nsHTMLInputElement::SetPlaceholder(const nsAString& aPlaceholder)
+{
+  if (!nsContentUtils::GetBoolPref("dom.forms.placeholder.enabled", PR_TRUE)) {
+    return NS_OK;
+  }
+  return SetAttrHelper(nsHTMLAtoms::placeholder, aPlaceholder);
+}
+
 NS_IMPL_BOOL_ATTR(nsHTMLInputElement, ReadOnly, readonly)
 NS_IMPL_URI_ATTR(nsHTMLInputElement, Src, src)
 NS_IMPL_INT_ATTR_DEFAULT_VALUE(nsHTMLInputElement, TabIndex, tabindex, 0)
@@ -671,7 +701,7 @@ nsHTMLInputElement::SetSize(PRUint32 aValue)
 NS_IMETHODIMP 
 nsHTMLInputElement::GetValue(nsAString& aValue)
 {
-  if (mType == NS_FORM_INPUT_TEXT || mType == NS_FORM_INPUT_PASSWORD) {
+  if (NS_IsFormInputTextLike(mType)) {
     // No need to flush here, if there's no frame created for this
     // input yet, there won't be a value in it (that we don't already
     // have) even if we force it to be created
@@ -808,7 +838,7 @@ nsHTMLInputElement::SetValueInternal(const nsAString& aValue,
   NS_PRECONDITION(mType != NS_FORM_INPUT_FILE,
                   "Don't call SetValueInternal for file inputs");
 
-  if (mType == NS_FORM_INPUT_TEXT || mType == NS_FORM_INPUT_PASSWORD) {
+  if (NS_IsFormInputTextLike(mType)) {
 
     nsITextControlFrame* textControlFrame = aFrame;
     nsIFormControlFrame* formControlFrame = textControlFrame;
@@ -1073,8 +1103,7 @@ nsHTMLInputElement::MaybeSubmitForm(nsPresContext* aPresContext)
         // longer matters how many text controls there are--we are
         // going to fire the onClick handler.
         break;
-      } else if (type == NS_FORM_INPUT_TEXT ||
-                 type == NS_FORM_INPUT_PASSWORD) {
+      } else if (NS_IsFormInputTextLike(type)) {
         numTextControlsFound++;
       }
     }
@@ -1273,7 +1302,7 @@ nsHTMLInputElement::Select()
     return rv;
   }
 
-  if (mType == NS_FORM_INPUT_PASSWORD || mType == NS_FORM_INPUT_TEXT) {
+  if (NS_IsFormInputTextLike(mType)) {
     // XXX Bug?  We have to give the input focus before contents can be
     // selected
 
@@ -1543,7 +1572,7 @@ nsHTMLInputElement::HandleDOMEvent(nsPresContext* aPresContext,
   // this event.  But to allow middle mouse button paste to work we must allow 
   // middle clicks to go to text fields anyway.
   PRBool noContentDispatch = aEvent->flags & NS_EVENT_FLAG_NO_CONTENT_DISPATCH;
-  if ((mType == NS_FORM_INPUT_TEXT || mType == NS_FORM_INPUT_PASSWORD) &&
+  if (NS_IsFormInputTextLike(mType) &&
       aEvent->message == NS_MOUSE_MIDDLE_CLICK) {
     aEvent->flags &= ~NS_EVENT_FLAG_NO_CONTENT_DISPATCH;
   }
@@ -1756,8 +1785,7 @@ nsHTMLInputElement::HandleDOMEvent(nsPresContext* aPresContext,
           if (aEvent->message == NS_KEY_PRESS &&
               (keyEvent->keyCode == NS_VK_RETURN ||
                keyEvent->keyCode == NS_VK_ENTER) &&
-              (mType == NS_FORM_INPUT_TEXT ||
-               mType == NS_FORM_INPUT_PASSWORD ||
+              (NS_IsFormInputTextLike(mType) ||
                mType == NS_FORM_INPUT_FILE)) {
 
             PRBool isButton = PR_FALSE;
@@ -1927,14 +1955,26 @@ nsHTMLInputElement::UnbindFromTree(PRBool aDeep, PRBool aNullParent)
 static const nsAttrValue::EnumTable kInputTypeTable[] = {
   { "button", NS_FORM_INPUT_BUTTON },
   { "checkbox", NS_FORM_INPUT_CHECKBOX },
+  { "color", NS_FORM_INPUT_COLOR },
+  { "date", NS_FORM_INPUT_DATE },
+  { "datetime-local", NS_FORM_INPUT_DATETIME_LOCAL },
+  { "email", NS_FORM_INPUT_EMAIL },
   { "file", NS_FORM_INPUT_FILE },
   { "hidden", NS_FORM_INPUT_HIDDEN },
-  { "reset", NS_FORM_INPUT_RESET },
   { "image", NS_FORM_INPUT_IMAGE },
+  { "month", NS_FORM_INPUT_MONTH },
+  { "number", NS_FORM_INPUT_NUMBER },
   { "password", NS_FORM_INPUT_PASSWORD },
   { "radio", NS_FORM_INPUT_RADIO },
+  { "range", NS_FORM_INPUT_RANGE },
+  { "reset", NS_FORM_INPUT_RESET },
+  { "search", NS_FORM_INPUT_SEARCH },
   { "submit", NS_FORM_INPUT_SUBMIT },
+  { "tel", NS_FORM_INPUT_TEL },
   { "text", NS_FORM_INPUT_TEXT },
+  { "time", NS_FORM_INPUT_TIME },
+  { "url", NS_FORM_INPUT_URL },
+  { "week", NS_FORM_INPUT_WEEK },
   { 0 }
 };
 
@@ -2054,9 +2094,10 @@ nsHTMLInputElement::GetAttributeChangeHint(const nsIAtom* aAttribute,
     NS_UpdateHint(retval, NS_STYLE_HINT_FRAMECHANGE);
   } else if (aAttribute == nsHTMLAtoms::value) {
     NS_UpdateHint(retval, NS_STYLE_HINT_REFLOW);
+  } else if (aAttribute == nsHTMLAtoms::placeholder) {
+    NS_UpdateHint(retval, NS_STYLE_HINT_VISUAL);
   } else if (aAttribute == nsHTMLAtoms::size &&
-             (mType == NS_FORM_INPUT_TEXT ||
-              mType == NS_FORM_INPUT_PASSWORD)) {
+             NS_IsFormInputTextLike(mType)) {
     NS_UpdateHint(retval, NS_STYLE_HINT_REFLOW);
   }
   return retval;
@@ -2096,7 +2137,7 @@ nsHTMLInputElement::GetControllers(nsIControllers** aResult)
   NS_ENSURE_ARG_POINTER(aResult);
 
   //XXX: what about type "file"?
-  if (mType == NS_FORM_INPUT_TEXT || mType == NS_FORM_INPUT_PASSWORD)
+  if (NS_IsFormInputTextLike(mType))
   {
     if (!mControllers)
     {
@@ -2288,6 +2329,18 @@ nsHTMLInputElement::Reset()
     }
     case NS_FORM_INPUT_PASSWORD:
     case NS_FORM_INPUT_TEXT:
+    case NS_FORM_INPUT_EMAIL:
+    case NS_FORM_INPUT_URL:
+    case NS_FORM_INPUT_TEL:
+    case NS_FORM_INPUT_SEARCH:
+    case NS_FORM_INPUT_NUMBER:
+    case NS_FORM_INPUT_RANGE:
+    case NS_FORM_INPUT_DATE:
+    case NS_FORM_INPUT_TIME:
+    case NS_FORM_INPUT_DATETIME_LOCAL:
+    case NS_FORM_INPUT_MONTH:
+    case NS_FORM_INPUT_WEEK:
+    case NS_FORM_INPUT_COLOR:
     {
       // If the frame is there, we have to set the value so that it will show
       // up.
@@ -2586,6 +2639,18 @@ nsHTMLInputElement::SaveState()
     case NS_FORM_INPUT_PASSWORD:
       break;
     case NS_FORM_INPUT_TEXT:
+    case NS_FORM_INPUT_EMAIL:
+    case NS_FORM_INPUT_URL:
+    case NS_FORM_INPUT_TEL:
+    case NS_FORM_INPUT_SEARCH:
+    case NS_FORM_INPUT_NUMBER:
+    case NS_FORM_INPUT_RANGE:
+    case NS_FORM_INPUT_DATE:
+    case NS_FORM_INPUT_TIME:
+    case NS_FORM_INPUT_DATETIME_LOCAL:
+    case NS_FORM_INPUT_MONTH:
+    case NS_FORM_INPUT_WEEK:
+    case NS_FORM_INPUT_COLOR:
     case NS_FORM_INPUT_HIDDEN:
       {
         if (GET_BOOLBIT(mBitField, BF_VALUE_CHANGED)) {
@@ -2649,6 +2714,18 @@ nsHTMLInputElement::DoneCreatingElement()
     case NS_FORM_INPUT_CHECKBOX:
     case NS_FORM_INPUT_RADIO:
     case NS_FORM_INPUT_TEXT:
+    case NS_FORM_INPUT_EMAIL:
+    case NS_FORM_INPUT_URL:
+    case NS_FORM_INPUT_TEL:
+    case NS_FORM_INPUT_SEARCH:
+    case NS_FORM_INPUT_NUMBER:
+    case NS_FORM_INPUT_RANGE:
+    case NS_FORM_INPUT_DATE:
+    case NS_FORM_INPUT_TIME:
+    case NS_FORM_INPUT_DATETIME_LOCAL:
+    case NS_FORM_INPUT_MONTH:
+    case NS_FORM_INPUT_WEEK:
+    case NS_FORM_INPUT_COLOR:
     case NS_FORM_INPUT_FILE:
     case NS_FORM_INPUT_HIDDEN:
       restoredCheckedState = RestoreFormControlState(this, this);
@@ -2704,6 +2781,18 @@ nsHTMLInputElement::RestoreState(nsPresState* aState)
       }
 
     case NS_FORM_INPUT_TEXT:
+    case NS_FORM_INPUT_EMAIL:
+    case NS_FORM_INPUT_URL:
+    case NS_FORM_INPUT_TEL:
+    case NS_FORM_INPUT_SEARCH:
+    case NS_FORM_INPUT_NUMBER:
+    case NS_FORM_INPUT_RANGE:
+    case NS_FORM_INPUT_DATE:
+    case NS_FORM_INPUT_TIME:
+    case NS_FORM_INPUT_DATETIME_LOCAL:
+    case NS_FORM_INPUT_MONTH:
+    case NS_FORM_INPUT_WEEK:
+    case NS_FORM_INPUT_COLOR:
     case NS_FORM_INPUT_HIDDEN:
       {
         nsAutoString value;
@@ -2869,7 +2958,7 @@ nsHTMLInputElement::IsFocusable(PRInt32 *aTabIndex)
     return PR_FALSE;
   }
 
-  if (mType == NS_FORM_INPUT_TEXT || mType == NS_FORM_INPUT_PASSWORD) {
+  if (NS_IsFormInputTextLike(mType)) {
     return PR_TRUE;
   }
 
@@ -2887,7 +2976,7 @@ nsHTMLInputElement::IsFocusable(PRInt32 *aTabIndex)
   }
 
   // We need to set tabindex to -1 if we're not tabbable
-  if (mType != NS_FORM_INPUT_TEXT && mType != NS_FORM_INPUT_PASSWORD &&
+  if (!NS_IsFormInputTextLike(mType) &&
       !(sTabFocusModel & eTabFocus_formElementsMask)) {
     *aTabIndex = -1;
   }

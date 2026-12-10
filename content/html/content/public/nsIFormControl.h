@@ -67,6 +67,31 @@ class nsIFormSubmission;
 #define NS_FORM_SELECT         19
 #define NS_FORM_TEXTAREA       20
 #define NS_FORM_OBJECT         21
+#define NS_FORM_INPUT_EMAIL          22
+#define NS_FORM_INPUT_URL            23
+#define NS_FORM_INPUT_TEL            24
+#define NS_FORM_INPUT_SEARCH         25
+#define NS_FORM_INPUT_NUMBER         26
+#define NS_FORM_INPUT_RANGE          27
+#define NS_FORM_INPUT_DATE           28
+#define NS_FORM_INPUT_TIME           29
+#define NS_FORM_INPUT_DATETIME_LOCAL 30
+#define NS_FORM_INPUT_MONTH          31
+#define NS_FORM_INPUT_WEEK           32
+#define NS_FORM_INPUT_COLOR          33
+
+inline PRBool NS_IsFormInputTextLike(PRInt32 aType)
+{
+  return aType == NS_FORM_INPUT_TEXT ||
+         aType == NS_FORM_INPUT_PASSWORD ||
+         (aType >= NS_FORM_INPUT_EMAIL && aType <= NS_FORM_INPUT_COLOR);
+}
+
+inline PRBool NS_IsFormInputNonPasswordTextLike(PRInt32 aType)
+{
+  return aType == NS_FORM_INPUT_TEXT ||
+         (aType >= NS_FORM_INPUT_EMAIL && aType <= NS_FORM_INPUT_COLOR);
+}
 
 #define NS_IFORMCONTROL_IID   \
 { 0xfcf27549, 0xbd77, 0x455a, \

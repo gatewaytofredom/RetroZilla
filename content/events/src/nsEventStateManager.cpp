@@ -1403,8 +1403,7 @@ nsEventStateManager::FireContextClick()
           // allowed to have context menus
           PRInt32 type = formCtrl->GetType();
 
-          allowedToDispatch = (type == NS_FORM_INPUT_TEXT ||
-                               type == NS_FORM_INPUT_PASSWORD ||
+          allowedToDispatch = (NS_IsFormInputTextLike(type) ||
                                type == NS_FORM_INPUT_FILE ||
                                type == NS_FORM_TEXTAREA);
         }
@@ -3278,8 +3277,7 @@ nsEventStateManager::ChangeFocusWith(nsIContent* aFocusContent,
         mCurrentFocus->IsContentOfType(nsIContent::eHTML_FORM_CONTROL)) {
       nsCOMPtr<nsIFormControl> formControl(do_QueryInterface(mCurrentFocus));
       PRInt32 controlType = formControl->GetType();
-      if (controlType == NS_FORM_INPUT_TEXT ||
-          controlType == NS_FORM_INPUT_PASSWORD) {
+      if (NS_IsFormInputTextLike(controlType)) {
         nsCOMPtr<nsIDOMHTMLInputElement> inputElement =
           do_QueryInterface(mCurrentFocus);
         if (inputElement) {

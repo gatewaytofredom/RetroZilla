@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>HTML Input/Textarea Placeholder and HTML5 Input Types</title>
+<style>
+  body { font: 14px/1.3 sans-serif; }
+</style>
+</head>
+<body>
+<h1>HTML Input/Textarea Placeholder &amp; HTML5 Input Types</h1>
+<form id="f" action="about:blank" method="get">
+  <input id="inp-ph" name="q" placeholder="Search">
+  <textarea id="ta-ph" name="bio" placeholder="Write bio..."></textarea>
+  <input id="inp-email" type="email" name="email" placeholder="user@example.com">
+  <input id="inp-url" type="url" name="url" placeholder="https://example.com">
+  <input id="inp-tel" type="tel" name="tel" placeholder="555-0100">
+  <input id="inp-search" type="search" name="search" placeholder="Find...">
+  <input id="inp-number" type="number" name="num" placeholder="42">
+  <input id="inp-range" type="range" name="rng">
+  <input id="inp-date" type="date" name="dt">
+  <input id="inp-time" type="time" name="tm">
+  <input id="inp-dtlocal" type="datetime-local" name="dtl">
+  <input id="inp-month" type="month" name="mo">
+  <input id="inp-week" type="week" name="wk">
+  <input id="inp-color" type="color" name="clr">
+  <input id="inp-unknown" type="foobar" name="unk">
+</form>
+<div id="out"></div>
+<script type="text/javascript">
+function report(cond, id, msg) {
+  var out = document.getElementById("out");
+  var div = document.createElement("div");
+  var prefix = cond ? "PASS" : "FAIL";
+  div.appendChild(document.createTextNode(prefix + " [" + id + "]: " + msg));
+  if (!cond) div.style.color = "red";
+  out.appendChild(div);
+}
+
+var inpPh = document.getElementById("inp-ph");
+var taPh = document.getElementById("ta-ph");
+
+report(inpPh.placeholder === "Search", "placeholder-attr",
+       "input.placeholder reflects attribute (got '" + inpPh.placeholder + "')");
+report(taPh.placeholder === "Write bio...", "placeholder-attr",
+       "textarea.placeholder reflects attribute (got '" + taPh.placeholder + "')");
+report(inpPh.value === "" && taPh.value === "", "placeholder-attr",
+       "placeholder does not mutate .value");
+
+inpPh.placeholder = "Updated";
+report(inpPh.getAttribute("placeholder") === "Updated" && inpPh.placeholder === "Updated",
+       "placeholder-attr", "setting input.placeholder updates attribute");
+taPh.placeholder = "New bio";
+report(taPh.getAttribute("placeholder") === "New bio" && taPh.placeholder === "New bio",
+       "placeholder-attr", "setting textarea.placeholder updates attribute");
+
+var form = document.getElementById("f");
+var qFound = false;
+var bioFound = false;
+for (var i = 0; i < form.elements.length; i++) {
+  var el = form.elements[i];
+  if (el.name === "q") {
+    qFound = true;
+    report(el.value === "", "placeholder-attr", "submitted input value excludes placeholder");
+  }
+  if (el.name === "bio") {
+    bioFound = true;
+    report(el.value === "", "placeholder-attr", "submitted textarea value excludes placeholder");
+  }
+}
+report(qFound && bioFound, "placeholder-attr", "form.elements contains placeholder controls");
+
+var types = [
+  ["inp-email", "email"],
+  ["inp-url", "url"],
+  ["inp-tel", "tel"],
+  ["inp-search", "search"],
+  ["inp-number", "number"],
+  ["inp-range", "range"],
+  ["inp-date", "date"],
+  ["inp-time", "time"],
+  ["inp-dtlocal", "datetime-local"],
+  ["inp-month", "month"],
+  ["inp-week", "week"],
+  ["inp-color", "color"]
+];
+for (var j = 0; j < types.length; j++) {
+  var id = types[j][0];
+  var expected = types[j][1];
+  var node = document.getElementById(id);
+  report(node.type === expected, "html5-input-types",
+         id + ".type === '" + expected + "' (got '" + node.type + "')");
+  node.value = "test-" + expected;
+  report(node.value === "test-" + expected, "html5-input-types",
+         id + ".value round-trips");
+  node.value = "";
+}
+
+var unk = document.getElementById("inp-unknown");
+report(unk.type === "text", "html5-input-types",
+       "unknown type falls back to 'text' (got '" + unk.type + "')");
+
+var styledIds = ["inp-search", "inp-email", "inp-url", "inp-tel", "inp-number", "inp-range", "inp-date", "inp-color"];
+for (var k = 0; k < styledIds.length; k++) {
+  var sNode = document.getElementById(styledIds[k]);
+  var cs = window.getComputedStyle(sNode, null);
+  report(sNode.offsetWidth > 0 && sNode.offsetHeight > 0, "input-rendering",
+         styledIds[k] + " has non-zero layout box");
+  report(cs && cs.cursor === "text", "input-rendering",
+         styledIds[k] + " styled as text-like control (cursor=" + (cs ? cs.cursor : "none") + ")");
+}
+report(taPh.offsetWidth > 0 && taPh.offsetHeight > 0, "input-rendering",
+       "textarea with placeholder has non-zero layout box");
+</script>
+</body>
+</html>

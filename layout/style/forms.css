@@ -95,6 +95,30 @@ input {
   -moz-user-select: text;
 }
 
+/* HTML5 text-like input types */
+input[type="email"],
+input[type="url"],
+input[type="tel"],
+input[type="search"],
+input[type="number"],
+input[type="range"],
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"],
+input[type="week"],
+input[type="color"] {
+  -moz-appearance: textfield;
+  padding: 1px 0 1px 0;
+  border: 2px inset ThreeDFace;
+  background-color: -moz-Field;
+  color: -moz-FieldText;
+  font: -moz-field;
+  cursor: text;
+  -moz-binding: url("chrome://global/content/platformHTMLBindings.xml#inputFields");
+  -moz-user-select: text;
+}
+
 input > .anonymous-div {
   white-space : nowrap;
 }

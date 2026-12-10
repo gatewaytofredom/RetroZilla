@@ -374,6 +374,26 @@ NS_IMPL_STRING_ATTR(nsHTMLTextAreaElement, AccessKey, accesskey)
 NS_IMPL_INT_ATTR(nsHTMLTextAreaElement, Cols, cols)
 NS_IMPL_BOOL_ATTR(nsHTMLTextAreaElement, Disabled, disabled)
 NS_IMPL_STRING_ATTR(nsHTMLTextAreaElement, Name, name)
+
+NS_IMETHODIMP
+nsHTMLTextAreaElement::GetPlaceholder(nsAString& aPlaceholder)
+{
+  if (!nsContentUtils::GetBoolPref("dom.forms.placeholder.enabled", PR_TRUE)) {
+    aPlaceholder.Truncate();
+    return NS_OK;
+  }
+  return GetAttrHelper(nsHTMLAtoms::placeholder, aPlaceholder);
+}
+
+NS_IMETHODIMP
+nsHTMLTextAreaElement::SetPlaceholder(const nsAString& aPlaceholder)
+{
+  if (!nsContentUtils::GetBoolPref("dom.forms.placeholder.enabled", PR_TRUE)) {
+    return NS_OK;
+  }
+  return SetAttrHelper(nsHTMLAtoms::placeholder, aPlaceholder);
+}
+
 NS_IMPL_BOOL_ATTR(nsHTMLTextAreaElement, ReadOnly, readonly)
 NS_IMPL_INT_ATTR(nsHTMLTextAreaElement, Rows, rows)
 NS_IMPL_INT_ATTR_DEFAULT_VALUE(nsHTMLTextAreaElement, TabIndex, tabindex, 0)
@@ -574,6 +594,8 @@ nsHTMLTextAreaElement::GetAttributeChangeHint(const nsIAtom* aAttribute,
   if (aAttribute == nsHTMLAtoms::rows ||
       aAttribute == nsHTMLAtoms::cols) {
     NS_UpdateHint(retval, NS_STYLE_HINT_REFLOW);
+  } else if (aAttribute == nsHTMLAtoms::placeholder) {
+    NS_UpdateHint(retval, NS_STYLE_HINT_VISUAL);
   }
   return retval;
 }

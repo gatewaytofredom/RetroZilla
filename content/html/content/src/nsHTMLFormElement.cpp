@@ -393,6 +393,18 @@ ShouldBeInElements(nsIFormControl* aFormControl)
   case NS_FORM_INPUT_RADIO :
   case NS_FORM_INPUT_SUBMIT :
   case NS_FORM_INPUT_TEXT :
+  case NS_FORM_INPUT_EMAIL :
+  case NS_FORM_INPUT_URL :
+  case NS_FORM_INPUT_TEL :
+  case NS_FORM_INPUT_SEARCH :
+  case NS_FORM_INPUT_NUMBER :
+  case NS_FORM_INPUT_RANGE :
+  case NS_FORM_INPUT_DATE :
+  case NS_FORM_INPUT_TIME :
+  case NS_FORM_INPUT_DATETIME_LOCAL :
+  case NS_FORM_INPUT_MONTH :
+  case NS_FORM_INPUT_WEEK :
+  case NS_FORM_INPUT_COLOR :
   case NS_FORM_SELECT :
   case NS_FORM_TEXTAREA :
   case NS_FORM_FIELDSET :

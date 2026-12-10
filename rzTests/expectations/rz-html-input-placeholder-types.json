@@ -1,0 +1,12 @@
+{
+  "file": "rz-html-input-placeholder-types.htm",
+  "min_pass": 40,
+  "proof": {
+    "prefs": {
+      "dom.forms.placeholder.enabled": false
+    },
+    "expect_fail": [
+      "placeholder-attr"
+    ]
+  }
+}
