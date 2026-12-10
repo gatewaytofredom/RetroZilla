@@ -403,6 +403,22 @@ PRBool nsCSSDeclaration::AppendCSSValueToString(nsCSSProperty aProperty, const n
         aResult.Append(PRUnichar(')'));
         return PR_TRUE;
       }
+      if (eCSSProperty_background_image == aProperty &&
+          array->Count() >= 2 &&
+          eCSSUnit_String == array->Item(0).GetUnit()) {
+        nsAutoString tag;
+        array->Item(0).GetStringValue(tag);
+        if (tag.EqualsLiteral("layer-list")) {
+          PRUint16 li;
+          for (li = 1; li < array->Count(); ++li) {
+            if (li > 1) {
+              aResult.AppendLiteral(", ");
+            }
+            AppendCSSValueToString(aProperty, array->Item(li), aResult);
+          }
+          return PR_TRUE;
+        }
+      }
     }
     switch (unit) {
       case eCSSUnit_Counter:  aResult.AppendLiteral("counter(");  break;
@@ -604,6 +620,7 @@ PRBool nsCSSDeclaration::AppendCSSValueToString(nsCSSProperty aProperty, const n
     case eCSSUnit_Degree:       aResult.AppendLiteral("deg");  break;
     case eCSSUnit_Grad:         aResult.AppendLiteral("grad"); break;
     case eCSSUnit_Radian:       aResult.AppendLiteral("rad");  break;
+    case eCSSUnit_Turn:         aResult.AppendLiteral("turn"); break;
 
     case eCSSUnit_Hertz:        aResult.AppendLiteral("Hz");   break;
     case eCSSUnit_Kilohertz:    aResult.AppendLiteral("kHz");  break;

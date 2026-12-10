@@ -990,6 +990,9 @@ static float RZAngleToRadians(const nsCSSValue& aValue)
   if (eCSSUnit_Radian == aValue.GetUnit()) {
     return aValue.GetFloatValue();
   }
+  if (eCSSUnit_Turn == aValue.GetUnit()) {
+    return aValue.GetFloatValue() * (float)(2.0 * M_PI);
+  }
   return 0.0f;
 }
 

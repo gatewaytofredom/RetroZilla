@@ -125,6 +125,7 @@ enum nsCSSUnit {
   eCSSUnit_Degree       = 1000,    // (float) 360 per circle
   eCSSUnit_Grad         = 1001,    // (float) 400 per circle
   eCSSUnit_Radian       = 1002,    // (float) 2*pi per circle
+  eCSSUnit_Turn         = 1003,    // (float) 1 per circle
 
   // Frequency units
   eCSSUnit_Hertz        = 2000,    // (float) 1/seconds
@@ -183,7 +184,7 @@ public:
   PRBool    IsRelativeLengthUnit() const  
     { return PRBool((eCSSUnit_EM <= mUnit) && (mUnit <= eCSSUnit_Proportional)); }
   PRBool    IsAngularUnit() const  
-    { return PRBool((eCSSUnit_Degree <= mUnit) && (mUnit <= eCSSUnit_Radian)); }
+    { return PRBool((eCSSUnit_Degree <= mUnit) && (mUnit <= eCSSUnit_Turn)); }
   PRBool    IsFrequencyUnit() const  
     { return PRBool((eCSSUnit_Hertz <= mUnit) && (mUnit <= eCSSUnit_Kilohertz)); }
   PRBool    IsTimeUnit() const  

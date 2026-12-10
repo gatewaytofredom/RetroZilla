@@ -394,6 +394,7 @@ protected:
   PRBool ParseTransformOrigin(nsresult& aErrorCode, nsCSSProperty aPropID);
   /* RetroZilla (card 036): gradients, background-size, object-fit */
   PRBool ParseBackgroundImage(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseSingleBackgroundImage(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseGradientValue(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseBackgroundSize(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseObjectFit(nsresult& aErrorCode, nsCSSProperty aPropID);
@@ -449,6 +450,13 @@ protected:
   // ParseHSLColor parses everything starting with the opening '(' up through
   // and including the aStop char.
   PRBool ParseHSLColor(nsresult& aErrorCode, nscolor& aColor, char aStop);
+  PRBool ParseHWBColor(nsresult& aErrorCode, nscolor& aColor);
+  PRBool ParseRelativeColor(nsresult& aErrorCode, PRInt32 aSpace,
+                            nsCSSValue& aValue);
+  PRBool ParseRelativeColorTerm(nsresult& aErrorCode, PRInt32 aSpace,
+                                float aC0, float aC1, float aC2, float aCA,
+                                float aPctScale, PRBool aIsAngle,
+                                float& aOut);
   // ParseColorOpacity will enforce that the color ends with a ')' after the opacity
   PRBool ParseColorOpacity(nsresult& aErrorCode, PRUint8& aOpacity);
   PRBool ParseEnum(nsresult& aErrorCode, nsCSSValue& aValue, const PRInt32 aKeywordTable[]);

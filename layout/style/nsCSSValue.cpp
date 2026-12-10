@@ -542,6 +542,7 @@ void nsCSSValue::AppendToString(nsAString& aBuffer,
     case eCSSUnit_Degree:       aBuffer.AppendLiteral("deg");  break;
     case eCSSUnit_Grad:         aBuffer.AppendLiteral("grad"); break;
     case eCSSUnit_Radian:       aBuffer.AppendLiteral("rad");  break;
+    case eCSSUnit_Turn:         aBuffer.AppendLiteral("turn"); break;
     case eCSSUnit_Hertz:        aBuffer.AppendLiteral("Hz");   break;
     case eCSSUnit_Kilohertz:    aBuffer.AppendLiteral("kHz");  break;
     case eCSSUnit_Seconds:      aBuffer.AppendLiteral("s");    break;

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS conic-gradient, turn angle unit, hwb/hsla/relative colors, and multiple backgrounds</title>
+<style>
+  body { margin: 8px; font-family: sans-serif; }
+  #rot-box {
+    width: 100px;
+    height: 20px;
+    background: #336699;
+    transform: rotate(0.25turn);
+  }
+  #conic-box {
+    width: 80px;
+    height: 80px;
+    background-image: conic-gradient(from 0.25turn at 50% 50%, red 0deg 90deg, blue 90deg 360deg);
+  }
+  #multibg-box {
+    width: 80px;
+    height: 80px;
+    background-image: linear-gradient(rgba(255, 0, 0, 0), rgba(255, 0, 0, 0)), linear-gradient(0.25turn, #00ff00, #0000ff);
+  }
+</style>
+</head>
+<body>
+<div id="rot-box"></div>
+<div id="conic-box"></div>
+<div id="multibg-box"></div>
+<div id="dyn"></div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  try {
+    var dyn = document.getElementById("dyn");
+
+    /* 1. turn angle unit */
+    var rotRect = document.getElementById("rot-box").getBoundingClientRect();
+    assert("turn-unit",
+           rotRect.height > 80 && rotRect.width < 40,
+           "rotate(0.25turn) swaps 100x20 box dimensions (" +
+           Math.round(rotRect.width) + "x" + Math.round(rotRect.height) + ")");
+
+    dyn.style.backgroundImage = "linear-gradient(0.25turn, #ff0000, #0000ff)";
+    assert("turn-gradient",
+           dyn.style.backgroundImage.indexOf("linear-gradient") !== -1 &&
+           dyn.style.backgroundImage.indexOf("0.25turn") !== -1,
+           "linear-gradient(0.25turn, ...) parsed (" + dyn.style.backgroundImage + ")");
+
+    /* 2. conic-gradient and repeating-conic-gradient */
+    var conicVal = window.getComputedStyle(document.getElementById("conic-box"), null).backgroundImage;
+    dyn.style.backgroundImage = "";
+    dyn.style.backgroundImage = "conic-gradient(from 90deg at 25% 75%, red 0deg 180deg, blue 180deg 360deg)";
+    var conicInline = dyn.style.backgroundImage;
+    assert("conic-gradient",
+           conicInline.indexOf("conic-gradient") !== -1,
+           "conic-gradient() parsed (" + conicInline + ")");
+
+    dyn.style.backgroundImage = "";
+    dyn.style.backgroundImage = "repeating-conic-gradient(red 0turn 0.125turn, blue 0.125turn 0.25turn)";
+    assert("repeating-conic",
+           dyn.style.backgroundImage.indexOf("repeating-conic-gradient") !== -1,
+           "repeating-conic-gradient() parsed (" + dyn.style.backgroundImage + ")");
+
+    /* 3. hwb(), space-separated hsla(), and CSS Color 5 relative color syntax */
+    dyn.style.color = "";
+    dyn.style.color = "hwb(0 0% 0%)";
+    var hwbRed = window.getComputedStyle(dyn, null).color;
+    assert("hwb-hsla",
+           hwbRed === "rgb(255, 0, 0)",
+           "hwb(0 0% 0%) -> " + hwbRed);
+
+    dyn.style.color = "";
+    dyn.style.color = "hwb(120deg 20% 20%)";
+    var hwbGreen = window.getComputedStyle(dyn, null).color;
+    assert("hwb-whiteness-blackness",
+           hwbGreen === "rgb(51, 204, 51)",
+           "hwb(120deg 20% 20%) -> " + hwbGreen);
+
+    dyn.style.color = "";
+    dyn.style.color = "hsla(120 100% 50% / 0.5)";
+    var hslaSpace = dyn.style.color;
+    assert("hsla-space",
+           hslaSpace === "rgb(0, 255, 0)" || hslaSpace.indexOf("rgba(0, 255, 0,") === 0,
+           "hsla(120 100% 50% / 0.5) -> " + hslaSpace);
+
+    dyn.style.color = "";
+    dyn.style.color = "hsla(0.5turn 100% 50%)";
+    var hslaTurn = window.getComputedStyle(dyn, null).color;
+    assert("hsla-turn",
+           hslaTurn === "rgb(0, 255, 255)" || hslaTurn === "rgb(0, 255, 254)",
+           "hsla(0.5turn 100% 50%) -> " + hslaTurn);
+
+    dyn.style.color = "";
+    dyn.style.color = "rgb(from #ff8000 r calc(g - 28) b)";
+    var relRgb = window.getComputedStyle(dyn, null).color;
+    assert("relative-rgb",
+           relRgb === "rgb(255, 100, 0)",
+           "rgb(from #ff8000 r calc(g - 28) b) -> " + relRgb);
+
+    dyn.style.color = "";
+    dyn.style.color = "hsl(from #ff0000 calc(h + 120) s l)";
+    var relHsl = window.getComputedStyle(dyn, null).color;
+    assert("relative-hsl",
+           relHsl === "rgb(0, 255, 0)",
+           "hsl(from #ff0000 calc(h + 120) s l) -> " + relHsl);
+
+    /* 4. Comma-separated multiple background-image layers */
+    dyn.style.backgroundImage = "";
+    dyn.style.backgroundImage = "linear-gradient(#ff0000, #ff0000), linear-gradient(#0000ff, #0000ff)";
+    var multiBg = dyn.style.backgroundImage;
+    assert("multi-bg",
+           multiBg.indexOf("linear-gradient") !== -1 && multiBg.indexOf(",") !== -1,
+           "multiple background-image layers parsed (" + multiBg + ")");
+  } catch (e) {
+    assert("exception", false, "Unexpected exception: " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

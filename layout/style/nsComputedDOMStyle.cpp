@@ -2584,6 +2584,12 @@ RZAppendCSSValueString(const nsCSSValue& aVal, nsCSSProperty aProp,
     } else if (eCSSUnit_Radian == u) {
       PR_snprintf(buf, sizeof(buf), "%grad", (double)aVal.GetFloatValue());
       aOut.AppendASCII(buf);
+    } else if (eCSSUnit_Grad == u) {
+      PR_snprintf(buf, sizeof(buf), "%ggrad", (double)aVal.GetFloatValue());
+      aOut.AppendASCII(buf);
+    } else if (eCSSUnit_Turn == u) {
+      PR_snprintf(buf, sizeof(buf), "%gturn", (double)aVal.GetFloatValue());
+      aOut.AppendASCII(buf);
     } else if (eCSSUnit_Auto == u) {
       aOut.AppendLiteral("auto");
     } else if (eCSSUnit_None == u) {

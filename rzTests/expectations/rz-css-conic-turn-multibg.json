@@ -1,0 +1,10 @@
+{
+  "file": "rz-css-conic-turn-multibg.htm",
+  "min_pass": 11,
+  "proof": {
+    "prefs": {
+      "layout.css.conic-gradient.enabled": false
+    },
+    "expect_fail": ["conic-gradient"]
+  }
+}

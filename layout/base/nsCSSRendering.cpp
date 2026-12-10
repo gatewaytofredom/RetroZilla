@@ -2742,10 +2742,13 @@ struct RZGradientStop {
 static nscolor RZGradientColorAt(RZGradientStop** aStops, PRInt32 aCount,
                                  float aT)
 {
-  if (aT <= 0.0f || aCount <= 1) {
+  if (aCount <= 0) {
+    return NS_RGBA(0, 0, 0, 0);
+  }
+  if (aCount == 1 || aT <= aStops[0]->pos) {
     return aStops[0]->color;
   }
-  if (aT >= 1.0f) {
+  if (aT >= aStops[aCount - 1]->pos) {
     return aStops[aCount - 1]->color;
   }
   PRInt32 i;
@@ -2759,7 +2762,9 @@ static nscolor RZGradientColorAt(RZGradientStop** aStops, PRInt32 aCount,
                      (NS_GET_G(aStops[i + 1]->color) - NS_GET_G(aStops[i]->color)) * f);
       PRUint8 b = (PRUint8)(NS_GET_B(aStops[i]->color) +
                      (NS_GET_B(aStops[i + 1]->color) - NS_GET_B(aStops[i]->color)) * f);
-      return NS_RGB(r, g, b);
+      PRUint8 a = (PRUint8)(NS_GET_A(aStops[i]->color) +
+                     (NS_GET_A(aStops[i + 1]->color) - NS_GET_A(aStops[i]->color)) * f);
+      return NS_RGBA(r, g, b, a);
     }
   }
   return aStops[aCount - 1]->color;
@@ -2775,6 +2780,9 @@ static float RZGradientAngleToRadians(const nsCSSValue& aValue)
   }
   if (eCSSUnit_Radian == aValue.GetUnit()) {
     return aValue.GetFloatValue();
+  }
+  if (eCSSUnit_Turn == aValue.GetUnit()) {
+    return aValue.GetFloatValue() * (float)(2.0 * M_PI);
   }
   return 0.0f;
 }
@@ -2799,13 +2807,17 @@ RZResolveBgSize(const nsCSSValue& aValue, nscoord aArea, nscoord aImageSize,
 
 struct RZGradientSpec {
   PRBool radial;
-  float cx, cy, dx, dy, sx, sy, L, R;
+  PRBool conic;
+  PRBool repeating;
+  float cx, cy, dx, dy, sx, sy, L, R, fromAngle;
   RZGradientStop** stops;
   PRUint32 nStops;
 
   RZGradientSpec()
-    : radial(PR_FALSE), cx(0.0f), cy(0.0f), dx(0.0f), dy(1.0f),
-      sx(0.0f), sy(0.0f), L(1.0f), R(1.0f), stops(nsnull), nStops(0) {}
+    : radial(PR_FALSE), conic(PR_FALSE), repeating(PR_FALSE),
+      cx(0.0f), cy(0.0f), dx(0.0f), dy(1.0f),
+      sx(0.0f), sy(0.0f), L(1.0f), R(1.0f), fromAngle(0.0f),
+      stops(nsnull), nStops(0) {}
 
   ~RZGradientSpec() {
     PRUint32 i;
@@ -2816,14 +2828,28 @@ struct RZGradientSpec {
   }
 
   nscolor ColorAt(float t) const {
-    if (t < 0.0f) t = 0.0f;
-    if (t > 1.0f) t = 1.0f;
+    if (repeating && nStops >= 2) {
+      float p0 = stops[0]->pos;
+      float p1 = stops[nStops - 1]->pos;
+      float span = p1 - p0;
+      if (span > 0.0001f) {
+        t = p0 + (t - p0) - span * (float)floor((t - p0) / span);
+      }
+    } else {
+      if (t < 0.0f) t = 0.0f;
+      if (t > 1.0f) t = 1.0f;
+    }
     return RZGradientColorAt(stops, (PRInt32)nStops, t);
   }
 
   nscolor ColorAtPoint(float x, float y) const {
     float t;
-    if (radial) {
+    if (conic) {
+      float ddx = x - cx, ddy = y - cy;
+      float theta = (float)atan2(ddx, -ddy) - fromAngle;
+      t = theta / (float)(2.0 * M_PI);
+      t = t - (float)floor(t);
+    } else if (radial) {
       float ddx = x - cx, ddy = y - cy;
       t = (float)sqrt(ddx * ddx + ddy * ddy) / R;
     } else {
@@ -2832,6 +2858,27 @@ struct RZGradientSpec {
     return ColorAt(t);
   }
 };
+
+static nscolor
+RZResolveStopColor(const nsCSSValue& aVal)
+{
+  if (eCSSUnit_Color == aVal.GetUnit()) {
+    return aVal.GetColorValue();
+  }
+  if (eCSSUnit_String == aVal.GetUnit()) {
+    nsAutoString cname;
+    aVal.GetStringValue(cname);
+    nscolor c = NS_RGB(0, 0, 0);
+    if (NS_ColorNameToRGB(cname, &c)) {
+      return c;
+    }
+  }
+  if (eCSSUnit_Integer == aVal.GetUnit() &&
+      NS_STYLE_COLOR_TRANSPARENT == aVal.GetIntValue()) {
+    return NS_RGBA(0, 0, 0, 0);
+  }
+  return NS_RGB(0, 0, 0);
+}
 
 static PRBool
 RZBuildGradientSpec(nsPresContext* aPresContext, const nsRect& aArea,
@@ -2846,8 +2893,15 @@ RZBuildGradientSpec(nsPresContext* aPresContext, const nsRect& aArea,
   }
   nsAutoString name;
   arr->Item(0).GetStringValue(name);
-  aOut.radial = name.EqualsLiteral("radial-gradient");
+  aOut.radial = name.EqualsLiteral("radial-gradient") ||
+                name.EqualsLiteral("repeating-radial-gradient");
+  aOut.conic = name.EqualsLiteral("conic-gradient") ||
+               name.EqualsLiteral("repeating-conic-gradient");
+  aOut.repeating = name.EqualsLiteral("repeating-linear-gradient") ||
+                   name.EqualsLiteral("repeating-radial-gradient") ||
+                   name.EqualsLiteral("repeating-conic-gradient");
 
+  float p2t = aPresContext->ScaledPixelsToTwips();
   float w = (float)aArea.width, h = (float)aArea.height;
   aOut.cx = (float)aArea.x + w / 2.0f;
   aOut.cy = (float)aArea.y + h / 2.0f;
@@ -2855,7 +2909,27 @@ RZBuildGradientSpec(nsPresContext* aPresContext, const nsRect& aArea,
   aOut.dy = 1.0f; /* default: to bottom */
 
   PRUint32 i = 1;
-  if (i < arr->Count()) {
+  if (aOut.conic) {
+    if (i < arr->Count() && arr->Item((PRUint16)i).IsAngularUnit()) {
+      aOut.fromAngle = RZGradientAngleToRadians(arr->Item((PRUint16)i));
+      i++;
+    }
+    if (i < arr->Count() && eCSSUnit_Array == arr->Item((PRUint16)i).GetUnit()) {
+      nsCSSValue::Array* atArr = arr->Item((PRUint16)i).GetArrayValue();
+      if (atArr && atArr->Count() == 3 &&
+          eCSSUnit_String == atArr->Item(0).GetUnit()) {
+        nsAutoString tag;
+        atArr->Item(0).GetStringValue(tag);
+        if (tag.EqualsLiteral("at")) {
+          aOut.cx = (float)aArea.x +
+            (float)RZResolveBgSize(atArr->Item(1), aArea.width, aArea.width / 2, p2t);
+          aOut.cy = (float)aArea.y +
+            (float)RZResolveBgSize(atArr->Item(2), aArea.height, aArea.height / 2, p2t);
+          i++;
+        }
+      }
+    }
+  } else if (i < arr->Count()) {
     const nsCSSValue& v = arr->Item((PRUint16)i);
     if (eCSSUnit_String == v.GetUnit()) {
       nsAutoString d;
@@ -2887,17 +2961,19 @@ RZBuildGradientSpec(nsPresContext* aPresContext, const nsRect& aArea,
     if (!stop || 0 == stop->Count()) continue;
     RZGradientStop* gs = new RZGradientStop;
     if (!gs) break;
-    gs->color = stop->Item(0).GetColorValue();
+    gs->color = RZResolveStopColor(stop->Item(0));
     gs->pos = 0.0f;
     gs->hasPos = PR_FALSE;
     if (stop->Count() >= 2) {
       const nsCSSValue& pv = stop->Item(1);
       gs->hasPos = PR_TRUE;
-      if (eCSSUnit_Percent == pv.GetUnit()) {
+      if (aOut.conic && pv.IsAngularUnit()) {
+        gs->pos = RZGradientAngleToRadians(pv) / (float)(2.0 * M_PI);
+      }
+      else if (eCSSUnit_Percent == pv.GetUnit()) {
         gs->pos = pv.GetPercentValue();
       }
       else {
-        float p2t = aPresContext->ScaledPixelsToTwips();
         if (eCSSUnit_Pixel == pv.GetUnit()) {
           gs->pos = pv.GetFloatValue() * p2t;
         }
@@ -2922,31 +2998,43 @@ RZBuildGradientSpec(nsPresContext* aPresContext, const nsRect& aArea,
   if (aOut.L <= 0.0f) aOut.L = 1.0f;
 
   PRInt32 si;
-  for (si = 0; si < (PRInt32)aOut.nStops; si++) {
-    if (aOut.stops[si]->hasPos && aOut.stops[si]->pos >= 0.0f &&
-        aOut.stops[si]->pos > 1.0f) {
-      aOut.stops[si]->pos = aOut.stops[si]->pos / aOut.L;
+  if (!aOut.conic) {
+    for (si = 0; si < (PRInt32)aOut.nStops; si++) {
+      if (aOut.stops[si]->hasPos && aOut.stops[si]->pos > 1.0f) {
+        aOut.stops[si]->pos = aOut.stops[si]->pos / aOut.L;
+      }
     }
   }
 
-  PRInt32 firstAuto = -1, lastAuto = -1;
+  /* Distribute auto-positioned stops evenly between nearest positioned neighbors */
+  if (!aOut.stops[0]->hasPos) {
+    aOut.stops[0]->pos = 0.0f;
+    aOut.stops[0]->hasPos = PR_TRUE;
+  }
+  if (aOut.nStops > 1 && !aOut.stops[aOut.nStops - 1]->hasPos) {
+    aOut.stops[aOut.nStops - 1]->pos = 1.0f;
+    aOut.stops[aOut.nStops - 1]->hasPos = PR_TRUE;
+  }
+  PRInt32 runStart = -1;
   for (si = 0; si < (PRInt32)aOut.nStops; si++) {
     if (!aOut.stops[si]->hasPos) {
-      if (firstAuto == -1) firstAuto = si;
-      lastAuto = si;
+      if (runStart == -1) runStart = si;
+    } else if (runStart != -1) {
+      float p0 = aOut.stops[runStart - 1]->pos;
+      float p1 = aOut.stops[si]->pos;
+      PRInt32 count = si - runStart + 1;
+      PRInt32 k;
+      for (k = runStart; k < si; k++) {
+        aOut.stops[k]->pos = p0 + (p1 - p0) * (float)(k - runStart + 1) / (float)count;
+      }
+      runStart = -1;
     }
   }
-  if (firstAuto != -1) {
-    float p0 = firstAuto == 0 ? 0.0f : aOut.stops[firstAuto - 1]->pos;
-    float p1 = lastAuto == (PRInt32)aOut.nStops - 1 ? 1.0f : aOut.stops[lastAuto + 1]->pos;
-    PRInt32 n = lastAuto - firstAuto + 1;
-    for (si = firstAuto; si <= lastAuto; si++) {
-      aOut.stops[si]->pos = p0 + (p1 - p0) * (float)(si - firstAuto) / (float)n;
+  if (!aOut.repeating) {
+    for (si = 0; si < (PRInt32)aOut.nStops; si++) {
+      if (aOut.stops[si]->pos < 0.0f) aOut.stops[si]->pos = 0.0f;
+      if (aOut.stops[si]->pos > 1.0f) aOut.stops[si]->pos = 1.0f;
     }
-  }
-  for (si = 0; si < (PRInt32)aOut.nStops; si++) {
-    if (aOut.stops[si]->pos < 0.0f) aOut.stops[si]->pos = 0.0f;
-    if (aOut.stops[si]->pos > 1.0f) aOut.stops[si]->pos = 1.0f;
   }
 
   aOut.sx = aOut.cx - aOut.dx * aOut.L / 2.0f;
@@ -2974,32 +3062,54 @@ RZPaintGradient(nsPresContext* aPresContext, nsIRenderingContext& aRC,
     return;
   }
 
+  float p2t = aPresContext->ScaledPixelsToTwips();
+  nscoord step = PR_MAX(1, NSToCoordRound(p2t));
   nscoord x0 = aArea.x, y0 = aArea.y;
   nscoord x1 = aArea.x + aArea.width, y1 = aArea.y + aArea.height;
-  if (!spec.radial && (0.0f == spec.dx || 0.0f == spec.dy)) {
+  if (!spec.radial && !spec.conic && (0.0f == spec.dx || 0.0f == spec.dy)) {
     if (0.0f != spec.dy) {
       nscoord y;
-      for (y = y0; y < y1; y++) {
-        float t = ((float)y - spec.sy) / spec.L;
-        aRC.SetColor(spec.ColorAt(t));
-        aRC.FillRect(nsRect(x0, y, aArea.width, 1));
+      for (y = y0; y < y1; y += step) {
+        nscoord sh = PR_MIN(step, y1 - y);
+        float t = (((float)y + (float)sh * 0.5f) - spec.sy) / spec.L;
+        nscolor c = spec.ColorAt(t);
+        if (NS_GET_A(c) > 0) {
+          aRC.SetColor(c);
+          aRC.FillRect(nsRect(x0, y, aArea.width, sh));
+        }
       }
     }
     else {
       nscoord x;
-      for (x = x0; x < x1; x++) {
-        float t = ((float)x - spec.sx) / spec.L;
-        aRC.SetColor(spec.ColorAt(t));
-        aRC.FillRect(nsRect(x, y0, 1, aArea.height));
+      for (x = x0; x < x1; x += step) {
+        nscoord sw = PR_MIN(step, x1 - x);
+        float t = (((float)x + (float)sw * 0.5f) - spec.sx) / spec.L;
+        nscolor c = spec.ColorAt(t);
+        if (NS_GET_A(c) > 0) {
+          aRC.SetColor(c);
+          aRC.FillRect(nsRect(x, y0, sw, aArea.height));
+        }
       }
     }
   }
   else {
+    nscoord pxW = (nscoord)((float)aArea.width / (float)step);
+    nscoord pxH = (nscoord)((float)aArea.height / (float)step);
+    if (pxW * pxH > 65536) {
+      step = step * 2;
+    }
     nscoord x, y;
-    for (y = y0; y < y1; y++) {
-      for (x = x0; x < x1; x++) {
-        aRC.SetColor(spec.ColorAtPoint((float)x, (float)y));
-        aRC.FillRect(nsRect(x, y, 1, 1));
+    for (y = y0; y < y1; y += step) {
+      nscoord ch = PR_MIN(step, y1 - y);
+      float cy = (float)y + (float)ch * 0.5f;
+      for (x = x0; x < x1; x += step) {
+        nscoord cw = PR_MIN(step, x1 - x);
+        float cx = (float)x + (float)cw * 0.5f;
+        nscolor c = spec.ColorAtPoint(cx, cy);
+        if (NS_GET_A(c) > 0) {
+          aRC.SetColor(c);
+          aRC.FillRect(nsRect(x, y, cw, ch));
+        }
       }
     }
   }
@@ -3043,13 +3153,28 @@ nsCSSRendering::PaintTextWithBackgroundClip(nsPresContext* aPresContext,
 
   const nsStyleBackground* bg = bgFrame->GetStyleBackground();
   if (eCSSUnit_Array == bg->mBackGradient.GetUnit()) {
+    nsCSSValue gradVal = bg->mBackGradient;
+    nsCSSValue::Array* topArr = gradVal.GetArrayValue();
+    if (topArr && topArr->Count() > 1 && eCSSUnit_String == topArr->Item(0).GetUnit()) {
+      nsAutoString tag;
+      topArr->Item(0).GetStringValue(tag);
+      if (tag.EqualsLiteral("layer-list")) {
+        PRUint32 li;
+        for (li = 1; li < topArr->Count(); li++) {
+          if (eCSSUnit_Array == topArr->Item((PRUint16)li).GetUnit()) {
+            gradVal = topArr->Item((PRUint16)li);
+            break;
+          }
+        }
+      }
+    }
     nsRect bgArea(bgOrigin.x, bgOrigin.y,
                   bgFrame->GetSize().width, bgFrame->GetSize().height);
     if (bgArea.width <= 0) bgArea.width = aTextBounds.width;
     if (bgArea.height <= 0) bgArea.height = aTextBounds.height;
 
     RZGradientSpec spec;
-    if (!RZBuildGradientSpec(aPresContext, bgArea, bg->mBackGradient, spec)) {
+    if (!RZBuildGradientSpec(aPresContext, bgArea, gradVal, spec)) {
       return PR_FALSE;
     }
 
@@ -4033,8 +4158,42 @@ nsCSSRendering::PaintBackgroundWithSC(nsPresContext* aPresContext,
                            bgClipArea, aColor, aBorder, aPadding,
                            canDrawBackgroundColor);
     }
-    RZPaintGradient(aPresContext, aRenderingContext, bgClipArea,
-                    aColor.mBackGradient);
+    nsCSSValue::Array* topArr = aColor.mBackGradient.GetArrayValue();
+    PRBool isLayerList = PR_FALSE;
+    if (topArr && topArr->Count() >= 1 && eCSSUnit_String == topArr->Item(0).GetUnit()) {
+      nsAutoString tag;
+      topArr->Item(0).GetStringValue(tag);
+      isLayerList = tag.EqualsLiteral("layer-list");
+    }
+    if (isLayerList) {
+      /* CSS Backgrounds & Borders: layer 1 is top-most, last layer is bottom-most.
+         Paint in reverse order so layer 1 composites on top. */
+      PRInt32 li;
+      for (li = (PRInt32)topArr->Count() - 1; li >= 1; li--) {
+        const nsCSSValue& layer = topArr->Item((PRUint16)li);
+        if (eCSSUnit_Array == layer.GetUnit()) {
+          RZPaintGradient(aPresContext, aRenderingContext, bgClipArea, layer);
+        } else if (eCSSUnit_Image == layer.GetUnit()) {
+          imgIRequest* req = aPresContext->LoadImage(layer.GetImageValue(), aForFrame);
+          PRUint32 status = imgIRequest::STATUS_ERROR;
+          if (req) {
+            req->GetImageStatus(&status);
+          }
+          if (req && (status & imgIRequest::STATUS_FRAME_COMPLETE) &&
+              (status & imgIRequest::STATUS_SIZE_AVAILABLE)) {
+            nsCOMPtr<imgIContainer> image;
+            req->GetImage(getter_AddRefs(image));
+            nsRect drawRect;
+            if (image && drawRect.IntersectRect(bgClipArea, dirtyRect)) {
+              aRenderingContext.DrawTile(image, bgClipArea.x, bgClipArea.y, &drawRect);
+            }
+          }
+        }
+      }
+    } else {
+      RZPaintGradient(aPresContext, aRenderingContext, bgClipArea,
+                      aColor.mBackGradient);
+    }
     return;
   }
 

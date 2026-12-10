@@ -194,8 +194,20 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
         PRBool isRgba = !mToken.mIdent.LowerCaseEqualsLiteral("rgb");
         PRUint8 r, g, b, a = 255;
         PRInt32 type = COLOR_TYPE_UNKNOWN;
-        if (!ExpectSymbol(aErrorCode, '(', PR_FALSE) ||
-            !ParseColorComponent(aErrorCode, r, type, 0)) {
+        if (!ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+          return PR_FALSE;
+        }
+        if (GetToken(aErrorCode, PR_TRUE)) {
+          if (eCSSToken_Ident == mToken.mType &&
+              mToken.mIdent.LowerCaseEqualsLiteral("from")) {
+            return ParseRelativeColor(aErrorCode, 0, aValue);
+          }
+          UngetToken();
+        } else {
+          REPORT_UNEXPECTED_EOF(PEColorEOF);
+          return PR_FALSE;
+        }
+        if (!ParseColorComponent(aErrorCode, r, type, 0)) {
           return PR_FALSE;
         }
         if (ExpectSymbol(aErrorCode, ',', PR_TRUE)) {
@@ -234,7 +246,7 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
         return PR_FALSE;
       }
       else if (mToken.mIdent.LowerCaseEqualsLiteral("hsl")) {
-        // hsl ( hue , saturation , lightness ) or hsl(h s l [/ a])
+        // hsl ( hue , saturation , lightness ) or hsl(h s l [/ a]) or hsl(from ...)
         if (ParseHSLColor(aErrorCode, rgba, ')')) {
           aValue.SetColorValue(rgba);
           return PR_TRUE;
@@ -243,12 +255,28 @@ PRBool CSSParserImpl::ParseColor(nsresult& aErrorCode, nsCSSValue& aValue)
       }
       else if (mToken.mIdent.LowerCaseEqualsLiteral("-moz-hsla") ||
                (mHandleAlphaColors && mToken.mIdent.LowerCaseEqualsLiteral("hsla"))) {
-        // hsla ( hue , saturation , lightness , opacity ) or hsla(h s l / a)
-        PRUint8 a;
-        if (ParseHSLColor(aErrorCode, rgba, ',') &&
-            ParseColorOpacity(aErrorCode, a)) {
-          aValue.SetColorValue(NS_RGBA(NS_GET_R(rgba), NS_GET_G(rgba),
-                                       NS_GET_B(rgba), a));
+        // hsla ( hue , saturation , lightness , opacity ) or hsla(h s l [/ a])
+        if (ParseHSLColor(aErrorCode, rgba, ',')) {
+          // Comma-separated hsla(..., a) still needs the 4th alpha component
+          // when ParseHSLColor stopped at ','. For space-separated hsla(h s l)
+          // or hsla(h s l / a), ParseHSLColor already consumed ')'.
+          if (eCSSToken_Symbol == mToken.mType && ',' == mToken.mSymbol) {
+            PRUint8 a;
+            if (ParseColorOpacity(aErrorCode, a)) {
+              aValue.SetColorValue(NS_RGBA(NS_GET_R(rgba), NS_GET_G(rgba),
+                                           NS_GET_B(rgba), a));
+              return PR_TRUE;
+            }
+            return PR_FALSE;
+          }
+          aValue.SetColorValue(rgba);
+          return PR_TRUE;
+        }
+        return PR_FALSE;
+      }
+      else if (mToken.mIdent.LowerCaseEqualsLiteral("hwb")) {
+        if (ParseHWBColor(aErrorCode, rgba)) {
+          aValue.SetColorValue(rgba);
           return PR_TRUE;
         }
         return PR_FALSE;
@@ -643,6 +671,346 @@ PRBool CSSParserImpl::ParseColorComponent(nsresult& aErrorCode,
 }
 
 
+static PRBool RZTokenToHue01(const nsCSSToken& aToken, float& aHue01)
+{
+  if (aToken.mType == eCSSToken_Number) {
+    aHue01 = aToken.mNumber / 360.0f;
+  } else if (aToken.mType == eCSSToken_Percentage) {
+    aHue01 = aToken.mNumber;
+  } else if (aToken.mType == eCSSToken_Dimension) {
+    if (aToken.mIdent.LowerCaseEqualsLiteral("deg")) {
+      aHue01 = aToken.mNumber / 360.0f;
+    } else if (aToken.mIdent.LowerCaseEqualsLiteral("grad")) {
+      aHue01 = aToken.mNumber / 400.0f;
+    } else if (aToken.mIdent.LowerCaseEqualsLiteral("rad")) {
+      aHue01 = aToken.mNumber / (float)(2.0 * 3.14159265358979323846);
+    } else if (aToken.mIdent.LowerCaseEqualsLiteral("turn")) {
+      aHue01 = aToken.mNumber;
+    } else {
+      return PR_FALSE;
+    }
+  } else if (aToken.mType == eCSSToken_Ident &&
+             aToken.mIdent.LowerCaseEqualsLiteral("none")) {
+    aHue01 = 0.0f;
+  } else {
+    return PR_FALSE;
+  }
+  aHue01 = aHue01 - (float)floor(aHue01);
+  return PR_TRUE;
+}
+
+static nscolor RZHWBToRGB(float aHue01, float aWhite, float aBlack)
+{
+  if (aWhite < 0.0f) aWhite = 0.0f;
+  if (aBlack < 0.0f) aBlack = 0.0f;
+  if (aWhite + aBlack >= 1.0f) {
+    float sum = aWhite + aBlack;
+    float g = sum > 0.0f ? (aWhite / sum) : 0.0f;
+    PRUint8 gv = (PRUint8)NSToIntRound(g * 255.0f);
+    return NS_RGB(gv, gv, gv);
+  }
+  nscolor pure = NS_HSL2RGB(aHue01, 1.0f, 0.5f);
+  float scale = 1.0f - aWhite - aBlack;
+  float rf = ((float)NS_GET_R(pure) / 255.0f) * scale + aWhite;
+  float gf = ((float)NS_GET_G(pure) / 255.0f) * scale + aWhite;
+  float bf = ((float)NS_GET_B(pure) / 255.0f) * scale + aWhite;
+  PRInt32 r = NSToIntRound(rf * 255.0f);
+  PRInt32 g = NSToIntRound(gf * 255.0f);
+  PRInt32 b = NSToIntRound(bf * 255.0f);
+  if (r < 0) r = 0; if (r > 255) r = 255;
+  if (g < 0) g = 0; if (g > 255) g = 255;
+  if (b < 0) b = 0; if (b > 255) b = 255;
+  return NS_RGB((PRUint8)r, (PRUint8)g, (PRUint8)b);
+}
+
+static void RZRGBToHSL(nscolor aColor, float& aH, float& aS, float& aL)
+{
+  float r = (float)NS_GET_R(aColor) / 255.0f;
+  float g = (float)NS_GET_G(aColor) / 255.0f;
+  float b = (float)NS_GET_B(aColor) / 255.0f;
+  float maxc = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  float minc = r < g ? (r < b ? r : b) : (g < b ? g : b);
+  float d = maxc - minc;
+  aL = (maxc + minc) * 0.5f;
+  if (d <= 0.0f) {
+    aH = 0.0f;
+    aS = 0.0f;
+  } else {
+    aS = aL > 0.5f ? d / (2.0f - maxc - minc) : d / (maxc + minc);
+    if (maxc == r) {
+      aH = (g - b) / d + (g < b ? 6.0f : 0.0f);
+    } else if (maxc == g) {
+      aH = (b - r) / d + 2.0f;
+    } else {
+      aH = (r - g) / d + 4.0f;
+    }
+    aH *= 60.0f;
+  }
+  aS *= 100.0f;
+  aL *= 100.0f;
+}
+
+static void RZRGBToHWB(nscolor aColor, float& aH, float& aW, float& aB)
+{
+  float r = (float)NS_GET_R(aColor) / 255.0f;
+  float g = (float)NS_GET_G(aColor) / 255.0f;
+  float b = (float)NS_GET_B(aColor) / 255.0f;
+  float maxc = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  float minc = r < g ? (r < b ? r : b) : (g < b ? g : b);
+  float s, l;
+  RZRGBToHSL(aColor, aH, s, l);
+  aW = minc * 100.0f;
+  aB = (1.0f - maxc) * 100.0f;
+}
+
+PRBool CSSParserImpl::ParseRelativeColorTerm(nsresult& aErrorCode, PRInt32 aSpace,
+                                             float aC0, float aC1, float aC2,
+                                             float aCA, float aPctScale,
+                                             PRBool aIsAngle, float& aOut)
+{
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    REPORT_UNEXPECTED_EOF(PEColorEOF);
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType) {
+    if (mToken.mIdent.LowerCaseEqualsLiteral("none")) {
+      aOut = 0.0f;
+      return PR_TRUE;
+    }
+    if (mToken.mIdent.LowerCaseEqualsLiteral("alpha")) {
+      aOut = aCA;
+      return PR_TRUE;
+    }
+    if (0 == aSpace) {
+      if (mToken.mIdent.LowerCaseEqualsLiteral("r")) { aOut = aC0; return PR_TRUE; }
+      if (mToken.mIdent.LowerCaseEqualsLiteral("g")) { aOut = aC1; return PR_TRUE; }
+      if (mToken.mIdent.LowerCaseEqualsLiteral("b")) { aOut = aC2; return PR_TRUE; }
+    } else if (1 == aSpace) {
+      if (mToken.mIdent.LowerCaseEqualsLiteral("h")) { aOut = aC0; return PR_TRUE; }
+      if (mToken.mIdent.LowerCaseEqualsLiteral("s")) { aOut = aC1; return PR_TRUE; }
+      if (mToken.mIdent.LowerCaseEqualsLiteral("l")) { aOut = aC2; return PR_TRUE; }
+    } else if (2 == aSpace) {
+      if (mToken.mIdent.LowerCaseEqualsLiteral("h")) { aOut = aC0; return PR_TRUE; }
+      if (mToken.mIdent.LowerCaseEqualsLiteral("w")) { aOut = aC1; return PR_TRUE; }
+      if (mToken.mIdent.LowerCaseEqualsLiteral("b")) { aOut = aC2; return PR_TRUE; }
+    }
+  } else if (eCSSToken_Number == mToken.mType) {
+    aOut = mToken.mNumber;
+    return PR_TRUE;
+  } else if (eCSSToken_Percentage == mToken.mType) {
+    aOut = mToken.mNumber * aPctScale;
+    return PR_TRUE;
+  } else if (aIsAngle && eCSSToken_Dimension == mToken.mType) {
+    float h01 = 0.0f;
+    if (RZTokenToHue01(mToken, h01)) {
+      aOut = h01 * 360.0f;
+      return PR_TRUE;
+    }
+  } else if (eCSSToken_Function == mToken.mType &&
+             mToken.mIdent.LowerCaseEqualsLiteral("calc")) {
+    if (!ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+      return PR_FALSE;
+    }
+    float lhs = 0.0f;
+    if (!ParseRelativeColorTerm(aErrorCode, aSpace, aC0, aC1, aC2, aCA,
+                                aPctScale, aIsAngle, lhs)) {
+      return PR_FALSE;
+    }
+    if (!GetToken(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+    if (mToken.IsSymbol(')')) {
+      aOut = lhs;
+      return PR_TRUE;
+    }
+    PRUnichar op = (eCSSToken_Symbol == mToken.mType) ? mToken.mSymbol : 0;
+    if (op != '+' && op != '-' && op != '*' && op != '/') {
+      return PR_FALSE;
+    }
+    float rhs = 0.0f;
+    if (!ParseRelativeColorTerm(aErrorCode, aSpace, aC0, aC1, aC2, aCA,
+                                aPctScale, aIsAngle, rhs)) {
+      return PR_FALSE;
+    }
+    if (!ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+      return PR_FALSE;
+    }
+    if (op == '+') aOut = lhs + rhs;
+    else if (op == '-') aOut = lhs - rhs;
+    else if (op == '*') aOut = lhs * rhs;
+    else aOut = (rhs != 0.0f) ? (lhs / rhs) : 0.0f;
+    return PR_TRUE;
+  }
+  UngetToken();
+  return PR_FALSE;
+}
+
+PRBool CSSParserImpl::ParseRelativeColor(nsresult& aErrorCode, PRInt32 aSpace,
+                                         nsCSSValue& aValue)
+{
+  if (mColorFuncDepth >= 16) {
+    return PR_FALSE;
+  }
+  ++mColorFuncDepth;
+  nsCSSValue originVal;
+  PRBool ok = ParseColor(aErrorCode, originVal);
+  --mColorFuncDepth;
+  if (!ok) {
+    return PR_FALSE;
+  }
+  nscolor origin = NS_RGB(0, 0, 0);
+  if (originVal.GetUnit() == eCSSUnit_Color) {
+    origin = originVal.GetColorValue();
+  } else if (originVal.GetUnit() == eCSSUnit_String) {
+    nsAutoString name;
+    if (!NS_ColorNameToRGB(originVal.GetStringValue(name), &origin)) {
+      return PR_FALSE;
+    }
+  } else if (originVal.GetUnit() == eCSSUnit_Integer &&
+             originVal.GetIntValue() == NS_STYLE_COLOR_TRANSPARENT) {
+    origin = NS_RGBA(0, 0, 0, 0);
+  } else {
+    return PR_FALSE;
+  }
+
+  float c0 = 0.0f, c1 = 0.0f, c2 = 0.0f;
+  float ca = (float)NS_GET_A(origin) / 255.0f;
+  if (0 == aSpace) {
+    c0 = (float)NS_GET_R(origin);
+    c1 = (float)NS_GET_G(origin);
+    c2 = (float)NS_GET_B(origin);
+  } else if (1 == aSpace) {
+    RZRGBToHSL(origin, c0, c1, c2);
+  } else {
+    RZRGBToHWB(origin, c0, c1, c2);
+  }
+
+  float out0 = 0.0f, out1 = 0.0f, out2 = 0.0f, outA = ca;
+  float pct0 = (0 == aSpace) ? 255.0f : 360.0f;
+  float pct12 = (0 == aSpace) ? 255.0f : 100.0f;
+  if (!ParseRelativeColorTerm(aErrorCode, aSpace, c0, c1, c2, ca,
+                              pct0, (aSpace != 0), out0) ||
+      !ParseRelativeColorTerm(aErrorCode, aSpace, c0, c1, c2, ca,
+                              pct12, PR_FALSE, out1) ||
+      !ParseRelativeColorTerm(aErrorCode, aSpace, c0, c1, c2, ca,
+                              pct12, PR_FALSE, out2)) {
+    return PR_FALSE;
+  }
+
+  if (ExpectSymbol(aErrorCode, '/', PR_TRUE)) {
+    if (!ParseRelativeColorTerm(aErrorCode, aSpace, c0, c1, c2, ca,
+                                1.0f, PR_FALSE, outA)) {
+      return PR_FALSE;
+    }
+  }
+  if (!ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+    return PR_FALSE;
+  }
+
+  if (outA < 0.0f) outA = 0.0f;
+  if (outA > 1.0f) outA = 1.0f;
+  PRUint8 alpha = (PRUint8)NSToIntRound(outA * 255.0f);
+  nscolor rgb = NS_RGB(0, 0, 0);
+  if (0 == aSpace) {
+    PRInt32 r = NSToIntRound(out0);
+    PRInt32 g = NSToIntRound(out1);
+    PRInt32 b = NSToIntRound(out2);
+    if (r < 0) r = 0; if (r > 255) r = 255;
+    if (g < 0) g = 0; if (g > 255) g = 255;
+    if (b < 0) b = 0; if (b > 255) b = 255;
+    rgb = NS_RGB((PRUint8)r, (PRUint8)g, (PRUint8)b);
+  } else if (1 == aSpace) {
+    float h = out0 / 360.0f;
+    h = h - (float)floor(h);
+    float s = out1 / 100.0f;
+    float l = out2 / 100.0f;
+    if (s < 0.0f) s = 0.0f; if (s > 1.0f) s = 1.0f;
+    if (l < 0.0f) l = 0.0f; if (l > 1.0f) l = 1.0f;
+    rgb = NS_HSL2RGB(h, s, l);
+  } else {
+    float h = out0 / 360.0f;
+    h = h - (float)floor(h);
+    rgb = RZHWBToRGB(h, out1 / 100.0f, out2 / 100.0f);
+  }
+  aValue.SetColorValue(NS_RGBA(NS_GET_R(rgb), NS_GET_G(rgb),
+                               NS_GET_B(rgb), alpha));
+  return PR_TRUE;
+}
+
+PRBool CSSParserImpl::ParseHWBColor(nsresult& aErrorCode, nscolor& aColor)
+{
+  if (!ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+    return PR_FALSE;
+  }
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    REPORT_UNEXPECTED_EOF(PEColorHueEOF);
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType &&
+      mToken.mIdent.LowerCaseEqualsLiteral("from")) {
+    nsCSSValue relVal;
+    if (!ParseRelativeColor(aErrorCode, 2, relVal)) {
+      return PR_FALSE;
+    }
+    aColor = relVal.GetColorValue();
+    return PR_TRUE;
+  }
+  float h = 0.0f;
+  if (!RZTokenToHue01(mToken, h)) {
+    REPORT_UNEXPECTED_TOKEN(PEExpectedNumber);
+    UngetToken();
+    return PR_FALSE;
+  }
+
+  float w = 0.0f, b = 0.0f;
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    REPORT_UNEXPECTED_EOF(PEColorEOF);
+    return PR_FALSE;
+  }
+  if (eCSSToken_Percentage == mToken.mType) {
+    w = mToken.mNumber;
+  } else if (eCSSToken_Number == mToken.mType) {
+    w = mToken.mNumber / 100.0f;
+  } else if (eCSSToken_Ident == mToken.mType &&
+             mToken.mIdent.LowerCaseEqualsLiteral("none")) {
+    w = 0.0f;
+  } else {
+    REPORT_UNEXPECTED_TOKEN(PEExpectedPercent);
+    UngetToken();
+    return PR_FALSE;
+  }
+
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    REPORT_UNEXPECTED_EOF(PEColorEOF);
+    return PR_FALSE;
+  }
+  if (eCSSToken_Percentage == mToken.mType) {
+    b = mToken.mNumber;
+  } else if (eCSSToken_Number == mToken.mType) {
+    b = mToken.mNumber / 100.0f;
+  } else if (eCSSToken_Ident == mToken.mType &&
+             mToken.mIdent.LowerCaseEqualsLiteral("none")) {
+    b = 0.0f;
+  } else {
+    REPORT_UNEXPECTED_TOKEN(PEExpectedPercent);
+    UngetToken();
+    return PR_FALSE;
+  }
+
+  PRUint8 alpha = 255;
+  if (ExpectSymbol(aErrorCode, '/', PR_TRUE)) {
+    if (!ParseColorOpacity(aErrorCode, alpha)) {
+      return PR_FALSE;
+    }
+  } else if (!ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+    return PR_FALSE;
+  }
+
+  nscolor rgb = RZHWBToRGB(h, w, b);
+  aColor = NS_RGBA(NS_GET_R(rgb), NS_GET_G(rgb), NS_GET_B(rgb), alpha);
+  return PR_TRUE;
+}
+
 PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
                                     char aStop)
 {
@@ -652,21 +1020,25 @@ PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
     return PR_FALSE;
   }
 
-  // Get the hue
+  // Get the hue (or 'from' for CSS Color 5 relative color syntax)
   if (!GetToken(aErrorCode, PR_TRUE)) {
     REPORT_UNEXPECTED_EOF(PEColorHueEOF);
     return PR_FALSE;
   }
-  if (mToken.mType != eCSSToken_Number &&
-      mToken.mType != eCSSToken_Percentage) {
+  if (eCSSToken_Ident == mToken.mType &&
+      mToken.mIdent.LowerCaseEqualsLiteral("from")) {
+    nsCSSValue relVal;
+    if (!ParseRelativeColor(aErrorCode, 1, relVal)) {
+      return PR_FALSE;
+    }
+    aColor = relVal.GetColorValue();
+    return PR_TRUE;
+  }
+  if (!RZTokenToHue01(mToken, h)) {
     REPORT_UNEXPECTED_TOKEN(PEExpectedNumber);
     UngetToken();
     return PR_FALSE;
   }
-  h = mToken.mNumber;
-  h /= 360.0f;
-  // hue values are wraparound
-  h = h - floor(h);
   
   PRBool commaSep = ExpectSymbol(aErrorCode, ',', PR_TRUE);
   
@@ -675,12 +1047,18 @@ PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
     REPORT_UNEXPECTED_EOF(PEColorSaturationEOF);
     return PR_FALSE;
   }
-  if (mToken.mType != eCSSToken_Percentage) {
+  if (mToken.mType == eCSSToken_Percentage) {
+    s = mToken.mNumber;
+  } else if (!commaSep && mToken.mType == eCSSToken_Number) {
+    s = mToken.mNumber / 100.0f;
+  } else if (!commaSep && mToken.mType == eCSSToken_Ident &&
+             mToken.mIdent.LowerCaseEqualsLiteral("none")) {
+    s = 0.0f;
+  } else {
     REPORT_UNEXPECTED_TOKEN(PEExpectedPercent);
     UngetToken();
     return PR_FALSE;
   }
-  s = mToken.mNumber;
   if (s < 0.0f) s = 0.0f;
   if (s > 1.0f) s = 1.0f;
   
@@ -694,12 +1072,18 @@ PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
     REPORT_UNEXPECTED_EOF(PEColorLightnessEOF);
     return PR_FALSE;
   }
-  if (mToken.mType != eCSSToken_Percentage) {
+  if (mToken.mType == eCSSToken_Percentage) {
+    l = mToken.mNumber;
+  } else if (!commaSep && mToken.mType == eCSSToken_Number) {
+    l = mToken.mNumber / 100.0f;
+  } else if (!commaSep && mToken.mType == eCSSToken_Ident &&
+             mToken.mIdent.LowerCaseEqualsLiteral("none")) {
+    l = 0.0f;
+  } else {
     REPORT_UNEXPECTED_TOKEN(PEExpectedPercent);
     UngetToken();
     return PR_FALSE;
   }
-  l = mToken.mNumber;
   if (l < 0.0f) l = 0.0f;
   if (l > 1.0f) l = 1.0f;
         
@@ -709,15 +1093,11 @@ PRBool CSSParserImpl::ParseHSLColor(nsresult& aErrorCode, nscolor& aColor,
       return PR_TRUE;
     }
   } else {
-    if (aStop == ')' && ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+    if (ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
       aColor = NS_HSL2RGB(h, s, l);
       return PR_TRUE;
     }
     if (ExpectSymbol(aErrorCode, '/', PR_TRUE)) {
-      if (aStop == ',') {
-        aColor = NS_HSL2RGB(h, s, l);
-        return PR_TRUE;
-      }
       PRUint8 a = 255;
       if (ParseColorOpacity(aErrorCode, a)) {
         nscolor rgb = NS_HSL2RGB(h, s, l);
