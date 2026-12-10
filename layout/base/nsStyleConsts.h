@@ -627,6 +627,11 @@
 #define NS_STYLE_WHITESPACE_PRE                 1
 #define NS_STYLE_WHITESPACE_NOWRAP              2
 #define NS_STYLE_WHITESPACE_PRE_WRAP            3
+#define NS_STYLE_WHITESPACE_PRE_LINE            4
+
+// See nsStyleTextReset
+#define NS_STYLE_TEXT_OVERFLOW_CLIP             0
+#define NS_STYLE_TEXT_OVERFLOW_ELLIPSIS         1
 
 // See nsStyleText
 #define NS_STYLE_UNICODE_BIDI_NORMAL            0

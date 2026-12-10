@@ -1714,6 +1714,7 @@ nsStyleTextReset::nsStyleTextReset(void)
   mVerticalAlign.SetIntValue(NS_STYLE_VERTICAL_ALIGN_BASELINE, eStyleUnit_Enumerated);
   mTextDecoration = NS_STYLE_TEXT_DECORATION_NONE;
   mUnicodeBidi = NS_STYLE_UNICODE_BIDI_NORMAL;
+  mTextOverflow = NS_STYLE_TEXT_OVERFLOW_CLIP;
 }
 
 nsStyleTextReset::nsStyleTextReset(const nsStyleTextReset& aSource) 
@@ -1733,6 +1734,9 @@ nsChangeHint nsStyleTextReset::CalcDifference(const nsStyleTextReset& aOther) co
         (mTextDecoration & NS_STYLE_TEXT_DECORATION_BLINK) ==
         (aOther.mTextDecoration & NS_STYLE_TEXT_DECORATION_BLINK) ?
           NS_STYLE_HINT_VISUAL : NS_STYLE_HINT_REFLOW;
+    }
+    if (mTextOverflow != aOther.mTextOverflow) {
+      return NS_STYLE_HINT_VISUAL;
     }
     
     return NS_STYLE_HINT_NONE;

@@ -85,6 +85,7 @@
 #include "nsILookAndFeel.h"
 #include "nsCSSRendering.h"
 #include "nsContentUtils.h"
+#include "nsIScrollableFrame.h"
 
 #include "nsILineIterator.h"
 
@@ -823,6 +824,14 @@ public:
                       nsStyleContext* aStyleContext,
                       TextPaintStyle& aStyle,
                       nscoord dx, nscoord dy);
+
+  PRBool GetEllipsisClipWidth(nscoord* aMaxWidth);
+
+  void PaintWithEllipsis(nsPresContext* aPresContext,
+                         nsIRenderingContext& aRenderingContext,
+                         nsStyleContext* aStyleContext,
+                         TextPaintStyle& aTextStyle,
+                         nscoord aMaxWidth);
 
  /**
   * ComputeTotalWordDimensions and ComputeWordFragmentDimensions work
@@ -1619,7 +1628,11 @@ nsTextFrame::Paint(nsPresContext*      aPresContext,
   PRBool isVisible;
   if (NS_SUCCEEDED(IsVisibleForPainting(aPresContext, aRenderingContext, PR_TRUE, &isVisible)) && isVisible) {
     TextPaintStyle ts(aPresContext, aRenderingContext, mStyleContext);
-    if (ts.mSmallCaps || (0 != ts.mWordSpacing) || (0 != ts.mLetterSpacing)
+    nscoord maxEllipsisWidth = 0;
+    if (GetEllipsisClipWidth(&maxEllipsisWidth)) {
+      PaintWithEllipsis(aPresContext, aRenderingContext, sc, ts, maxEllipsisWidth);
+    }
+    else if (ts.mSmallCaps || (0 != ts.mWordSpacing) || (0 != ts.mLetterSpacing)
       || ts.mJustifying) {
       PaintTextSlowly(aPresContext, aRenderingContext, sc, ts, 0, 0);
     }
@@ -1665,6 +1678,128 @@ nsTextFrame::Paint(nsPresContext*      aPresContext,
   }
   DO_GLOBAL_REFLOW_COUNT_DSP("nsTextFrame", &aRenderingContext);
   return NS_OK;
+}
+
+PRBool
+nsTextFrame::GetEllipsisClipWidth(nscoord* aMaxWidth)
+{
+  if (!nsContentUtils::GetBoolPref("layout.css.text-overflow.enabled", PR_TRUE)) {
+    return PR_FALSE;
+  }
+
+  nsIFrame* anc = GetParent();
+  PRInt32 depth = 0;
+  while (anc && depth < 32) {
+    const nsStyleDisplay* disp = anc->GetStyleDisplay();
+    const nsStyleTextReset* tr = anc->GetStyleTextReset();
+    PRBool clipsHoriz = (disp->mOverflowX != NS_STYLE_OVERFLOW_VISIBLE) ||
+                        (disp->mOverflowY != NS_STYLE_OVERFLOW_VISIBLE);
+    if (clipsHoriz) {
+      if (tr->mTextOverflow != NS_STYLE_TEXT_OVERFLOW_ELLIPSIS) {
+        return PR_FALSE;
+      }
+      nsRect clipRect(nsPoint(0, 0), anc->GetSize());
+      nsMargin border;
+      anc->GetBorder(border);
+      clipRect.Deflate(border);
+      nsIScrollableFrame* sf = nsnull;
+      CallQueryInterface(anc, &sf);
+      if (sf) {
+        clipRect.Deflate(sf->GetActualScrollbarSizes());
+      }
+      nsPoint offset = GetOffsetTo(anc);
+      nscoord maxWidth = clipRect.XMost() - offset.x;
+      if (maxWidth >= 0 && mRect.width > maxWidth) {
+        *aMaxWidth = maxWidth;
+        return PR_TRUE;
+      }
+      return PR_FALSE;
+    }
+    anc = anc->GetParent();
+    depth++;
+  }
+  return PR_FALSE;
+}
+
+void
+nsTextFrame::PaintWithEllipsis(nsPresContext* aPresContext,
+                               nsIRenderingContext& aRenderingContext,
+                               nsStyleContext* aStyleContext,
+                               TextPaintStyle& aTextStyle,
+                               nscoord aMaxWidth)
+{
+  nsCOMPtr<nsISelectionController> selCon;
+  nsCOMPtr<nsIPresShell> shell;
+  PRBool displaySelection, isPaginated, isSelected, hideStandardSelection;
+  PRInt16 selectionValue;
+  nsCOMPtr<nsILineBreaker> lb;
+  if (NS_FAILED(GetTextInfoForPainting(aPresContext,
+                                       aRenderingContext,
+                                       getter_AddRefs(shell),
+                                       getter_AddRefs(selCon),
+                                       displaySelection,
+                                       isPaginated,
+                                       isSelected,
+                                       hideStandardSelection,
+                                       selectionValue,
+                                       getter_AddRefs(lb)))) {
+    return;
+  }
+
+  PRBool canDarkenColor = isPaginated ? CanDarken(aPresContext) : PR_FALSE;
+
+  nsAutoTextBuffer paintBuffer;
+  nsTextTransformer tx(lb, nsnull, aPresContext);
+  PRInt32 textLength = 0;
+  PrepareUnicodeText(tx, nsnull, &paintBuffer, &textLength);
+  if (textLength <= 0) {
+    return;
+  }
+
+  const PRUnichar* text = paintBuffer.mBuffer;
+  nsAutoString ellipsis(NS_LITERAL_STRING("..."));
+  nscoord ellipsisWidth = 0;
+  aRenderingContext.GetWidth(ellipsis.get(), 3, ellipsisWidth);
+
+  nscolor fillColor = RZGetTextFillColor(aTextStyle);
+  aRenderingContext.SetColor(
+    nsCSSRendering::TransformColor(fillColor, canDarkenColor));
+
+  nscoord avail = aMaxWidth - ellipsisWidth;
+  if (avail <= 0) {
+    if (aMaxWidth > 0) {
+      nsRect clipRect(0, 0, aMaxWidth, mRect.height);
+      aRenderingContext.PushState();
+      aRenderingContext.SetClipRect(clipRect, nsClipCombine_kIntersect);
+      aRenderingContext.DrawString(ellipsis.get(), 3, 0, mAscent);
+      aRenderingContext.PopState();
+    }
+    return;
+  }
+
+  PRInt32 lo = 0;
+  PRInt32 hi = textLength;
+  PRInt32 fitLen = 0;
+  nscoord fitWidth = 0;
+  while (lo <= hi) {
+    PRInt32 mid = lo + (hi - lo) / 2;
+    nscoord w = 0;
+    if (mid > 0) {
+      aRenderingContext.GetWidth(text, PRUint32(mid), w);
+    }
+    if (w <= avail) {
+      fitLen = mid;
+      fitWidth = w;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (fitLen > 0) {
+    aRenderingContext.DrawString(text, PRUint32(fitLen), 0, mAscent);
+  }
+  aRenderingContext.DrawString(ellipsis.get(), 3, fitWidth, mAscent);
 }
 
 PRBool
@@ -5357,7 +5492,8 @@ nsTextFrame::MeasureText(nsPresContext*          aPresContext,
     if (isWhitespace) {
       if ('\n' == firstChar) {
         // We hit a newline. Stop looping.
-        NS_WARN_IF_FALSE(aTs.mPreformatted, "newline w/o ts.mPreformatted");
+        NS_WARN_IF_FALSE(aTs.mPreformatted || aTs.mText->NewlineIsSignificant(),
+                         "newline w/o ts.mPreformatted");
         prevOffset = aTextData.mOffset;
         aTextData.mOffset++;
         endsInWhitespace = PR_TRUE;
@@ -6010,7 +6146,8 @@ nsTextFrame::Reflow(nsPresContext*          aPresContext,
   }
 
   PRBool wrapping = (NS_STYLE_WHITESPACE_NORMAL == ts.mText->mWhiteSpace) ||
-    (NS_STYLE_WHITESPACE_PRE_WRAP == ts.mText->mWhiteSpace);
+    (NS_STYLE_WHITESPACE_PRE_WRAP == ts.mText->mWhiteSpace) ||
+    (NS_STYLE_WHITESPACE_PRE_LINE == ts.mText->mWhiteSpace);
 
   // Set whitespace skip flag
   PRBool skipWhitespace = PR_FALSE;
@@ -6291,7 +6428,16 @@ nsTextFrame::TrimTrailingWhiteSpace(nsPresContext* aPresContext,
       PRInt32 lastCharIndex = mContentOffset + mContentLength - 1;
       if (lastCharIndex < frag->GetLength()) {
         PRUnichar ch = frag->CharAt(lastCharIndex);
-        if (XP_IS_SPACE(ch)) {
+        PRBool trimPreLineNewline = PR_FALSE;
+        if (NS_STYLE_WHITESPACE_PRE_LINE == textStyle->mWhiteSpace && '\n' == ch) {
+          if (lastCharIndex > mContentOffset) {
+            PRUnichar prevCh = frag->CharAt(lastCharIndex - 1);
+            trimPreLineNewline = XP_IS_SPACE(prevCh) && ('\n' != prevCh);
+          }
+        }
+        if (XP_IS_SPACE(ch) &&
+            (NS_STYLE_WHITESPACE_PRE_LINE != textStyle->mWhiteSpace ||
+             '\n' != ch || trimPreLineNewline)) {
           // Get font metrics for a space so we can adjust the width by the
           // right amount.
           SetFontFromStyle(&aRC, mStyleContext);
@@ -6636,6 +6782,22 @@ nsTextFrame::IsEmpty()
   // XXXldb Should this check compatibility mode as well???
   if (GetStyleText()->WhiteSpaceIsSignificant()) {
     return PR_FALSE;
+  }
+
+  if (NS_STYLE_WHITESPACE_PRE_LINE == GetStyleText()->mWhiteSpace) {
+    nsCOMPtr<nsITextContent> nlContent(do_QueryInterface(mContent));
+    if (nlContent) {
+      const nsTextFragment* frag = nlContent->Text();
+      if (frag) {
+        PRInt32 len = frag->GetLength();
+        PRInt32 idx;
+        for (idx = 0; idx < len; idx++) {
+          if ('\n' == frag->CharAt(idx)) {
+            return PR_FALSE;
+          }
+        }
+      }
+    }
   }
 
   if (mState & TEXT_ISNOT_ONLY_WHITESPACE) {

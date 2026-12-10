@@ -651,6 +651,12 @@ CSS_PROP_TEXT(-webkit-text-fill-color, _webkit_text_fill_color, WebkitTextFillCo
    existing eCSSProperty_* enums do not shift. */
 CSS_PROP_DISPLAY(filter, filter, Filter, Display, mFilter, eCSSType_Value, nsnull)
 
+/* RetroZilla: CSS UI text-overflow (clip | ellipsis). Appended at the END
+   of the list so existing eCSSProperty_* enums do not shift. */
+#ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
+CSS_PROP_TEXTRESET(text-overflow, text_overflow, TextOverflow, Text, mTextOverflow, eCSSType_Value, kTextOverflowKTable)
+#endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
+
 // Callers that want information on the properties that are in
 // the style structs but not in the nsCSS* structs should define
 // |CSS_PROP_INCLUDE_NOT_CSS|.  (Some of these are also in nsRuleData*,

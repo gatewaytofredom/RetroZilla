@@ -42,6 +42,7 @@
 
 #include "nsCSSParserInternal.h"
 #include "nsCSSSelectorModern.h"
+#include "nsContentUtils.h"
 
 /* RetroZilla (card 193): the CSSParserImpl class declaration, shared
    scanner macros and inline helpers now live in nsCSSParserInternal.h.
@@ -4536,6 +4537,12 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_overflow_wrap:
     return ParseVariant(aErrorCode, aValue, VARIANT_HK,
                         nsCSSProps::kOverflowWrapKTable);
+  case eCSSProperty_text_overflow:
+    if (!nsContentUtils::GetBoolPref("layout.css.text-overflow.enabled", PR_TRUE)) {
+      return PR_FALSE;
+    }
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kTextOverflowKTable);
   case eCSSProperty_z_index:
     return ParseVariant(aErrorCode, aValue, VARIANT_AHI, nsnull);
   }

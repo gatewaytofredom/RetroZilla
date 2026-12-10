@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS text-overflow: ellipsis and white-space: pre-line</title>
+<style>
+  body { margin: 8px; font-family: monospace; font-size: 14px; line-height: 20px; }
+  .trunc {
+    width: 80px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .trunc-auto {
+    width: 80px;
+    overflow: auto;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .trunc-clip {
+    width: 80px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: clip;
+  }
+  .preline {
+    white-space: pre-line;
+    width: 240px;
+  }
+  .normal {
+    white-space: normal;
+    width: 240px;
+  }
+  .pre {
+    white-space: pre;
+  }
+</style>
+</head>
+<body>
+<div id="t-ellipsis" class="trunc">ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789</div>
+<div id="t-auto" class="trunc-auto">ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789</div>
+<div id="t-clip" class="trunc-clip">ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789</div>
+<div id="t-default">plain</div>
+<div id="t-parent" style="text-overflow: ellipsis;"><span id="t-inherit" style="text-overflow: inherit;">x</span></div>
+
+<div id="pl-lines" class="preline">line1
+line2
+line3</div>
+<div id="norm-lines" class="normal">line1
+line2
+line3</div>
+
+<div>
+  <span id="pl-collapsed" class="preline">A          B</span>
+  <span id="pl-single" class="preline">A B</span>
+  <span id="pre-uncollapsed" class="pre">A          B</span>
+</div>
+<div id="pl-wrap" class="preline">word1 word2 word3 word4 word5 word6 word7 word8 word9 word10</div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  try {
+    var elEllipsis = document.getElementById("t-ellipsis");
+    var csEllipsis = getComputedStyle(elEllipsis, null).getPropertyValue("text-overflow");
+    assert("ellipsis",
+           csEllipsis === "ellipsis" && elEllipsis.scrollWidth > elEllipsis.clientWidth,
+           "text-overflow: ellipsis computed=" + csEllipsis +
+           " scrollWidth=" + elEllipsis.scrollWidth + " clientWidth=" + elEllipsis.clientWidth);
+
+    var csAuto = getComputedStyle(document.getElementById("t-auto"), null).getPropertyValue("text-overflow");
+    assert("ellipsis-auto", csAuto === "ellipsis", "overflow:auto + text-overflow:ellipsis=" + csAuto);
+
+    var csClip = getComputedStyle(document.getElementById("t-clip"), null).getPropertyValue("text-overflow");
+    assert("clip", csClip === "clip", "text-overflow: clip=" + csClip);
+
+    var csDefault = getComputedStyle(document.getElementById("t-default"), null).getPropertyValue("text-overflow");
+    assert("default-clip", csDefault === "clip", "default text-overflow=" + csDefault);
+
+    var csInherit = getComputedStyle(document.getElementById("t-inherit"), null).getPropertyValue("text-overflow");
+    assert("inherit-ellipsis", csInherit === "ellipsis", "inherited text-overflow=" + csInherit);
+
+    var plLines = document.getElementById("pl-lines");
+    var normLines = document.getElementById("norm-lines");
+    var csPreLine = getComputedStyle(plLines, null).getPropertyValue("white-space");
+    assert("pre-line",
+           csPreLine === "pre-line" && plLines.offsetHeight > normLines.offsetHeight * 2,
+           "white-space: pre-line=" + csPreLine +
+           " plHeight=" + plLines.offsetHeight + " normHeight=" + normLines.offsetHeight);
+
+    var wCollapsed = document.getElementById("pl-collapsed").offsetWidth;
+    var wSingle = document.getElementById("pl-single").offsetWidth;
+    var wPre = document.getElementById("pre-uncollapsed").offsetWidth;
+    assert("pre-line-collapse",
+           wCollapsed === wSingle && wCollapsed < wPre,
+           "collapsed=" + wCollapsed + " single=" + wSingle + " pre=" + wPre);
+
+    var plWrap = document.getElementById("pl-wrap");
+    assert("pre-line-wrap",
+           plWrap.offsetHeight >= 40,
+           "pre-line wraps long text height=" + plWrap.offsetHeight);
+  } catch (e) {
+    out.push("FAIL [exception]: " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

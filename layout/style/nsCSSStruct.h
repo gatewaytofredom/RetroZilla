@@ -152,6 +152,7 @@ struct nsCSSText : public nsCSSStruct  {
   nsCSSValue mWordBreak;
   nsCSSValue mOverflowWrap;
   nsCSSValue mWebkitTextFillColor;
+  nsCSSValue mTextOverflow;
 };
 
 struct nsRuleDataText : public nsCSSText {

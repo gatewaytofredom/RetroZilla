@@ -263,6 +263,9 @@ nsTextTransformer::Init(nsIFrame* aFrame,
     else if (NS_STYLE_WHITESPACE_PRE_WRAP == styleText->mWhiteSpace) {
       mMode = ePreWrap;
     }
+    else if (NS_STYLE_WHITESPACE_PRE_LINE == styleText->mWhiteSpace) {
+      mMode = ePreLine;
+    }
     mTextTransform = styleText->mTextTransform;
     
     if (aLeaveAsAscii) { // See if the text fragment is 1-byte text
@@ -292,6 +295,9 @@ nsTextTransformer::ScanNormalWhiteSpace_F(PRInt32 aFragLen)
 
   for (; offset < aFragLen; offset++) {
     PRUnichar ch = frag->CharAt(offset);
+    if (ePreLine == mMode && '\n' == ch) {
+      break;
+    }
     if (!XP_IS_SPACE(ch)) {
       // If character is not discardable then stop looping, otherwise
       // let the discarded character collapse with the other spaces.
@@ -882,6 +888,18 @@ nsTextTransformer::GetNextWord(PRBool aInWord,
 
     switch (mMode) {
       default:
+      case ePreLine:
+        if ('\n' == firstChar) {
+          if (mBufferPos >= mTransformBuf.mBufferLen) {
+            mTransformBuf.GrowBy(128);
+          }
+          mTransformBuf.mBuffer[mBufferPos++] = '\n';
+          offset++;
+          wordLen = 1;
+          isWhitespace = PR_TRUE;
+          break;
+        }
+        /* fall through to eNormal for spaces and text */
       case eNormal:
         if (XP_IS_SPACE(firstChar)) {
           offset = ScanNormalWhiteSpace_F(fragLen);
@@ -1103,6 +1121,9 @@ nsTextTransformer::ScanNormalWhiteSpace_B()
 
   while (--offset >= 0) {
     PRUnichar ch = frag->CharAt(offset);
+    if (ePreLine == mMode && '\n' == ch) {
+      break;
+    }
     if (!XP_IS_SPACE(ch)) {
       // If character is not discardable then stop looping, otherwise
       // let the discarded character collapse with the other spaces.
@@ -1372,6 +1393,15 @@ nsTextTransformer::GetPrevWord(PRBool aInWord,
 
     switch (mMode) {
       default:
+      case ePreLine:
+        if ('\n' == firstChar) {
+          mTransformBuf.mBuffer[mTransformBuf.mBufferLen-1] = '\n';
+          offset--;
+          wordLen = 1;
+          isWhitespace = PR_TRUE;
+          break;
+        }
+        /* fall through */
       case eNormal:
         if (XP_IS_SPACE(firstChar)) {
           offset = ScanNormalWhiteSpace_B();
@@ -1814,6 +1844,9 @@ nsTextTransformer::Init2(const nsTextFragment* aFrag,
   }
   else if (NS_STYLE_WHITESPACE_PRE_WRAP == aWhiteSpace) {
     mMode = ePreWrap;
+  }
+  else if (NS_STYLE_WHITESPACE_PRE_LINE == aWhiteSpace) {
+    mMode = ePreLine;
   }
   mTextTransform = aTextTransform;
 

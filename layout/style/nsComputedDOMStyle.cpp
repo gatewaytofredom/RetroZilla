@@ -2170,6 +2170,24 @@ nsComputedDOMStyle::GetUnicodeBidi(nsIFrame *aFrame,
 }
 
 nsresult
+nsComputedDOMStyle::GetTextOverflow(nsIFrame *aFrame,
+                                    nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+
+  const nsStyleTextReset *text = nsnull;
+  GetStyleData(eStyleStruct_TextReset, (const nsStyleStruct*&)text, aFrame);
+
+  PRUint8 mode = text ? text->mTextOverflow : NS_STYLE_TEXT_OVERFLOW_CLIP;
+  const nsAFlatCString& kw =
+    nsCSSProps::ValueToKeyword(mode, nsCSSProps::kTextOverflowKTable);
+  val->SetIdent(kw);
+
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
 nsComputedDOMStyle::GetCursor(nsIFrame *aFrame,
                               nsIDOMCSSValue** aValue)
 {
@@ -4156,6 +4174,7 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     COMPUTED_STYLE_MAP_ENTRY(text_align,                    TextAlign),
     COMPUTED_STYLE_MAP_ENTRY(text_decoration,               TextDecoration),
     COMPUTED_STYLE_MAP_ENTRY(text_indent,                   TextIndent),
+    COMPUTED_STYLE_MAP_ENTRY(text_overflow,                 TextOverflow),
     // COMPUTED_STYLE_MAP_ENTRY(text_shadow,                TextShadow),
     COMPUTED_STYLE_MAP_ENTRY(text_transform,                TextTransform),
     COMPUTED_STYLE_MAP_ENTRY(top,                           Top),

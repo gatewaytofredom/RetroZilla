@@ -345,7 +345,8 @@ protected:
   enum {
     eNormal,
     ePreformatted,
-    ePreWrap
+    ePreWrap,
+    ePreLine
   } mMode;
   
   nsILineBreaker* mLineBreaker;  // [WEAK]

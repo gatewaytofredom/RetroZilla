@@ -2320,6 +2320,18 @@ nsRuleNode::ComputeTextResetData(nsStyleStruct* aStartData,
     text->mUnicodeBidi = parentText->mUnicodeBidi;
   }
 
+  // text-overflow: enum, initial, inherit
+  if (eCSSUnit_Enumerated == textData.mTextOverflow.GetUnit()) {
+    text->mTextOverflow = textData.mTextOverflow.GetIntValue();
+  }
+  else if (eCSSUnit_Initial == textData.mTextOverflow.GetUnit()) {
+    text->mTextOverflow = NS_STYLE_TEXT_OVERFLOW_CLIP;
+  }
+  else if (eCSSUnit_Inherit == textData.mTextOverflow.GetUnit()) {
+    inherited = PR_TRUE;
+    text->mTextOverflow = parentText->mTextOverflow;
+  }
+
   if (inherited)
     // We inherited, and therefore can't be cached in the rule node.  We have to be put right on the
     // style context.

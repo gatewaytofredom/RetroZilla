@@ -1,0 +1,10 @@
+{
+  "file": "rz-css-text-overflow-preline.htm",
+  "min_pass": 8,
+  "proof": {
+    "prefs": {
+      "layout.css.text-overflow.enabled": false
+    },
+    "expect_fail": ["ellipsis"]
+  }
+}
