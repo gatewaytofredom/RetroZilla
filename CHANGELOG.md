@@ -4,6 +4,11 @@ All notable changes to RetroZilla are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.0-alpha.1] - 2026-12-09
+
+### Highlights
+- TBD
+
 ### Target Milestone: RetroZilla 2.4.0
 Goal: Verified test and stable binaries running on Windows XP Pentium II hardware (zero SSE/SSE2), Windows 98SE VM, Windows 95 OSR2 VM, and Linux x86_64.
 
