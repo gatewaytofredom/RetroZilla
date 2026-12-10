@@ -27,10 +27,35 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 
 import check_win95_imports
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VERSION_FILE = os.path.join(REPO, "xpfe", "bootstrap", "version.txt")
+
+WIN32_EXCLUDED_NAMES = set([
+    "bloaturls.txt",
+    "dirver.exe",
+    "example.exe",
+    "minigzip.exe",
+    "nsinstall.exe",
+    "retrozilla-config",
+    "xpcshell.exe",
+    "xpt_dump.exe",
+    "xpt_link.exe",
+])
+WIN32_EXCLUDED_EXTS = (".a", ".lib", ".def", ".exp", ".pdb", ".ilk", ".o")
+WIN32_CORE_BINARIES = (
+    "retrozilla.exe",
+    "js3250.dll",
+    "xpcom.dll",
+    "xpcom_core.dll",
+    "nspr4.dll",
+    "nss3.dll",
+    "softokn3.dll",
+    "freebl3.dll",
+)
 
 # Win32 APIs that do not exist on the Win95/NT4 API floor. Any occurrence in
 # widget/, xpcom/, or gfx/ sources is a release blocker unless clearly guarded.
@@ -124,55 +149,114 @@ def check_forbidden_apis():
     return problems
 
 
-def make_manifest():
-    """Deterministic manifest of files that would ship in the Win95 archive."""
+def read_version():
+    if os.path.isfile(VERSION_FILE):
+        with open(VERSION_FILE, encoding="utf-8") as fh:
+            return fh.read().strip()
+    return "0.0.0"
+
+
+def check_no_sse_audit(bin_dir):
+    if not os.path.isdir(bin_dir):
+        return 2, ["SKIPPED: no Win32 binaries at %s" % bin_dir]
+    script = os.path.join(REPO, "scripts", "check_no_sse.py")
+    rc, out = run([sys.executable, script, bin_dir])
+    lines = [l for l in out.splitlines() if l.strip()]
+    return rc, lines
+
+
+def make_manifest(bin_dir):
+    """Deterministic manifest of core binaries in the Win32 dist/bin tree."""
     entries = []
-    dist_bin = os.path.join(REPO, "obj-linux-release", "dist", "bin")
-    candidates = ["retrozilla.exe", "libmozjs.dll", "xul.dll", "xpcom.dll"]
-    for name in candidates:
-        p = os.path.join(dist_bin, name)
+    for name in WIN32_CORE_BINARIES:
+        p = os.path.join(bin_dir, name)
         if os.path.exists(p):
-            data = open(p, "rb").read()
+            real_p = os.path.realpath(p)
+            with open(real_p, "rb") as fh:
+                data = fh.read()
             entries.append((name, len(data), hashlib.sha256(data).hexdigest()))
         else:
             entries.append((name, 0, "MISSING"))
     return entries
 
 
+def build_win32_zip(bin_dir, out_zip, root_dir_name):
+    """Package bin_dir into a portable, symlink-dereferenced Win32 ZIP archive."""
+    os.makedirs(os.path.dirname(os.path.abspath(out_zip)), exist_ok=True)
+    file_count = 0
+    seen_autoreg = False
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for dirpath, dirnames, filenames in os.walk(bin_dir, followlinks=True):
+            dirnames.sort()
+            filenames.sort()
+            rel_dir = os.path.relpath(dirpath, bin_dir)
+            if rel_dir == ".":
+                rel_dir = ""
+            for fn in filenames:
+                if fn in WIN32_EXCLUDED_NAMES:
+                    continue
+                if fn.endswith(WIN32_EXCLUDED_EXTS):
+                    continue
+                if fn.startswith("Test") and fn.endswith(".exe"):
+                    continue
+                full = os.path.join(dirpath, fn)
+                real = os.path.realpath(full)
+                if not os.path.isfile(real):
+                    continue
+                rel = os.path.join(rel_dir, fn) if rel_dir else fn
+                if rel == ".autoreg":
+                    seen_autoreg = True
+                arcname = os.path.join(root_dir_name, rel).replace(os.sep, "/")
+                zf.write(real, arcname)
+                file_count += 1
+        if not seen_autoreg:
+            zf.writestr(root_dir_name + "/.autoreg", b"")
+            file_count += 1
+    return file_count
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--write", action="store_true", help="write release archive to dist/")
+    ap.add_argument("--write", action="store_true", help="write release zip + manifest to dist/")
+    ap.add_argument("--out-zip", default=None, help="explicit output .zip path (implies --write)")
+    ap.add_argument("--version", default=None, help="release version string (default: version.txt)")
     ap.add_argument("--diff-range", default=None, help="git diff range for VC6 audit")
     ap.add_argument("--bin-dir", default=check_win95_imports.DEFAULT_BIN,
-                    help="dist/bin of a Win32 build for the import audit")
+                    help="dist/bin of a Win32 build for import + no-SSE audits")
+    ap.add_argument("--skip-source-audits", action="store_true",
+                    help="skip Makefile.in/VC6/source scans (only run binary audits + package)")
     args = ap.parse_args()
+    if args.out_zip:
+        args.write = True
+    version = args.version or read_version()
 
     failures = []
-    print("== 1. Makefile.in / js.mak parity ==")
-    problems = check_mak_parity()
-    for p in problems:
-        print("FAIL:", p)
-    failures += problems
-    if not problems:
-        print("OK")
+    if not args.skip_source_audits:
+        print("== 1. Makefile.in / js.mak parity ==")
+        problems = check_mak_parity()
+        for p in problems:
+            print("FAIL:", p)
+        failures += problems
+        if not problems:
+            print("OK")
 
-    print("== 2. VC6 / C89 / C++98 audit ==")
-    problems = check_vc6_audit(args.diff_range)
-    for p in problems:
-        print("FAIL:", p)
-    failures += problems
-    if not problems:
-        print("OK")
+        print("== 2. VC6 / C89 / C++98 audit ==")
+        problems = check_vc6_audit(args.diff_range)
+        for p in problems:
+            print("FAIL:", p)
+        failures += problems
+        if not problems:
+            print("OK")
 
-    print("== 3. Forbidden Win32 API scan (Win95 floor) ==")
-    problems = check_forbidden_apis()
-    for p in problems[:50]:
-        print("FAIL:", p)
-    if len(problems) > 50:
-        print("... and %d more" % (len(problems) - 50))
-    failures += problems
-    if not problems:
-        print("OK")
+        print("== 3. Forbidden Win32 API scan (Win95 floor) ==")
+        problems = check_forbidden_apis()
+        for p in problems[:50]:
+            print("FAIL:", p)
+        if len(problems) > 50:
+            print("... and %d more" % (len(problems) - 50))
+        failures += problems
+        if not problems:
+            print("OK")
 
     print("== 4. Win95 import audit ==")
     code, lines = check_win95_imports.audit(args.bin_dir)
@@ -183,20 +267,41 @@ def main():
         failures += [l for l in lines if l.startswith("FAIL:")]
     elif unchecked:
         print("SKIPPED: no Win32 binaries to audit")
+
+    print("== 5. Pentium II zero-SSE audit ==")
+    sse_rc, sse_lines = check_no_sse_audit(args.bin_dir)
+    for line in sse_lines[-10:]:
+        print(line)
+    if sse_rc == 2:
+        unchecked = True
+    elif sse_rc != 0:
+        failures.append("check_no_sse.py failed on %s" % args.bin_dir)
+
     if unchecked and args.write:
-        failures.append("refusing to package without an import audit")
+        failures.append("refusing to package without passing win95 + no_sse audits")
         args.write = False
 
-    print("== 5. Release manifest (dry-run) ==")
-    manifest = make_manifest()
+    print("== 6. Release manifest ==")
+    manifest = make_manifest(args.bin_dir)
+    missing_core = [name for name, _, sha in manifest if sha == "MISSING"]
     for name, size, sha in manifest:
         print("  %-18s %10d bytes  %s" % (name, size, sha[:16]))
-    if args.write:
+    if args.write and missing_core:
+        failures.append("missing core Win32 binaries: %s" % ", ".join(missing_core))
+        args.write = False
+
+    if args.write and not failures:
         dist = os.path.join(REPO, "dist")
-        os.makedirs(dist, exist_ok=True)
-        mpath = os.path.join(dist, "win95-release-manifest.txt")
-        with open(mpath, "w") as fh:
-            fh.write("# RetroZilla Win95 release manifest\n")
+        out_zip = args.out_zip or os.path.join(
+            dist, "retrozilla-%s-win32-pentium2.zip" % version
+        )
+        root_name = "retrozilla-%s-win32-pentium2" % version
+        count = build_win32_zip(args.bin_dir, out_zip, root_name)
+        print("wrote %s (%d files)" % (out_zip, count))
+        mpath = os.path.join(os.path.dirname(os.path.abspath(out_zip)),
+                             "win95-release-manifest.txt")
+        with open(mpath, "w", encoding="utf-8") as fh:
+            fh.write("# RetroZilla %s Win32 Pentium II release manifest\n" % version)
             for name, size, sha in manifest:
                 fh.write("%s  %d  %s\n" % (sha, size, name))
         print("wrote", mpath)
