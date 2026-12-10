@@ -655,6 +655,14 @@ CSS_PROP_DISPLAY(filter, filter, Filter, Display, mFilter, eCSSType_Value, nsnul
    of the list so existing eCSSProperty_* enums do not shift. */
 #ifndef CSS_PROP_LIST_EXCLUDE_INTERNAL
 CSS_PROP_TEXTRESET(text-overflow, text_overflow, TextOverflow, Text, mTextOverflow, eCSSType_Value, kTextOverflowKTable)
+/* RetroZilla: CSS Grid auto-flow, auto-tracks, and independent
+   justify-items / justify-self. Appended at the END so existing
+   eCSSProperty_* enums do not shift. */
+CSS_PROP_POSITION(justify-items, justify_items, JustifyItems, Position, mJustifyItems, eCSSType_Value, kJustifyItemsKTable)
+CSS_PROP_POSITION(justify-self, justify_self, JustifySelf, Position, mJustifySelf, eCSSType_Value, kJustifySelfKTable)
+CSS_PROP_POSITION(grid-auto-flow, grid_auto_flow, GridAutoFlow, Position, mGridAutoFlow, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(grid-auto-rows, grid_auto_rows, GridAutoRows, Position, mGridAutoRows, eCSSType_Value, nsnull)
+CSS_PROP_POSITION(grid-auto-columns, grid_auto_columns, GridAutoColumns, Position, mGridAutoColumns, eCSSType_Value, nsnull)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 
 // Callers that want information on the properties that are in

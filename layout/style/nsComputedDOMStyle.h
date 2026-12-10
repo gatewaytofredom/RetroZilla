@@ -155,6 +155,8 @@ private:
   nsresult GetFlexDirection(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetFlexWrap(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetJustifyContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetJustifyItems(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
+  nsresult GetJustifySelf(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetAlignItems(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetAlignSelf(nsIFrame *aFrame, nsIDOMCSSValue** aValue);
   nsresult GetAlignContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue);

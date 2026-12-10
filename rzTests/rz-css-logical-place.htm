@@ -115,13 +115,13 @@
 
   /* 7. place-* shorthands */
   assert(cs("pl1").alignItems === "center", "place-items: center -> align-items center (" + cs("pl1").alignItems + ")");
-  assert(cs("pl1").justifyContent === "center", "place-items: center -> justify-items center (" + cs("pl1").justifyContent + ")");
+  assert(cs("pl1").getPropertyValue("justify-items") === "center", "place-items: center -> justify-items center (" + cs("pl1").getPropertyValue("justify-items") + ")");
   assert(cs("pl2").alignContent === "space-between", "place-content: space-between start -> align-content space-between (" + cs("pl2").alignContent + ")");
   assert(cs("pl2").justifyContent === "start", "place-content: space-between start -> justify-content start (" + cs("pl2").justifyContent + ")");
   assert(cs("pl3").alignSelf === "end", "place-self: end start -> align-self end (" + cs("pl3").alignSelf + ")");
-  assert(cs("pl3").justifyContent === "start", "place-self: end start -> justify-self start (" + cs("pl3").justifyContent + ")");
+  assert(cs("pl3").getPropertyValue("justify-self") === "start", "place-self: end start -> justify-self start (" + cs("pl3").getPropertyValue("justify-self") + ")");
   assert(cs("pl4").alignItems === "baseline", "place-items: baseline end -> align-items baseline (" + cs("pl4").alignItems + ")");
-  assert(cs("pl4").justifyContent === "end", "place-items: baseline end -> justify-items end (" + cs("pl4").justifyContent + ")");
+  assert(cs("pl4").getPropertyValue("justify-items") === "end", "place-items: baseline end -> justify-items end (" + cs("pl4").getPropertyValue("justify-items") + ")");
 
   /* 8. inline style parse round-trips */
   var dyn = document.getElementById("dyn");
@@ -161,12 +161,12 @@
   dyn.style.setProperty("place-items", "center start", "");
   assert(dyn.style.getPropertyValue("align-items") === "center",
          "inline place-items: center start -> align-items center (" + dyn.style.getPropertyValue("align-items") + ")");
-  assert(dyn.style.getPropertyValue("justify-content") === "start",
-         "inline place-items: center start -> justify-content start (" + dyn.style.getPropertyValue("justify-content") + ")");
+  assert(dyn.style.getPropertyValue("justify-items") === "start",
+         "inline place-items: center start -> justify-items start (" + dyn.style.getPropertyValue("justify-items") + ")");
 
   dyn.style.setProperty("justify-items", "center", "");
   assert(dyn.style.getPropertyValue("justify-items") === "center",
-         "justify-items alias parses as justify-content center (" + dyn.style.getPropertyValue("justify-items") + ")");
+         "justify-items parses independently as center (" + dyn.style.getPropertyValue("justify-items") + ")");
 
   dyn.style.setProperty("place-content", "space-around", "");
   assert(dyn.style.getPropertyValue("align-content") === "space-around" &&
@@ -179,9 +179,9 @@
          "3-value margin-inline rejected, previous value kept (" + dyn.style.getPropertyValue("margin-inline-start") + ")");
 
   dyn.style.setProperty("place-self", "end start", "");
-  assert(dyn.style.getPropertyValue("align-self") === "end" && dyn.style.getPropertyValue("justify-content") === "start",
-         "inline place-self: end start -> align-self end, justify-content start (" +
-         dyn.style.getPropertyValue("align-self") + "/" + dyn.style.getPropertyValue("justify-content") + ")");
+  assert(dyn.style.getPropertyValue("align-self") === "end" && dyn.style.getPropertyValue("justify-self") === "start",
+         "inline place-self: end start -> align-self end, justify-self start (" +
+         dyn.style.getPropertyValue("align-self") + "/" + dyn.style.getPropertyValue("justify-self") + ")");
 
   dyn.style.setProperty("border-inline-start", "4px solid", "");
   assert(dcs.borderLeftWidth === "4px" && dcs.borderLeftStyle === "solid",

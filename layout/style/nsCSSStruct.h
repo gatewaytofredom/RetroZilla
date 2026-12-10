@@ -379,11 +379,16 @@ struct nsCSSPosition : public nsCSSStruct  {
   nsCSSValue  mGap;
   nsCSSValue  mRowGap;
   nsCSSValue  mColumnGap;
+  nsCSSValue  mGridAutoFlow;
+  nsCSSValue  mGridAutoRows;
+  nsCSSValue  mGridAutoColumns;
   nsCSSValue  mAspectRatio;   /* RetroZilla (card 034) */
   /* RetroZilla: CSS Flexbox (card 086) */
   nsCSSValue  mFlexDirection;
   nsCSSValue  mFlexWrap;
   nsCSSValue  mJustifyContent;
+  nsCSSValue  mJustifyItems;
+  nsCSSValue  mJustifySelf;
   nsCSSValue  mAlignItems;
   nsCSSValue  mAlignSelf;
   nsCSSValue  mAlignContent;

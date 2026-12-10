@@ -55,6 +55,7 @@
 #include "nsIPresShell.h"
 #include "nsSpaceManager.h"
 #include "nsReflowPath.h"
+#include "nsContentUtils.h"
 
 /* Per-child placement record used between the measuring pass and the
    positioning pass of Reflow(). */
@@ -64,10 +65,168 @@ struct RZGridItem {
   nsHTMLReflowMetrics* metrics;
   PRInt32              colStart, colSpan;
   PRInt32              rowStart, rowSpan;
+  PRBool               colAuto;
+  PRBool               rowAuto;
   nscoord              minISize;
   nscoord              prefISize;
   PRBool               wasDirty;
 };
+
+struct RZAutoTrackPattern {
+  PRInt32  count;
+  PRInt32  explicitCount;
+  nscoord* sizes;
+  PRBool*  autos;
+  float*   frs;
+  nscoord* mins;
+  nscoord* maxs;
+
+  RZAutoTrackPattern()
+    : count(0), explicitCount(0), sizes(nsnull), autos(nsnull),
+      frs(nsnull), mins(nsnull), maxs(nsnull) {}
+  ~RZAutoTrackPattern() {
+    delete[] sizes;
+    delete[] autos;
+    delete[] frs;
+    delete[] mins;
+    delete[] maxs;
+  }
+};
+
+static PRBool
+RZGrowTracks(PRInt32& aCount, PRInt32 aNewCount,
+             nscoord*& aSizes, PRBool*& aAutos, float*& aFrs,
+             nscoord*& aMins, nscoord*& aMaxs,
+             const RZAutoTrackPattern& aPat)
+{
+  if (aNewCount <= aCount) {
+    return PR_TRUE;
+  }
+  nscoord* newSizes = new nscoord[aNewCount];
+  PRBool* newAutos = new PRBool[aNewCount];
+  float* newFrs = new float[aNewCount];
+  nscoord* newMins = new nscoord[aNewCount];
+  nscoord* newMaxs = new nscoord[aNewCount];
+  if (!newSizes || !newAutos || !newFrs || !newMins || !newMaxs) {
+    delete[] newSizes;
+    delete[] newAutos;
+    delete[] newFrs;
+    delete[] newMins;
+    delete[] newMaxs;
+    return PR_FALSE;
+  }
+  PRInt32 i;
+  for (i = 0; i < aCount; i++) {
+    newSizes[i] = aSizes[i];
+    newAutos[i] = aAutos[i];
+    newFrs[i] = aFrs[i];
+    newMins[i] = aMins[i];
+    newMaxs[i] = aMaxs[i];
+  }
+  for (; i < aNewCount; i++) {
+    if (aPat.count > 0) {
+      PRInt32 offset = i - aPat.explicitCount;
+      PRInt32 p = offset >= 0 ? (offset % aPat.count) : 0;
+      newSizes[i] = aPat.sizes[p];
+      newAutos[i] = aPat.autos[p];
+      newFrs[i] = aPat.frs[p];
+      newMins[i] = aPat.mins[p];
+      newMaxs[i] = aPat.maxs[p];
+    } else {
+      newSizes[i] = 0;
+      newAutos[i] = PR_TRUE;
+      newFrs[i] = 0.0f;
+      newMins[i] = -1;
+      newMaxs[i] = -1;
+    }
+  }
+  delete[] aSizes;
+  delete[] aAutos;
+  delete[] aFrs;
+  delete[] aMins;
+  delete[] aMaxs;
+  aSizes = newSizes;
+  aAutos = newAutos;
+  aFrs = newFrs;
+  aMins = newMins;
+  aMaxs = newMaxs;
+  aCount = aNewCount;
+  return PR_TRUE;
+}
+
+struct RZGridOccupancy {
+  PRInt32  mCols;
+  PRInt32  mRows;
+  PRUint8* mCells;
+
+  RZGridOccupancy() : mCols(0), mRows(0), mCells(nsnull) {}
+  ~RZGridOccupancy() { delete[] mCells; }
+
+  PRBool IsFree(PRInt32 aCol, PRInt32 aColSpan,
+                PRInt32 aRow, PRInt32 aRowSpan) const {
+    PRInt32 rEnd = aRow + aRowSpan;
+    PRInt32 cEnd = aCol + aColSpan;
+    PRInt32 r, c;
+    for (r = aRow; r < rEnd; r++) {
+      if (r >= mRows) continue;
+      for (c = aCol; c < cEnd; c++) {
+        if (c >= mCols) continue;
+        if (mCells[r * mCols + c] != 0) {
+          return PR_FALSE;
+        }
+      }
+    }
+    return PR_TRUE;
+  }
+
+  void Occupy(PRInt32 aCol, PRInt32 aColSpan,
+              PRInt32 aRow, PRInt32 aRowSpan) {
+    PRInt32 needCols = aCol + aColSpan;
+    PRInt32 needRows = aRow + aRowSpan;
+    if (needCols > mCols || needRows > mRows) {
+      PRInt32 newCols = needCols > mCols ? needCols : mCols;
+      PRInt32 newRows = needRows > mRows ? needRows : mRows;
+      PRUint8* next = new PRUint8[newCols * newRows];
+      if (!next) {
+        return;
+      }
+      memset(next, 0, (size_t)(newCols * newRows));
+      PRInt32 r, c;
+      for (r = 0; r < mRows; r++) {
+        for (c = 0; c < mCols; c++) {
+          next[r * newCols + c] = mCells[r * mCols + c];
+        }
+      }
+      delete[] mCells;
+      mCells = next;
+      mCols = newCols;
+      mRows = newRows;
+    }
+    PRInt32 r, c;
+    for (r = aRow; r < needRows; r++) {
+      for (c = aCol; c < needCols; c++) {
+        mCells[r * mCols + c] = 1;
+      }
+    }
+  }
+};
+
+static PRUint8
+RZMapJustifyItemsToSelf(PRUint8 aJustifyItems)
+{
+  switch (aJustifyItems) {
+    case NS_STYLE_JUSTIFY_ITEMS_STRETCH:    return NS_STYLE_JUSTIFY_SELF_STRETCH;
+    case NS_STYLE_JUSTIFY_ITEMS_FLEX_START: return NS_STYLE_JUSTIFY_SELF_FLEX_START;
+    case NS_STYLE_JUSTIFY_ITEMS_FLEX_END:   return NS_STYLE_JUSTIFY_SELF_FLEX_END;
+    case NS_STYLE_JUSTIFY_ITEMS_CENTER:     return NS_STYLE_JUSTIFY_SELF_CENTER;
+    case NS_STYLE_JUSTIFY_ITEMS_BASELINE:   return NS_STYLE_JUSTIFY_SELF_BASELINE;
+    case NS_STYLE_JUSTIFY_ITEMS_START:      return NS_STYLE_JUSTIFY_SELF_START;
+    case NS_STYLE_JUSTIFY_ITEMS_END:        return NS_STYLE_JUSTIFY_SELF_END;
+    case NS_STYLE_JUSTIFY_ITEMS_LEFT:       return NS_STYLE_JUSTIFY_SELF_LEFT;
+    case NS_STYLE_JUSTIFY_ITEMS_RIGHT:      return NS_STYLE_JUSTIFY_SELF_RIGHT;
+    default:                                return NS_STYLE_JUSTIFY_SELF_NORMAL;
+  }
+}
 
 /* Resolve a CSS length value (px, rem, em, fixed length, viewport, or 0)
    into app units.  Returns PR_TRUE if resolved, PR_FALSE otherwise. */
@@ -479,22 +638,23 @@ RZParsePlacement(const nsCSSValue& aValue, PRInt32 aTrackCount,
   PRUint32 n = arr->Count();
   PRInt32 startLine = 0, endLine = 0, spanN = 1;
   PRBool haveStart = PR_FALSE, haveSep = PR_FALSE;
-  PRBool haveEnd = PR_FALSE, haveSpan = PR_FALSE;
+  PRBool haveEnd = PR_FALSE, haveSpan = PR_FALSE, needSpanNum = PR_FALSE;
   PRUint32 i;
   for (i = 0; i < n; i++) {
     const nsCSSValue& v = arr->Item((PRUint16)i);
     if (eCSSUnit_Integer == v.GetUnit()) {
       PRInt32 line = v.GetIntValue();
-      if (!haveStart) {
+      if (needSpanNum) {
+        spanN = line;
+        needSpanNum = PR_FALSE;
+      }
+      else if (!haveStart && !haveSep) {
         startLine = line;
         haveStart = PR_TRUE;
       }
       else if (haveSep && !haveEnd) {
         endLine = line;
         haveEnd = PR_TRUE;
-      }
-      else if (haveSpan) {
-        spanN = line;
       }
     }
     else if (eCSSUnit_Enumerated == v.GetUnit()) {
@@ -503,6 +663,7 @@ RZParsePlacement(const nsCSSValue& aValue, PRInt32 aTrackCount,
       }
       else if (eCSSKeyword_span == v.GetIntValue()) {
         haveSpan = PR_TRUE;
+        needSpanNum = PR_TRUE;
       }
     }
   }
@@ -513,17 +674,14 @@ RZParsePlacement(const nsCSSValue& aValue, PRInt32 aTrackCount,
     aIsAuto = PR_FALSE;
     PRInt32 s = startLine > 0 ? startLine - 1 : aTrackCount + startLine + 1;
     if (s < 0) s = 0;
-    if (s >= aTrackCount) s = aTrackCount - 1;
     aStart = s;
     if (haveEnd && !haveSpan) {
       PRInt32 e = endLine > 0 ? endLine - 1 : aTrackCount + endLine + 1;
+      if (e < 0) e = 0;
       PRInt32 span = e - s;
       if (span < 1) span = 1;
       aSpan = span;
     }
-  }
-  if (aStart + aSpan > aTrackCount) {
-    aSpan = aTrackCount - aStart;
   }
   if (aSpan < 1) {
     aSpan = 1;
@@ -858,118 +1016,80 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
   nscoord* rowH = RZResolveTracks(aPresContext, sc, posFG->mGridTemplateRows,
                                   availH, heightDefinite, rowGap,
                                   rowCount, rowAuto, rowFr, rowMin, rowMax);
+
+  PRBool gridModernEnabled =
+    nsContentUtils::GetBoolPref("layout.css.grid-auto-flow.enabled", PR_TRUE);
+  RZAutoTrackPattern autoColPat, autoRowPat;
+  if (gridModernEnabled) {
+    autoColPat.sizes = RZResolveTracks(aPresContext, sc, posFG->mGridAutoColumns,
+                                       availW, widthDefinite, colGap,
+                                       autoColPat.count, autoColPat.autos,
+                                       autoColPat.frs, autoColPat.mins,
+                                       autoColPat.maxs);
+    autoRowPat.sizes = RZResolveTracks(aPresContext, sc, posFG->mGridAutoRows,
+                                       availH, heightDefinite, rowGap,
+                                       autoRowPat.count, autoRowPat.autos,
+                                       autoRowPat.frs, autoRowPat.mins,
+                                       autoRowPat.maxs);
+  }
+
+  nsVoidArray areas;
+  PRInt32 areaCols = 0, areaRows = 0;
+  RZParseAreas(posFG->mGridTemplateAreas, areas, areaCols, areaRows);
+
+  PRInt32 explicitCols = colCount > areaCols ? colCount : areaCols;
+  PRInt32 explicitRows = rowCount > areaRows ? rowCount : areaRows;
+  autoColPat.explicitCount = explicitCols;
+  autoRowPat.explicitCount = explicitRows;
+
+  PRBool isColFlow = gridModernEnabled &&
+    ((posFG->mGridAutoFlow & NS_STYLE_GRID_AUTO_FLOW_COLUMN) != 0);
+  PRBool isDense = gridModernEnabled &&
+    ((posFG->mGridAutoFlow & NS_STYLE_GRID_AUTO_FLOW_DENSE) != 0);
+
   if (colCount < 1) {
-    colCount = 1;
-    colW = new nscoord[1];
-    colAuto = new PRBool[1];
-    colFr = new float[1];
-    colMin = new nscoord[1];
-    colMax = new nscoord[1];
-    colW[0] = widthDefinite ? availW : 0;
-    colAuto[0] = !widthDefinite;
-    colFr[0] = 0.0f;
-    colMin[0] = -1;
-    colMax[0] = -1;
+    if (autoColPat.count > 0) {
+      RZGrowTracks(colCount, 1, colW, colAuto, colFr, colMin, colMax, autoColPat);
+    } else {
+      colCount = 1;
+      colW = new nscoord[1];
+      colAuto = new PRBool[1];
+      colFr = new float[1];
+      colMin = new nscoord[1];
+      colMax = new nscoord[1];
+      colW[0] = (!isColFlow && widthDefinite) ? availW : 0;
+      colAuto[0] = isColFlow || !widthDefinite;
+      colFr[0] = 0.0f;
+      colMin[0] = -1;
+      colMax[0] = -1;
+    }
   }
   if (rowCount < 1) {
-    rowCount = 1;
-    rowH = new nscoord[1];
-    rowAuto = new PRBool[1];
-    rowFr = new float[1];
-    rowMin = new nscoord[1];
-    rowMax = new nscoord[1];
-    rowH[0] = 0;
-    rowAuto[0] = PR_TRUE;
-    rowFr[0] = 0.0f;
-    rowMin[0] = -1;
-    rowMax[0] = -1;
+    if (autoRowPat.count > 0) {
+      RZGrowTracks(rowCount, 1, rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
+    } else {
+      rowCount = 1;
+      rowH = new nscoord[1];
+      rowAuto = new PRBool[1];
+      rowFr = new float[1];
+      rowMin = new nscoord[1];
+      rowMax = new nscoord[1];
+      rowH[0] = 0;
+      rowAuto[0] = PR_TRUE;
+      rowFr[0] = 0.0f;
+      rowMin[0] = -1;
+      rowMax[0] = -1;
+    }
   }
 
   /* RetroZilla (card 145): named areas from grid-template-areas define
      additional implicit tracks when the matrix is larger than the explicit
      track lists. */
-  nsVoidArray areas;
-  PRInt32 areaCols = 0, areaRows = 0;
-  RZParseAreas(posFG->mGridTemplateAreas, areas, areaCols, areaRows);
-  if (areaCols > colCount || areaRows > rowCount) {
-    PRInt32 newCols = areaCols > colCount ? areaCols : colCount;
-    PRInt32 newRows = areaRows > rowCount ? areaRows : rowCount;
-    nscoord* newW = new nscoord[newCols];
-    PRBool* newColAuto = new PRBool[newCols];
-    float* newColFr = new float[newCols];
-    nscoord* newColMin = new nscoord[newCols];
-    nscoord* newColMax = new nscoord[newCols];
-    nscoord* newH = new nscoord[newRows];
-    PRBool* newRowAuto = new PRBool[newRows];
-    float* newRowFr = new float[newRows];
-    nscoord* newRowMin = new nscoord[newRows];
-    nscoord* newRowMax = new nscoord[newRows];
-    if (newW && newColAuto && newColFr && newColMin && newColMax &&
-        newH && newRowAuto && newRowFr && newRowMin && newRowMax) {
-      PRInt32 c;
-      for (c = 0; c < colCount; c++) {
-        newW[c] = colW[c];
-        newColAuto[c] = colAuto[c];
-        newColFr[c] = colFr[c];
-        newColMin[c] = colMin[c];
-        newColMax[c] = colMax[c];
-      }
-      for (; c < newCols; c++) {
-        newW[c] = 0;
-        newColAuto[c] = PR_TRUE;
-        newColFr[c] = 0.0f;
-        newColMin[c] = -1;
-        newColMax[c] = -1;
-      }
-      PRInt32 r;
-      for (r = 0; r < rowCount; r++) {
-        newH[r] = rowH[r];
-        newRowAuto[r] = rowAuto[r];
-        newRowFr[r] = rowFr[r];
-        newRowMin[r] = rowMin[r];
-        newRowMax[r] = rowMax[r];
-      }
-      for (; r < newRows; r++) {
-        newH[r] = 0;
-        newRowAuto[r] = PR_TRUE;
-        newRowFr[r] = 0.0f;
-        newRowMin[r] = -1;
-        newRowMax[r] = -1;
-      }
-      delete[] colW;
-      delete[] colAuto;
-      delete[] colFr;
-      delete[] colMin;
-      delete[] colMax;
-      delete[] rowH;
-      delete[] rowAuto;
-      delete[] rowFr;
-      delete[] rowMin;
-      delete[] rowMax;
-      colW = newW;
-      colAuto = newColAuto;
-      colFr = newColFr;
-      colMin = newColMin;
-      colMax = newColMax;
-      rowH = newH;
-      rowAuto = newRowAuto;
-      rowFr = newRowFr;
-      rowMin = newRowMin;
-      rowMax = newRowMax;
-      colCount = newCols;
-      rowCount = newRows;
-    } else {
-      delete[] newW;
-      delete[] newColAuto;
-      delete[] newColFr;
-      delete[] newColMin;
-      delete[] newColMax;
-      delete[] newH;
-      delete[] newRowAuto;
-      delete[] newRowFr;
-      delete[] newRowMin;
-      delete[] newRowMax;
-    }
+  if (areaCols > colCount) {
+    RZGrowTracks(colCount, areaCols, colW, colAuto, colFr, colMin, colMax, autoColPat);
+  }
+  if (areaRows > rowCount) {
+    RZGrowTracks(rowCount, areaRows, rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
   }
 
   nscoord bpLeft = aReflowState.mComputedBorderPadding.left;
@@ -978,10 +1098,8 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     (aReflowState.reason == eReflowReason_Incremental ||
      aReflowState.reason == eReflowReason_Dirty);
 
-  /* Pass 1: collect logical children and measure auto tracks using
-     cached intrinsic sizes. */
+  /* Pass 1a: collect logical children and parse their explicit/auto placement. */
   nsVoidArray items;
-  PRInt32 cursorCol = 0, cursorRow = 0;
   RZLogicalChildIterator iter(this, PR_TRUE, nsPoint(bpLeft, bpTop));
   nsIFrame* child;
   while ((child = iter.Next()) != nsnull) {
@@ -992,11 +1110,11 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       continue;
     }
     it->frame = child;
+    it->reflowState = nsnull;
+    it->metrics = nsnull;
     PRBool colAutoItem, rowAutoItem;
     const nsCSSValue& areaVal = cposFG->mGridArea;
     if (eCSSUnit_String == areaVal.GetUnit()) {
-      /* RetroZilla (card 145): grid-area: <name> places the item into the
-         named rectangle of the container's grid-template-areas. */
       nsAutoString areaName;
       areaVal.GetStringValue(areaName);
       RZGridArea* area = RZFindArea(areas, areaName);
@@ -1008,7 +1126,6 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
         colAutoItem = PR_FALSE;
         rowAutoItem = PR_FALSE;
       } else {
-        /* unknown area name: fall back to auto-placement */
         colAutoItem = PR_TRUE;
         rowAutoItem = PR_TRUE;
         it->colStart = 0;
@@ -1017,8 +1134,6 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
         it->rowSpan = 1;
       }
     } else if (eCSSUnit_Array == areaVal.GetUnit()) {
-      /* RetroZilla (card 145): grid-area line syntax overrides grid-row /
-         grid-column. */
       RZParseGridAreaLines(areaVal, colCount, rowCount,
                            it->colStart, it->colSpan, colAutoItem,
                            it->rowStart, it->rowSpan, rowAutoItem);
@@ -1028,60 +1143,199 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       RZParsePlacement(cposFG->mGridRow, rowCount,
                        it->rowStart, it->rowSpan, rowAutoItem);
     }
-    if (colAutoItem) {
-      it->colStart = cursorCol;
-    }
-    if (rowAutoItem) {
-      it->rowStart = cursorRow;
-    }
-    if (it->rowStart + it->rowSpan > rowCount) {
-      PRInt32 newRows = it->rowStart + it->rowSpan;
-      nscoord* newH = new nscoord[newRows];
-      PRBool* newAuto = new PRBool[newRows];
-      float* newFr = new float[newRows];
-      nscoord* newMin = new nscoord[newRows];
-      nscoord* newMax = new nscoord[newRows];
-      if (newH && newAuto && newFr && newMin && newMax) {
-        PRInt32 r;
-        for (r = 0; r < rowCount; r++) {
-          newH[r] = rowH[r];
-          newAuto[r] = rowAuto[r];
-          newFr[r] = rowFr[r];
-          newMin[r] = rowMin[r];
-          newMax[r] = rowMax[r];
+    it->colAuto = colAutoItem;
+    it->rowAuto = rowAutoItem;
+    items.AppendElement(it);
+  }
+
+  /* Pass 1b: CSS Grid auto-placement (definite -> axis-locked -> auto) with
+     grid-auto-flow (row | column | dense) and implicit track creation. */
+  {
+    RZGridOccupancy occ;
+    PRInt32 nCollected = items.Count();
+    PRInt32 idx;
+    for (idx = 0; idx < nCollected; idx++) {
+      RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(idx));
+      if (!it->colAuto && !it->rowAuto) {
+        if (it->colStart + it->colSpan > colCount) {
+          RZGrowTracks(colCount, it->colStart + it->colSpan,
+                       colW, colAuto, colFr, colMin, colMax, autoColPat);
         }
-        for (; r < newRows; r++) {
-          newH[r] = 0;
-          newAuto[r] = PR_TRUE;
-          newFr[r] = 0.0f;
-          newMin[r] = -1;
-          newMax[r] = -1;
+        if (it->rowStart + it->rowSpan > rowCount) {
+          RZGrowTracks(rowCount, it->rowStart + it->rowSpan,
+                       rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
         }
-        delete[] rowH;
-        delete[] rowAuto;
-        delete[] rowFr;
-        delete[] rowMin;
-        delete[] rowMax;
-        rowH = newH;
-        rowAuto = newAuto;
-        rowFr = newFr;
-        rowMin = newMin;
-        rowMax = newMax;
-        rowCount = newRows;
-      } else {
-        delete[] newH;
-        delete[] newAuto;
-        delete[] newFr;
-        delete[] newMin;
-        delete[] newMax;
+        occ.Occupy(it->colStart, it->colSpan, it->rowStart, it->rowSpan);
       }
     }
-    /* advance the auto-placement cursor (row-major flow) */
-    cursorCol += it->colSpan;
-    if (cursorCol >= colCount) {
-      cursorCol = 0;
-      cursorRow += it->rowSpan;
+    /* Items locked to the primary flow axis (definite row in row-flow, or
+       definite col in column-flow) are placed next. */
+    for (idx = 0; idx < nCollected; idx++) {
+      RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(idx));
+      if (!isColFlow && !it->rowAuto && it->colAuto) {
+        if (it->rowStart + it->rowSpan > rowCount) {
+          RZGrowTracks(rowCount, it->rowStart + it->rowSpan,
+                       rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
+        }
+        if (it->colSpan > colCount) {
+          RZGrowTracks(colCount, it->colSpan,
+                       colW, colAuto, colFr, colMin, colMax, autoColPat);
+        }
+        PRInt32 c = 0;
+        while (!occ.IsFree(c, it->colSpan, it->rowStart, it->rowSpan)) {
+          c++;
+        }
+        it->colStart = c;
+        if (it->colStart + it->colSpan > colCount) {
+          RZGrowTracks(colCount, it->colStart + it->colSpan,
+                       colW, colAuto, colFr, colMin, colMax, autoColPat);
+        }
+        occ.Occupy(it->colStart, it->colSpan, it->rowStart, it->rowSpan);
+      } else if (isColFlow && !it->colAuto && it->rowAuto) {
+        if (it->colStart + it->colSpan > colCount) {
+          RZGrowTracks(colCount, it->colStart + it->colSpan,
+                       colW, colAuto, colFr, colMin, colMax, autoColPat);
+        }
+        if (it->rowSpan > rowCount) {
+          RZGrowTracks(rowCount, it->rowSpan,
+                       rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
+        }
+        PRInt32 r = 0;
+        while (!occ.IsFree(it->colStart, it->colSpan, r, it->rowSpan)) {
+          r++;
+        }
+        it->rowStart = r;
+        if (it->rowStart + it->rowSpan > rowCount) {
+          RZGrowTracks(rowCount, it->rowStart + it->rowSpan,
+                       rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
+        }
+        occ.Occupy(it->colStart, it->colSpan, it->rowStart, it->rowSpan);
+      }
     }
+    /* Remaining auto-placed items. */
+    PRInt32 cursorCol = 0, cursorRow = 0;
+    for (idx = 0; idx < nCollected; idx++) {
+      RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(idx));
+      if (!it->colAuto && !it->rowAuto) continue;
+      if (!isColFlow && !it->rowAuto && it->colAuto) continue;
+      if (isColFlow && !it->colAuto && it->rowAuto) continue;
+      if (isDense) {
+        cursorCol = 0;
+        cursorRow = 0;
+      }
+      if (!isColFlow) {
+        if (!it->colAuto) {
+          if (it->colStart + it->colSpan > colCount) {
+            RZGrowTracks(colCount, it->colStart + it->colSpan,
+                         colW, colAuto, colFr, colMin, colMax, autoColPat);
+          }
+          PRInt32 r = isDense ? 0 : cursorRow;
+          while (!occ.IsFree(it->colStart, it->colSpan, r, it->rowSpan)) {
+            r++;
+          }
+          it->rowStart = r;
+          if (!isDense) {
+            cursorRow = r;
+            cursorCol = it->colStart + it->colSpan;
+            if (cursorCol >= colCount) {
+              cursorCol = 0;
+              cursorRow++;
+            }
+          }
+        } else {
+          if (it->colSpan > colCount) {
+            RZGrowTracks(colCount, it->colSpan,
+                         colW, colAuto, colFr, colMin, colMax, autoColPat);
+          }
+          PRInt32 r = cursorRow;
+          PRInt32 c = cursorCol;
+          for (;;) {
+            if (c + it->colSpan > colCount) {
+              c = 0;
+              r++;
+            }
+            if (occ.IsFree(c, it->colSpan, r, it->rowSpan)) {
+              break;
+            }
+            c++;
+          }
+          it->colStart = c;
+          it->rowStart = r;
+          if (!isDense) {
+            cursorCol = c + it->colSpan;
+            cursorRow = r;
+            if (cursorCol >= colCount) {
+              cursorCol = 0;
+              cursorRow++;
+            }
+          }
+        }
+      } else {
+        if (!it->rowAuto) {
+          if (it->rowStart + it->rowSpan > rowCount) {
+            RZGrowTracks(rowCount, it->rowStart + it->rowSpan,
+                         rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
+          }
+          PRInt32 c = isDense ? 0 : cursorCol;
+          while (!occ.IsFree(c, it->colSpan, it->rowStart, it->rowSpan)) {
+            c++;
+          }
+          it->colStart = c;
+          if (!isDense) {
+            cursorCol = c;
+            cursorRow = it->rowStart + it->rowSpan;
+            if (cursorRow >= rowCount) {
+              cursorRow = 0;
+              cursorCol++;
+            }
+          }
+        } else {
+          if (it->rowSpan > rowCount) {
+            RZGrowTracks(rowCount, it->rowSpan,
+                         rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
+          }
+          PRInt32 c = cursorCol;
+          PRInt32 r = cursorRow;
+          for (;;) {
+            if (r + it->rowSpan > rowCount) {
+              r = 0;
+              c++;
+            }
+            if (occ.IsFree(c, it->colSpan, r, it->rowSpan)) {
+              break;
+            }
+            r++;
+          }
+          it->colStart = c;
+          it->rowStart = r;
+          if (!isDense) {
+            cursorRow = r + it->rowSpan;
+            cursorCol = c;
+            if (cursorRow >= rowCount) {
+              cursorRow = 0;
+              cursorCol++;
+            }
+          }
+        }
+      }
+      if (it->colStart + it->colSpan > colCount) {
+        RZGrowTracks(colCount, it->colStart + it->colSpan,
+                     colW, colAuto, colFr, colMin, colMax, autoColPat);
+      }
+      if (it->rowStart + it->rowSpan > rowCount) {
+        RZGrowTracks(rowCount, it->rowStart + it->rowSpan,
+                     rowH, rowAuto, rowFr, rowMin, rowMax, autoRowPat);
+      }
+      occ.Occupy(it->colStart, it->colSpan, it->rowStart, it->rowSpan);
+    }
+  }
+
+  /* Pass 1c: measure items and auto tracks using cached intrinsic sizes. */
+  PRInt32 itemIdx;
+  for (itemIdx = 0; itemIdx < items.Count(); itemIdx++) {
+    RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(itemIdx));
+    nsIFrame* child = it->frame;
+    const nsStylePosition* cpos = child->GetStyleContext()->GetStylePosition();
 
     nscoord w = 0, h = 0;
     PRBool wAuto = PR_FALSE, hAuto = PR_FALSE;
@@ -1112,7 +1366,6 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
 
     nsHTMLReflowMetrics* childMetrics = new nsHTMLReflowMetrics(PR_FALSE);
     if (!childMetrics) {
-      delete it;
       continue;
     }
     it->metrics = childMetrics;
@@ -1134,7 +1387,7 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
                               nsSize(availForW, availForH));
       if (!childRS) {
         delete childMetrics;
-        delete it;
+        it->metrics = nsnull;
         continue;
       }
       if (!wAuto) {
@@ -1214,7 +1467,6 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       if (r >= rowCount) break;
       if (rowAuto[r] && childMetrics->height > rowH[r]) rowH[r] = childMetrics->height;
     }
-    items.AppendElement(it);
   }
 
   /* RetroZilla (card 145): clamp content-sized (auto) tracks to their
@@ -1315,8 +1567,20 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
     for (k = 0; k < it->colStart; k++) x += colW[k];
     for (k = 0; k < it->rowStart; k++) y += rowH[k];
 
+    const nsStylePosition* cpos = it->frame->GetStyleContext()->GetStylePosition();
+    const nsRZFlexGridData* cposFG = cpos->FlexGrid();
+    PRUint8 jSelf = cposFG->mJustifySelf;
+    PRUint8 jAlign = (jSelf == NS_STYLE_JUSTIFY_SELF_AUTO)
+                     ? RZMapJustifyItemsToSelf(posFG->mJustifyItems)
+                     : jSelf;
+    PRBool isWidthAuto = (eStyleUnit_Auto == cpos->mWidth.GetUnit());
+    PRBool willStretch = !wAuto &&
+      (!gridModernEnabled ||
+       (isWidthAuto && (jAlign == NS_STYLE_JUSTIFY_SELF_STRETCH ||
+                        jAlign == NS_STYLE_JUSTIFY_SELF_NORMAL)));
+
     nsSize curSize = it->frame->GetSize();
-    if (isIncremental && !it->wasDirty &&
+    if (isIncremental && !it->wasDirty && willStretch &&
         curSize.width == w && (hAuto || curSize.height == h)) {
       /* Incremental reflow fast path (card 244): clean sibling grid items whose
          track sizes did not change only need repositioning if moved. */
@@ -1331,10 +1595,21 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
       nsHTMLReflowState rsFinal(aPresContext, aReflowState, it->frame, availFinal);
       rsFinal.reason = eReflowReason_Resize;
       if (!wAuto) {
-        nscoord cw = w - rsFinal.mComputedBorderPadding.LeftRight();
-        if (cw < 0) cw = 0;
-        rsFinal.mComputedWidth = cw;
-        rsFinal.availableWidth = w;
+        if (willStretch) {
+          nscoord cw = w - rsFinal.mComputedBorderPadding.LeftRight();
+          if (cw < 0) cw = 0;
+          rsFinal.mComputedWidth = cw;
+          rsFinal.availableWidth = w;
+        } else if (isWidthAuto) {
+          nscoord fitW = it->prefISize;
+          if (fitW > w) {
+            fitW = PR_MAX(it->minISize, w);
+          }
+          nscoord cw = fitW - rsFinal.mComputedBorderPadding.LeftRight();
+          if (cw < 0) cw = 0;
+          rsFinal.mComputedWidth = cw;
+          rsFinal.availableWidth = fitW;
+        }
       }
       if (!hAuto) {
         nscoord ch = h - rsFinal.mComputedBorderPadding.TopBottom();
@@ -1349,8 +1624,19 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
         itemSM.CreateSpaceManagerFor(aPresContext, it->frame);
         ReflowChild(it->frame, aPresContext, *it->metrics, rsFinal, x, y,
                     0, childStatus);
+        nscoord alignedX = x;
+        if (!wAuto && !willStretch) {
+          nscoord freeW = w - it->metrics->width;
+          if (jAlign == NS_STYLE_JUSTIFY_SELF_CENTER) {
+            alignedX += freeW / 2;
+          } else if (jAlign == NS_STYLE_JUSTIFY_SELF_END ||
+                     jAlign == NS_STYLE_JUSTIFY_SELF_FLEX_END ||
+                     jAlign == NS_STYLE_JUSTIFY_SELF_RIGHT) {
+            alignedX += freeW;
+          }
+        }
         FinishReflowChild(it->frame, aPresContext, &rsFinal, *it->metrics,
-                          x, y, 0);
+                          alignedX, y, 0);
       }
     }
   }
@@ -1481,10 +1767,12 @@ nsGridContainerFrame::Reflow(nsPresContext*          aPresContext,
 
   for (i = 0; i < nItems; i++) {
     RZGridItem* it = NS_STATIC_CAST(RZGridItem*, items.ElementAt(i));
-    nsRect childOverflow = it->metrics->mOverflowArea + it->frame->GetPosition();
-    aDesiredSize.mOverflowArea.UnionRect(aDesiredSize.mOverflowArea, childOverflow);
+    if (it->metrics) {
+      nsRect childOverflow = it->metrics->mOverflowArea + it->frame->GetPosition();
+      aDesiredSize.mOverflowArea.UnionRect(aDesiredSize.mOverflowArea, childOverflow);
+      delete it->metrics;
+    }
     delete it->reflowState;
-    delete it->metrics;
     delete it;
   }
   delete[] colW;

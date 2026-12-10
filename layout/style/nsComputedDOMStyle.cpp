@@ -2746,6 +2746,30 @@ nsComputedDOMStyle::GetJustifyContent(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
 }
 
 nsresult
+nsComputedDOMStyle::GetJustifyItems(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRUint8 v = positionData ? positionData->FlexGrid()->mJustifyItems : NS_STYLE_JUSTIFY_ITEMS_NORMAL;
+  val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kJustifyItemsKTable));
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
+nsComputedDOMStyle::GetJustifySelf(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
+{
+  nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+  NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+  const nsStylePosition* positionData = nsnull;
+  GetStyleData(eStyleStruct_Position, (const nsStyleStruct*&)positionData, aFrame);
+  PRUint8 v = positionData ? positionData->FlexGrid()->mJustifySelf : NS_STYLE_JUSTIFY_SELF_AUTO;
+  val->SetIdent(nsCSSProps::ValueToKeyword(v, nsCSSProps::kJustifySelfKTable));
+  return CallQueryInterface(val, aValue);
+}
+
+nsresult
 nsComputedDOMStyle::GetAlignItems(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
 {
   nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
@@ -4351,6 +4375,8 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     COMPUTED_STYLE_MAP_ENTRY(flex_direction,                FlexDirection),
     COMPUTED_STYLE_MAP_ENTRY(flex_wrap,                     FlexWrap),
     COMPUTED_STYLE_MAP_ENTRY(justify_content,               JustifyContent),
+    COMPUTED_STYLE_MAP_ENTRY(justify_items,                 JustifyItems),
+    COMPUTED_STYLE_MAP_ENTRY(justify_self,                  JustifySelf),
     COMPUTED_STYLE_MAP_ENTRY(align_items,                   AlignItems),
     COMPUTED_STYLE_MAP_ENTRY(align_self,                    AlignSelf),
     COMPUTED_STYLE_MAP_ENTRY(align_content,                 AlignContent),

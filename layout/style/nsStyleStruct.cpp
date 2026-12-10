@@ -963,9 +963,12 @@ PRBool nsStyleSVGPaint::operator==(const nsStyleSVGPaint& aOther) const
 //
 nsRZFlexGridData::nsRZFlexGridData(void)
 {
+  mGridAutoFlow = NS_STYLE_GRID_AUTO_FLOW_ROW;
   mFlexDirection = NS_STYLE_FLEX_DIRECTION_ROW;
   mFlexWrap = NS_STYLE_FLEX_WRAP_NOWRAP;
   mJustifyContent = NS_STYLE_JUSTIFY_CONTENT_FLEX_START;
+  mJustifyItems = NS_STYLE_JUSTIFY_ITEMS_NORMAL;
+  mJustifySelf = NS_STYLE_JUSTIFY_SELF_AUTO;
   mAlignItems = NS_STYLE_ALIGN_ITEMS_STRETCH;
   mAlignSelf = NS_STYLE_ALIGN_SELF_AUTO;
   mAlignContent = NS_STYLE_ALIGN_CONTENT_STRETCH;
@@ -986,9 +989,14 @@ nsRZFlexGridData::nsRZFlexGridData(const nsRZFlexGridData& aOther)
     mGap(aOther.mGap),
     mRowGap(aOther.mRowGap),
     mColumnGap(aOther.mColumnGap),
+    mGridAutoRows(aOther.mGridAutoRows),
+    mGridAutoColumns(aOther.mGridAutoColumns),
+    mGridAutoFlow(aOther.mGridAutoFlow),
     mFlexDirection(aOther.mFlexDirection),
     mFlexWrap(aOther.mFlexWrap),
     mJustifyContent(aOther.mJustifyContent),
+    mJustifyItems(aOther.mJustifyItems),
+    mJustifySelf(aOther.mJustifySelf),
     mAlignItems(aOther.mAlignItems),
     mAlignSelf(aOther.mAlignSelf),
     mAlignContent(aOther.mAlignContent),
@@ -1085,9 +1093,19 @@ nsChangeHint nsStylePosition::CalcDifference(const nsStylePosition& aOther) cons
 
   const nsRZFlexGridData* fg = FlexGrid();
   const nsRZFlexGridData* otherFg = aOther.FlexGrid();
-  if ((fg->mFlexDirection == otherFg->mFlexDirection) &&
+  if ((fg->mGridAutoFlow == otherFg->mGridAutoFlow) &&
+      !(fg->mGridAutoRows != otherFg->mGridAutoRows) &&
+      !(fg->mGridAutoColumns != otherFg->mGridAutoColumns) &&
+      !(fg->mGridTemplateColumns != otherFg->mGridTemplateColumns) &&
+      !(fg->mGridTemplateRows != otherFg->mGridTemplateRows) &&
+      !(fg->mGridColumn != otherFg->mGridColumn) &&
+      !(fg->mGridRow != otherFg->mGridRow) &&
+      !(fg->mGridArea != otherFg->mGridArea) &&
+      (fg->mFlexDirection == otherFg->mFlexDirection) &&
       (fg->mFlexWrap == otherFg->mFlexWrap) &&
       (fg->mJustifyContent == otherFg->mJustifyContent) &&
+      (fg->mJustifyItems == otherFg->mJustifyItems) &&
+      (fg->mJustifySelf == otherFg->mJustifySelf) &&
       (fg->mAlignItems == otherFg->mAlignItems) &&
       (fg->mAlignSelf == otherFg->mAlignSelf) &&
       (fg->mAlignContent == otherFg->mAlignContent) &&

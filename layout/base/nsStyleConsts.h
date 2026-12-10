@@ -398,6 +398,34 @@
 #define NS_STYLE_ALIGN_CONTENT_SPACE_AROUND     5
 #define NS_STYLE_ALIGN_CONTENT_SPACE_EVENLY     6
 
+#define NS_STYLE_JUSTIFY_ITEMS_NORMAL           0
+#define NS_STYLE_JUSTIFY_ITEMS_STRETCH          1
+#define NS_STYLE_JUSTIFY_ITEMS_FLEX_START       2
+#define NS_STYLE_JUSTIFY_ITEMS_FLEX_END         3
+#define NS_STYLE_JUSTIFY_ITEMS_CENTER           4
+#define NS_STYLE_JUSTIFY_ITEMS_BASELINE         5
+#define NS_STYLE_JUSTIFY_ITEMS_START            6
+#define NS_STYLE_JUSTIFY_ITEMS_END              7
+#define NS_STYLE_JUSTIFY_ITEMS_LEFT             8
+#define NS_STYLE_JUSTIFY_ITEMS_RIGHT            9
+
+#define NS_STYLE_JUSTIFY_SELF_AUTO              0
+#define NS_STYLE_JUSTIFY_SELF_NORMAL            1
+#define NS_STYLE_JUSTIFY_SELF_STRETCH           2
+#define NS_STYLE_JUSTIFY_SELF_FLEX_START        3
+#define NS_STYLE_JUSTIFY_SELF_FLEX_END          4
+#define NS_STYLE_JUSTIFY_SELF_CENTER            5
+#define NS_STYLE_JUSTIFY_SELF_BASELINE          6
+#define NS_STYLE_JUSTIFY_SELF_START             7
+#define NS_STYLE_JUSTIFY_SELF_END               8
+#define NS_STYLE_JUSTIFY_SELF_LEFT              9
+#define NS_STYLE_JUSTIFY_SELF_RIGHT             10
+
+/* Bitmask for grid-auto-flow: bit 0 = column (0=row), bit 1 = dense. */
+#define NS_STYLE_GRID_AUTO_FLOW_ROW             0
+#define NS_STYLE_GRID_AUTO_FLOW_COLUMN          1
+#define NS_STYLE_GRID_AUTO_FLOW_DENSE           2
+
 /* RetroZilla (card 030): sentinel stored as an eCSSUnit_Enumerated value in
    grid-column / grid-row nsCSSValue arrays to mark the '/' separator between
    the start and end grid lines. */

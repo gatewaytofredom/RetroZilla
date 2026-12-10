@@ -768,3 +768,77 @@ CSSParserImpl::ParseGridTemplate(nsresult& aErrorCode)
   aErrorCode = NS_OK;
   return PR_TRUE;
 }
+
+/* RetroZilla: grid-auto-flow: [ row | column ] || dense | inherit | initial.
+   Stored as an eCSSUnit_Enumerated bitmask using NS_STYLE_GRID_AUTO_FLOW_*. */
+PRBool
+CSSParserImpl::ParseGridAutoFlow(nsresult& aErrorCode, nsCSSProperty aPropID)
+{
+  if (! GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident == mToken.mType) {
+    nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+    if (eCSSKeyword_inherit == kw || eCSSKeyword__moz_initial == kw ||
+        eCSSKeyword_initial == kw) {
+      if (! ExpectEndProperty(aErrorCode, PR_TRUE)) {
+        return PR_FALSE;
+      }
+      nsCSSValue v;
+      if (eCSSKeyword_inherit == kw) {
+        v.SetInheritValue();
+      } else {
+        v.SetInitialValue();
+      }
+      AppendValue(aPropID, v);
+      aErrorCode = NS_OK;
+      return PR_TRUE;
+    }
+  }
+  UngetToken();
+
+  PRBool haveDir = PR_FALSE;
+  PRBool isColumn = PR_FALSE;
+  PRBool haveDense = PR_FALSE;
+  PRInt32 count = 0;
+  while (count < 2) {
+    if (count > 0 && ExpectEndProperty(aErrorCode, PR_TRUE)) {
+      break;
+    }
+    if (! GetToken(aErrorCode, PR_TRUE)) {
+      return PR_FALSE;
+    }
+    if (eCSSToken_Ident != mToken.mType) {
+      return PR_FALSE;
+    }
+    nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+    if (eCSSKeyword_row == kw) {
+      if (haveDir) return PR_FALSE;
+      haveDir = PR_TRUE;
+      isColumn = PR_FALSE;
+    } else if (eCSSKeyword_column == kw) {
+      if (haveDir) return PR_FALSE;
+      haveDir = PR_TRUE;
+      isColumn = PR_TRUE;
+    } else if (eCSSKeyword_dense == kw) {
+      if (haveDense) return PR_FALSE;
+      haveDense = PR_TRUE;
+    } else {
+      return PR_FALSE;
+    }
+    count++;
+  }
+  if (0 == count || ! ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  PRInt32 flowVal = isColumn ? NS_STYLE_GRID_AUTO_FLOW_COLUMN
+                             : NS_STYLE_GRID_AUTO_FLOW_ROW;
+  if (haveDense) {
+    flowVal |= NS_STYLE_GRID_AUTO_FLOW_DENSE;
+  }
+  nsCSSValue v;
+  v.SetIntValue(flowVal, eCSSUnit_Enumerated);
+  AppendValue(aPropID, v);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}

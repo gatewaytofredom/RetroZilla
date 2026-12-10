@@ -3856,7 +3856,11 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
   /* RetroZilla: CSS Grid properties (card 030) */
   case eCSSProperty_grid_template_columns:
   case eCSSProperty_grid_template_rows:
+  case eCSSProperty_grid_auto_rows:
+  case eCSSProperty_grid_auto_columns:
     return ParseGridTrackList(aErrorCode, aPropID);
+  case eCSSProperty_grid_auto_flow:
+    return ParseGridAutoFlow(aErrorCode, aPropID);
   case eCSSProperty_grid_column:
   case eCSSProperty_grid_row:
     return ParseGridLineList(aErrorCode, aPropID);
@@ -3960,14 +3964,12 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
     return ParseBorderSidePair(aErrorCode, kBorderLeftIDs, kBorderRightIDs);
   case eCSSProperty_border_block:
     return ParseBorderSidePair(aErrorCode, kBorderTopIDs, kBorderBottomIDs);
-  /* RetroZilla (card 167): place-items / place-content / place-self.
-     The justify half lands on justify-content (justify-items/justify-self
-     are aliased to it). */
+  /* RetroZilla: place-items / place-content / place-self. */
   case eCSSProperty_place_items:
     return ParsePlace(aErrorCode, eCSSProperty_align_items,
                       nsCSSProps::kAlignItemsKTable,
-                      eCSSProperty_justify_content,
-                      nsCSSProps::kJustifyContentKTable);
+                      eCSSProperty_justify_items,
+                      nsCSSProps::kJustifyItemsKTable);
   case eCSSProperty_place_content:
     return ParsePlace(aErrorCode, eCSSProperty_align_content,
                       nsCSSProps::kAlignContentKTable,
@@ -3976,8 +3978,8 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
   case eCSSProperty_place_self:
     return ParsePlace(aErrorCode, eCSSProperty_align_self,
                       nsCSSProps::kAlignSelfKTable,
-                      eCSSProperty_justify_content,
-                      nsCSSProps::kJustifyContentKTable);
+                      eCSSProperty_justify_self,
+                      nsCSSProps::kJustifySelfKTable);
 
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:
@@ -4080,6 +4082,9 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   /* RetroZilla: grid list properties are parsed by ParseProperty directly */
   case eCSSProperty_grid_template_columns:
   case eCSSProperty_grid_template_rows:
+  case eCSSProperty_grid_auto_rows:
+  case eCSSProperty_grid_auto_columns:
+  case eCSSProperty_grid_auto_flow:
   case eCSSProperty_grid_column:
   case eCSSProperty_grid_row:
   case eCSSProperty_gap:
@@ -4335,6 +4340,12 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_justify_content:
     return ParseVariant(aErrorCode, aValue, VARIANT_HK,
                         nsCSSProps::kJustifyContentKTable);
+  case eCSSProperty_justify_items:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kJustifyItemsKTable);
+  case eCSSProperty_justify_self:
+    return ParseVariant(aErrorCode, aValue, VARIANT_HK,
+                        nsCSSProps::kJustifySelfKTable);
   case eCSSProperty_align_items:
     return ParseVariant(aErrorCode, aValue, VARIANT_HK,
                         nsCSSProps::kAlignItemsKTable);

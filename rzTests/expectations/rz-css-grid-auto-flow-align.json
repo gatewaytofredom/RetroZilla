@@ -1,0 +1,14 @@
+{
+  "file": "rz-css-grid-auto-flow-align.htm",
+  "min_pass": 20,
+  "proof": {
+    "prefs": {
+      "layout.css.grid-auto-flow.enabled": false
+    },
+    "expect_fail": [
+      "auto-flow",
+      "auto-tracks",
+      "justify-self"
+    ]
+  }
+}

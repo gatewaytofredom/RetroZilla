@@ -139,6 +139,8 @@ public:
   static const PRInt32 kFlexDirectionKTable[];
   static const PRInt32 kFlexWrapKTable[];
   static const PRInt32 kJustifyContentKTable[];
+  static const PRInt32 kJustifyItemsKTable[];
+  static const PRInt32 kJustifySelfKTable[];
   static const PRInt32 kAlignItemsKTable[];
   static const PRInt32 kAlignSelfKTable[];
   static const PRInt32 kAlignContentKTable[];

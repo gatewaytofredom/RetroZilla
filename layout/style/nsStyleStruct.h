@@ -713,11 +713,16 @@ struct nsRZFlexGridData {
   nsCSSValue    mGap;
   nsCSSValue    mRowGap;
   nsCSSValue    mColumnGap;
+  nsCSSValue    mGridAutoRows;
+  nsCSSValue    mGridAutoColumns;
+  PRUint8       mGridAutoFlow;          // see nsStyleConsts.h
 
   /* RetroZilla: CSS Flexbox (card 086). [reset] */
   PRUint8       mFlexDirection;         // see nsStyleConsts.h
   PRUint8       mFlexWrap;              // see nsStyleConsts.h
   PRUint8       mJustifyContent;        // see nsStyleConsts.h
+  PRUint8       mJustifyItems;          // see nsStyleConsts.h
+  PRUint8       mJustifySelf;           // see nsStyleConsts.h
   PRUint8       mAlignItems;            // see nsStyleConsts.h
   PRUint8       mAlignSelf;             // see nsStyleConsts.h
   PRUint8       mAlignContent;          // see nsStyleConsts.h

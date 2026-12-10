@@ -4117,9 +4117,12 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
     } \
   }
 
+  RZ_COMPUTE_FLEX_ENUM(mGridAutoFlow)
   RZ_COMPUTE_FLEX_ENUM(mFlexDirection)
   RZ_COMPUTE_FLEX_ENUM(mFlexWrap)
   RZ_COMPUTE_FLEX_ENUM(mJustifyContent)
+  RZ_COMPUTE_FLEX_ENUM(mJustifyItems)
+  RZ_COMPUTE_FLEX_ENUM(mJustifySelf)
   RZ_COMPUTE_FLEX_ENUM(mAlignItems)
   RZ_COMPUTE_FLEX_ENUM(mAlignSelf)
   RZ_COMPUTE_FLEX_ENUM(mAlignContent)
@@ -4199,6 +4202,8 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
   RZ_COMPUTE_GRID_VAL(mGap)
   RZ_COMPUTE_GRID_VAL(mRowGap)
   RZ_COMPUTE_GRID_VAL(mColumnGap)
+  RZ_COMPUTE_GRID_VAL(mGridAutoRows)
+  RZ_COMPUTE_GRID_VAL(mGridAutoColumns)
 
 #undef RZ_COMPUTE_GRID_VAL
   /* RetroZilla (card 034): aspect-ratio */

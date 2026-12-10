@@ -117,10 +117,6 @@ static const CSSPropertyAlias gAliases[] = {
   { "border-top-right-radius", eCSSProperty__moz_border_radius_topRight },
   { "border-bottom-left-radius", eCSSProperty__moz_border_radius_bottomLeft },
   { "border-bottom-right-radius", eCSSProperty__moz_border_radius_bottomRight },
-  /* RetroZilla (card 167): justify-items / justify-self have no separate
-     storage slot in this engine; alias them to justify-content. */
-  { "justify-items", eCSSProperty_justify_content },
-  { "justify-self", eCSSProperty_justify_content },
   /* RetroZilla (card 169): -webkit-mask* aliases for mask-image et al. */
   { "-webkit-mask", eCSSProperty_mask },
   { "-webkit-mask-image", eCSSProperty_mask_image },
@@ -441,6 +437,35 @@ const PRInt32 nsCSSProps::kJustifyContentKTable[] = {
   eCSSKeyword_space_evenly,   NS_STYLE_JUSTIFY_CONTENT_SPACE_EVENLY,
   eCSSKeyword_start,          NS_STYLE_JUSTIFY_CONTENT_START,
   eCSSKeyword_end,            NS_STYLE_JUSTIFY_CONTENT_END,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kJustifyItemsKTable[] = {
+  eCSSKeyword_normal,         NS_STYLE_JUSTIFY_ITEMS_NORMAL,
+  eCSSKeyword_stretch,        NS_STYLE_JUSTIFY_ITEMS_STRETCH,
+  eCSSKeyword_flex_start,     NS_STYLE_JUSTIFY_ITEMS_FLEX_START,
+  eCSSKeyword_flex_end,       NS_STYLE_JUSTIFY_ITEMS_FLEX_END,
+  eCSSKeyword_center,         NS_STYLE_JUSTIFY_ITEMS_CENTER,
+  eCSSKeyword_baseline,       NS_STYLE_JUSTIFY_ITEMS_BASELINE,
+  eCSSKeyword_start,          NS_STYLE_JUSTIFY_ITEMS_START,
+  eCSSKeyword_end,            NS_STYLE_JUSTIFY_ITEMS_END,
+  eCSSKeyword_left,           NS_STYLE_JUSTIFY_ITEMS_LEFT,
+  eCSSKeyword_right,          NS_STYLE_JUSTIFY_ITEMS_RIGHT,
+  eCSSKeyword_UNKNOWN,-1
+};
+
+const PRInt32 nsCSSProps::kJustifySelfKTable[] = {
+  eCSSKeyword_auto,           NS_STYLE_JUSTIFY_SELF_AUTO,
+  eCSSKeyword_normal,         NS_STYLE_JUSTIFY_SELF_NORMAL,
+  eCSSKeyword_stretch,        NS_STYLE_JUSTIFY_SELF_STRETCH,
+  eCSSKeyword_flex_start,     NS_STYLE_JUSTIFY_SELF_FLEX_START,
+  eCSSKeyword_flex_end,       NS_STYLE_JUSTIFY_SELF_FLEX_END,
+  eCSSKeyword_center,         NS_STYLE_JUSTIFY_SELF_CENTER,
+  eCSSKeyword_baseline,       NS_STYLE_JUSTIFY_SELF_BASELINE,
+  eCSSKeyword_start,          NS_STYLE_JUSTIFY_SELF_START,
+  eCSSKeyword_end,            NS_STYLE_JUSTIFY_SELF_END,
+  eCSSKeyword_left,           NS_STYLE_JUSTIFY_SELF_LEFT,
+  eCSSKeyword_right,          NS_STYLE_JUSTIFY_SELF_RIGHT,
   eCSSKeyword_UNKNOWN,-1
 };
 
@@ -1716,13 +1741,10 @@ static const nsCSSProperty gBorderBlockSubpropTable[] = {
   eCSSProperty_UNKNOWN
 };
 
-/* RetroZilla (card 167): place-* shorthands expand to align-* + justify-*.
-   justify-items / justify-self have no separate storage in this engine, so
-   the justify half always lands on justify-content (they are also aliased
-   to justify-content in gAliases above). */
+/* RetroZilla: place-* shorthands expand to align-* + justify-*. */
 static const nsCSSProperty gPlaceItemsSubpropTable[] = {
   eCSSProperty_align_items,
-  eCSSProperty_justify_content,
+  eCSSProperty_justify_items,
   eCSSProperty_UNKNOWN
 };
 
@@ -1734,7 +1756,7 @@ static const nsCSSProperty gPlaceContentSubpropTable[] = {
 
 static const nsCSSProperty gPlaceSelfSubpropTable[] = {
   eCSSProperty_align_self,
-  eCSSProperty_justify_content,
+  eCSSProperty_justify_self,
   eCSSProperty_UNKNOWN
 };
 

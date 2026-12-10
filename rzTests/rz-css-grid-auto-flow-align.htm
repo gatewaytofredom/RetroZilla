@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>RetroZilla CSS Grid auto-flow, auto-tracks, and justify-items/self Test</title>
+	<style type="text/css">
+		body { margin: 0; font: 14px/1.2 sans-serif; }
+		.grid-col {
+			display: grid;
+			grid-template-rows: 40px 40px;
+			grid-auto-flow: column;
+			grid-auto-columns: 60px;
+			width: 300px;
+			border: 2px solid black;
+		}
+		.grid-dense {
+			display: grid;
+			grid-template-columns: 50px 50px 50px;
+			grid-auto-flow: dense;
+			grid-auto-rows: 30px;
+			width: 150px;
+			border: 2px solid black;
+		}
+		.span2c { grid-column: span 2; }
+		.grid-col-dense {
+			display: grid;
+			grid-template-rows: 30px 30px;
+			grid-auto-flow: column dense;
+			grid-auto-columns: 50px;
+			width: 200px;
+			border: 2px solid black;
+		}
+		.grid-autotrack {
+			display: grid;
+			grid-template-columns: 80px;
+			grid-template-rows: 30px;
+			grid-auto-rows: 25px 45px;
+			grid-auto-columns: 120px;
+			width: 300px;
+			border: 2px solid black;
+		}
+		.grid-justify {
+			display: grid;
+			grid-template-columns: 120px 120px;
+			grid-template-rows: 40px 40px;
+			justify-content: flex-end;
+			justify-items: center;
+			width: 300px;
+			border: 2px solid black;
+		}
+		.j-item { width: 40px; height: 20px; }
+		.j-end { width: 40px; height: 20px; justify-self: end; }
+		.j-start-auto { height: 20px; justify-self: start; }
+		.grid-place {
+			display: grid;
+			grid-template-columns: 100px;
+			grid-template-rows: 40px;
+			place-items: center start;
+			justify-content: flex-end;
+			width: 200px;
+			border: 2px solid black;
+		}
+		.p-self { width: 30px; height: 20px; place-self: end center; }
+		.result-pass { color: green; font-weight: bold; }
+		.result-fail { color: red; font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>RetroZilla CSS Grid auto-flow, auto-tracks, justify-items/self</h1>
+
+	<div class="grid-col" id="gCol">
+		<div id="c1">1</div>
+		<div id="c2">2</div>
+		<div id="c3">3</div>
+		<div id="c4">4</div>
+	</div>
+
+	<div class="grid-dense" id="gDense">
+		<div class="span2c" id="d1">1</div>
+		<div class="span2c" id="d2">2</div>
+		<div id="d3">3</div>
+	</div>
+
+	<div class="grid-col-dense" id="gColDense">
+		<div id="cd1" style="grid-column: 1; grid-row: 2;">1</div>
+		<div id="cd2" style="grid-row: span 2;">2</div>
+		<div id="cd3">3</div>
+	</div>
+
+	<div class="grid-autotrack" id="gAutoTrack">
+		<div id="at1">r0</div>
+		<div id="at2">r1</div>
+		<div id="at3">r2</div>
+	</div>
+
+	<div class="grid-autotrack" id="gAutoCol">
+		<div id="at4" style="grid-column: 2; grid-row: 4;">c1r3</div>
+	</div>
+
+	<div class="grid-justify" id="gJustify">
+		<div class="j-item" id="ji1">center</div>
+		<div class="j-end" id="ji2">end</div>
+		<div class="j-start-auto" id="ji3"><span style="display:inline-block;width:30px;height:10px;"></span></div>
+	</div>
+
+	<div class="grid-place" id="gPlace">
+		<div class="p-self" id="ps1">ps</div>
+	</div>
+
+	<div id="results"></div>
+	<script type="text/javascript">
+		var failures = 0;
+		function check(id, name, cond) {
+			var div = document.getElementById('results');
+			var line = document.createElement('div');
+			line.className = cond ? 'result-pass' : 'result-fail';
+			var tag = id ? (' [' + id + ']') : '';
+			line.appendChild(document.createTextNode((cond ? 'PASS' : 'FAIL') + tag + ': ' + name));
+			div.appendChild(line);
+			if (!cond) failures++;
+		}
+		function rect(id) {
+			var el = document.getElementById(id);
+			var r = el.getBoundingClientRect();
+			var p = el.parentNode.getBoundingClientRect();
+			var cs = getComputedStyle(el.parentNode, null);
+			var bl = parseFloat(cs.borderLeftWidth) || 0;
+			var bt = parseFloat(cs.borderTopWidth) || 0;
+			return {
+				x: Math.round(r.left - p.left - bl),
+				y: Math.round(r.top - p.top - bt),
+				w: Math.round(r.width),
+				h: Math.round(r.height)
+			};
+		}
+
+		// 1. grid-auto-flow: column
+		var r1 = rect('c1'), r2 = rect('c2'), r3 = rect('c3'), r4 = rect('c4');
+		check('auto-flow', 'column flow item 1 at (0, 0)', r1.x === 0 && r1.y === 0);
+		check('auto-flow', 'column flow item 2 at (0, 40)', r2.x === 0 && r2.y === 40);
+		check('auto-flow', 'column flow item 3 at (60, 0)', r3.x === 60 && r3.y === 0);
+		check('auto-flow', 'column flow item 4 at (60, 40)', r4.x === 60 && r4.y === 40);
+
+		// 2. grid-auto-flow: dense
+		var d1 = rect('d1'), d2 = rect('d2'), d3 = rect('d3');
+		check('auto-flow', 'dense item 1 spans cols 0..1 in row 0', d1.x === 0 && d1.y === 0 && d1.w === 100);
+		check('auto-flow', 'dense item 2 wraps to row 1', d2.x === 0 && d2.y === 30 && d2.w === 100);
+		check('auto-flow', 'dense item 3 backfills gap at (100, 0)', d3.x === 100 && d3.y === 0 && d3.w === 50);
+
+		// 3. grid-auto-flow: column dense
+		var cd1 = rect('cd1'), cd2 = rect('cd2'), cd3 = rect('cd3');
+		check('auto-flow', 'column dense item 1 at (0, 30)', cd1.x === 0 && cd1.y === 30);
+		check('auto-flow', 'column dense item 2 at (50, 0)', cd2.x === 50 && cd2.y === 0 && cd2.h === 60);
+		check('auto-flow', 'column dense item 3 backfills (0, 0)', cd3.x === 0 && cd3.y === 0);
+
+		// 4. grid-auto-rows and grid-auto-columns
+		var at1 = rect('at1'), at2 = rect('at2'), at3 = rect('at3'), at4 = rect('at4');
+		check('auto-tracks', 'explicit row 0 is 30px', at1.y === 0 && at1.h === 30 && at1.w === 80);
+		check('auto-tracks', 'implicit row 1 uses grid-auto-rows[0] = 25px', at2.y === 30 && at2.h === 25);
+		check('auto-tracks', 'implicit row 2 uses grid-auto-rows[1] = 45px', at3.y === 55 && at3.h === 45);
+		check('auto-tracks', 'implicit col 1 (120px) and row 3 (25px) cycle', at4.x === 80 && at4.w === 120 && at4.y === 100 && at4.h === 25);
+
+		// 5. independent justify-items / justify-self
+		var gj = document.getElementById('gJustify');
+		var csGj = getComputedStyle(gj, null);
+		var csJi2 = getComputedStyle(document.getElementById('ji2'), null);
+		check('justify-self', 'justify-content and justify-items cascade independently',
+			csGj.getPropertyValue('justify-content') === 'flex-end' &&
+			csGj.getPropertyValue('justify-items') === 'center');
+		check('justify-self', 'justify-self cascades independently',
+			csJi2.getPropertyValue('justify-self') === 'end');
+
+		var ji1 = rect('ji1'), ji2 = rect('ji2'), ji3 = rect('ji3');
+		check('justify-self', 'justify-items: center centers 40px item in 120px cell (x=40)', ji1.x === 40 && ji1.w === 40);
+		check('justify-self', 'justify-self: end right-aligns 40px item in col 1 (x=200)', ji2.x === 200 && ji2.w === 40);
+		check('justify-self', 'justify-self: start shrinks auto-width item (w < 120, x=0)', ji3.x === 0 && ji3.w < 120);
+
+		// 6. place-items / place-self independence
+		var csGp = getComputedStyle(document.getElementById('gPlace'), null);
+		var csPs1 = getComputedStyle(document.getElementById('ps1'), null);
+		var ps1 = rect('ps1');
+		check('justify-self', 'place-items/place-self set justify-items/justify-self independently of justify-content',
+			csGp.getPropertyValue('justify-content') === 'flex-end' &&
+			csGp.getPropertyValue('justify-items') === 'start' &&
+			csPs1.getPropertyValue('justify-self') === 'center' &&
+			ps1.x === 35);
+	</script>
+</body>
+</html>

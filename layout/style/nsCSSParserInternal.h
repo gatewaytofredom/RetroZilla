@@ -388,6 +388,7 @@ protected:
   PRBool ParseGridTemplateAreas(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseGridArea(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseGridTemplate(nsresult& aErrorCode);
+  PRBool ParseGridAutoFlow(nsresult& aErrorCode, nsCSSProperty aPropID);
   /* RetroZilla (card 035): transform / transform-origin */
   PRBool ParseTransformList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseTransformOrigin(nsresult& aErrorCode, nsCSSProperty aPropID);
