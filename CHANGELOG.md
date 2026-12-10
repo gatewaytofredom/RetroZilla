@@ -4,6 +4,11 @@ All notable changes to RetroZilla are documented in this file.
 
 ## [Unreleased]
 
+## [2.4.0-alpha.3] - 2026-12-09
+
+### Highlights
+- TBD
+
 ## [2.4.0-alpha.2] - 2026-12-09
 
 ### Release Notes
