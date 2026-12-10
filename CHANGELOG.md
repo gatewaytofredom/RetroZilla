@@ -6,8 +6,11 @@ All notable changes to RetroZilla are documented in this file.
 
 ## [2.4.0-alpha.1] - 2026-12-09
 
-### Highlights
-- TBD
+### Release Notes
+- First pre-built test binaries for the RetroZilla 2.4.0 release line (`linux-x86_64` and `win32-pentium2` zero-SSE MinGW-w64 builds).
+- Verified live on physical Pentium II hardware (Windows XP SP3, 128 MB RAM) loading HTTPS sites (`example.com`, `news.ycombinator.com`, `en.wikipedia.org`) with `check_win95_imports.py` and `check_no_sse.py` passing.
+- Fixed MinGW Win32 `xptcstubs` `__stdcall` ABI stack corruption under `-fomit-frame-pointer` and clean-build `WINDRES` resolution in `mozconfig-win32-pentium2.txt`.
+- Next milestone (`2.4.0-rc.1`): complete `docs/RELEASE_SMOKE_CHECKLIST.md` on Windows 98SE and Windows 95 OSR2 VMs.
 
 ### Target Milestone: RetroZilla 2.4.0
 Goal: Verified test and stable binaries running on Windows XP Pentium II hardware (zero SSE/SSE2), Windows 98SE VM, Windows 95 OSR2 VM, and Linux x86_64.
