@@ -45,9 +45,24 @@ fi
 export CROSS_COMPILE=1
 export CONFIG_SHELL=/bin/bash
 export MOZ_TOOLS="${MOZ_TOOLS:-$HOME/.local}"
-mkdir -p "$MOZ_TOOLS/bin"
+mkdir -p "$MOZ_TOOLS/bin" "$MOZ_TOOLS/include" "$MOZ_TOOLS/lib"
 if ! command -v nsinstall >/dev/null 2>&1 && [ ! -x "$MOZ_TOOLS/bin/nsinstall" ]; then
   gcc -O2 -o "$MOZ_TOOLS/bin/nsinstall" "$_RZ_TOPSRCDIR/config/nsinstall.c" "$_RZ_TOPSRCDIR/config/pathsub.c"
+fi
+[ -e "$MOZ_TOOLS/include/glib.h" ] || ln -sf /usr/include/glib-2.0/glib.h "$MOZ_TOOLS/include/glib.h"
+[ -e "$MOZ_TOOLS/include/glib" ] || ln -sfn /usr/include/glib-2.0/glib "$MOZ_TOOLS/include/glib"
+[ -e "$MOZ_TOOLS/include/libIDL" ] || ln -sfn /usr/include/libIDL-2.0/libIDL "$MOZ_TOOLS/include/libIDL"
+if [ ! -e "$MOZ_TOOLS/include/glibconfig.h" ]; then
+  _RZ_GLIBCFG="$(find /usr/lib -name glibconfig.h 2>/dev/null | head -n 1)"
+  [ -n "$_RZ_GLIBCFG" ] && ln -sf "$_RZ_GLIBCFG" "$MOZ_TOOLS/include/glibconfig.h"
+fi
+if [ ! -e "$MOZ_TOOLS/lib/glib-1.2_s.lib" ]; then
+  _RZ_LIBGLIB="$(find /usr/lib -name libglib-2.0.a 2>/dev/null | head -n 1)"
+  [ -n "$_RZ_LIBGLIB" ] && ln -sf "$_RZ_LIBGLIB" "$MOZ_TOOLS/lib/glib-1.2_s.lib"
+fi
+if [ ! -e "$MOZ_TOOLS/lib/libidl-0.6_s.lib" ]; then
+  _RZ_LIBIDL="$(find /usr/lib -name libIDL-2.a 2>/dev/null | head -n 1)"
+  [ -n "$_RZ_LIBIDL" ] && ln -sf "$_RZ_LIBIDL" "$MOZ_TOOLS/lib/libidl-0.6_s.lib"
 fi
 case ":$PATH:" in
   *":$MOZ_TOOLS/bin:"*) ;;
