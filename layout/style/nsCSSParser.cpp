@@ -2099,6 +2099,12 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
       return eSelectorParsingStatus_Error;
     }
 
+    if (nsCSSPseudoElements::selection == pseudo && !RZIsModernPseudosEnabled()) {
+      REPORT_UNEXPECTED_TOKEN(PEPseudoSelNotPE);
+      UngetToken();
+      return eSelectorParsingStatus_Error;
+    }
+
     if (0 == (aDataMask & SEL_MASK_PELEM)) {
       aDataMask |= SEL_MASK_PELEM;
       aSelector.AddPseudoClass(pseudo); // store it here, it gets pulled later

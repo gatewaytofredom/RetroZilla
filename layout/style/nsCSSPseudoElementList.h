@@ -69,6 +69,7 @@ CSS2_PSEUDO_ELEMENT(firstLetter, ":first-letter")
 CSS2_PSEUDO_ELEMENT(firstLine, ":first-line")
 
 CSS_PSEUDO_ELEMENT(mozSelection, ":-moz-selection")
+CSS_PSEUDO_ELEMENT(selection, ":selection")
 
 CSS_PSEUDO_ELEMENT(mozFocusInner, ":-moz-focus-inner")
 CSS_PSEUDO_ELEMENT(mozFocusOuter, ":-moz-focus-outer")

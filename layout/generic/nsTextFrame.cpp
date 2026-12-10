@@ -1260,9 +1260,16 @@ DrawSelectionIterator::DrawSelectionIterator(nsIContent *aContent,
 
     if (aContent) {
       nsRefPtr<nsStyleContext> sc;
-      sc = aPresContext->StyleSet()->
-        ProbePseudoStyleFor(aContent->GetParent(),
-                            nsCSSPseudoElements::mozSelection, aStyleContext);
+      if (nsContentUtils::GetBoolPref("layout.css.modern-pseudos.enabled", PR_TRUE)) {
+        sc = aPresContext->StyleSet()->
+          ProbePseudoStyleFor(aContent->GetParent(),
+                              nsCSSPseudoElements::selection, aStyleContext);
+      }
+      if (!sc) {
+        sc = aPresContext->StyleSet()->
+          ProbePseudoStyleFor(aContent->GetParent(),
+                              nsCSSPseudoElements::mozSelection, aStyleContext);
+      }
       if (sc) {
         mSelectionPseudoStyle = PR_TRUE;
         bg = sc->GetStyleBackground();

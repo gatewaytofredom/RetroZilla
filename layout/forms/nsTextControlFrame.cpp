@@ -83,6 +83,8 @@
 #include "nsIDOMElement.h"
 #include "nsIDOMDocument.h"
 #include "nsIPresShell.h"
+#include "nsCSSPseudoElements.h"
+#include "nsStyleSet.h"
 #include "nsIComponentManager.h"
 
 #include "nsBoxLayoutState.h"
@@ -2178,8 +2180,22 @@ nsTextControlFrame::PaintPlaceholder(nsPresContext* aPresContext,
     return;
   }
 
+  nscolor placeholderColor = NS_RGB(0x75, 0x75, 0x75);
+  const nsStyleFont* placeholderFont = GetStyleFont();
+  nsRefPtr<nsStyleContext> placeholderSC;
+  if (mContent && mContent->IsContentOfType(nsIContent::eELEMENT) &&
+      nsContentUtils::GetBoolPref("layout.css.modern-pseudos.enabled", PR_TRUE)) {
+    placeholderSC = aPresContext->StyleSet()->
+      ProbePseudoStyleFor(mContent, nsCSSPseudoElements::placeholder,
+                          GetStyleContext());
+    if (placeholderSC) {
+      placeholderColor = placeholderSC->GetStyleColor()->mColor;
+      placeholderFont = placeholderSC->GetStyleFont();
+    }
+  }
+
   nsCOMPtr<nsIFontMetrics> fm =
-    aPresContext->GetMetricsFor(GetStyleFont()->mFont);
+    aPresContext->GetMetricsFor(placeholderFont->mFont);
   if (!fm) {
     return;
   }
@@ -2194,7 +2210,7 @@ nsTextControlFrame::PaintPlaceholder(nsPresContext* aPresContext,
 
   aRenderingContext.PushState();
   aRenderingContext.SetClipRect(innerRect, nsClipCombine_kIntersect);
-  aRenderingContext.SetColor(NS_RGB(0x75, 0x75, 0x75));
+  aRenderingContext.SetColor(placeholderColor);
   aRenderingContext.SetFont(fm);
 
   nscoord x = innerRect.x + NSIntPixelsToTwips(2, aPresContext->PixelsToTwips());

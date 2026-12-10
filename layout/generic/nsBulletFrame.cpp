@@ -62,6 +62,44 @@
 #include "nsIServiceManager.h"
 #include "nsIComponentManager.h"
 #include "nsContentUtils.h"
+#include "nsCSSPseudoElements.h"
+#include "nsStyleSet.h"
+#include "nsStyleStruct.h"
+
+static void
+ProbeMarkerStyle(nsPresContext* aPresContext,
+                 nsIContent* aContent,
+                 nsStyleContext* aParentContext,
+                 nsRefPtr<nsStyleContext>& aOutSC,
+                 nsAString& aCustomText,
+                 PRBool& aHasCustomContent)
+{
+  aOutSC = nsnull;
+  aHasCustomContent = PR_FALSE;
+  aCustomText.Truncate();
+  if (!aPresContext || !aContent || !aParentContext ||
+      !aContent->IsContentOfType(nsIContent::eELEMENT) ||
+      !nsContentUtils::GetBoolPref("layout.css.modern-pseudos.enabled", PR_TRUE)) {
+    return;
+  }
+  aOutSC = aPresContext->StyleSet()->
+    ProbePseudoStyleFor(aContent, nsCSSPseudoElements::marker, aParentContext);
+  if (!aOutSC) {
+    return;
+  }
+  const nsStyleContent* content = aOutSC->GetStyleContent();
+  if (content && content->ContentCount() > 0) {
+    aHasCustomContent = PR_TRUE;
+    PRUint32 count = content->ContentCount();
+    PRUint32 i;
+    for (i = 0; i < count; ++i) {
+      const nsStyleContentData& item = content->ContentAt(i);
+      if (item.mType == eStyleContentType_String && item.mContent.mString) {
+        aCustomText.Append(item.mContent.mString);
+      }
+    }
+  }
+}
 
 class nsBulletListener : public imgIDecoderObserver
 {
@@ -207,11 +245,29 @@ nsBulletFrame::Paint(nsPresContext*      aPresContext,
       }
     }
 
-    const nsStyleFont* myFont = GetStyleFont();
-    const nsStyleColor* myColor = GetStyleColor();
+    nsRefPtr<nsStyleContext> markerSC;
+    nsAutoString customText;
+    PRBool hasCustomContent = PR_FALSE;
+    ProbeMarkerStyle(aPresContext, mContent, GetStyleContext(),
+                     markerSC, customText, hasCustomContent);
+
+    const nsStyleFont* myFont = markerSC ? markerSC->GetStyleFont() : GetStyleFont();
+    const nsStyleColor* myColor = markerSC ? markerSC->GetStyleColor() : GetStyleColor();
 
     nsCOMPtr<nsIFontMetrics> fm;
     aRenderingContext.SetColor(myColor->mColor);
+
+    if (hasCustomContent) {
+      fm = aPresContext->GetMetricsFor(myFont->mFont);
+      if (fm) {
+        aRenderingContext.SetFont(fm);
+        nscoord ascent;
+        fm->GetMaxAscent(ascent);
+        aRenderingContext.DrawString(customText, mPadding.left, mPadding.top + ascent);
+      }
+      DO_GLOBAL_REFLOW_COUNT_DSP("nsBulletFrame", &aRenderingContext);
+      return NS_OK;
+    }
 
 #ifdef IBMBIDI
     nsCharType charType = eCharType_LeftToRight;
@@ -1500,11 +1556,27 @@ nsBulletFrame::GetDesiredSize(nsPresContext*  aCX,
   // match the image size).
   mIntrinsicSize.SizeTo(0, 0);
 
-  const nsStyleFont* myFont = GetStyleFont();
+  nsRefPtr<nsStyleContext> markerSC;
+  nsAutoString customText;
+  PRBool hasCustomContent = PR_FALSE;
+  ProbeMarkerStyle(aCX, mContent, GetStyleContext(),
+                   markerSC, customText, hasCustomContent);
+
+  const nsStyleFont* myFont = markerSC ? markerSC->GetStyleFont() : GetStyleFont();
   nsCOMPtr<nsIFontMetrics> fm = aCX->GetMetricsFor(myFont->mFont);
   nscoord bulletSize;
   float p2t;
   float t2p;
+
+  if (hasCustomContent) {
+    fm->GetHeight(aMetrics.height);
+    aReflowState.rendContext->SetFont(fm);
+    aReflowState.rendContext->GetWidth(customText, aMetrics.width);
+    aMetrics.width += mPadding.right;
+    fm->GetMaxAscent(aMetrics.ascent);
+    fm->GetMaxDescent(aMetrics.descent);
+    return;
+  }
 
   nsAutoString text;
   switch (myList->mListStyleType) {

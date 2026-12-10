@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS ::selection, ::placeholder, and ::marker Pseudo-Elements</title>
+<style>
+  body { font-family: sans-serif; font-size: 14px; margin: 12px; }
+  #sel-target::selection {
+    color: rgb(255, 255, 0);
+    background-color: rgb(128, 0, 128);
+  }
+  #sel-moz::-moz-selection {
+    color: rgb(0, 255, 255);
+    background-color: rgb(0, 64, 128);
+  }
+  #ph-input::placeholder {
+    color: rgb(220, 20, 60);
+    font-style: italic;
+    font-size: 18px;
+  }
+  #ph-textarea::placeholder {
+    color: rgb(0, 128, 96);
+    font-style: italic;
+    font-size: 16px;
+  }
+  #li-normal {
+    font-size: 14px;
+    line-height: 16px;
+  }
+  #li-marker-styled {
+    font-size: 14px;
+    line-height: 16px;
+  }
+  #li-marker-styled::marker {
+    color: rgb(200, 40, 20);
+    font-size: 28px;
+  }
+  #li-marker-content {
+    font-size: 14px;
+    line-height: 16px;
+    list-style-position: inside;
+  }
+  #li-marker-content::marker {
+    color: rgb(16, 96, 200);
+    font-size: 32px;
+    content: "WIDE-MARKER ";
+  }
+  #li-inside-none {
+    font-size: 14px;
+    line-height: 16px;
+    list-style-type: none;
+    list-style-position: inside;
+  }
+</style>
+<style id="invalid-style">
+  #bad-sel:selection { color: red; }
+</style>
+</head>
+<body>
+<p id="sel-target">Selected text sample</p>
+<p id="sel-moz">Moz selected text sample</p>
+<div>
+  <input id="ph-input" type="text" placeholder="Type here...">
+  <textarea id="ph-textarea" placeholder="Write notes..."></textarea>
+</div>
+<ul>
+  <li id="li-normal">Normal item</li>
+  <li id="li-marker-styled">Styled bullet item</li>
+  <li id="li-inside-none"><span id="span-none">No marker</span></li>
+  <li id="li-marker-content"><span id="span-marker">Custom content marker item</span></li>
+</ul>
+<pre id="out"></pre>
+<script type="text/javascript">
+(function() {
+  var out = [];
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  try {
+    var sheet = document.styleSheets[0];
+    var rules = sheet.cssRules;
+    var selectors = [];
+    for (var i = 0; i < rules.length; i++) {
+      selectors.push(rules[i].selectorText || "");
+    }
+    var joined = selectors.join(" | ");
+
+    /* 1. ::selection */
+    assert("selection",
+           joined.indexOf("::selection") !== -1,
+           "::selection rule parsed into cssRules (" + joined + ")");
+
+    var badSheet = document.getElementById("invalid-style").sheet;
+    assert("selection",
+           badSheet.cssRules.length === 0,
+           "single-colon :selection is rejected (" + badSheet.cssRules.length + " rules)");
+
+    var selTarget = document.getElementById("sel-target");
+    var csSel = window.getComputedStyle(selTarget, "::selection");
+    var selColor = csSel ? csSel.getPropertyValue("color") : "";
+    var selBg = csSel ? csSel.getPropertyValue("background-color") : "";
+    assert("selection",
+           selColor.indexOf("255") !== -1 && selColor.indexOf("0") !== -1,
+           "::selection computed color applied (" + selColor + ")");
+    assert("selection",
+           selBg.indexOf("128") !== -1 && selBg.indexOf("0") !== -1,
+           "::selection computed background-color applied (" + selBg + ")");
+
+    /* Exercise nsTextFrame selection painting path */
+    if (window.getSelection && document.createRange) {
+      var range = document.createRange();
+      range.selectNodeContents(selTarget);
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      assert("selection",
+             selection.toString().indexOf("Selected text sample") !== -1,
+             "selection range active on ::selection target");
+    }
+
+    var selMoz = document.getElementById("sel-moz");
+    var csMoz = window.getComputedStyle(selMoz, "::-moz-selection");
+    var mozBg = csMoz ? csMoz.getPropertyValue("background-color") : "";
+    assert("selection",
+           mozBg.indexOf("64") !== -1 && mozBg.indexOf("128") !== -1,
+           ":-moz-selection fallback preserved (" + mozBg + ")");
+
+    /* 2. ::placeholder */
+    assert("placeholder",
+           joined.indexOf("#ph-input::placeholder") !== -1 &&
+           joined.indexOf("#ph-textarea::placeholder") !== -1,
+           "input::placeholder and textarea::placeholder rules parsed");
+
+    var phInput = document.getElementById("ph-input");
+    var csPhInput = window.getComputedStyle(phInput, "::placeholder");
+    var phInColor = csPhInput ? csPhInput.getPropertyValue("color") : "";
+    var phInStyle = csPhInput ? csPhInput.getPropertyValue("font-style") : "";
+    var phInSize = csPhInput ? csPhInput.getPropertyValue("font-size") : "";
+    assert("placeholder",
+           phInColor.indexOf("220") !== -1 && phInColor.indexOf("20") !== -1,
+           "input::placeholder color (" + phInColor + ")");
+    assert("placeholder",
+           phInStyle === "italic" && phInSize === "18px",
+           "input::placeholder font-style/size (" + phInStyle + ", " + phInSize + ")");
+
+    var phTextarea = document.getElementById("ph-textarea");
+    var csPhTa = window.getComputedStyle(phTextarea, "::placeholder");
+    var phTaColor = csPhTa ? csPhTa.getPropertyValue("color") : "";
+    var phTaStyle = csPhTa ? csPhTa.getPropertyValue("font-style") : "";
+    var phTaSize = csPhTa ? csPhTa.getPropertyValue("font-size") : "";
+    assert("placeholder",
+           phTaColor.indexOf("128") !== -1 && phTaColor.indexOf("96") !== -1,
+           "textarea::placeholder color (" + phTaColor + ")");
+    assert("placeholder",
+           phTaStyle === "italic" && phTaSize === "16px",
+           "textarea::placeholder font-style/size (" + phTaStyle + ", " + phTaSize + ")");
+
+    /* 3. ::marker */
+    assert("marker",
+           joined.indexOf("#li-marker-styled::marker") !== -1 &&
+           joined.indexOf("#li-marker-content::marker") !== -1,
+           "li::marker rules parsed");
+
+    var liNormal = document.getElementById("li-normal");
+    var liStyled = document.getElementById("li-marker-styled");
+    var liContent = document.getElementById("li-marker-content");
+
+    var csMarkerStyled = window.getComputedStyle(liStyled, "::marker");
+    var mkColor = csMarkerStyled ? csMarkerStyled.getPropertyValue("color") : "";
+    var mkSize = csMarkerStyled ? csMarkerStyled.getPropertyValue("font-size") : "";
+    assert("marker",
+           mkColor.indexOf("200") !== -1 && mkColor.indexOf("40") !== -1,
+           "li::marker color (" + mkColor + ")");
+    assert("marker",
+           mkSize === "28px",
+           "li::marker font-size (" + mkSize + ")");
+
+    var markerContentCss = "";
+    for (var k = 0; k < rules.length; k++) {
+      if ((rules[k].selectorText || "").indexOf("#li-marker-content::marker") !== -1) {
+        markerContentCss = rules[k].style.getPropertyValue("content") || "";
+      }
+    }
+    assert("marker",
+           markerContentCss.indexOf("WIDE-MARKER") !== -1,
+           "li::marker content rule value (" + markerContentCss + ")");
+
+    var spanNoneLeft = document.getElementById("span-none").getBoundingClientRect().left;
+    var spanMarkerLeft = document.getElementById("span-marker").getBoundingClientRect().left;
+    assert("marker",
+           spanMarkerLeft > spanNoneLeft + 40,
+           "li::marker content shifts inside marker box (" + spanMarkerLeft + " > " + spanNoneLeft + ")");
+
+    var normalH = liNormal.getBoundingClientRect().height;
+    var contentH = liContent.getBoundingClientRect().height;
+    assert("marker",
+           contentH > normalH,
+           "li::marker font-size 32px increases marker line height (" + contentH + " > " + normalH + ")");
+  } catch (e) {
+    out.push("FAIL [exception]: " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

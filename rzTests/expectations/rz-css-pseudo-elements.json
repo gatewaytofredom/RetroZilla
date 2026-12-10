@@ -1,0 +1,12 @@
+{
+  "file": "rz-css-pseudo-elements.htm",
+  "min_pass": 17,
+  "proof": {
+    "prefs": {
+      "layout.css.modern-pseudos.enabled": false
+    },
+    "expect_fail": [
+      "selection"
+    ]
+  }
+}
