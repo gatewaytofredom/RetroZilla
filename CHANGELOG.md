@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to RetroZilla are documented in this file.
+
+## [Unreleased]
+
+### Target Milestone: RetroZilla 2.4.0
+Goal: Verified test and stable binaries running on Windows XP Pentium II hardware (zero SSE/SSE2), Windows 98SE VM, Windows 95 OSR2 VM, and Linux x86_64.
+
+### Highlights since RetroZilla 2.3
+- **Modern CSS & Layout:** CSS Grid (`grid-auto-flow`, `grid-auto-rows/columns`, `justify-items`/`justify-self`, `fr`/`minmax()`/gap), CSS Flexbox, CSS Custom Properties, `calc()`/`min()`/`max()`/`clamp()`, `aspect-ratio`, `position: sticky`, 2D transforms, `conic-gradient()` and multi-layer `background-image`, `hwb()` and modern color syntax, `min-content`/`max-content`/`fit-content`, `ch` unit, Media Queries L4 (`hover`, `pointer`, `orientation`, `aspect-ratio`, `not`), `unset`/`revert`/`revert-layer`/`all`, unprefixed `::selection`/`::placeholder`/`::marker`, unprefixed `appearance`/`user-select`/`background-origin`/`columns`, `@keyframes` + `animation-*`/`transition-*` + `CSS.supports()`.
+- **Modern HTML & DOM:** HTML5 semantic and form elements (`datalist`, `progress`, `meter`, `output`, `bdi`, `ruby`/`rt`/`rp`, `data`, `search`, `slot`, `video`/`audio`/`track`), `contentEditable`/`isContentEditable`, `HTMLLabelElement.control`, `autofocus`, `input.multiple`, `querySelector`/`classList`, `dataset`, `insertAdjacentHTML`, `<template>`, `<picture>`/`srcset`, inline SVG, `MutationObserver`, `IntersectionObserver`, `ResizeObserver`, `URL`/`URLSearchParams`, `Fetch`/`Headers`/`Request`/`Response`, `WebSocket`, `FormData`/`Blob`/`FileReader`.
+- **JavaScript (SpiderMonkey):** ES6+ syntax and built-ins (`let`/`const`, arrow functions, destructuring, default/rest/spread, classes, `Symbol`/iterators/`for..of`, `Map`/`Set`/`WeakMap`/`WeakSet`, generators, optional chaining, nullish coalescing, `JSON`).
+- **Networking, Security & Image Decoders:** HTTP/2 (ALPN, flow control, connection reuse), modern TLS / NSS root updates, hardened PNG/JPEG/GIF/BMP/ICO/SVG decoders, Pentium II zero-SSE runtime-gated MMX acceleration, Win95 OSR2 import-table floor auditing.
+- **Release & Developer Tooling:** Versioned `.githooks/`, `scripts/setup_dev.py`, `scripts/gate.py --release`, `scripts/release.py`, and tag-driven GitHub Actions release builds.

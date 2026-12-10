@@ -126,21 +126,24 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
 
 ## 5. Git Hygiene & Workflow
 
-- **Branches:**
-  - `master` mirrors upstream `rn10950/RetroZilla`. Never commit directly to `master`.
-  - `nightly` is the default integration branch. Keep it clean and always green.
+- **Branches & Releases (see `docs/RELEASING.md`):**
+  - `master` mirrors upstream `rn10950/RetroZilla`. Never commit or push directly to `master`.
+  - `nightly` is the default integration branch (`xpfe/bootstrap/version.txt` ends in `pre`, e.g. `2.4.0pre`). Keep it clean and always green.
+  - `release/X.Y` branches stabilize a release series (cut from `nightly` via `python3 scripts/release.py cut X.Y`).
   - Develop on short-lived feature branches (`feat/<slug>` or `fix/<slug>`) branched from `nightly`.
+  - Run `python3 scripts/setup_dev.py` once on any fresh clone to configure `core.hooksPath = .githooks` (`pre-commit`, `commit-msg`, `pre-push`).
+  - Never bump `xpfe/bootstrap/version.txt`, cut release branches, or create `v*` tags manually; use `python3 scripts/release.py` (`check`, `bump`, `cut`, `package`, `tag`) and require `python3 scripts/gate.py --release` (zero `NOT RUN` stages).
 - **Commits, PRs, and Comments:**
   - Keep commits focused and self-contained.
   - **No em-dashes:** Do not use em-dashes (U+2014) in commit messages, commit descriptions, pull request titles or bodies, or code comments. Rephrase using commas, colons, parentheses, or separate sentences instead.
-  - Never bypass `.git/hooks/pre-commit` or `.git/hooks/commit-msg` (`--no-verify`). `pre-commit` runs `scripts/check_vc6_compat.py`; `commit-msg` runs `scripts/check_commit_msg.py`.
+  - Never bypass `.githooks/pre-commit`, `.githooks/commit-msg`, or `.githooks/pre-push` (`--no-verify`). `pre-commit` runs `scripts/check_vc6_compat.py`; `commit-msg` runs `scripts/check_commit_msg.py`.
   - Never commit build outputs (`obj-*/`, `*.o`, `*.so`, `*.a`, `*.dll`, `*.exe`) or temporary files.
 - **Commit Messages (enforced by `scripts/check_commit_msg.py`):**
   - Subject: `type(scope): summary`, imperative mood, at most 72 characters, no trailing period. Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`.
   - Body: required for `feat`, `fix`, `perf`, `refactor`, and `build`. One to three short lines (at most 100 characters each) saying **why** the change was made. The diff already shows what changed. Leave a blank line after the subject.
   - Be self-contained: do not cite card numbers or use a `kanban` scope in commit messages, PR titles, or PR bodies, because the board is not in the repository and a reference would point at nothing for anyone who clones it. Describe the problem and the fix in plain words instead.
   - Keep one logical change per commit. Do not make separate commits for moving or ticking cards; the board is not tracked.
-  - Check an existing range with `python3 scripts/check_commit_msg.py --range nightly..HEAD`. The hook lives in `.git/hooks/commit-msg` (shared by all worktrees) and is not versioned: reinstall it if it is missing.
+  - Check an existing range with `python3 scripts/check_commit_msg.py --range nightly..HEAD`. Hooks live in `.githooks/` and are activated with `python3 scripts/setup_dev.py`.
 - **Personal Kanban Board (never committed):**
   - The board that tracks work (`01-backlog/`, `02-in-progress/`, `03-review/`, `04-done/`, `05-blocked/`, plus its README and TEMPLATE) lives **outside the repository** in a separate directory, not in `kanban/`. `/kanban/` is in `.gitignore`. Never `git add`, commit, or push cards, board files, or card moves, and do not mention card numbers in commits or pull requests.
   - Tools find the board through `RZ_KANBAN_DIR`, or else `git config retrozilla.kanbandir <path>` (stored in the shared `.git/config`, so every `git worktree` sees it). Set it once per clone. When neither is set, `scripts/gate.py --card` reports a clear "board not configured" problem instead of guessing.
