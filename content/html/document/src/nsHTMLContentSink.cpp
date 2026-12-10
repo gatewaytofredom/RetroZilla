@@ -4538,6 +4538,7 @@ HTMLContentSink::ProcessSCRIPTTag(const nsIParserNode& aNode)
 
   if (sele) {
     sele->SetScriptLineNumber((PRUint32)lineNo);
+    sele->SetIsParserInserted(PR_TRUE);
   }
 
   // Create a text node holding the content. First, get the text
@@ -4587,6 +4588,7 @@ HTMLContentSink::ProcessSCRIPTTag(const nsIParserNode& aNode)
     MOZ_TIMER_STOP(mWatch);
 
     PRBool isNonBlockingModule = PR_FALSE;
+    PRBool isNonBlockingAsync = PR_FALSE;
     if (sele &&
         nsContentUtils::GetBoolPref("content.script.module_nonblocking", PR_TRUE)) {
       nsAutoString scriptType;
@@ -4594,8 +4596,12 @@ HTMLContentSink::ProcessSCRIPTTag(const nsIParserNode& aNode)
       scriptType.CompressWhitespace(PR_TRUE, PR_TRUE);
       isNonBlockingModule = scriptType.LowerCaseEqualsASCII("module");
     }
+    if (sele &&
+        nsContentUtils::GetBoolPref("content.script.async_enabled", PR_TRUE)) {
+      isNonBlockingAsync = sele->GetScriptAsync();
+    }
 
-    if (!isNonBlockingModule) {
+    if (!isNonBlockingModule && !isNonBlockingAsync) {
       // Assume that we're going to block the parser with a script load.
       // If it's an inline script, we'll be told otherwise in the call
       // to our ScriptAvailable method.

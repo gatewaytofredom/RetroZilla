@@ -119,6 +119,7 @@ protected:
                                  nsAString& aType,
                                  nsAString& aMedia,
                                  PRBool* aIsAlternate);
+  PRBool IsResourceHintLink();
  
   // The cached visited state
   nsLinkState mLinkState;
@@ -204,7 +205,9 @@ nsHTMLLinkElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
                                                  aCompileEventHandlers);
   NS_ENSURE_SUCCESS(rv, rv);
 
-  UpdateStyleSheet(nsnull);
+  if (!IsResourceHintLink()) {
+    UpdateStyleSheet(nsnull);
+  }
 
   // XXXbz we really shouldn't fire the event until after we've finished with
   // the outermost BindToTree...  In particular, this can effectively cause us
@@ -307,7 +310,7 @@ nsHTMLLinkElement::SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
 
   nsresult rv = nsGenericHTMLElement::SetAttr(aNameSpaceID, aName, aPrefix,
                                               aValue, aNotify);
-  if (NS_SUCCEEDED(rv)) {
+  if (NS_SUCCEEDED(rv) && !IsResourceHintLink()) {
     UpdateStyleSheet();
   }
 
@@ -320,7 +323,7 @@ nsHTMLLinkElement::UnsetAttr(PRInt32 aNameSpaceID, nsIAtom* aAttribute,
 {
   nsresult rv = nsGenericHTMLElement::UnsetAttr(aNameSpaceID, aAttribute,
                                                 aNotify);
-  if (NS_SUCCEEDED(rv)) {
+  if (NS_SUCCEEDED(rv) && !IsResourceHintLink()) {
     UpdateStyleSheet();
   }
 
@@ -365,6 +368,26 @@ nsHTMLLinkElement::GetStyleSheetURL(PRBool* aIsInline,
   *aIsInline = PR_FALSE;
   GetHrefURIForAnchors(aURI);
   return;
+}
+
+PRBool
+nsHTMLLinkElement::IsResourceHintLink()
+{
+  nsAutoString rel;
+  GetAttr(kNameSpaceID_None, nsHTMLAtoms::rel, rel);
+  if (rel.IsEmpty()) {
+    return PR_FALSE;
+  }
+
+  nsStringArray linkTypes(4);
+  nsStyleLinkElement::ParseLinkTypes(rel, linkTypes);
+  if (linkTypes.IndexOf(NS_LITERAL_STRING("stylesheet")) >= 0) {
+    return PR_FALSE;
+  }
+
+  return linkTypes.IndexOf(NS_LITERAL_STRING("preload")) >= 0 ||
+         linkTypes.IndexOf(NS_LITERAL_STRING("modulepreload")) >= 0 ||
+         linkTypes.IndexOf(NS_LITERAL_STRING("preconnect")) >= 0;
 }
 
 void

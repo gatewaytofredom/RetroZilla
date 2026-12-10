@@ -95,7 +95,8 @@ public:
   {
     if (!mBlockerCount++) {
       mHadPendingScripts =
-        (mPendingRequests.Count() != 0 || mModuleRequests.Count() != 0);
+        (mPendingRequests.Count() != 0 || mModuleRequests.Count() != 0 ||
+         mAsyncRequests.Count() != 0);
     }
   }
   void RemoveExecuteBlocker()
@@ -118,6 +119,7 @@ public:
 
   void ProcessPendingReqests();
   static PRBool UseModuleQueue(nsScriptLoadRequest* aRequest);
+  nsCOMArray<nsScriptLoadRequest>& QueueForRequest(nsScriptLoadRequest* aRequest);
 
   /**
    * Check whether it's OK to execute a script loaded via aChannel in
@@ -188,6 +190,7 @@ protected:
   nsCOMArray<nsIScriptLoaderObserver> mObservers;
   nsCOMArray<nsScriptLoadRequest> mPendingRequests;
   nsCOMArray<nsScriptLoadRequest> mModuleRequests;
+  nsCOMArray<nsScriptLoadRequest> mAsyncRequests;
   nsCOMPtr<nsIScriptElement> mCurrentScript;
   PRBool mEnabled;
   PRBool mHadPendingScripts;

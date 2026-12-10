@@ -1,0 +1,12 @@
+{
+  "file": "rz-html-script-async.htm",
+  "min_pass": 3,
+  "proof": {
+    "prefs": {
+      "content.script.async_enabled": false
+    },
+    "expect_fail": [
+      "async-nonblocking"
+    ]
+  }
+}

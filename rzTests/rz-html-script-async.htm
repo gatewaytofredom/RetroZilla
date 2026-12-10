@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTMLScriptElement.async and Link Resource Hints</title>
+  <script>
+    window.__rzErrors = [];
+    window.onerror = function(msg) {
+      window.__rzErrors.push(String(msg));
+    };
+  </script>
+  <link id="lnk-preload-js" rel="preload" as="script" href="./modules/rz-async-helper.js">
+  <link id="lnk-preload-css" rel="preload" as="style" href="./nonexistent-preload.css">
+  <link id="lnk-modulepreload" rel="modulepreload" href="./modules/rz-esm-math.js">
+  <link id="lnk-preconnect" rel="preconnect" href="https://example.invalid">
+  <script id="async-ext" async src="./modules/rz-async-helper.js"></script>
+</head>
+<body>
+  <div id="after-async">Parsed after async script</div>
+  <pre id="results"></pre>
+  <script id="sync-inline">
+    var parsedBeforeAsync = !window.__rzAsyncHelperLoaded;
+    var asyncScriptEl = document.getElementById("async-ext");
+    var syncScriptEl = document.getElementById("sync-inline");
+    var afterAsyncEl = document.getElementById("after-async");
+
+    var dynScript = document.createElement("script");
+    var dynDefaultTrue = (dynScript.async === true);
+    dynScript.removeAttribute("async");
+    var dynAfterRemoveAttr = (dynScript.async === true);
+    dynScript.async = false;
+    var dynAfterSetFalse = (dynScript.async === false && !dynScript.hasAttribute("async"));
+    dynScript.async = true;
+    var dynAfterSetTrue = (dynScript.async === true && dynScript.hasAttribute("async"));
+
+    var parserAsyncTrue = !!(asyncScriptEl && asyncScriptEl.async === true);
+    var parserSyncFalse = !!(syncScriptEl && syncScriptEl.async === false);
+
+    function renderResults(asyncExecuted) {
+      var lines = [];
+      var failures = 0;
+      function check(id, desc, cond) {
+        lines.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + desc);
+        if (!cond) {
+          failures++;
+        }
+      }
+
+      check("async-prop",
+            "script.async reflects attribute and defaults to true on dynamic scripts",
+            dynDefaultTrue && dynAfterRemoveAttr && dynAfterSetFalse && dynAfterSetTrue &&
+            parserAsyncTrue && parserSyncFalse);
+
+      check("async-nonblocking",
+            "parser-inserted <script async src> does not block parsing and executes asynchronously",
+            parsedBeforeAsync && !!afterAsyncEl && !!asyncExecuted);
+
+      var lnkJs = document.getElementById("lnk-preload-js");
+      var lnkCss = document.getElementById("lnk-preload-css");
+      var lnkMod = document.getElementById("lnk-modulepreload");
+      var lnkPre = document.getElementById("lnk-preconnect");
+      var hintsOk = !!(lnkJs && lnkCss && lnkMod && lnkPre &&
+                       document.styleSheets.length === 0 &&
+                       window.__rzErrors.length === 0);
+      check("link-preload",
+            "link rel=preload/modulepreload/preconnect recognized without stylesheet block or errors",
+            hintsOk);
+
+      lines.push(failures === 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
+      document.getElementById("results").textContent = lines.join("\n");
+    }
+
+    renderResults(false);
+    window.addEventListener("load", function() {
+      renderResults(window.__rzAsyncHelperLoaded === 1);
+    }, false);
+  </script>
+</body>
+</html>

@@ -101,6 +101,7 @@ public:
   PRPackedBool mIsInline;            // Is the script inline or loaded?
   PRPackedBool mHasE4XOption;        // Has E4X=1 script type parameter
   PRPackedBool mIsModule;            // Is this an ES module?
+  PRPackedBool mIsAsync;             // Is this a non-blocking async classic script?
   PRPackedBool mIsModuleDep;         // Is this a fetched ES module dependency?
   PRPackedBool mDepsFetched;         // Have static module deps been scanned?
   PRPackedBool mIsDynamicImport;     // Is this a dynamic import() request?
@@ -155,7 +156,7 @@ nsScriptLoadRequest::nsScriptLoadRequest(nsIScriptElement* aElement,
   mElement(aElement), mObserver(aObserver),
   mLoading(PR_TRUE), mWasPending(PR_FALSE),
   mIsInline(PR_TRUE), mHasE4XOption(aHasE4XOption),
-  mIsModule(PR_FALSE), mIsModuleDep(PR_FALSE),
+  mIsModule(PR_FALSE), mIsAsync(PR_FALSE), mIsModuleDep(PR_FALSE),
   mDepsFetched(PR_FALSE), mIsDynamicImport(PR_FALSE),
   mJSVersion(aVersionString), mLineNo(1),
   mPendingDeps(0), mPromiseCx(nsnull),
@@ -274,6 +275,16 @@ nsScriptLoader::~nsScriptLoader()
   }
 
   mModuleRequests.Clear();
+
+  count = mAsyncRequests.Count();
+  for (i = 0; i < count; i++) {
+    nsScriptLoadRequest* req = mAsyncRequests[i];
+    if (req) {
+      req->FireScriptAvailable(NS_ERROR_ABORT, EmptyString());
+    }
+  }
+
+  mAsyncRequests.Clear();
 
   for (i = 0; i < mImportMapKeys.Count(); i++) {
     delete NS_STATIC_CAST(nsCString*, mImportMapKeys[i]);
@@ -643,6 +654,10 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
   nsRefPtr<nsScriptLoadRequest> request = new nsScriptLoadRequest(aElement, aObserver, jsVersionString, hasE4XOption);
   NS_ENSURE_TRUE(request, NS_ERROR_OUT_OF_MEMORY);
   request->mIsModule = isModule;
+  if (!isModule && aElement->GetScriptAsync() &&
+      nsContentUtils::GetBoolPref("content.script.async_enabled", PR_TRUE)) {
+    request->mIsAsync = PR_TRUE;
+  }
 
   // First check to see if this is an external script
   nsCOMPtr<nsIURI> scriptURI = aElement->GetScriptURI();
@@ -679,8 +694,7 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
       request->mWasPending = PR_TRUE;
       request->mLoading = PR_TRUE;
 
-      nsCOMArray<nsScriptLoadRequest>& queue =
-        UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+      nsCOMArray<nsScriptLoadRequest>& queue = QueueForRequest(request);
 
       // Add the request to our pending requests list
       queue.AppendObject(request);
@@ -723,12 +737,13 @@ nsScriptLoader::DoProcessScriptElement(nsIScriptElement *aElement,
 
     request->mLineNo = aElement->GetScriptLineNumber();
 
-    nsCOMArray<nsScriptLoadRequest>& queue =
-      UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+    nsCOMArray<nsScriptLoadRequest>& queue = QueueForRequest(request);
 
     // If we've got existing pending requests, add ourselves
-    // to this list.
-    if (queue.Count() > 0 || mBlockerCount > 0) {
+    // to this list. Inline async scripts only wait on execute blockers.
+    PRBool shouldQueue = request->mIsAsync ? (mBlockerCount > 0)
+                                           : (queue.Count() > 0 || mBlockerCount > 0);
+    if (shouldQueue) {
       request->mWasPending = PR_TRUE;
       NS_ENSURE_TRUE(queue.AppendObject(request),
                      NS_ERROR_OUT_OF_MEMORY);
@@ -964,7 +979,8 @@ nsScriptLoader::EvaluateScript(nsScriptLoadRequest* aRequest,
 void
 nsScriptLoader::ProcessPendingRequestsAsync()
 {
-  if (mPendingRequests.Count() || mModuleRequests.Count()) {
+  if (mPendingRequests.Count() || mModuleRequests.Count() ||
+      mAsyncRequests.Count()) {
     nsCOMPtr<nsIEventQueue> uiThreadQueue;
     NS_GetMainEventQ(getter_AddRefs(uiThreadQueue));
     if (!uiThreadQueue) {
@@ -990,6 +1006,18 @@ nsScriptLoader::UseModuleQueue(nsScriptLoadRequest* aRequest)
          nsContentUtils::GetBoolPref("content.script.module_nonblocking", PR_TRUE);
 }
 
+nsCOMArray<nsScriptLoadRequest>&
+nsScriptLoader::QueueForRequest(nsScriptLoadRequest* aRequest)
+{
+  if (UseModuleQueue(aRequest)) {
+    return mModuleRequests;
+  }
+  if (aRequest && aRequest->mIsAsync) {
+    return mAsyncRequests;
+  }
+  return mPendingRequests;
+}
+
 void
 nsScriptLoader::ProcessPendingReqests()
 {
@@ -1005,6 +1033,18 @@ nsScriptLoader::ProcessPendingReqests()
     mModuleRequests.RemoveObjectAt(0);
     ProcessRequest(request);
     request = mModuleRequests.SafeObjectAt(0);
+  }
+
+  PRInt32 idx = 0;
+  while (mBlockerCount == 0 && idx < mAsyncRequests.Count()) {
+    nsRefPtr<nsScriptLoadRequest> asyncReq = mAsyncRequests.SafeObjectAt(idx);
+    if (asyncReq && !asyncReq->mLoading) {
+      mAsyncRequests.RemoveObjectAt(idx);
+      ProcessRequest(asyncReq);
+      idx = 0;
+    } else {
+      idx++;
+    }
   }
 }
 
@@ -1179,8 +1219,7 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
       }
       return NS_OK;
     }
-    nsCOMArray<nsScriptLoadRequest>& queue =
-      UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+    nsCOMArray<nsScriptLoadRequest>& queue = QueueForRequest(request);
     queue.RemoveObject(request);
     FireScriptAvailable(aStatus, request, EmptyString());
     ProcessPendingReqests();
@@ -1199,8 +1238,7 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
       }
       return NS_OK;
     }
-    nsCOMArray<nsScriptLoadRequest>& queue =
-      UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+    nsCOMArray<nsScriptLoadRequest>& queue = QueueForRequest(request);
     queue.RemoveObject(request);
     FireScriptAvailable(NS_ERROR_NOT_AVAILABLE, request,
                         EmptyString());
@@ -1227,8 +1265,7 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
         }
         return NS_OK;
       }
-      nsCOMArray<nsScriptLoadRequest>& queue =
-        UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+      nsCOMArray<nsScriptLoadRequest>& queue = QueueForRequest(request);
       queue.RemoveObject(request);
       FireScriptAvailable(NS_ERROR_NOT_AVAILABLE, request,
                           EmptyString());
@@ -1260,8 +1297,7 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
         }
         return NS_OK;
       }
-      nsCOMArray<nsScriptLoadRequest>& queue =
-        UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
+      nsCOMArray<nsScriptLoadRequest>& queue = QueueForRequest(request);
       queue.RemoveObject(request);
       FireScriptAvailable(rv, request, EmptyString());
       ProcessPendingReqests();
@@ -1285,16 +1321,30 @@ nsScriptLoader::OnStreamComplete(nsIStreamLoader* aLoader,
   }
 
 
+  nsCOMArray<nsScriptLoadRequest>& queue = QueueForRequest(request);
+  if (request->mIsAsync) {
+    // Async classic scripts execute as soon as fetched (no ordering
+    // requirement among async scripts), unless an execute blocker is active.
+    if (mBlockerCount > 0) {
+      request->mLoading = PR_FALSE;
+      return NS_OK;
+    }
+    nsRefPtr<nsScriptLoadRequest> kungFuDeathGrip(request);
+    queue.RemoveObject(request);
+    ProcessRequest(request);
+    ProcessPendingReqests();
+    return NS_OK;
+  }
+
   // If we're not the first in the pending list, we mark ourselves
   // as loaded and just stay on the list.
-  nsCOMArray<nsScriptLoadRequest>& queue =
-    UseModuleQueue(request) ? mModuleRequests : mPendingRequests;
   NS_ASSERTION(queue.Count() > 0, "aContext is a pending request!");
   if (queue[0] != request) {
     request->mLoading = PR_FALSE;
     return NS_OK;
   }
 
+  nsRefPtr<nsScriptLoadRequest> kungFuDeathGrip(request);
   queue.RemoveObject(request);
   ProcessRequest(request);
 

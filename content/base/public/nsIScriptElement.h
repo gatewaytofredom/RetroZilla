@@ -76,6 +76,10 @@ public:
   
   virtual void SetScriptLineNumber(PRUint32 aLineNumber) = 0;
   virtual PRUint32 GetScriptLineNumber() = 0;
+
+  virtual PRBool GetScriptAsync() { return PR_FALSE; }
+  virtual void SetIsParserInserted(PRBool aIsParserInserted) {}
+  virtual PRBool GetIsParserInserted() { return PR_FALSE; }
 };
 
 #endif // nsIScriptElement_h___

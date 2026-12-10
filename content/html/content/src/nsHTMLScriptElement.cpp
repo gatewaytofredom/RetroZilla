@@ -337,6 +337,9 @@ public:
   virtual void GetScriptCharset(nsAString& charset); 
   virtual void SetScriptLineNumber(PRUint32 aLineNumber);
   virtual PRUint32 GetScriptLineNumber();
+  virtual PRBool GetScriptAsync();
+  virtual void SetIsParserInserted(PRBool aIsParserInserted);
+  virtual PRBool GetIsParserInserted();
 
   // nsIContent
   nsresult SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
@@ -364,6 +367,8 @@ protected:
   PRUint32 mLineNumber;
   PRPackedBool mIsEvaluated;
   PRPackedBool mEvaluating;
+  PRPackedBool mForceAsync;
+  PRPackedBool mParserInserted;
 
   // Pointer to the script handler helper object (OWNING reference)
   nsHTMLScriptEventHandler *mScriptEventHandler;
@@ -394,6 +399,8 @@ nsHTMLScriptElement::nsHTMLScriptElement(nsINodeInfo *aNodeInfo)
   mLineNumber = 0;
   mIsEvaluated = PR_FALSE;
   mEvaluating = PR_FALSE;
+  mForceAsync = PR_TRUE;
+  mParserInserted = PR_FALSE;
   mScriptEventHandler = nsnull;
 }
 
@@ -430,6 +437,10 @@ nsHTMLScriptElement::SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
 
   if (aNameSpaceID != kNameSpaceID_None) {
     return rv;
+  }
+
+  if (aName == nsHTMLAtoms::async) {
+    mForceAsync = PR_FALSE;
   }
 
   if (aNotify && aName == nsHTMLAtoms::src) {
@@ -521,6 +532,23 @@ nsHTMLScriptElement::SetText(const nsAString& aValue)
 NS_IMPL_STRING_ATTR(nsHTMLScriptElement, Charset, charset)
 NS_IMPL_BOOL_ATTR(nsHTMLScriptElement, Defer, defer)
 NS_IMPL_URI_ATTR(nsHTMLScriptElement, Src, src)
+
+NS_IMETHODIMP
+nsHTMLScriptElement::GetAsync(PRBool* aValue)
+{
+  if (mForceAsync) {
+    *aValue = PR_TRUE;
+    return NS_OK;
+  }
+  return GetBoolAttr(nsHTMLAtoms::async, aValue);
+}
+
+NS_IMETHODIMP
+nsHTMLScriptElement::SetAsync(PRBool aValue)
+{
+  mForceAsync = PR_FALSE;
+  return SetBoolAttr(nsHTMLAtoms::async, aValue);
+}
 NS_IMPL_STRING_ATTR(nsHTMLScriptElement, Type, type)
 NS_IMPL_STRING_ATTR(nsHTMLScriptElement, HtmlFor, _for)
 NS_IMPL_STRING_ATTR(nsHTMLScriptElement, Event, _event)
@@ -638,6 +666,29 @@ PRUint32
 nsHTMLScriptElement::GetScriptLineNumber()
 {
   return mLineNumber;
+}
+
+PRBool
+nsHTMLScriptElement::GetScriptAsync()
+{
+  PRBool async = PR_FALSE;
+  GetAsync(&async);
+  return async;
+}
+
+void
+nsHTMLScriptElement::SetIsParserInserted(PRBool aIsParserInserted)
+{
+  mParserInserted = aIsParserInserted;
+  if (aIsParserInserted) {
+    mForceAsync = PR_FALSE;
+  }
+}
+
+PRBool
+nsHTMLScriptElement::GetIsParserInserted()
+{
+  return mParserInserted;
 }
 
 // variation of this code in nsSVGScriptElement - check if changes
