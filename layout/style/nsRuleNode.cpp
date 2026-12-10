@@ -5010,11 +5010,13 @@ nsRuleNode::ComputeSVGData(nsStyleStruct* aStartStruct,
     svg->mMarkerStart = parentSVG->mMarkerStart;
   }
 
-  // pointer-events: enum, inherit
+  // pointer-events: enum, auto, none, inherit
   if (eCSSUnit_Enumerated == SVGData.mPointerEvents.GetUnit()) {
     svg->mPointerEvents = SVGData.mPointerEvents.GetIntValue();
   } else if (eCSSUnit_None == SVGData.mPointerEvents.GetUnit()) {
     svg->mPointerEvents = NS_STYLE_POINTER_EVENTS_NONE;
+  } else if (eCSSUnit_Auto == SVGData.mPointerEvents.GetUnit()) {
+    svg->mPointerEvents = NS_STYLE_POINTER_EVENTS_AUTO;
   } else if (eCSSUnit_Inherit == SVGData.mPointerEvents.GetUnit()) {
     inherited = PR_TRUE;
     svg->mPointerEvents = parentSVG->mPointerEvents;

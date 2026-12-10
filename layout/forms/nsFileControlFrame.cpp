@@ -68,6 +68,7 @@
 #include "nsIDOMEventReceiver.h"
 #include "nsIScriptGlobalObject.h"
 #include "nsILocalFile.h"
+#include "nsLayoutUtils.h"
 #include "nsIFileControlElement.h"
 #include "nsNodeInfoManager.h"
 #include "nsContentCreatorFunctions.h"
@@ -553,7 +554,7 @@ nsFileControlFrame::GetFrameForPoint(const nsPoint& aPoint,
 {
 #ifndef DEBUG_NEWFRAME
   if ( nsFormControlHelper::GetDisabled(mContent) && mRect.Contains(aPoint) ) {
-    if (GetStyleVisibility()->IsVisible()) {
+    if (nsLayoutUtils::IsVisibleForHitTesting(this)) {
       *aFrame = this;
       return NS_OK;
     }

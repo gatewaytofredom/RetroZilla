@@ -4233,7 +4233,7 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_marker_start:
     return ParseVariant(aErrorCode, aValue, VARIANT_HUO, nsnull);
   case eCSSProperty_pointer_events:
-    return ParseVariant(aErrorCode, aValue, VARIANT_HOK,
+    return ParseVariant(aErrorCode, aValue, VARIANT_HOK | VARIANT_AUTO,
                         nsCSSProps::kPointerEventsKTable);
   case eCSSProperty_shape_rendering:
     return ParseVariant(aErrorCode, aValue, VARIANT_AHK,

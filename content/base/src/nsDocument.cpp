@@ -84,6 +84,9 @@
 #include "nsIScrollableView.h"
 #include "nsIPresShell.h"
 #include "nsPresContext.h"
+#include "nsIFrame.h"
+#include "nsIView.h"
+#include "nsIViewManager.h"
 #include "nsContentUtils.h"
 #include "nsNodeInfoManager.h"
 #include "nsIXBLService.h"
@@ -3376,6 +3379,102 @@ nsDocument::SetBoxObjectFor(nsIDOMElement* aElement, nsIBoxObject* aBoxObject)
   nsCOMPtr<nsPIBoxObject> boxObject(do_QueryInterface(supp));
   if (boxObject) {
     boxObject->SetDocument(nsnull);
+  }
+
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsDocument::ElementFromPoint(float aX, float aY, nsIDOMElement** aResult)
+{
+  NS_ENSURE_ARG_POINTER(aResult);
+  *aResult = nsnull;
+
+  if (aX < 0.0f || aY < 0.0f) {
+    return NS_OK;
+  }
+
+  FlushPendingNotifications(Flush_Layout);
+
+  nsIPresShell* shell = GetShellAt(0);
+  if (!shell) {
+    return NS_OK;
+  }
+
+  nsPresContext* pc = shell->GetPresContext();
+  nsIFrame* root = shell->GetRootFrame();
+  if (!pc || !root) {
+    return NS_OK;
+  }
+
+  float px2tw = pc->PixelsToTwips();
+  nsPoint pt(NSToCoordRound(aX * px2tw), NSToCoordRound(aY * px2tw));
+  nsIFrame* hit = nsnull;
+
+  nsIViewManager* vm = shell->GetViewManager();
+  nsIView* rootView = nsnull;
+  if (vm) {
+    vm->GetRootView(rootView);
+  }
+  if (vm && rootView) {
+    nsAutoVoidArray views, xs, ys;
+    if (NS_SUCCEEDED(vm->GetEventTargetViewsAt(rootView, pt, &views, &xs, &ys))) {
+      PRInt32 i;
+      for (i = 0; i < views.Count(); i++) {
+        nsIView* v = NS_STATIC_CAST(nsIView*, views.ElementAt(i));
+        nsIFrame* frame = NS_STATIC_CAST(nsIFrame*, v->GetClientData());
+        if (!frame) {
+          continue;
+        }
+        nsPoint viewPt(NS_PTR_TO_INT32(xs.ElementAt(i)),
+                       NS_PTR_TO_INT32(ys.ElementAt(i)));
+        nsPoint eventPoint = frame->GetPosition() + viewPt;
+        nsPoint originOffset;
+        nsIView* frameView = nsnull;
+        frame->GetOriginToViewOffset(originOffset, &frameView);
+        if (frameView == v) {
+          eventPoint -= originOffset;
+        }
+        nsIFrame* vHit = nsnull;
+        nsresult vRv = frame->GetFrameForPoint(eventPoint,
+                                               NS_FRAME_PAINT_LAYER_FOREGROUND,
+                                               &vHit);
+        if (NS_FAILED(vRv) || !vHit) {
+          vRv = frame->GetFrameForPoint(eventPoint,
+                                        NS_FRAME_PAINT_LAYER_FLOATS,
+                                        &vHit);
+          if (NS_FAILED(vRv) || !vHit) {
+            vRv = frame->GetFrameForPoint(eventPoint,
+                                          NS_FRAME_PAINT_LAYER_BACKGROUND,
+                                          &vHit);
+          }
+        }
+        if (NS_SUCCEEDED(vRv) && vHit) {
+          hit = vHit;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!hit) {
+    nsresult rv = root->GetFrameForPoint(pt, NS_FRAME_PAINT_LAYER_FOREGROUND, &hit);
+    if (NS_FAILED(rv) || !hit) {
+      rv = root->GetFrameForPoint(pt, NS_FRAME_PAINT_LAYER_FLOATS, &hit);
+      if (NS_FAILED(rv) || !hit) {
+        rv = root->GetFrameForPoint(pt, NS_FRAME_PAINT_LAYER_BACKGROUND, &hit);
+      }
+    }
+  }
+
+  if (hit) {
+    nsCOMPtr<nsIContent> content = hit->GetContent();
+    while (content && !content->IsContentOfType(nsIContent::eELEMENT)) {
+      content = content->GetParent();
+    }
+    if (content) {
+      CallQueryInterface(content, aResult);
+    }
   }
 
   return NS_OK;

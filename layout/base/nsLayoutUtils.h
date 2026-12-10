@@ -300,6 +300,12 @@ public:
                                     double& aOutVal,
                                     PRBool& aOutIsLength);
 
+  /**
+   * Return PR_TRUE if aFrame is visible and participates in hit-testing
+   * (pointer-events is not none).
+   */
+  static PRBool IsVisibleForHitTesting(nsIFrame* aFrame);
+
 };
 
 #endif // nsLayoutUtils_h__

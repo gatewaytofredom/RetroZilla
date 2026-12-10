@@ -2438,7 +2438,7 @@ nsFrame::GetFrameForPoint(const nsPoint& aPoint,
   }
   if ((aWhichLayer == NS_FRAME_PAINT_LAYER_FOREGROUND) &&
       (mRect.Contains(pt))) {
-    if (GetStyleVisibility()->IsVisible()) {
+    if (nsLayoutUtils::IsVisibleForHitTesting(this)) {
       *aFrame = this;
       return NS_OK;
     }

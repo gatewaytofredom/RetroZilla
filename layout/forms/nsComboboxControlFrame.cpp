@@ -73,6 +73,7 @@
 #include "nsIDocument.h"
 #include "nsINodeInfo.h"
 #include "nsIScrollableFrame.h"
+#include "nsLayoutUtils.h"
 #include "nsListControlFrame.h"
 #include "nsContentCID.h"
 #ifdef ACCESSIBILITY
@@ -1683,7 +1684,7 @@ nsComboboxControlFrame::GetFrameForPoint(const nsPoint& aPoint,
 
   if ( mRect.Contains(aPoint) &&
        (aWhichLayer == NS_FRAME_PAINT_LAYER_FOREGROUND) ) {
-    if (GetStyleVisibility()->IsVisible()) {
+    if (nsLayoutUtils::IsVisibleForHitTesting(this)) {
       *aFrame = this;
       return NS_OK;
     }

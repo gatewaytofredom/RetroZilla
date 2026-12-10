@@ -725,6 +725,7 @@
 #define NS_STYLE_POINTER_EVENTS_FILL            6
 #define NS_STYLE_POINTER_EVENTS_STROKE          7
 #define NS_STYLE_POINTER_EVENTS_ALL             8
+#define NS_STYLE_POINTER_EVENTS_AUTO            9
 
 // shape-rendering
 #define NS_STYLE_SHAPE_RENDERING_AUTO               0 /* == nsISVGPathGeometrySource::SHAPE_RENDERING_AUTO */

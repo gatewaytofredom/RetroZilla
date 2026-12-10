@@ -62,6 +62,7 @@
 #include "nsTransform2D.h"
 #include "nsRegion.h"
 #include "nsLayoutErrors.h"
+#include "nsLayoutUtils.h"
 
 #ifdef NS_DEBUG
 #undef NOISY
@@ -374,7 +375,7 @@ nsContainerFrame::GetFrameForPointUsing(const nsPoint& aPoint,
   }
 
   if ( inThisFrame && aConsiderSelf ) {
-    if (GetStyleVisibility()->IsVisible()) {
+    if (nsLayoutUtils::IsVisibleForHitTesting(this)) {
       *aFrame = this;
       return NS_OK;
     }

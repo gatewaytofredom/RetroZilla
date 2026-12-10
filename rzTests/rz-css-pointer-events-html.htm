@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS pointer-events: none and auto on HTML elements</title>
+<style>
+  body { margin: 0; font: 14px/1.2 sans-serif; }
+  .stage { position: relative; width: 200px; height: 60px; }
+  .under {
+    position: absolute;
+    left: 0; top: 0;
+    width: 200px; height: 60px;
+    background: #ddd;
+  }
+  .overlay-none {
+    position: absolute;
+    left: 0; top: 0;
+    width: 200px; height: 60px;
+    pointer-events: none;
+    background: rgba(255, 0, 0, 0.2);
+  }
+  .overlay-auto {
+    position: absolute;
+    left: 0; top: 0;
+    width: 200px; height: 60px;
+    pointer-events: auto;
+    background: rgba(0, 255, 0, 0.2);
+  }
+  .child-auto {
+    position: absolute;
+    left: 10px; top: 10px;
+    width: 80px; height: 40px;
+    pointer-events: auto;
+  }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage1">
+  <button id="under-btn" class="under">Target Button</button>
+  <div id="overlay-none" class="overlay-none">Overlay Text</div>
+</div>
+
+<div class="stage" id="stage2">
+  <div id="under-ctrl" class="under">Under</div>
+  <div id="overlay-ctrl" class="overlay-auto">Auto Overlay</div>
+</div>
+
+<div class="stage" id="stage3">
+  <div id="under-inh" class="under">Under Inh</div>
+  <div id="parent-none" class="overlay-none">
+    <span id="inh-child" style="display: block; width: 200px; height: 60px;">Inherited None</span>
+  </div>
+</div>
+
+<div class="stage" id="stage4">
+  <div id="under-override" class="under">Under Override</div>
+  <div id="parent-none2" class="overlay-none">
+    <button id="child-auto" class="child-auto">Auto Child</button>
+  </div>
+</div>
+
+<div class="stage" id="stage5">
+  <div id="under-z" class="under">Under Z</div>
+  <div id="overlay-z" class="overlay-none" style="z-index: 10;">Z Overlay</div>
+</div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  try {
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS [" : "FAIL [") + id + "]: " + msg);
+  }
+  function hitCenter(el) {
+    var r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  }
+
+  var btn = document.getElementById("under-btn");
+  var hit1 = hitCenter(btn);
+  assert("click-through", hit1 === btn,
+         "overlay with pointer-events: none passes hit-test to underlying button (got " + (hit1 ? hit1.id : "null") + ")");
+
+  var ovCtrl = document.getElementById("overlay-ctrl");
+  var hit2 = hitCenter(ovCtrl);
+  assert("overlay-control", hit2 === ovCtrl,
+         "overlay with pointer-events: auto intercepts hit-test (got " + (hit2 ? hit2.id : "null") + ")");
+
+  var underInh = document.getElementById("under-inh");
+  var hit3 = hitCenter(underInh);
+  assert("inherited-none", hit3 === underInh,
+         "child inherits pointer-events: none and passes hit-test through (got " + (hit3 ? hit3.id : "null") + ")");
+
+  var childAuto = document.getElementById("child-auto");
+  var hit4a = hitCenter(childAuto);
+  assert("child-auto-override", hit4a === childAuto,
+         "child with pointer-events: auto inside pointer-events: none parent receives hit-test (got " + (hit4a ? hit4a.id : "null") + ")");
+
+  var parentNone2 = document.getElementById("parent-none2");
+  var r4 = parentNone2.getBoundingClientRect();
+  var hit4b = document.elementFromPoint(r4.left + 150, r4.top + 30);
+  var underOverride = document.getElementById("under-override");
+  assert("parent-none-outside-child", hit4b === underOverride,
+         "pointer-events: none parent outside auto child passes hit-test through (got " + (hit4b ? hit4b.id : "null") + ")");
+
+  var underZ = document.getElementById("under-z");
+  var hit5 = hitCenter(underZ);
+  assert("zindex-overlay-none", hit5 === underZ,
+         "z-index overlay with pointer-events: none passes hit-test through (got " + (hit5 ? hit5.id : "null") + ")");
+  } catch (e) {
+    out.push("FAIL [exception]: " + e);
+  }
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

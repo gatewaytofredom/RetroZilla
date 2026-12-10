@@ -63,6 +63,7 @@
 #include "nsFrameManager.h"
 #include "nsINameSpaceManager.h"
 #include "nsReflowPath.h"
+#include "nsLayoutUtils.h"
 #include "nsIServiceManager.h"
 #include "nsIDOMHTMLButtonElement.h"
 #include "nsIDOMHTMLInputElement.h"
@@ -285,7 +286,7 @@ nsHTMLButtonControlFrame::GetFrameForPoint(const nsPoint& aPoint,
 {
   if (aWhichLayer == NS_FRAME_PAINT_LAYER_FOREGROUND &&
       mRect.Contains(aPoint)) {
-    if (GetStyleVisibility()->IsVisible()) {
+    if (nsLayoutUtils::IsVisibleForHitTesting(this)) {
       *aFrame = this;
       return NS_OK;
     }

@@ -269,6 +269,11 @@ public:
   NS_IMETHOD SynthesizeMouseMove(PRBool aFromScroll);
   void ProcessSynthMouseMoveEvent(PRBool aFromScroll);
 
+  NS_IMETHOD GetEventTargetViewsAt(nsIView *aView, const nsPoint &aPoint,
+                                   nsVoidArray *aOutViews,
+                                   nsVoidArray *aOutX,
+                                   nsVoidArray *aOutY);
+
   /* Update the cached RootViewManager pointer on this view manager. */
   void InvalidateHierarchy();
 

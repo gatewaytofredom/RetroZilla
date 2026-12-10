@@ -52,6 +52,7 @@
 #include "nsIDOMEvent.h"
 #include "nsGUIEvent.h"
 #include "nsCSSValue.h"
+#include "nsContentUtils.h"
 
 /**
  * A namespace class for static layout utilities.
@@ -727,4 +728,20 @@ nsLayoutUtils::RZEvalTransformMath(const nsCSSValue& aNode,
     return PR_TRUE;
   }
   return PR_FALSE;
+}
+
+PRBool
+nsLayoutUtils::IsVisibleForHitTesting(nsIFrame* aFrame)
+{
+  if (!aFrame || !aFrame->GetStyleVisibility()->IsVisible()) {
+    return PR_FALSE;
+  }
+#ifdef MOZ_SVG
+  if (aFrame->GetStyleSVG()->mPointerEvents == NS_STYLE_POINTER_EVENTS_NONE &&
+      nsContentUtils::GetBoolPref("layout.css.pointer-events-html.enabled",
+                                  PR_TRUE)) {
+    return PR_FALSE;
+  }
+#endif
+  return PR_TRUE;
 }

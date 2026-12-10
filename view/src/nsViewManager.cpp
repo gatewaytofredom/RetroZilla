@@ -2609,6 +2609,45 @@ nsEventStatus nsViewManager::HandleEvent(nsView* aView, nsGUIEvent* aEvent, PRBo
   return status;
 }
 
+NS_IMETHODIMP
+nsViewManager::GetEventTargetViewsAt(nsIView* aView, const nsPoint& aPoint,
+                                     nsVoidArray* aOutViews,
+                                     nsVoidArray* aOutX,
+                                     nsVoidArray* aOutY)
+{
+  if (!aView || !aOutViews || !aOutX || !aOutY) {
+    return NS_ERROR_NULL_POINTER;
+  }
+  if (IsPainting()) {
+    return NS_ERROR_FAILURE;
+  }
+
+  nsGUIEvent dummyEvent(PR_FALSE, NS_MOUSE_MOVE, nsnull);
+  dummyEvent.point = aPoint;
+  nsAutoVoidArray targetViews;
+  PLArenaPool displayArena;
+  PL_INIT_ARENA_POOL(&displayArena, "displayArena", 1024);
+  BuildEventTargetList(targetViews, NS_STATIC_CAST(nsView*, aView),
+                       &dummyEvent, PR_FALSE, displayArena);
+
+  PRInt32 i;
+  for (i = 0; i < targetViews.Count(); i++) {
+    DisplayListElement2* element =
+      NS_STATIC_CAST(DisplayListElement2*, targetViews.ElementAt(i));
+    nsView* v = element->mView;
+    nsRect r;
+    v->GetDimensions(r);
+    nsPoint vPt = aPoint - (nsPoint(element->mAbsX, element->mAbsY) - r.TopLeft());
+    aOutViews->AppendElement(v);
+    aOutX->AppendElement(NS_INT32_TO_PTR(vPt.x));
+    aOutY->AppendElement(NS_INT32_TO_PTR(vPt.y));
+  }
+
+  PL_FreeArenaPool(&displayArena);
+  PL_FinishArenaPool(&displayArena);
+  return NS_OK;
+}
+
 NS_IMETHODIMP nsViewManager::GrabMouseEvents(nsIView *aView, PRBool &aResult)
 {
   if (!IsRootVM()) {

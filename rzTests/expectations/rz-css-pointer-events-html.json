@@ -1,0 +1,10 @@
+{
+  "file": "rz-css-pointer-events-html.htm",
+  "min_pass": 6,
+  "proof": {
+    "prefs": {
+      "layout.css.pointer-events-html.enabled": false
+    },
+    "expect_fail": ["click-through"]
+  }
+}

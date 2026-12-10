@@ -73,6 +73,7 @@
 #include "nsINameSpaceManager.h"
 #include "nsHTMLAtoms.h"
 #include "nsXULAtoms.h"
+#include "nsLayoutUtils.h"
 #include "nsIContent.h"
 #include "nsSpaceManager.h"
 #include "nsHTMLParts.h"
@@ -1803,7 +1804,8 @@ nsBoxFrame::GetFrameForPoint(const nsPoint&    aPoint,
   }
 
   // if no kids were hit then select us
-  if (aWhichLayer == NS_FRAME_PAINT_LAYER_BACKGROUND && vis->IsVisible()) {
+  if (aWhichLayer == NS_FRAME_PAINT_LAYER_BACKGROUND &&
+      nsLayoutUtils::IsVisibleForHitTesting(this)) {
       *aFrame = this;
       return NS_OK;
   }

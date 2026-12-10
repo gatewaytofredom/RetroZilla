@@ -6977,7 +6977,7 @@ nsBlockFrame::GetFrameForPointUsing(const nsPoint& aPoint,
   }
 
   if ( inThisFrame && aConsiderSelf ) {
-    if (GetStyleVisibility()->IsVisible()) {
+    if (nsLayoutUtils::IsVisibleForHitTesting(this)) {
       *aFrame = this;
       return NS_OK;
     }

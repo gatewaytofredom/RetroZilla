@@ -697,6 +697,7 @@ nsSVGImageFrame::GetHittestMask(PRUint16 *aHittestMask)
   switch(GetStyleSVG()->mPointerEvents) {
     case NS_STYLE_POINTER_EVENTS_NONE:
       break;
+    case NS_STYLE_POINTER_EVENTS_AUTO:
     case NS_STYLE_POINTER_EVENTS_VISIBLEPAINTED:
       if (GetStyleVisibility()->IsVisible()) {
         /* XXX: should check pixel transparency */

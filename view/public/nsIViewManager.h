@@ -50,6 +50,7 @@ struct nsRect;
 class nsRegion;
 class nsIDeviceContext;
 class nsIViewObserver;
+class nsVoidArray;
 
 enum nsRectVisibility { 
   nsRectVisibility_kVisible, 
@@ -569,6 +570,12 @@ public:
 
   /* RetroZilla (card 214): set CSS color filter on view */
   NS_IMETHOD SetViewFilter(nsIView *aView, const nsRZViewFilter& aFilter)=0;
+
+  /* Collect hit-test target views in front-to-back order at aPoint */
+  NS_IMETHOD GetEventTargetViewsAt(nsIView *aView, const nsPoint &aPoint,
+                                   nsVoidArray *aOutViews,
+                                   nsVoidArray *aOutX,
+                                   nsVoidArray *aOutY)=0;
 };
 
 // Paint timing mode flags
