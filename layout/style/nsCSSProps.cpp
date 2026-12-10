@@ -37,6 +37,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsCSSProps.h"
+#include "nsCSSDataBlock.h"
 #include "nsCSSKeywords.h"
 #include "nsStyleConsts.h"
 #include "nsThemeConstants.h"  // For system widget appearance types
@@ -63,11 +64,34 @@ const char* const kCSSRawProperties[] = {
 
 static PRInt32 gTableRefCount;
 static nsStaticCaseInsensitiveNameTable* gPropertyTable;
+static nsCSSProperty gAllSubpropTable[eCSSProperty_COUNT_no_shorthands + 1];
 
 void
 nsCSSProps::AddRefTable(void) 
 {
   if (0 == gTableRefCount++) {
+    PRInt32 outIdx = 0;
+    PRInt32 propIdx;
+    for (propIdx = 0; propIdx < eCSSProperty_COUNT_no_shorthands; ++propIdx) {
+      nsCSSProperty p = NS_STATIC_CAST(nsCSSProperty, propIdx);
+      if (p == eCSSProperty_direction || p == eCSSProperty_unicode_bidi) {
+        continue;
+      }
+      size_t off = nsCSSExpandedDataBlock::BlockOffsetFor(p);
+      PRBool dup = PR_FALSE;
+      PRInt32 k;
+      for (k = 0; k < outIdx; ++k) {
+        if (nsCSSExpandedDataBlock::BlockOffsetFor(gAllSubpropTable[k]) == off) {
+          dup = PR_TRUE;
+          break;
+        }
+      }
+      if (!dup) {
+        gAllSubpropTable[outIdx++] = p;
+      }
+    }
+    gAllSubpropTable[outIdx] = eCSSProperty_UNKNOWN;
+
     NS_ASSERTION(!gPropertyTable, "pre existing array!");
     gPropertyTable = new nsStaticCaseInsensitiveNameTable();
     if (gPropertyTable) {

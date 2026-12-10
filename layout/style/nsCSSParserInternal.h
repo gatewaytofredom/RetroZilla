@@ -431,6 +431,12 @@ protected:
   PRBool ParseBorderSidePair(nsresult& aErrorCode,
                              const nsCSSProperty aPropIDsA[],
                              const nsCSSProperty aPropIDsB[]);
+  PRBool SetSinglePropertyCSSWideValue(nsresult& aErrorCode,
+                                       nsCSSProperty aPropID,
+                                       nsCSSUnit aUnit);
+  PRBool ParseCSSWideKeyword(nsresult& aErrorCode,
+                             nsCSSProperty aPropID,
+                             PRBool* aHandled);
   PRBool ParsePlace(nsresult& aErrorCode,
                     nsCSSProperty aAlignProp, const PRInt32 aAlignKTable[],
                     nsCSSProperty aJustifyProp, const PRInt32 aJustifyKTable[]);

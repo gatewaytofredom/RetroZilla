@@ -537,6 +537,8 @@ RZAddLayeredImportantRules(nsRuleWalker* aRuleWalker,
   }
 
   for (i = 0; i < count; ++i) {
+    aRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_Author, PR_TRUE,
+                                 NS_STATIC_CAST(PRUint16, items[i].mRank));
     aRuleWalker->Forward(items[i].mImpRule);
     NS_RELEASE(items[i].mImpRule);
   }
@@ -620,18 +622,22 @@ nsStyleSet::FileRules(nsIStyleRuleProcessor::EnumFunc aCollectorFunc,
                   SheetCount(eHTMLPresHintSheet) == 0,
                   "Can't have both types of preshint sheets at once!");
   
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_UA, PR_FALSE, 0x3FF);
   if (mRuleProcessors[eAgentSheet])
     (*aCollectorFunc)(mRuleProcessors[eAgentSheet], aData);
   nsRuleNode* lastAgentRN = mRuleWalker->GetCurrentNode();
 
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_Author, PR_FALSE, 0x3FF);
   if (mRuleProcessors[ePresHintSheet])
     (*aCollectorFunc)(mRuleProcessors[ePresHintSheet], aData);
   nsRuleNode* lastPresHintRN = mRuleWalker->GetCurrentNode();
   
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_User, PR_FALSE, 0x3FF);
   if (mRuleProcessors[eUserSheet])
     (*aCollectorFunc)(mRuleProcessors[eUserSheet], aData);
   nsRuleNode* lastUserRN = mRuleWalker->GetCurrentNode();
 
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_Author, PR_FALSE, 0x3FF);
   if (mRuleProcessors[eHTMLPresHintSheet])
     (*aCollectorFunc)(mRuleProcessors[eHTMLPresHintSheet], aData);
   nsRuleNode* lastHTMLPresHintRN = mRuleWalker->GetCurrentNode();
@@ -657,6 +663,20 @@ nsStyleSet::FileRules(nsIStyleRuleProcessor::EnumFunc aCollectorFunc,
                          slottedHost, isHostSelf);
   }
   nsRuleNode* lastDocRN = mRuleWalker->GetCurrentNode();
+  if (!cutOffInheritance && mRuleProcessors[eDocSheet] && aData &&
+      RZRuleProcessorHasLayers(mRuleProcessors[eDocSheet], aData->mPresContext)) {
+    nsRuleNode* rn = lastDocRN;
+    while (rn && rn != lastHTMLPresHintRN) {
+      nsCOMPtr<nsICSSStyleRule> cssRule(do_QueryInterface(rn->GetRule()));
+      if (cssRule) {
+        PRInt32 rank = RZRuleProcessorGetRuleLayerRank(
+          mRuleProcessors[eDocSheet], aData->mPresContext, cssRule);
+        rn->SetLayerRank(NS_STATIC_CAST(PRUint16, rank));
+      }
+      rn = rn->GetParent();
+    }
+  }
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_Author, PR_FALSE, 0x3FF);
   if (mRuleProcessors[eStyleAttrSheet])
     (*aCollectorFunc)(mRuleProcessors[eStyleAttrSheet], aData);
 
@@ -665,6 +685,7 @@ nsStyleSet::FileRules(nsIStyleRuleProcessor::EnumFunc aCollectorFunc,
   nsRuleNode* lastOvrRN = mRuleWalker->GetCurrentNode();
 
   // There should be no important rules in the preshint or HTMLpreshint level
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_Author, PR_TRUE, 0x3FF);
   if (!cutOffInheritance && mRuleProcessors[eDocSheet] && aData &&
       RZRuleProcessorHasLayers(mRuleProcessors[eDocSheet], aData->mPresContext)) {
     RZAddLayeredImportantRules(mRuleWalker, lastDocRN, lastHTMLPresHintRN,
@@ -672,15 +693,18 @@ nsStyleSet::FileRules(nsIStyleRuleProcessor::EnumFunc aCollectorFunc,
   } else {
     AddImportantRules(lastDocRN, lastHTMLPresHintRN);  // doc
   }
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_Author, PR_TRUE, 0x3FF);
   AddImportantRules(lastOvrRN, lastDocRN);  // style attr and override
 #ifdef DEBUG
   AssertNoCSSRules(lastHTMLPresHintRN, lastUserRN);
   AssertNoImportantRules(lastHTMLPresHintRN, lastUserRN); // HTML preshints
 #endif
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_User, PR_TRUE, 0x3FF);
   AddImportantRules(lastUserRN, lastPresHintRN); //user
 #ifdef DEBUG
   AssertNoImportantRules(lastPresHintRN, lastAgentRN); // preshints
 #endif
+  mRuleWalker->SetCascadeLevel(nsRuleNode::eOrigin_UA, PR_TRUE, 0x3FF);
   AddImportantRules(lastAgentRN, nsnull);     //agent
 
 }

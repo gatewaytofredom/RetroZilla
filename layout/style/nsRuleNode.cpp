@@ -164,6 +164,15 @@ PRBool RZEvalMathFunction(const nsCSSValue& aValue,
                           PRBool& aInherited,
                           nscoord& aResult);
 nsString& Unquote(nsString& aString);
+void RZClearExpiredReverts(const RZRulePropCheck* aProps, PRInt32 aNProps,
+                           nsRuleDataStruct* aData, PRUint8 aNodeOrigin,
+                           PRBool aLayerChanged, PRBool aClearAll,
+                           const PRUint8* aRevertOrigin,
+                           PRBool* aHasPendingRevert);
+void RZResolveUnsetAndRecordReverts(const RZRulePropCheck* aProps, PRInt32 aNProps,
+                                    nsRuleDataStruct* aData, PRBool aIsReset,
+                                    PRUint8 aNodeOrigin, PRUint8* aRevertOrigin,
+                                    PRBool* aUsedRevert, PRBool* aHasPendingRevert);
 
 /* SetCoord/SetColor flag bits (used across the rule node TUs). */
 #define SETCOORD_NORMAL       0x01   // N
@@ -293,7 +302,10 @@ nsRuleNode::nsRuleNode(nsPresContext* aContext, nsIStyleRule* aRule, nsRuleNode*
     mRule(aRule),
     mChildrenTaggedPtr(nsnull),
     mDependentBits(0),
-    mNoneBits(0)
+    mNoneBits(0),
+    mCascadeOrigin(eOrigin_UA),
+    mIsImportant(0),
+    mLayerRank(0x3FF)
 {
   MOZ_COUNT_CTOR(nsRuleNode);
   NS_IF_ADDREF(mRule);
@@ -323,7 +335,9 @@ nsRuleNode::~nsRuleNode()
 }
 
 nsresult 
-nsRuleNode::Transition(nsIStyleRule* aRule, nsRuleNode** aResult)
+nsRuleNode::Transition(nsIStyleRule* aRule, nsRuleNode** aResult,
+                       PRUint8 aOrigin, PRBool aIsImportant,
+                       PRUint16 aLayerRank)
 {
   nsRuleNode* next = nsnull;
 
@@ -353,6 +367,7 @@ nsRuleNode::Transition(nsIStyleRule* aRule, nsRuleNode** aResult)
         *aResult = nsnull;
         return NS_ERROR_OUT_OF_MEMORY;
       }
+      next->SetCascadeLevel(aOrigin, aIsImportant, aLayerRank);
     }
   } else if (!next) {
     // Create the new entry in our list.
@@ -361,6 +376,7 @@ nsRuleNode::Transition(nsIStyleRule* aRule, nsRuleNode** aResult)
       *aResult = nsnull;
       return NS_ERROR_OUT_OF_MEMORY;
     }
+    next->SetCascadeLevel(aOrigin, aIsImportant, aLayerRank);
     nsRuleList* newChildrenList = new (mPresContext) nsRuleList(next, ChildrenList());
     if (NS_UNLIKELY(!newChildrenList)) {
       next->Destroy();
@@ -463,10 +479,7 @@ nsRuleNode::PropagateDependentBit(PRUint32 aBit, nsRuleNode* aHighestNode)
 /* the information for a property (or in some cases, a rect group of
    properties) */
 
-struct PropertyCheckData {
-  size_t offset;
-  nsCSSType type;
-};
+typedef RZRulePropCheck PropertyCheckData;
 
 /* the information for all the properties in a style struct */
 
@@ -841,7 +854,9 @@ nsRuleNode::CheckSpecifiedProperties(const nsStyleStructID aSID,
               ValueListAtOffset(aRuleDataStruct, prop->offset);
           if (valueList) {
             ++specified;
-            if (eCSSUnit_Inherit == valueList->mValue.GetUnit()) {
+            nsCSSUnit u = valueList->mValue.GetUnit();
+            if (eCSSUnit_Inherit == u ||
+                (!nsCachedStyleData::IsReset(aSID) && eCSSUnit_Unset == u)) {
               ++inherited;
             }
           }
@@ -855,7 +870,9 @@ nsRuleNode::CheckSpecifiedProperties(const nsStyleStructID aSID,
               CounterDataAtOffset(aRuleDataStruct, prop->offset);
           if (counterData) {
             ++specified;
-            if (eCSSUnit_Inherit == counterData->mCounter.GetUnit()) {
+            nsCSSUnit u = counterData->mCounter.GetUnit();
+            if (eCSSUnit_Inherit == u ||
+                (!nsCachedStyleData::IsReset(aSID) && eCSSUnit_Unset == u)) {
               ++inherited;
             }
           }
@@ -869,7 +886,9 @@ nsRuleNode::CheckSpecifiedProperties(const nsStyleStructID aSID,
               QuotesAtOffset(aRuleDataStruct, prop->offset);
           if (quotes) {
             ++specified;
-            if (eCSSUnit_Inherit == quotes->mOpen.GetUnit()) {
+            nsCSSUnit u = quotes->mOpen.GetUnit();
+            if (eCSSUnit_Inherit == u ||
+                (!nsCachedStyleData::IsReset(aSID) && eCSSUnit_Unset == u)) {
               ++inherited;
             }
           }
@@ -883,7 +902,9 @@ nsRuleNode::CheckSpecifiedProperties(const nsStyleStructID aSID,
               ShadowAtOffset(aRuleDataStruct, prop->offset);
           if (shadow) {
             ++specified;
-            if (eCSSUnit_Inherit == shadow->mXOffset.GetUnit()) {
+            nsCSSUnit u = shadow->mXOffset.GetUnit();
+            if (eCSSUnit_Inherit == u ||
+                (!nsCachedStyleData::IsReset(aSID) && eCSSUnit_Unset == u)) {
               ++inherited;
             }
           }
@@ -969,7 +990,9 @@ nsRuleNode::GetTextResetData(nsStyleContext* aContext)
   nsRuleData ruleData(eStyleStruct_TextReset, mPresContext, aContext);
   ruleData.mTextData = &textData;
 
-  return WalkRuleTree(eStyleStruct_TextReset, aContext, &ruleData, &textData);
+  const nsStyleStruct* res = WalkRuleTree(eStyleStruct_TextReset, aContext, &ruleData, &textData);
+  textData.mTextShadow = nsnull;
+  return res;
 }
 
 const nsStyleStruct*
@@ -1202,8 +1225,27 @@ nsRuleNode::WalkRuleTree(const nsStyleStructID aSID,
                                // will be the root.  (XXX misnamed)
   RuleDetail detail = eRuleNone;
   PRUint32 bit = nsCachedStyleData::GetBitForSID(aSID);
+  PRBool isReset = nsCachedStyleData::IsReset(aSID);
+  const StructCheckData* structData = gCheckProperties + aSID;
+  PRBool hasPendingRevert = PR_FALSE;
+  PRBool usedRevert = PR_FALSE;
+  PRUint8 prevOrigin = 0xFF;
+  PRBool prevImportant = PR_FALSE;
+  PRUint16 prevLayerRank = 0xFFFF;
+  PRUint8 revertOrigin[128];
 
   while (ruleNode) {
+    if (hasPendingRevert) {
+      PRBool layerChanged =
+        (ruleNode->GetCascadeOrigin() != prevOrigin ||
+         ruleNode->GetIsImportant() != prevImportant ||
+         ruleNode->GetLayerRank() != prevLayerRank);
+      RZClearExpiredReverts(structData->props, structData->nprops,
+                            aSpecificData, ruleNode->GetCascadeOrigin(),
+                            layerChanged, PR_FALSE, revertOrigin,
+                            &hasPendingRevert);
+    }
+
     // See if this rule node has cached the fact that the remaining
     // nodes along this path specify no data whatsoever.
     if (ruleNode->mNoneBits & bit)
@@ -1225,11 +1267,13 @@ nsRuleNode::WalkRuleTree(const nsStyleStructID aSID,
 
     // Check for cached data after the inner loop above -- otherwise
     // we'll miss it.
-    startStruct = ruleNode->mStyleData.GetStyleData(aSID);
-    if (startStruct)
-      break; // We found a rule with fully specified data.  We don't
-             // need to go up the tree any further, since the remainder
-             // of this branch has already been computed.
+    if (!hasPendingRevert) {
+      startStruct = ruleNode->mStyleData.GetStyleData(aSID);
+      if (startStruct)
+        break; // We found a rule with fully specified data.  We don't
+               // need to go up the tree any further, since the remainder
+               // of this branch has already been computed.
+    }
 
     // Ask the rule to fill in the properties that it specifies.
     nsIStyleRule *rule = ruleNode->mRule;
@@ -1242,7 +1286,16 @@ nsRuleNode::WalkRuleTree(const nsStyleStructID aSID,
           decl->MapPendingVarsInto(aRuleData, aContext, mPresContext, PR_FALSE);
         }
       }
+      RZResolveUnsetAndRecordReverts(structData->props, structData->nprops,
+                                     aSpecificData, isReset,
+                                     ruleNode->GetCascadeOrigin(),
+                                     revertOrigin, &usedRevert,
+                                     &hasPendingRevert);
     }
+
+    prevOrigin = ruleNode->GetCascadeOrigin();
+    prevImportant = ruleNode->GetIsImportant();
+    prevLayerRank = ruleNode->GetLayerRank();
 
     // Now we check to see how many properties have been specified by
     // the rules we've examined so far.
@@ -1252,9 +1305,10 @@ nsRuleNode::WalkRuleTree(const nsStyleStructID aSID,
     if (oldDetail == eRuleNone && detail != eRuleNone)
       highestNode = ruleNode;
 
-    if (detail == eRuleFullReset ||
-        detail == eRuleFullMixed ||
-        detail == eRuleFullInherited)
+    if (!hasPendingRevert &&
+        (detail == eRuleFullReset ||
+         detail == eRuleFullMixed ||
+         detail == eRuleFullInherited))
       break; // We don't need to examine any more rules.  All properties
              // have been fully specified.
 
@@ -1263,7 +1317,15 @@ nsRuleNode::WalkRuleTree(const nsStyleStructID aSID,
     ruleNode = ruleNode->mParent;
   }
 
-  PRBool isReset = nsCachedStyleData::IsReset(aSID);
+  if (hasPendingRevert) {
+    RZClearExpiredReverts(structData->props, structData->nprops,
+                          aSpecificData, 0, PR_TRUE, PR_TRUE,
+                          revertOrigin, &hasPendingRevert);
+  }
+  if (usedRevert) {
+    detail = CheckSpecifiedProperties(aSID, *aSpecificData);
+  }
+
   if (!highestNode)
     highestNode = rootNode;
 
@@ -1272,27 +1334,14 @@ nsRuleNode::WalkRuleTree(const nsStyleStructID aSID,
                                 // the optimizations and force data computation.
 
   if (detail == eRuleNone && startStruct && !aRuleData->mPostResolveCallback) {
-    // We specified absolutely no rule information, but a parent rule in the tree
-    // specified all the rule information.  We set a bit along the branch from our
-    // node in the tree to the node that specified the data that tells nodes on that
-    // branch that they never need to examine their rules for this particular struct type
-    // ever again.
-    PropagateDependentBit(bit, ruleNode);
+    if (!usedRevert) {
+      PropagateDependentBit(bit, ruleNode);
+    }
     return startStruct;
   }
   else if (!startStruct && ((!isReset && (detail == eRuleNone || detail == eRulePartialInherited)) 
                              || detail == eRuleFullInherited)) {
-    // We specified no non-inherited information and neither did any of
-    // our parent rules.
-
-    // We set a bit along the branch from the highest node (ruleNode)
-    // down to our node (this) indicating that no non-inherited data was
-    // specified.  This bit is guaranteed to be set already on the path
-    // from the highest node to the root node in the case where
-    // (detail == eRuleNone), which is the most common case here.
-    // We must check |!isReset| because the Compute*Data functions for
-    // reset structs wouldn't handle none bits correctly.
-    if (highestNode != this && !isReset)
+    if (highestNode != this && !isReset && !usedRevert)
       PropagateNoneBit(bit, highestNode);
     
     // All information must necessarily be inherited from our parent style context.
@@ -1316,11 +1365,12 @@ nsRuleNode::WalkRuleTree(const nsStyleStructID aSID,
   }
 
   // We need to compute the data from the information that the rules specified.
+  PRBool canStoreInRuleTree = aRuleData->mCanStoreInRuleTree && !usedRevert;
   const nsStyleStruct* res;
 #define STYLE_STRUCT_TEST aSID
 #define STYLE_STRUCT(name, checkdata_cb, ctor_args)                           \
   res = Compute##name##Data(startStruct, *aSpecificData, aContext,            \
-                      highestNode, detail, !aRuleData->mCanStoreInRuleTree);
+                      highestNode, detail, !canStoreInRuleTree);
 #include "nsStyleStructList.h"
 #undef STYLE_STRUCT
 #undef STYLE_STRUCT_TEST
@@ -1718,7 +1768,8 @@ nsRuleNode::SetFont(nsPresContext* aPresContext, nsStyleContext* aContext,
     }
 #endif
   }
-  else if (eCSSUnit_Inherit == aFontData.mFamily.GetUnit()) {
+  else if (eCSSUnit_Inherit == aFontData.mFamily.GetUnit() ||
+           eCSSUnit_Unset == aFontData.mFamily.GetUnit()) {
     aInherited = PR_TRUE;
     aFont->mFont.name = aParentFont->mFont.name;
     aFont->mFont.familyNameQuirks = aParentFont->mFont.familyNameQuirks;
@@ -2419,7 +2470,8 @@ nsRuleNode::ComputeUserInterfaceData(nsStyleStruct* aStartData,
     ui->mCursorArray = nsnull;
     ui->mCursorArrayLength = 0;
 
-    if (eCSSUnit_Inherit == list->mValue.GetUnit()) {
+    if (eCSSUnit_Inherit == list->mValue.GetUnit() ||
+        eCSSUnit_Unset == list->mValue.GetUnit()) {
       inherited = PR_TRUE;
       ui->mCursor = parentUI->mCursor;
       ui->CopyCursorArrayFrom(*parentUI);
@@ -2714,6 +2766,9 @@ nsRuleNode::ComputeDisplayData(nsStyleStruct* aStartStruct,
   else if (eCSSUnit_Inherit == displayData.mDisplay.GetUnit()) {
     inherited = PR_TRUE;
     display->mDisplay = parentDisplay->mDisplay;
+  }
+  else if (eCSSUnit_Initial == displayData.mDisplay.GetUnit()) {
+    display->mDisplay = NS_STYLE_DISPLAY_INLINE;
   }
 
   // appearance: enum, none, inherit
@@ -4686,7 +4741,8 @@ nsRuleNode::ComputeQuotesData(nsStyleStruct* aStartStruct,
   nsCSSQuotes* ourQuotes = contentData.mQuotes;
   if (ourQuotes) {
     nsAutoString  closeBuffer;
-    if (eCSSUnit_Inherit == ourQuotes->mOpen.GetUnit()) {
+    if (eCSSUnit_Inherit == ourQuotes->mOpen.GetUnit() ||
+        eCSSUnit_Unset == ourQuotes->mOpen.GetUnit()) {
       inherited = PR_TRUE;
       count = parentQuotes->QuotesCount();
       if (NS_SUCCEEDED(quotes->AllocateQuotes(count))) {
@@ -5075,7 +5131,8 @@ nsRuleNode::ComputeSVGData(nsStyleStruct* aStartStruct,
   // stroke-dasharray: <dasharray>, none, inherit
   nsCSSValueList *list = SVGData.mStrokeDasharray;
   if (list) {
-    if (eCSSUnit_Inherit == list->mValue.GetUnit()) {
+    if (eCSSUnit_Inherit == list->mValue.GetUnit() ||
+        eCSSUnit_Unset == list->mValue.GetUnit()) {
       // only do the copy if weren't already set up by the copy constructor
       if (!svg->mStrokeDasharray) {
         inherited = PR_TRUE;

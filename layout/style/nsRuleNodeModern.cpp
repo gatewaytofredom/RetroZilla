@@ -963,3 +963,173 @@ nsRuleNode::RZComputeTextShadow(const nsCSSText& aTextData,
   aText->mTextShadow = head;
 }
 
+static nsCSSUnit
+RZGetPtrPropFirstUnit(nsCSSType aType, const void* aPtr)
+{
+  switch (aType) {
+    case eCSSType_ValueList:
+      return NS_STATIC_CAST(const nsCSSValueList*, aPtr)->mValue.GetUnit();
+    case eCSSType_CounterData:
+      return NS_STATIC_CAST(const nsCSSCounterData*, aPtr)->mCounter.GetUnit();
+    case eCSSType_Quotes:
+      return NS_STATIC_CAST(const nsCSSQuotes*, aPtr)->mOpen.GetUnit();
+    case eCSSType_Shadow:
+      return NS_STATIC_CAST(const nsCSSShadow*, aPtr)->mXOffset.GetUnit();
+    default:
+      return eCSSUnit_Null;
+  }
+}
+
+void
+RZClearExpiredReverts(const RZRulePropCheck* aProps, PRInt32 aNProps,
+                      nsRuleDataStruct* aData, PRUint8 aNodeOrigin,
+                      PRBool aLayerChanged, PRBool aClearAll,
+                      const PRUint8* aRevertOrigin,
+                      PRBool* aHasPendingRevert)
+{
+  *aHasPendingRevert = PR_FALSE;
+  PRInt32 slotIdx = 0;
+  PRInt32 i;
+  for (i = 0; i < aNProps; ++i) {
+    char* base = NS_REINTERPRET_CAST(char*, aData) + aProps[i].offset;
+    switch (aProps[i].type) {
+      case eCSSType_Value:
+      case eCSSType_ValuePair:
+      case eCSSType_Rect: {
+        PRInt32 count = (aProps[i].type == eCSSType_Rect) ? 4 :
+                        (aProps[i].type == eCSSType_ValuePair) ? 2 : 1;
+        nsCSSValue* vals = NS_REINTERPRET_CAST(nsCSSValue*, base);
+        PRInt32 k;
+        for (k = 0; k < count; ++k) {
+          nsCSSUnit u = vals[k].GetUnit();
+          if (eCSSUnit_Revert == u) {
+            if (aClearAll ||
+                (slotIdx < 128 && aRevertOrigin[slotIdx] > 0 &&
+                 aNodeOrigin < aRevertOrigin[slotIdx] - 1)) {
+              vals[k].Reset();
+            } else {
+              *aHasPendingRevert = PR_TRUE;
+            }
+          } else if (eCSSUnit_RevertLayer == u) {
+            if (aClearAll || aLayerChanged) {
+              vals[k].Reset();
+            } else {
+              *aHasPendingRevert = PR_TRUE;
+            }
+          }
+          ++slotIdx;
+        }
+        break;
+      }
+      case eCSSType_ValueList:
+      case eCSSType_CounterData:
+      case eCSSType_Quotes:
+      case eCSSType_Shadow: {
+        void** ptr = NS_REINTERPRET_CAST(void**, base);
+        if (*ptr) {
+          nsCSSUnit u = RZGetPtrPropFirstUnit(aProps[i].type, *ptr);
+          if (eCSSUnit_Revert == u) {
+            if (aClearAll ||
+                (slotIdx < 128 && aRevertOrigin[slotIdx] > 0 &&
+                 aNodeOrigin < aRevertOrigin[slotIdx] - 1)) {
+              *ptr = nsnull;
+            } else {
+              *aHasPendingRevert = PR_TRUE;
+            }
+          } else if (eCSSUnit_RevertLayer == u) {
+            if (aClearAll || aLayerChanged) {
+              *ptr = nsnull;
+            } else {
+              *aHasPendingRevert = PR_TRUE;
+            }
+          }
+        }
+        ++slotIdx;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
+void
+RZResolveUnsetAndRecordReverts(const RZRulePropCheck* aProps, PRInt32 aNProps,
+                               nsRuleDataStruct* aData, PRBool aIsReset,
+                               PRUint8 aNodeOrigin, PRUint8* aRevertOrigin,
+                               PRBool* aUsedRevert, PRBool* aHasPendingRevert)
+{
+  *aHasPendingRevert = PR_FALSE;
+  PRInt32 slotIdx = 0;
+  PRInt32 i;
+  for (i = 0; i < aNProps; ++i) {
+    char* base = NS_REINTERPRET_CAST(char*, aData) + aProps[i].offset;
+    switch (aProps[i].type) {
+      case eCSSType_Value:
+      case eCSSType_ValuePair:
+      case eCSSType_Rect: {
+        PRInt32 count = (aProps[i].type == eCSSType_Rect) ? 4 :
+                        (aProps[i].type == eCSSType_ValuePair) ? 2 : 1;
+        nsCSSValue* vals = NS_REINTERPRET_CAST(nsCSSValue*, base);
+        PRInt32 k;
+        for (k = 0; k < count; ++k) {
+          nsCSSUnit u = vals[k].GetUnit();
+          if (eCSSUnit_Unset == u) {
+            if (aIsReset) {
+              vals[k].SetInitialValue();
+            } else {
+              vals[k].SetInheritValue();
+            }
+          } else if (eCSSUnit_Revert == u) {
+            if (!*aUsedRevert) {
+              memset(aRevertOrigin, 0, 128);
+              *aUsedRevert = PR_TRUE;
+            }
+            if (slotIdx < 128 && aRevertOrigin[slotIdx] == 0) {
+              aRevertOrigin[slotIdx] = aNodeOrigin + 1;
+            }
+            *aHasPendingRevert = PR_TRUE;
+          } else if (eCSSUnit_RevertLayer == u) {
+            if (!*aUsedRevert) {
+              memset(aRevertOrigin, 0, 128);
+              *aUsedRevert = PR_TRUE;
+            }
+            *aHasPendingRevert = PR_TRUE;
+          }
+          ++slotIdx;
+        }
+        break;
+      }
+      case eCSSType_ValueList:
+      case eCSSType_CounterData:
+      case eCSSType_Quotes:
+      case eCSSType_Shadow: {
+        void** ptr = NS_REINTERPRET_CAST(void**, base);
+        if (*ptr) {
+          nsCSSUnit u = RZGetPtrPropFirstUnit(aProps[i].type, *ptr);
+          if (eCSSUnit_Revert == u) {
+            if (!*aUsedRevert) {
+              memset(aRevertOrigin, 0, 128);
+              *aUsedRevert = PR_TRUE;
+            }
+            if (slotIdx < 128 && aRevertOrigin[slotIdx] == 0) {
+              aRevertOrigin[slotIdx] = aNodeOrigin + 1;
+            }
+            *aHasPendingRevert = PR_TRUE;
+          } else if (eCSSUnit_RevertLayer == u) {
+            if (!*aUsedRevert) {
+              memset(aRevertOrigin, 0, 128);
+              *aUsedRevert = PR_TRUE;
+            }
+            *aHasPendingRevert = PR_TRUE;
+          }
+        }
+        ++slotIdx;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+

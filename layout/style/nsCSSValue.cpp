@@ -348,6 +348,24 @@ void nsCSSValue::SetNormalValue()
   mUnit = eCSSUnit_Normal;
 }
 
+void nsCSSValue::SetUnsetValue()
+{
+  Reset();
+  mUnit = eCSSUnit_Unset;
+}
+
+void nsCSSValue::SetRevertValue()
+{
+  Reset();
+  mUnit = eCSSUnit_Revert;
+}
+
+void nsCSSValue::SetRevertLayerValue()
+{
+  Reset();
+  mUnit = eCSSUnit_RevertLayer;
+}
+
 void nsCSSValue::StartImageLoad(nsIDocument* aDocument, PRBool aIsBGImage) const
 {
   NS_PRECONDITION(eCSSUnit_URL == mUnit, "Not a URL value!");
@@ -504,6 +522,9 @@ void nsCSSValue::AppendToString(nsAString& aBuffer,
     case eCSSUnit_Initial:      aBuffer.AppendLiteral("-moz-initial"); break;
     case eCSSUnit_None:         aBuffer.AppendLiteral("none");     break;
     case eCSSUnit_Normal:       aBuffer.AppendLiteral("normal");   break;
+    case eCSSUnit_Unset:        aBuffer.AppendLiteral("unset");    break;
+    case eCSSUnit_Revert:       aBuffer.AppendLiteral("revert");   break;
+    case eCSSUnit_RevertLayer:  aBuffer.AppendLiteral("revert-layer"); break;
     case eCSSUnit_Array:
     case eCSSUnit_String:       break;
     case eCSSUnit_URL:

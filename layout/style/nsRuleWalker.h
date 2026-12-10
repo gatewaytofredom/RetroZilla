@@ -43,9 +43,16 @@ public:
   nsRuleNode* GetCurrentNode() { return mCurrent; }
   void SetCurrentNode(nsRuleNode* aNode) { mCurrent = aNode; }
 
+  void SetCascadeLevel(PRUint8 aOrigin, PRBool aIsImportant,
+                       PRUint16 aLayerRank) {
+    mOrigin = aOrigin;
+    mIsImportant = aIsImportant;
+    mLayerRank = aLayerRank;
+  }
+
   void Forward(nsIStyleRule* aRule) { 
     nsRuleNode* next;
-    mCurrent->Transition(aRule, &next);
+    mCurrent->Transition(aRule, &next, mOrigin, mIsImportant, mLayerRank);
     mCurrent = next;
   }
 
@@ -61,8 +68,15 @@ public:
 private:
   nsRuleNode* mCurrent; // Our current position.
   nsRuleNode* mRoot; // The root of the tree we're walking.
+  PRUint8 mOrigin;
+  PRBool mIsImportant;
+  PRUint16 mLayerRank;
 
 public:
-  nsRuleWalker(nsRuleNode* aRoot) :mCurrent(aRoot), mRoot(aRoot) { MOZ_COUNT_CTOR(nsRuleWalker); };
+  nsRuleWalker(nsRuleNode* aRoot)
+    : mCurrent(aRoot), mRoot(aRoot),
+      mOrigin(nsRuleNode::eOrigin_UA),
+      mIsImportant(PR_FALSE),
+      mLayerRank(0x3FF) { MOZ_COUNT_CTOR(nsRuleWalker); };
   ~nsRuleWalker() { MOZ_COUNT_DTOR(nsRuleWalker); };
 };

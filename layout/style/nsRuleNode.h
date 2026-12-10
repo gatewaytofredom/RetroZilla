@@ -52,6 +52,11 @@ struct nsCSSStruct;
 // Copy of typedef that's in nsCSSStruct.h, for compilation speed.
 typedef nsCSSStruct nsRuleDataStruct;
 
+struct RZRulePropCheck {
+  size_t offset;
+  nsCSSType type;
+};
+
 struct nsRuleDataFont;
 class nsCSSValue;
 
@@ -393,6 +398,10 @@ private:
                       // Compute*Data functions don't initialize from
                       // inherited data.
 
+  PRUint8  mCascadeOrigin; // 0 = UA, 1 = User, 2 = Author
+  PRUint8  mIsImportant;   // 0 = normal, 1 = !important
+  PRUint16 mLayerRank;     // 0..1022 = @layer rank, 0x3FF = unlayered
+
 friend struct nsRuleList;
 
 public:
@@ -645,13 +654,32 @@ protected:
 #endif
 
 public:
+  enum {
+    eOrigin_UA     = 0,
+    eOrigin_User   = 1,
+    eOrigin_Author = 2
+  };
+
   nsRuleNode(nsPresContext* aPresContext, nsIStyleRule* aRule,
              nsRuleNode* aParent) NS_HIDDEN;
   virtual ~nsRuleNode() NS_HIDDEN;
 
   static NS_HIDDEN_(nsRuleNode*) CreateRootNode(nsPresContext* aPresContext);
 
-  NS_HIDDEN_(nsresult) Transition(nsIStyleRule* aRule, nsRuleNode** aResult);
+  NS_HIDDEN_(nsresult) Transition(nsIStyleRule* aRule, nsRuleNode** aResult,
+                                  PRUint8 aOrigin = eOrigin_UA,
+                                  PRBool aIsImportant = PR_FALSE,
+                                  PRUint16 aLayerRank = 0x3FF);
+  void SetCascadeLevel(PRUint8 aOrigin, PRBool aIsImportant,
+                       PRUint16 aLayerRank) {
+    mCascadeOrigin = aOrigin;
+    mIsImportant = aIsImportant ? 1 : 0;
+    mLayerRank = aLayerRank;
+  }
+  void SetLayerRank(PRUint16 aLayerRank) { mLayerRank = aLayerRank; }
+  PRUint8 GetCascadeOrigin() const { return mCascadeOrigin; }
+  PRBool GetIsImportant() const { return mIsImportant != 0; }
+  PRUint16 GetLayerRank() const { return mLayerRank; }
   nsRuleNode* GetParent() const { return mParent; }
   PRBool IsRoot() const { return mParent == nsnull; }
 

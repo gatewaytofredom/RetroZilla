@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS-wide keywords (unset, revert, revert-layer) and all shorthand</title>
+<style>
+  /* 1. unset: inherit on inherited properties, initial on non-inherited */
+  .unset-parent {
+    color: rgb(255, 0, 0);
+    font-size: 24px;
+    border: 4px solid rgb(0, 128, 0);
+    margin: 20px;
+    background-color: rgb(0, 0, 255);
+  }
+  .unset-child-base {
+    color: rgb(0, 0, 255);
+    font-size: 12px;
+    border: 2px solid rgb(255, 0, 0);
+    margin: 10px;
+    background-color: rgb(255, 255, 0);
+  }
+  .unset-child {
+    color: unset;
+    font-size: unset;
+    border-top-width: unset;
+    margin-top: unset;
+    background-color: unset;
+  }
+
+  /* 2. revert and revert-layer */
+  div.revert-ua {
+    display: inline;
+  }
+  div.revert-ua.reverted {
+    display: revert;
+  }
+
+  .revert-author {
+    color: rgb(0, 128, 0);
+  }
+  .revert-author-over {
+    color: rgb(255, 0, 0);
+  }
+  .revert-author-over.do-revert {
+    color: revert;
+  }
+  .revert-imp-parent {
+    color: rgb(12, 34, 56);
+  }
+  .revert-imp {
+    color: rgb(255, 0, 0);
+  }
+  .revert-imp.do-revert {
+    color: revert !important;
+  }
+
+  @layer base, theme;
+  @layer base {
+    .layer-box {
+      color: rgb(10, 20, 30);
+      background-color: rgb(200, 210, 220);
+      padding-top: 15px;
+    }
+  }
+  @layer theme {
+    .layer-box {
+      color: rgb(255, 0, 0);
+      background-color: rgb(1, 2, 3);
+      padding-top: revert-layer;
+    }
+    .layer-box.revert-theme {
+      color: revert-layer;
+    }
+  }
+  .layer-box.unlayered-revert {
+    color: rgb(99, 99, 99);
+    background-color: revert-layer;
+  }
+
+  /* 3. all shorthand: all: unset, all: initial, all: inherit, all: revert */
+  .all-parent {
+    color: rgb(0, 128, 0);
+    direction: rtl;
+    unicode-bidi: bidi-override;
+  }
+  .all-unset-el {
+    display: flex;
+    color: rgb(255, 0, 0);
+    margin-top: 25px;
+    padding-left: 30px;
+    border-top-width: 5px;
+    border-top-style: solid;
+    background-color: rgb(255, 0, 255);
+    direction: rtl;
+    unicode-bidi: bidi-override;
+    all: unset;
+  }
+  .all-initial-el {
+    color: rgb(255, 0, 0);
+    margin-top: 25px;
+    display: block;
+    direction: rtl;
+    all: initial;
+  }
+  .all-inherit-parent {
+    margin-top: 18px;
+    padding-top: 14px;
+    color: rgb(70, 80, 90);
+  }
+  .all-inherit-el {
+    margin-top: 5px;
+    padding-top: 5px;
+    color: rgb(1, 1, 1);
+    all: inherit;
+  }
+  div.all-revert-el {
+    display: inline;
+    margin-top: 40px;
+    all: revert;
+  }
+</style>
+</head>
+<body>
+<div class="unset-parent">
+  <div id="unset-el" class="unset-child-base unset-child">unset</div>
+</div>
+
+<div id="revert-ua-el" class="revert-ua reverted">revert-ua</div>
+<div class="revert-imp-parent">
+  <div id="revert-author-el" class="revert-author revert-author-over do-revert">revert-author</div>
+  <div id="revert-imp-el" class="revert-imp do-revert">revert-imp</div>
+</div>
+
+<div id="layer-el" class="layer-box revert-theme">layer</div>
+<div id="unlayered-revert-el" class="layer-box unlayered-revert">unlayered-revert</div>
+
+<div class="all-parent">
+  <div id="all-unset-el" class="all-unset-el">all-unset</div>
+  <div id="all-initial-el" class="all-initial-el">all-initial</div>
+</div>
+<div class="all-inherit-parent">
+  <div id="all-inherit-el" class="all-inherit-el">all-inherit</div>
+</div>
+<div id="all-revert-el" class="all-revert-el">all-revert</div>
+<div id="dyn"></div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  try {
+    // 1. unset-keyword
+    var csUnset = getComputedStyle(document.getElementById("unset-el"), null);
+    var unsetOk =
+      csUnset.color === "rgb(255, 0, 0)" &&
+      csUnset.fontSize === "24px" &&
+      csUnset.borderTopWidth === "3px" &&
+      csUnset.marginTop === "0px" &&
+      (csUnset.backgroundColor === "transparent" ||
+       csUnset.backgroundColor === "rgba(0, 0, 0, 0)");
+    assert("unset-keyword", unsetOk,
+           "color=" + csUnset.color + " fontSize=" + csUnset.fontSize +
+           " borderTop=" + csUnset.borderTopWidth +
+           " marginTop=" + csUnset.marginTop +
+           " bg=" + csUnset.backgroundColor);
+
+    // 2. revert-keywords
+    var csRevUA = getComputedStyle(document.getElementById("revert-ua-el"), null);
+    var csRevAuth = getComputedStyle(document.getElementById("revert-author-el"), null);
+    var csRevImp = getComputedStyle(document.getElementById("revert-imp-el"), null);
+    var csLayer = getComputedStyle(document.getElementById("layer-el"), null);
+    var csUnlayRev = getComputedStyle(document.getElementById("unlayered-revert-el"), null);
+    var revertOk =
+      csRevUA.display === "block" &&
+      csRevAuth.color === "rgb(12, 34, 56)" &&
+      csRevImp.color === "rgb(12, 34, 56)" &&
+      csLayer.color === "rgb(10, 20, 30)" &&
+      csLayer.backgroundColor === "rgb(1, 2, 3)" &&
+      csLayer.paddingTop === "15px" &&
+      csUnlayRev.color === "rgb(99, 99, 99)" &&
+      csUnlayRev.backgroundColor === "rgb(1, 2, 3)";
+    assert("revert-keywords", revertOk,
+           "uaDisplay=" + csRevUA.display +
+           " revAuthColor=" + csRevAuth.color +
+           " revImpColor=" + csRevImp.color +
+           " layerColor=" + csLayer.color +
+           " layerBg=" + csLayer.backgroundColor +
+           " layerPadTop=" + csLayer.paddingTop +
+           " unlayBg=" + csUnlayRev.backgroundColor);
+
+    // 3. all-shorthand
+    var csAllUnset = getComputedStyle(document.getElementById("all-unset-el"), null);
+    var csAllInit = getComputedStyle(document.getElementById("all-initial-el"), null);
+    var csAllInh = getComputedStyle(document.getElementById("all-inherit-el"), null);
+    var csAllRev = getComputedStyle(document.getElementById("all-revert-el"), null);
+    var allOk =
+      csAllUnset.display === "inline" &&
+      csAllUnset.color === "rgb(0, 128, 0)" &&
+      csAllUnset.marginTop === "0px" &&
+      csAllUnset.paddingLeft === "0px" &&
+      csAllUnset.borderTopWidth === "0px" &&
+      csAllUnset.direction === "rtl" &&
+      csAllUnset.unicodeBidi === "bidi-override" &&
+      csAllInit.display === "inline" &&
+      csAllInit.color !== "rgb(255, 0, 0)" &&
+      csAllInit.marginTop === "0px" &&
+      csAllInit.direction === "rtl" &&
+      csAllInh.marginTop === "18px" &&
+      csAllInh.color === "rgb(70, 80, 90)" &&
+      csAllRev.display === "block" &&
+      csAllRev.marginTop === "0px";
+    var dynAll = document.createElement("div");
+    dynAll.style.setProperty("all", "inherit", "");
+    var allInhMtVal = dynAll.style.getPropertyValue("margin-top");
+    var allInhColorVal = dynAll.style.getPropertyValue("color");
+    assert("all-shorthand", allOk,
+           "allUnset(disp=" + csAllUnset.display + ",color=" + csAllUnset.color +
+           ",mt=" + csAllUnset.marginTop + ",dir=" + csAllUnset.direction +
+           ",bidi=" + csAllUnset.unicodeBidi + ")" +
+           " allInit(disp=" + csAllInit.display + ",color=" + csAllInit.color + ")" +
+           " allInh(mt=" + csAllInh.marginTop + ",pt=" + csAllInh.paddingTop +
+           ",parMt=" + getComputedStyle(document.querySelector(".all-inherit-parent"), null).marginTop +
+           ",dynMt=" + allInhMtVal + ",dynCol=" + allInhColorVal +
+           ",disp=" + csAllInh.display + ",color=" + csAllInh.color + ")" +
+           " allRev(disp=" + csAllRev.display + ")");
+
+    // 4. CSSOM style.setProperty & serialization
+    var dyn = document.getElementById("dyn");
+    dyn.style.setProperty("color", "unset", "");
+    var serUnset = dyn.style.getPropertyValue("color");
+    dyn.style.setProperty("color", "revert", "");
+    var serRevert = dyn.style.getPropertyValue("color");
+    dyn.style.setProperty("color", "revert-layer", "");
+    var serRevertLayer = dyn.style.getPropertyValue("color");
+    assert("cssom-serialization",
+           serUnset === "unset" && serRevert === "revert" &&
+           serRevertLayer === "revert-layer",
+           "serUnset=" + serUnset + " serRevert=" + serRevert +
+           " serRevertLayer=" + serRevertLayer);
+  } catch (e) {
+    out.push("FAIL [exception]: " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

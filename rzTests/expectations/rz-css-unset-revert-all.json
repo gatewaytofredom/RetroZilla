@@ -1,0 +1,14 @@
+{
+  "file": "rz-css-unset-revert-all.htm",
+  "min_pass": 4,
+  "proof": {
+    "prefs": {
+      "layout.css.unset-revert.enabled": false
+    },
+    "expect_fail": [
+      "unset-keyword",
+      "revert-keywords",
+      "all-shorthand"
+    ]
+  }
+}

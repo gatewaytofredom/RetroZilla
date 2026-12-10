@@ -2550,3 +2550,169 @@ CSSParserImpl::ParseFilterList(nsresult& aErrorCode, nsCSSProperty aPropID)
   return PR_TRUE;
 }
 
+static PRBool
+IsInternalOnlyCSSProperty(nsCSSProperty aPropID)
+{
+  switch (aPropID) {
+    case eCSSProperty_background_x_position:
+    case eCSSProperty_background_y_position:
+    case eCSSProperty_margin_end_value:
+    case eCSSProperty_margin_left_value:
+    case eCSSProperty_margin_right_value:
+    case eCSSProperty_margin_start_value:
+    case eCSSProperty_margin_left_ltr_source:
+    case eCSSProperty_margin_left_rtl_source:
+    case eCSSProperty_margin_right_ltr_source:
+    case eCSSProperty_margin_right_rtl_source:
+    case eCSSProperty_padding_end_value:
+    case eCSSProperty_padding_left_value:
+    case eCSSProperty_padding_right_value:
+    case eCSSProperty_padding_start_value:
+    case eCSSProperty_padding_left_ltr_source:
+    case eCSSProperty_padding_left_rtl_source:
+    case eCSSProperty_padding_right_ltr_source:
+    case eCSSProperty_padding_right_rtl_source:
+      return PR_TRUE;
+    default:
+      return PR_FALSE;
+  }
+}
+
+PRBool
+CSSParserImpl::SetSinglePropertyCSSWideValue(nsresult& aErrorCode,
+                                             nsCSSProperty aPropID,
+                                             nsCSSUnit aUnit)
+{
+  NS_ASSERTION(0 <= aPropID && aPropID < eCSSProperty_COUNT_no_shorthands,
+               "property out of range");
+  void* storage = mTempData.PropertyAt(aPropID);
+  switch (nsCSSProps::kTypeTable[aPropID]) {
+    case eCSSType_Value: {
+      nsCSSValue* val = NS_STATIC_CAST(nsCSSValue*, storage);
+      *val = nsCSSValue(aUnit);
+      break;
+    }
+    case eCSSType_Rect: {
+      nsCSSRect* rect = NS_STATIC_CAST(nsCSSRect*, storage);
+      rect->SetAllSidesTo(nsCSSValue(aUnit));
+      break;
+    }
+    case eCSSType_ValuePair: {
+      nsCSSValuePair* pair = NS_STATIC_CAST(nsCSSValuePair*, storage);
+      pair->mXValue = nsCSSValue(aUnit);
+      pair->mYValue = nsCSSValue(aUnit);
+      break;
+    }
+    case eCSSType_ValueList: {
+      nsCSSValueList** list = NS_STATIC_CAST(nsCSSValueList**, storage);
+      delete *list;
+      *list = new nsCSSValueList();
+      if (!*list) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      (*list)->mValue = nsCSSValue(aUnit);
+      break;
+    }
+    case eCSSType_CounterData: {
+      nsCSSCounterData** data = NS_STATIC_CAST(nsCSSCounterData**, storage);
+      delete *data;
+      *data = new nsCSSCounterData();
+      if (!*data) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      (*data)->mCounter = nsCSSValue(aUnit);
+      break;
+    }
+    case eCSSType_Quotes: {
+      nsCSSQuotes** quotes = NS_STATIC_CAST(nsCSSQuotes**, storage);
+      delete *quotes;
+      *quotes = new nsCSSQuotes();
+      if (!*quotes) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      (*quotes)->mOpen = nsCSSValue(aUnit);
+      break;
+    }
+    case eCSSType_Shadow: {
+      nsCSSShadow** shadow = NS_STATIC_CAST(nsCSSShadow**, storage);
+      delete *shadow;
+      *shadow = new nsCSSShadow();
+      if (!*shadow) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      (*shadow)->mXOffset = nsCSSValue(aUnit);
+      break;
+    }
+    default:
+      NS_NOTREACHED("unknown property type");
+      return PR_FALSE;
+  }
+  mTempData.SetPropertyBit(aPropID);
+  return PR_TRUE;
+}
+
+PRBool
+CSSParserImpl::ParseCSSWideKeyword(nsresult& aErrorCode,
+                                   nsCSSProperty aPropID,
+                                   PRBool* aHandled)
+{
+  *aHandled = PR_FALSE;
+  if (IsInternalOnlyCSSProperty(aPropID)) {
+    return PR_FALSE;
+  }
+  if (!nsContentUtils::GetBoolPref("layout.css.unset-revert.enabled", PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (!GetToken(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (eCSSToken_Ident != mToken.mType) {
+    UngetToken();
+    return PR_FALSE;
+  }
+  nsCSSKeyword kw = nsCSSKeywords::LookupKeyword(mToken.mIdent);
+  nsCSSUnit unit = eCSSUnit_Null;
+  if (eCSSKeyword_unset == kw) {
+    unit = eCSSUnit_Unset;
+  } else if (eCSSKeyword_revert == kw) {
+    unit = eCSSUnit_Revert;
+  } else if (eCSSKeyword_revert_layer == kw) {
+    unit = eCSSUnit_RevertLayer;
+  } else if (eCSSProperty_all == aPropID) {
+    if (eCSSKeyword_inherit == kw) {
+      unit = eCSSUnit_Inherit;
+    } else if (eCSSKeyword_initial == kw || eCSSKeyword__moz_initial == kw) {
+      unit = eCSSUnit_Initial;
+    }
+  }
+  if (eCSSUnit_Null == unit) {
+    if (eCSSProperty_all == aPropID) {
+      *aHandled = PR_TRUE;
+      return PR_FALSE;
+    }
+    UngetToken();
+    return PR_FALSE;
+  }
+  *aHandled = PR_TRUE;
+  if (!ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+  if (nsCSSProps::IsShorthand(aPropID)) {
+    CSSPROPS_FOR_SHORTHAND_SUBPROPERTIES(p, aPropID) {
+      if (!SetSinglePropertyCSSWideValue(aErrorCode, *p, unit)) {
+        return PR_FALSE;
+      }
+    }
+  } else {
+    if (!SetSinglePropertyCSSWideValue(aErrorCode, aPropID, unit)) {
+      return PR_FALSE;
+    }
+  }
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+

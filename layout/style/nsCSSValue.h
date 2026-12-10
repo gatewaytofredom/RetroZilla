@@ -57,6 +57,9 @@ enum nsCSSUnit {
   eCSSUnit_Initial      = 3,      // (n/a) value is default UA value
   eCSSUnit_None         = 4,      // (n/a) value is none
   eCSSUnit_Normal       = 5,      // (n/a) value is normal (algorithmic, different than auto)
+  eCSSUnit_Unset        = 6,      // (n/a) value is unset (inherit or initial)
+  eCSSUnit_Revert       = 7,      // (n/a) value is revert (roll back origin)
+  eCSSUnit_RevertLayer  = 8,      // (n/a) value is revert-layer (roll back layer)
   eCSSUnit_String       = 10,     // (PRUnichar*) a string value
   eCSSUnit_Attr         = 11,     // (PRUnichar*) a attr(string) value
   eCSSUnit_Array        = 20,     // (nsCSSValue::Array*) a list of values
@@ -147,12 +150,12 @@ public:
   struct Image;
   friend struct Image;
   
-  // for valueless units only (null, auto, inherit, none, normal)
+  // for valueless units only (null, auto, inherit, initial, none, normal, unset, revert, revert-layer)
   explicit nsCSSValue(nsCSSUnit aUnit = eCSSUnit_Null)
     : mUnit(aUnit)
   {
-    NS_ASSERTION(aUnit <= eCSSUnit_Normal, "not a valueless unit");
-    if (aUnit > eCSSUnit_Normal) {
+    NS_ASSERTION(aUnit <= eCSSUnit_RevertLayer, "not a valueless unit");
+    if (aUnit > eCSSUnit_RevertLayer) {
       mUnit = eCSSUnit_Null;
     }
     mValue.mInt = 0;
@@ -292,6 +295,9 @@ public:
   NS_HIDDEN_(void)  SetInitialValue();
   NS_HIDDEN_(void)  SetNoneValue();
   NS_HIDDEN_(void)  SetNormalValue();
+  NS_HIDDEN_(void)  SetUnsetValue();
+  NS_HIDDEN_(void)  SetRevertValue();
+  NS_HIDDEN_(void)  SetRevertLayerValue();
   NS_HIDDEN_(void)  StartImageLoad(nsIDocument* aDocument,
                                    PRBool aIsBGImage = PR_FALSE)
                                    const;  // Not really const, but pretending

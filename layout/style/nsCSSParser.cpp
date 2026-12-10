@@ -3746,6 +3746,12 @@ PRBool CSSParserImpl::ParseDirectionalBoxProperty(nsresult& aErrorCode,
 PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
                                     nsCSSProperty aPropID)
 {
+  PRBool handledCSSWide = PR_FALSE;
+  PRBool wideOK = ParseCSSWideKeyword(aErrorCode, aPropID, &handledCSSWide);
+  if (handledCSSWide) {
+    return wideOK;
+  }
+
   switch (aPropID) {  // handle shorthand or multiple properties
   case eCSSProperty_background:
     return ParseBackground(aErrorCode);

@@ -254,6 +254,10 @@ public:
                                    cssstruct + offsets.ruledata_member_offset);
     }
 
+    static inline size_t BlockOffsetFor(nsCSSProperty aProperty) {
+        return kOffsetTable[aProperty].block_offset;
+    }
+
     void AssertInSetRange(nsCSSProperty aProperty) {
         NS_ASSERTION(0 <= aProperty &&
                      aProperty < eCSSProperty_COUNT_no_shorthands,
