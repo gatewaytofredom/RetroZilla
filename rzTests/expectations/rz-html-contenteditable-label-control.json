@@ -1,0 +1,14 @@
+{
+  "file": "rz-html-contenteditable-label-control.htm",
+  "min_pass": 3,
+  "proof": {
+    "prefs": {
+      "dom.html5.contenteditable_and_form_attrs.enabled": false
+    },
+    "expect_fail": [
+      "contenteditable",
+      "label-control",
+      "autofocus-multiple"
+    ]
+  }
+}

@@ -565,6 +565,94 @@ nsGenericHTMLElement::SetHidden(PRBool aHidden)
   return SetBoolAttr(nsHTMLAtoms::hidden, aHidden);
 }
 
+NS_IMETHODIMP
+nsGenericHTMLElement::GetContentEditable(nsAString& aContentEditable)
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                   PR_TRUE)) {
+    aContentEditable.Truncate();
+    return NS_OK;
+  }
+
+  nsAutoString val;
+  nsresult rv = GetAttr(kNameSpaceID_None, nsHTMLAtoms::contenteditable, val);
+  if (rv == NS_CONTENT_ATTR_NOT_THERE) {
+    aContentEditable.AssignLiteral("inherit");
+  } else if (val.IsEmpty() || val.LowerCaseEqualsLiteral("true")) {
+    aContentEditable.AssignLiteral("true");
+  } else if (val.LowerCaseEqualsLiteral("false")) {
+    aContentEditable.AssignLiteral("false");
+  } else {
+    aContentEditable.AssignLiteral("inherit");
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsGenericHTMLElement::SetContentEditable(const nsAString& aContentEditable)
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                   PR_TRUE)) {
+    return NS_OK;
+  }
+
+  nsAutoString val(aContentEditable);
+  if (val.IsEmpty() || val.LowerCaseEqualsLiteral("true")) {
+    return SetAttr(kNameSpaceID_None, nsHTMLAtoms::contenteditable,
+                   NS_LITERAL_STRING("true"), PR_TRUE);
+  }
+  if (val.LowerCaseEqualsLiteral("false")) {
+    return SetAttr(kNameSpaceID_None, nsHTMLAtoms::contenteditable,
+                   NS_LITERAL_STRING("false"), PR_TRUE);
+  }
+  if (val.LowerCaseEqualsLiteral("inherit")) {
+    return UnsetAttr(kNameSpaceID_None, nsHTMLAtoms::contenteditable,
+                     PR_TRUE);
+  }
+  return NS_ERROR_DOM_SYNTAX_ERR;
+}
+
+NS_IMETHODIMP
+nsGenericHTMLElement::GetIsContentEditable(PRBool* aIsContentEditable)
+{
+  NS_ENSURE_ARG_POINTER(aIsContentEditable);
+  *aIsContentEditable = PR_FALSE;
+
+  if (!nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                   PR_TRUE)) {
+    return NS_OK;
+  }
+
+  nsIContent* content;
+  for (content = this; content; content = content->GetParent()) {
+    if (content->IsContentOfType(nsIContent::eHTML)) {
+      nsAutoString val;
+      if (content->GetAttr(kNameSpaceID_None, nsHTMLAtoms::contenteditable, val) !=
+          NS_CONTENT_ATTR_NOT_THERE) {
+        if (val.IsEmpty() || val.LowerCaseEqualsLiteral("true")) {
+          *aIsContentEditable = PR_TRUE;
+          return NS_OK;
+        }
+        if (val.LowerCaseEqualsLiteral("false")) {
+          *aIsContentEditable = PR_FALSE;
+          return NS_OK;
+        }
+      }
+    }
+  }
+
+  nsCOMPtr<nsIDOMNSHTMLDocument> nsHTMLDocument =
+    do_QueryInterface(GetCurrentDoc());
+  if (nsHTMLDocument) {
+    nsAutoString designMode;
+    nsHTMLDocument->GetDesignMode(designMode);
+    if (designMode.LowerCaseEqualsLiteral("on")) {
+      *aIsContentEditable = PR_TRUE;
+    }
+  }
+  return NS_OK;
+}
+
 nsresult
 nsGenericHTMLElement::GetStyle(nsIDOMCSSStyleDeclaration** aStyle)
 {

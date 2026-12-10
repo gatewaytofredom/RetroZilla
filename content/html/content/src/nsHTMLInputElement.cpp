@@ -103,6 +103,8 @@
 #include "nsIFile.h"
 #include "nsILocalFile.h"
 #include "nsIFileStreams.h"
+#include "nsIEventQueue.h"
+#include "nsIEventQueueService.h"
 #include "nsNetUtil.h"
 
 // input type=image
@@ -128,6 +130,7 @@ static NS_DEFINE_CID(kXULControllersCID,  NS_XULCONTROLLERS_CID);
 #define BF_CHECKED_IS_TOGGLED 9
 #define BF_SETTING_FILE_FOCUS 10
 #define BF_INDETERMINATE 11
+#define BF_AUTOFOCUS_TRIED 12
 
 #define GET_BOOLBIT(bitfield, field) (((bitfield) & (0x01 << (field))) \
                                         ? PR_TRUE : PR_FALSE)
@@ -256,7 +259,10 @@ public:
    */
   virtual already_AddRefed<nsIRadioGroupContainer> GetRadioGroupContainer();
 
+  void PerformAutofocus();
+
 protected:
+  void ScheduleAutofocus();
   // Helper method
   nsresult SetValueInternal(const nsAString& aValue,
                             nsITextControlFrame* aFrame);
@@ -669,6 +675,50 @@ nsHTMLInputElement::SetPlaceholder(const nsAString& aPlaceholder)
 
 NS_IMPL_BOOL_ATTR(nsHTMLInputElement, ReadOnly, readonly)
 NS_IMPL_BOOL_ATTR(nsHTMLInputElement, FormNoValidate, formnovalidate)
+
+NS_IMETHODIMP
+nsHTMLInputElement::GetAutofocus(PRBool* aAutofocus)
+{
+  NS_ENSURE_ARG_POINTER(aAutofocus);
+  if (!nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                   PR_TRUE)) {
+    *aAutofocus = PR_FALSE;
+    return NS_OK;
+  }
+  return GetBoolAttr(nsHTMLAtoms::autofocus, aAutofocus);
+}
+
+NS_IMETHODIMP
+nsHTMLInputElement::SetAutofocus(PRBool aAutofocus)
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                   PR_TRUE)) {
+    return NS_OK;
+  }
+  return SetBoolAttr(nsHTMLAtoms::autofocus, aAutofocus);
+}
+
+NS_IMETHODIMP
+nsHTMLInputElement::GetMultiple(PRBool* aMultiple)
+{
+  NS_ENSURE_ARG_POINTER(aMultiple);
+  if (!nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                   PR_TRUE)) {
+    *aMultiple = PR_FALSE;
+    return NS_OK;
+  }
+  return GetBoolAttr(nsHTMLAtoms::multiple, aMultiple);
+}
+
+NS_IMETHODIMP
+nsHTMLInputElement::SetMultiple(PRBool aMultiple)
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                   PR_TRUE)) {
+    return NS_OK;
+  }
+  return SetBoolAttr(nsHTMLAtoms::multiple, aMultiple);
+}
 NS_IMPL_STRING_ATTR(nsHTMLInputElement, Min, min)
 NS_IMPL_STRING_ATTR(nsHTMLInputElement, Max, max)
 NS_IMPL_STRING_ATTR(nsHTMLInputElement, Pattern, pattern)
@@ -1972,7 +2022,101 @@ nsHTMLInputElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
     AddedToRadioGroup();
   }
 
+  if (aDocument && !GET_BOOLBIT(mBitField, BF_AUTOFOCUS_TRIED) &&
+      HasAttr(kNameSpaceID_None, nsHTMLAtoms::autofocus) &&
+      nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                  PR_TRUE)) {
+    SET_BOOLBIT(mBitField, BF_AUTOFOCUS_TRIED, PR_TRUE);
+    ScheduleAutofocus();
+  }
+
   return rv;
+}
+
+class RZAutofocusEvent : public PLEvent
+{
+public:
+  RZAutofocusEvent(nsHTMLInputElement* aElement)
+    : mElement(aElement)
+  {
+    PL_InitEvent(this, aElement, Handle, Destroy);
+  }
+
+  PR_STATIC_CALLBACK(void*) Handle(PLEvent* aEvent)
+  {
+    RZAutofocusEvent* evt = NS_STATIC_CAST(RZAutofocusEvent*, aEvent);
+    if (evt->mElement) {
+      evt->mElement->PerformAutofocus();
+    }
+    return nsnull;
+  }
+
+  PR_STATIC_CALLBACK(void) Destroy(PLEvent* aEvent)
+  {
+    RZAutofocusEvent* evt = NS_STATIC_CAST(RZAutofocusEvent*, aEvent);
+    delete evt;
+  }
+
+  nsRefPtr<nsHTMLInputElement> mElement;
+};
+
+void
+nsHTMLInputElement::ScheduleAutofocus()
+{
+  nsCOMPtr<nsIEventQueueService> eventQService =
+    do_GetService("@mozilla.org/event-queue-service;1");
+  if (!eventQService) {
+    return;
+  }
+
+  nsCOMPtr<nsIEventQueue> eventQ;
+  eventQService->GetSpecialEventQueue(nsIEventQueueService::UI_THREAD_EVENT_QUEUE,
+                                      getter_AddRefs(eventQ));
+  if (!eventQ) {
+    return;
+  }
+
+  RZAutofocusEvent* evt = new RZAutofocusEvent(this);
+  if (!evt) {
+    return;
+  }
+
+  if (NS_FAILED(eventQ->PostEvent(evt))) {
+    PL_DestroyEvent(evt);
+  }
+}
+
+void
+nsHTMLInputElement::PerformAutofocus()
+{
+  if (!IsInDoc() || mType == NS_FORM_INPUT_HIDDEN ||
+      HasAttr(kNameSpaceID_None, nsHTMLAtoms::disabled) ||
+      !HasAttr(kNameSpaceID_None, nsHTMLAtoms::autofocus)) {
+    return;
+  }
+
+  nsIDocument* doc = GetCurrentDoc();
+  if (!doc) {
+    return;
+  }
+
+  nsCOMPtr<nsIPresShell> shell = doc->GetShellAt(0);
+  if (shell) {
+    nsCOMPtr<nsPresContext> presContext = shell->GetPresContext();
+    if (presContext) {
+      nsIEventStateManager* esm = presContext->EventStateManager();
+      if (esm) {
+        nsCOMPtr<nsIContent> focusedContent;
+        esm->GetFocusedContent(getter_AddRefs(focusedContent));
+        if (focusedContent && focusedContent->GetCurrentDoc() == doc &&
+            focusedContent != this) {
+          return;
+        }
+      }
+    }
+  }
+
+  Focus();
 }
 
 void

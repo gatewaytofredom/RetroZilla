@@ -55,4 +55,6 @@ interface nsIDOMHTMLLabelElement : nsIDOMHTMLElement
   readonly attribute nsIDOMHTMLFormElement form;
            attribute DOMString             accessKey;
            attribute DOMString             htmlFor;
+  /* RetroZilla */
+  readonly attribute nsIDOMHTMLElement     control;
 };

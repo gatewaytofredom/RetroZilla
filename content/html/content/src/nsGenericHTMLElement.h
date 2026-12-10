@@ -153,6 +153,9 @@ public:
                                 const nsAString& aText);
   NS_IMETHOD GetHidden(PRBool* aHidden);
   NS_IMETHOD SetHidden(PRBool aHidden);
+  NS_IMETHOD GetContentEditable(nsAString& aContentEditable);
+  NS_IMETHOD SetContentEditable(const nsAString& aContentEditable);
+  NS_IMETHOD GetIsContentEditable(PRBool* aIsContentEditable);
   nsresult GetScrollTop(PRInt32* aScrollTop);
   nsresult SetScrollTop(PRInt32 aScrollTop);
   nsresult GetScrollLeft(PRInt32* aScrollLeft);

@@ -78,6 +78,8 @@ interface nsIDOMHTMLInputElement : nsIDOMHTMLElement
   void                      focus();
   void                      select();
   void                      click();
+           attribute boolean               autofocus;
+           attribute boolean               multiple;
            attribute boolean               formNoValidate;
            attribute DOMString             min;
            attribute DOMString             max;

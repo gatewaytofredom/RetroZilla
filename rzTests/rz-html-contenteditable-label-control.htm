@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTML contentEditable, label.control, autofocus, and input.multiple</title>
+</head>
+<body>
+  <div id="ce-none">none</div>
+  <div id="ce-empty" contenteditable>empty</div>
+  <div id="ce-true" contenteditable="true">
+    <span id="ce-child">child</span>
+    <span id="ce-child-false" contenteditable="false">
+      <em id="ce-grandchild">grandchild</em>
+    </span>
+  </div>
+  <div id="ce-dyn">dynamic</div>
+
+  <form id="f1">
+    <label id="lbl-for" for="af-input">First</label>
+    <input id="af-input" type="text" autofocus>
+    <input id="af-second" type="text" autofocus>
+
+    <label id="lbl-wrap">
+      <span><select id="wrapped-sel"><option>A</option></select></span>
+    </label>
+
+    <input id="hidden-inp" type="hidden">
+    <label id="lbl-hidden" for="hidden-inp">Hidden</label>
+
+    <label id="lbl-missing" for="no-such-id"><input type="text"></label>
+
+    <input id="file-multi" type="file" multiple>
+    <input id="email-single" type="email">
+  </form>
+
+  <pre id="results"></pre>
+  <script>
+    window.addEventListener("load", function() {
+      var lines = [];
+      var failures = 0;
+
+      function check(id, desc, cond) {
+        lines.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + desc);
+        if (!cond) {
+          failures++;
+        }
+      }
+
+      // 1. contentEditable and isContentEditable
+      var ceNone = document.getElementById("ce-none");
+      var ceEmpty = document.getElementById("ce-empty");
+      var ceTrue = document.getElementById("ce-true");
+      var ceChild = document.getElementById("ce-child");
+      var ceChildFalse = document.getElementById("ce-child-false");
+      var ceGrandchild = document.getElementById("ce-grandchild");
+      var ceDyn = document.getElementById("ce-dyn");
+
+      var ceReadOk = (
+        ceNone.contentEditable === "inherit" &&
+        ceNone.isContentEditable === false &&
+        ceEmpty.contentEditable === "true" &&
+        ceEmpty.isContentEditable === true &&
+        ceTrue.contentEditable === "true" &&
+        ceTrue.isContentEditable === true &&
+        ceChild.contentEditable === "inherit" &&
+        ceChild.isContentEditable === true &&
+        ceChildFalse.contentEditable === "false" &&
+        ceChildFalse.isContentEditable === false &&
+        ceGrandchild.contentEditable === "inherit" &&
+        ceGrandchild.isContentEditable === false
+      );
+
+      ceDyn.contentEditable = "true";
+      var ceSetTrueOk = (
+        ceDyn.getAttribute("contenteditable") === "true" &&
+        ceDyn.contentEditable === "true" &&
+        ceDyn.isContentEditable === true
+      );
+      ceDyn.contentEditable = "false";
+      var ceSetFalseOk = (
+        ceDyn.getAttribute("contenteditable") === "false" &&
+        ceDyn.contentEditable === "false" &&
+        ceDyn.isContentEditable === false
+      );
+      ceDyn.contentEditable = "inherit";
+      var ceSetInheritOk = (
+        !ceDyn.hasAttribute("contenteditable") &&
+        ceDyn.contentEditable === "inherit" &&
+        ceDyn.isContentEditable === false
+      );
+      var ceInvalidThrew = false;
+      try {
+        ceDyn.contentEditable = "bogus";
+      } catch (e) {
+        ceInvalidThrew = true;
+      }
+
+      check("contenteditable",
+            "HTMLElement.contentEditable and isContentEditable reflect and inherit editability",
+            ceReadOk && ceSetTrueOk && ceSetFalseOk && ceSetInheritOk && ceInvalidThrew);
+
+      // 2. HTMLLabelElement.control
+      var lblFor = document.getElementById("lbl-for");
+      var afInput = document.getElementById("af-input");
+      var lblWrap = document.getElementById("lbl-wrap");
+      var wrappedSel = document.getElementById("wrapped-sel");
+      var lblHidden = document.getElementById("lbl-hidden");
+      var lblMissing = document.getElementById("lbl-missing");
+
+      var labelControlOk = (
+        lblFor.control === afInput &&
+        lblWrap.control === wrappedSel &&
+        lblHidden.control === null &&
+        lblMissing.control === null
+      );
+
+      check("label-control",
+            "HTMLLabelElement.control resolves via for attribute or first labelable descendant",
+            labelControlOk);
+
+      // 3. autofocus and input.multiple
+      var fileMulti = document.getElementById("file-multi");
+      var emailSingle = document.getElementById("email-single");
+
+      var autofocusOk = (
+        afInput.autofocus === true &&
+        document.activeElement === afInput
+      );
+
+      var multiInitOk = (
+        fileMulti.multiple === true &&
+        emailSingle.multiple === false &&
+        !emailSingle.hasAttribute("multiple")
+      );
+      emailSingle.multiple = true;
+      var multiSetOk = (
+        emailSingle.multiple === true &&
+        emailSingle.hasAttribute("multiple")
+      );
+      emailSingle.multiple = false;
+      var multiUnsetOk = (
+        emailSingle.multiple === false &&
+        !emailSingle.hasAttribute("multiple")
+      );
+
+      check("autofocus-multiple",
+            "input.multiple reflects attribute and autofocus focuses control on load",
+            autofocusOk && multiInitOk && multiSetOk && multiUnsetOk);
+
+      lines.push(failures === 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
+      document.getElementById("results").textContent = lines.join("\n");
+    });
+  </script>
+</body>
+</html>

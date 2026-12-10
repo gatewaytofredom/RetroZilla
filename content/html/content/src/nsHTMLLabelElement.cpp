@@ -163,6 +163,35 @@ nsHTMLLabelElement::GetForm(nsIDOMHTMLFormElement** aForm)
 NS_IMPL_STRING_ATTR(nsHTMLLabelElement, AccessKey, accesskey)
 NS_IMPL_STRING_ATTR(nsHTMLLabelElement, HtmlFor, _for)
 
+NS_IMETHODIMP
+nsHTMLLabelElement::GetControl(nsIDOMHTMLElement** aControl)
+{
+  NS_ENSURE_ARG_POINTER(aControl);
+  *aControl = nsnull;
+
+  if (!nsContentUtils::GetBoolPref("dom.html5.contenteditable_and_form_attrs.enabled",
+                                   PR_TRUE)) {
+    return NS_OK;
+  }
+
+  if (HasAttr(kNameSpaceID_None, nsHTMLAtoms::_for)) {
+    nsAutoString elementId;
+    if (NS_SUCCEEDED(GetHtmlFor(elementId)) && elementId.IsEmpty()) {
+      return NS_OK;
+    }
+  }
+
+  nsCOMPtr<nsIContent> content = GetForContent();
+  if (content) {
+    nsCOMPtr<nsIFormControl> formControl = do_QueryInterface(content);
+    if (formControl && formControl->GetType() == NS_FORM_INPUT_HIDDEN) {
+      return NS_OK;
+    }
+    CallQueryInterface(content, aControl);
+  }
+  return NS_OK;
+}
+
 nsresult
 nsHTMLLabelElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
                                nsIContent* aBindingParent,
