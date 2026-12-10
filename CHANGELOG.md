@@ -6,8 +6,9 @@ All notable changes to RetroZilla are documented in this file.
 
 ## [2.4.0-alpha.3] - 2026-12-09
 
-### Highlights
-- TBD
+### Release Notes
+- Auto-bootstrap `glib`/`libIDL` symlinks in `$MOZ_TOOLS` inside `mozconfig-win32-pentium2.txt` and run `run_reftests.py --self-test` in `release.yml` so both Linux x86_64 and Win32 Pentium II release jobs succeed on clean GitHub Actions runners.
+- Includes all RetroZilla 2.4.0-alpha.1/alpha.2 features and Pentium II hardware fixes.
 
 ## [2.4.0-alpha.2] - 2026-12-09
 
