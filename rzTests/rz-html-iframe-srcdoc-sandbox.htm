@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTML5 iframe srcdoc, sandbox, and allowfullscreen</title>
+</head>
+<body>
+  <iframe id="f1" srcdoc="<p id='p1'>hello #world 100%</p>"></iframe>
+  <iframe id="f2" src="data:text/html,<p id='p2'>from-src</p>" srcdoc="<p id='p2'>from-srcdoc</p>"></iframe>
+  <iframe id="f3" sandbox srcdoc="<p id='p3'>blocked</p>&lt;script&gt;document.getElementById('p3').textContent='ran';&lt;/script&gt;"></iframe>
+  <iframe id="f4" sandbox="allow-scripts" srcdoc="<p id='p4'>init</p>&lt;script&gt;document.getElementById('p4').textContent='ran';&lt;/script&gt;"></iframe>
+  <pre id="results"></pre>
+  <script>
+    window.addEventListener("load", function() {
+      var lines = [];
+      var failures = 0;
+      var finished = false;
+
+      function check(id, desc, cond) {
+        lines.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + desc);
+        if (!cond) {
+          failures++;
+        }
+      }
+
+      // 1. iframe srcdoc rendering, reflection, and allowfullscreen reflection
+      var f1 = document.getElementById("f1");
+      var p1 = f1.contentDocument && f1.contentDocument.getElementById("p1");
+      var f1Text = p1 ? p1.textContent : "";
+      var allowFsInitial = (f1.allowFullscreen === false && !f1.hasAttribute("allowfullscreen"));
+      f1.allowFullscreen = true;
+      var allowFsSet = (f1.allowFullscreen === true && f1.hasAttribute("allowfullscreen"));
+      check("iframe-srcdoc",
+            "iframe.srcdoc renders UTF-8 HTML with #/% and reflects srcdoc/allowFullscreen",
+            f1.srcdoc === "<p id='p1'>hello #world 100%</p>" &&
+            f1Text === "hello #world 100%" &&
+            allowFsInitial &&
+            allowFsSet);
+
+      // 3. iframe sandbox reflection and script blocking
+      var f3 = document.getElementById("f3");
+      var f4 = document.getElementById("f4");
+      var p3 = f3.contentDocument && f3.contentDocument.getElementById("p3");
+      var p4 = f4.contentDocument && f4.contentDocument.getElementById("p4");
+      var f3Text = p3 ? p3.textContent : "";
+      var f4Text = p4 ? p4.textContent : "";
+      var sandboxInitial = (f3.hasAttribute("sandbox") && f3.sandbox === "" &&
+                            f4.sandbox === "allow-scripts");
+      f3.sandbox = "allow-forms";
+      var sandboxReflected = (f3.sandbox === "allow-forms" &&
+                              f3.getAttribute("sandbox") === "allow-forms");
+      check("iframe-sandbox",
+            "iframe.sandbox reflects attribute and blocks scripts unless allow-scripts is present",
+            sandboxInitial && sandboxReflected &&
+            f3Text === "blocked" &&
+            f4Text === "ran");
+
+      // 2. srcdoc precedence over src and reload on srcdoc update
+      var f2 = document.getElementById("f2");
+      var p2Init = f2.contentDocument && f2.contentDocument.getElementById("p2");
+      var initFromSrcdoc = (p2Init && p2Init.textContent === "from-srcdoc");
+
+      function finish(updatedOk) {
+        if (finished) {
+          return;
+        }
+        finished = true;
+        check("srcdoc-precedence",
+              "srcdoc takes precedence over src and reloads on srcdoc update",
+              initFromSrcdoc && updatedOk);
+        lines.push(failures === 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
+        document.getElementById("results").textContent = lines.join("\n");
+      }
+
+      var timer = setTimeout(function() {
+        var p2Now = f2.contentDocument && f2.contentDocument.getElementById("p2");
+        finish(!!(p2Now && p2Now.textContent === "updated-srcdoc"));
+      }, 1500);
+
+      f2.addEventListener("load", function onUpdateLoad() {
+        f2.removeEventListener("load", onUpdateLoad, false);
+        clearTimeout(timer);
+        var p2Updated = f2.contentDocument && f2.contentDocument.getElementById("p2");
+        finish(!!(p2Updated && p2Updated.textContent === "updated-srcdoc"));
+      }, false);
+
+      f2.srcdoc = "<p id='p2'>updated-srcdoc</p>";
+    }, false);
+  </script>
+</body>
+</html>

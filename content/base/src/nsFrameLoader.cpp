@@ -66,6 +66,7 @@
 
 #include "nsHTMLAtoms.h"
 #include "nsINameSpaceManager.h"
+#include "nsEscape.h"
 
 // Bug 136580: Limit to the number of nested content frames that can have the
 //             same URL. This is to stop content that is recursively loading
@@ -84,6 +85,41 @@
 // we'd need to re-institute a fixed version of bug 98158.
 #define MAX_DEPTH_CONTENT_FRAMES 10
 
+static PRBool
+IsHTMLWhitespace(PRUnichar aChar)
+{
+  return aChar == ' ' || aChar == '\t' || aChar == '\n' ||
+         aChar == '\f' || aChar == '\r';
+}
+
+static PRBool
+HasSandboxToken(nsIContent* aContent, const nsAString& aToken)
+{
+  nsAutoString sandboxVal;
+  aContent->GetAttr(kNameSpaceID_None, nsHTMLAtoms::sandbox, sandboxVal);
+
+  const PRUnichar* start = sandboxVal.get();
+  const PRUnichar* end = start + sandboxVal.Length();
+  const PRUnichar* cur = start;
+
+  while (cur < end) {
+    while (cur < end && IsHTMLWhitespace(*cur)) {
+      ++cur;
+    }
+    const PRUnichar* tokStart = cur;
+    while (cur < end && !IsHTMLWhitespace(*cur)) {
+      ++cur;
+    }
+    if (cur > tokStart) {
+      nsDependentSubstring token(tokStart, cur);
+      if (token.Equals(aToken, nsCaseInsensitiveStringComparator())) {
+        return PR_TRUE;
+      }
+    }
+  }
+  return PR_FALSE;
+}
+
 NS_IMPL_ISUPPORTS1(nsFrameLoader, nsIFrameLoader)
 
 NS_IMETHODIMP
@@ -99,23 +135,45 @@ nsFrameLoader::LoadFrame()
     return NS_OK;
   }
 
-  nsAutoString src;
-  GetURL(src);
-
-  src.Trim(" \t\n\r");
-
-  if (src.IsEmpty()) {
-    src.AssignLiteral("about:blank");
-  }
-
-  nsCOMPtr<nsIURI> base_uri = mOwnerContent->GetBaseURI();
-  const nsAFlatCString &doc_charset = doc->GetDocumentCharacterSet();
+  PRBool iframeFeatureEnabled =
+    nsContentUtils::GetBoolPref("dom.html5.iframe_srcdoc_sandbox.enabled",
+                                PR_TRUE);
+  PRBool isIFrame = (mOwnerContent->Tag() == nsHTMLAtoms::iframe);
 
   nsCOMPtr<nsIURI> uri;
-  rv = NS_NewURI(getter_AddRefs(uri), src,
-                 doc_charset.IsEmpty() ? nsnull : doc_charset.get(),
-                 base_uri);
-  NS_ENSURE_SUCCESS(rv, rv);
+  if (iframeFeatureEnabled && isIFrame &&
+      mOwnerContent->HasAttr(kNameSpaceID_None, nsHTMLAtoms::srcdoc)) {
+    nsAutoString srcdoc;
+    mOwnerContent->GetAttr(kNameSpaceID_None, nsHTMLAtoms::srcdoc, srcdoc);
+
+    NS_ConvertUTF16toUTF8 utf8Srcdoc(srcdoc);
+    nsCAutoString escaped;
+    NS_EscapeURL(utf8Srcdoc, esc_FileBaseName | esc_Forced | esc_AlwaysCopy,
+                 escaped);
+
+    nsCAutoString dataURI("data:text/html;charset=utf-8,");
+    dataURI.Append(escaped);
+
+    rv = NS_NewURI(getter_AddRefs(uri), dataURI, nsnull, nsnull);
+    NS_ENSURE_SUCCESS(rv, rv);
+  } else {
+    nsAutoString src;
+    GetURL(src);
+
+    src.Trim(" \t\n\r");
+
+    if (src.IsEmpty()) {
+      src.AssignLiteral("about:blank");
+    }
+
+    nsCOMPtr<nsIURI> base_uri = mOwnerContent->GetBaseURI();
+    const nsAFlatCString &doc_charset = doc->GetDocumentCharacterSet();
+
+    rv = NS_NewURI(getter_AddRefs(uri), src,
+                   doc_charset.IsEmpty() ? nsnull : doc_charset.get(),
+                   base_uri);
+    NS_ENSURE_SUCCESS(rv, rv);
+  }
 
   nsCOMPtr<nsIDocShellLoadInfo> loadInfo;
   mDocShell->CreateLoadInfo(getter_AddRefs(loadInfo));
@@ -175,6 +233,25 @@ nsFrameLoader::LoadFrame()
     NS_ENSURE_SUCCESS(rv, rv);
 
     loadInfo->SetReferrer(referrer);
+  }
+
+  if (iframeFeatureEnabled && isIFrame) {
+    PRBool allowScripts = PR_TRUE;
+    nsCOMPtr<nsIDocShellTreeItem> ourItem(do_QueryInterface(mDocShell));
+    if (ourItem) {
+      nsCOMPtr<nsIDocShellTreeItem> parentItem;
+      ourItem->GetParent(getter_AddRefs(parentItem));
+      nsCOMPtr<nsIDocShell> parentShell(do_QueryInterface(parentItem));
+      if (parentShell) {
+        parentShell->GetAllowJavascript(&allowScripts);
+      }
+    }
+    if (allowScripts &&
+        mOwnerContent->HasAttr(kNameSpaceID_None, nsHTMLAtoms::sandbox)) {
+      allowScripts = HasSandboxToken(mOwnerContent,
+                                     NS_LITERAL_STRING("allow-scripts"));
+    }
+    mDocShell->SetAllowJavascript(allowScripts);
   }
 
   // Kick off the load...

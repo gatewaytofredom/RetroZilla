@@ -1,0 +1,14 @@
+{
+  "file": "rz-html-iframe-srcdoc-sandbox.htm",
+  "min_pass": 3,
+  "proof": {
+    "prefs": {
+      "dom.html5.iframe_srcdoc_sandbox.enabled": false
+    },
+    "expect_fail": [
+      "iframe-srcdoc",
+      "srcdoc-precedence",
+      "iframe-sandbox"
+    ]
+  }
+}

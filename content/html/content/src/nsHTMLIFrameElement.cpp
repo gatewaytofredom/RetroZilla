@@ -43,6 +43,7 @@
 #include "nsMappedAttributes.h"
 #include "nsDOMError.h"
 #include "nsRuleData.h"
+#include "nsContentUtils.h"
 
 class nsHTMLIFrameElement : public nsGenericHTMLFrameElement,
                             public nsIDOMHTMLIFrameElement
@@ -67,6 +68,16 @@ public:
   NS_DECL_NSIDOMHTMLIFRAMEELEMENT
 
   // nsIContent
+  nsresult SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
+                   const nsAString& aValue, PRBool aNotify)
+  {
+    return SetAttr(aNameSpaceID, aName, nsnull, aValue, aNotify);
+  }
+  virtual nsresult SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
+                           nsIAtom* aPrefix, const nsAString& aValue,
+                           PRBool aNotify);
+  virtual nsresult UnsetAttr(PRInt32 aNameSpaceID, nsIAtom* aAttribute,
+                             PRBool aNotify);
   virtual PRBool ParseAttribute(nsIAtom* aAttribute,
                                 const nsAString& aValue,
                                 nsAttrValue& aResult);
@@ -110,6 +121,9 @@ NS_IMPL_STRING_ATTR(nsHTMLIFrameElement, MarginWidth, marginwidth)
 NS_IMPL_STRING_ATTR(nsHTMLIFrameElement, Name, name)
 NS_IMPL_STRING_ATTR(nsHTMLIFrameElement, Scrolling, scrolling)
 NS_IMPL_URI_ATTR(nsHTMLIFrameElement, Src, src)
+NS_IMPL_STRING_ATTR(nsHTMLIFrameElement, Srcdoc, srcdoc)
+NS_IMPL_STRING_ATTR(nsHTMLIFrameElement, Sandbox, sandbox)
+NS_IMPL_BOOL_ATTR(nsHTMLIFrameElement, AllowFullscreen, allowfullscreen)
 NS_IMPL_STRING_ATTR(nsHTMLIFrameElement, Width, width)
 
 NS_IMETHODIMP
@@ -146,6 +160,41 @@ nsHTMLIFrameElement::ParseAttribute(nsIAtom* aAttribute,
   }
 
   return nsGenericHTMLFrameElement::ParseAttribute(aAttribute, aValue, aResult);
+}
+
+nsresult
+nsHTMLIFrameElement::SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
+                             nsIAtom* aPrefix, const nsAString& aValue,
+                             PRBool aNotify)
+{
+  nsresult rv = nsGenericHTMLFrameElement::SetAttr(aNameSpaceID, aName, aPrefix,
+                                                   aValue, aNotify);
+
+  if (NS_SUCCEEDED(rv) && aNameSpaceID == kNameSpaceID_None &&
+      aName == nsHTMLAtoms::srcdoc &&
+      nsContentUtils::GetBoolPref("dom.html5.iframe_srcdoc_sandbox.enabled",
+                                  PR_TRUE)) {
+    return LoadSrc();
+  }
+
+  return rv;
+}
+
+nsresult
+nsHTMLIFrameElement::UnsetAttr(PRInt32 aNameSpaceID, nsIAtom* aAttribute,
+                               PRBool aNotify)
+{
+  nsresult rv = nsGenericHTMLFrameElement::UnsetAttr(aNameSpaceID, aAttribute,
+                                                     aNotify);
+
+  if (NS_SUCCEEDED(rv) && aNameSpaceID == kNameSpaceID_None &&
+      aAttribute == nsHTMLAtoms::srcdoc &&
+      nsContentUtils::GetBoolPref("dom.html5.iframe_srcdoc_sandbox.enabled",
+                                  PR_TRUE)) {
+    return LoadSrc();
+  }
+
+  return rv;
 }
 
 static void
