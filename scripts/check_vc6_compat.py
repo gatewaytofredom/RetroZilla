@@ -417,7 +417,7 @@ def check_dom_classinfo_sync(
         for lineno, line in added_code_by_file[DOM_CI_ID_PATH]:
             code = strip_line_comments(line)
             for name in re.findall(r"\beDOMClassInfo_(\w+)_id\b", code):
-                pat = re.compile(rf"\bNS_DEFINE_CLASSINFO_DATA(?:_WITH_NAME)?\s*\(\s*{re.escape(name)}\b")
+                pat = re.compile(rf"\b(?:NS_DEFINE_CLASSINFO_DATA(?:_WITH_NAME)?|RZ_DOM_CI_ENTRY(?:_NAME)?)\s*\(\s*{re.escape(name)}\b")
                 if not pat.search(combined):
                     errors.append(
                         f"{DOM_CI_ID_PATH}:{lineno}: `eDOMClassInfo_{name}_id` missing matching "

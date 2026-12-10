@@ -38,6 +38,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsStyleStruct.h"
+#include "nsCSSAnimationRuntime.h"
 #include "nsStyleConsts.h"
 #include "nsString.h"
 #include "nsUnitConversion.h"
@@ -1369,6 +1370,12 @@ nsStyleDisplay::nsStyleDisplay()
   mClipFlags = NS_STYLE_CLIP_AUTO;
   mClip.SetRect(0,0,0,0);
   mOpacity = 1.0f;
+  mAnimData = nsnull;
+}
+
+nsStyleDisplay::~nsStyleDisplay()
+{
+  nsRZAnimData::ReleaseRef(mAnimData);
 }
 
 nsStyleDisplay::nsStyleDisplay(const nsStyleDisplay& aSource)
@@ -1394,6 +1401,10 @@ nsStyleDisplay::nsStyleDisplay(const nsStyleDisplay& aSource)
   mObjectFit = aSource.mObjectFit;
   /* RetroZilla (card 214) */
   mFilter = aSource.mFilter;
+  mAnimData = aSource.mAnimData;
+  if (mAnimData) {
+    mAnimData->AddRef();
+  }
 }
 
 nsChangeHint nsStyleDisplay::CalcDifference(const nsStyleDisplay& aOther) const

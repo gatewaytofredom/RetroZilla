@@ -226,6 +226,7 @@ protected:
   PRBool ParseSupportsRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData);
   PRBool ParseLayerRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData);
   PRBool ParsePageRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aProcessData);
+  PRBool ParseKeyframesRule(nsresult& aErrorCode, RuleAppendFunc aAppendFunc, void* aData);
 
   enum nsSelectorParsingStatus {
     // we have parsed a selector and we saw a token that cannot be part of a selector:
@@ -407,6 +408,11 @@ protected:
      container-type / container-name / container, @container rules */
   PRBool ParseIndividualTransform(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseBoxShadow(nsresult& aErrorCode, nsCSSProperty aPropID);
+  PRBool ParseTimingFunctionValue(nsresult& aErrorCode, nsCSSValue& aValue);
+  PRBool ParseSingleAnimItem(nsresult& aErrorCode, nsCSSProperty aPropID, nsCSSValue& aVal);
+  PRBool ParseAnimationOrTransitionList(nsresult& aErrorCode, nsCSSProperty aPropID);
+  PRBool ParseAnimationShorthand(nsresult& aErrorCode);
+  PRBool ParseTransitionShorthand(nsresult& aErrorCode);
   /* RetroZilla (card 214): CSS filter */
   PRBool ParseFilterList(nsresult& aErrorCode, nsCSSProperty aPropID);
   PRBool ParseContainerTypeOrName(nsresult& aErrorCode, nsCSSProperty aPropID,

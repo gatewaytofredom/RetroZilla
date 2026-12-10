@@ -12,6 +12,7 @@ Strict VC6-safe C++98, 2-space indent. No C++11, no unspaced `>>` templates, no 
 - `nsComputedDOMStyle.cpp` (~4.1K LOC): `window.getComputedStyle` property getters.
 - `nsStyleSet.h` / `nsStyleSet.cpp`: Cascade levels (UA, user, author) and rule-tree matching.
 - `nsCSSRules.cpp`: `@media`, `@import`, `@font-face`, style rules.
+- `nsCSSAnimations.cpp` / `nsCSSParserAnimations.cpp` / `nsCSSAnimationRuntime.cpp`: `@keyframes` / `CSSKeyframesRule` / `CSSKeyframeRule`, `animation-*` / `transition-*` parsing, and `nsRZAnimationManager` timer/event runtime.
 
 ## Coupled Files (Must Update Together)
 - **New CSS property or shorthand:** Sync `nsCSSPropList.h`, `nsCSSProps.cpp` (`g<Method>SubpropTable` for shorthands, `k*KTable` for keyword tables), `nsCSSKeywordList.h`, `nsCSSStruct.h`, and `dom/public/idl/css/nsIDOMCSS2Properties.idl` if exposed on `element.style` (checked by `scripts/check_vc6_compat.py`).

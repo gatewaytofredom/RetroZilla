@@ -36,6 +36,7 @@
  * ***** END LICENSE BLOCK ***** */
 #include "nsCOMPtr.h"
 #include "nsPresContext.h"
+#include "nsCSSAnimationRuntime.h"
 #include "nsIPresShell.h"
 #include "nsILinkHandler.h"
 #include "nsIDocShellTreeItem.h"
@@ -204,6 +205,7 @@ nsPresContext::nsPresContext(nsPresContextType aType)
   mLanguageSpecificTransformType = eLanguageSpecificTransformType_Unknown;
   mIntrinsicCacheGeneration = 1;
   mStickyFrames = nsnull;
+  mAnimationManager = nsnull;
   if (aType == eContext_Galley) {
     mMedium = nsLayoutAtoms::screen;
     mImageAnimationMode = imgIContainer::kNormalAnimMode;
@@ -247,6 +249,12 @@ nsPresContext::~nsPresContext()
   if (mStickyFrames) {
     delete mStickyFrames;
     mStickyFrames = nsnull;
+  }
+
+  if (mAnimationManager) {
+    mAnimationManager->Shutdown();
+    delete mAnimationManager;
+    mAnimationManager = nsnull;
   }
 
   // Unregister preference callbacks
@@ -795,6 +803,9 @@ nsPresContext::SetShell(nsIPresShell* aShell)
     nsIDocument *doc = mShell->GetDocument();
     if (doc) {
       doc->RemoveCharSetObserver(this);
+    }
+    if (!aShell && mAnimationManager) {
+      mAnimationManager->Shutdown();
     }
   }    
 
@@ -1401,6 +1412,15 @@ nsPresContext::UnregisterStickyFrame(nsIFrame* aFrame)
     delete mStickyFrames;
     mStickyFrames = nsnull;
   }
+}
+
+nsRZAnimationManager*
+nsPresContext::GetAnimationManager()
+{
+  if (!mAnimationManager) {
+    mAnimationManager = new nsRZAnimationManager(this);
+  }
+  return mAnimationManager;
 }
 
 nsresult

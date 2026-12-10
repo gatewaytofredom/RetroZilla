@@ -395,6 +395,44 @@ PRBool nsCSSDeclaration::AppendCSSValueToString(nsCSSProperty aProperty, const n
     }
     if (eCSSUnit_Array == unit) {
       nsCSSValue::Array *array = aValue.GetArrayValue();
+      if (aProperty >= eCSSProperty_animation_name &&
+          aProperty <= eCSSProperty_transition_delay) {
+        if ((eCSSProperty_animation_timing_function == aProperty ||
+             eCSSProperty_transition_timing_function == aProperty) &&
+            array->Count() >= 2 &&
+            eCSSUnit_String == array->Item(0).GetUnit()) {
+          nsAutoString fnName;
+          array->Item(0).GetStringValue(fnName);
+          aResult.Append(fnName);
+          aResult.Append(PRUnichar('('));
+          PRUint32 fnIdx;
+          for (fnIdx = 1; fnIdx < array->Count(); fnIdx++) {
+            if (fnIdx > 1) {
+              aResult.AppendLiteral(", ");
+            }
+            if (eCSSUnit_Enumerated == array->Item(fnIdx).GetUnit()) {
+              PRInt32 stepDir = array->Item(fnIdx).GetIntValue();
+              if (stepDir == NS_STYLE_TIMING_FUNCTION_STEP_START) {
+                aResult.AppendLiteral("start");
+              } else {
+                aResult.AppendLiteral("end");
+              }
+            } else {
+              AppendCSSValueToString(aProperty, array->Item(fnIdx), aResult);
+            }
+          }
+          aResult.Append(PRUnichar(')'));
+          return PR_TRUE;
+        }
+        PRUint32 listIdx;
+        for (listIdx = 0; listIdx < array->Count(); listIdx++) {
+          if (listIdx > 0) {
+            aResult.AppendLiteral(", ");
+          }
+          AppendCSSValueToString(aProperty, array->Item(listIdx), aResult);
+        }
+        return PR_TRUE;
+      }
       if (array->Count() == 2 &&
           eCSSUnit_Enumerated == array->Item(0).GetUnit() &&
           NS_CSS_FUNC_FIT_CONTENT == array->Item(0).GetIntValue()) {
@@ -496,6 +534,14 @@ PRBool nsCSSDeclaration::AppendCSSValueToString(nsCSSProperty aProperty, const n
       else {
         AppendASCIItoUTF16(nsCSSProps::LookupPropertyValue(aProperty, NS_STYLE_TEXT_DECORATION_NONE), aResult);
       }
+    }
+    else if (eCSSProperty_transition_property == aProperty &&
+             eCSSKeyword_all == aValue.GetIntValue()) {
+      aResult.AppendLiteral("all");
+    }
+    else if (eCSSProperty_animation_iteration_count == aProperty &&
+             eCSSKeyword_infinite == aValue.GetIntValue()) {
+      aResult.AppendLiteral("infinite");
     }
     else if (eCSSProperty_filter == aProperty) {
       PRInt32 intValue = aValue.GetIntValue();

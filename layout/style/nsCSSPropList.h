@@ -667,6 +667,23 @@ CSS_PROP_SHORTHAND(all, all, All)
 CSS_PROP_SHORTHAND(columns, columns, Columns)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 
+/* CSS Animations & Transitions: appended at the END so existing
+   eCSSProperty_* enums do not shift. Exposed on nsIDOMCSS2Properties. */
+CSS_PROP_DISPLAY(animation-name, animation_name, AnimationName, Display, mAnimationName, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(animation-duration, animation_duration, AnimationDuration, Display, mAnimationDuration, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(animation-timing-function, animation_timing_function, AnimationTimingFunction, Display, mAnimationTimingFunction, eCSSType_Value, kTimingFunctionKTable)
+CSS_PROP_DISPLAY(animation-delay, animation_delay, AnimationDelay, Display, mAnimationDelay, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(animation-iteration-count, animation_iteration_count, AnimationIterationCount, Display, mAnimationIterationCount, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(animation-direction, animation_direction, AnimationDirection, Display, mAnimationDirection, eCSSType_Value, kAnimationDirectionKTable)
+CSS_PROP_DISPLAY(animation-fill-mode, animation_fill_mode, AnimationFillMode, Display, mAnimationFillMode, eCSSType_Value, kAnimationFillModeKTable)
+CSS_PROP_DISPLAY(animation-play-state, animation_play_state, AnimationPlayState, Display, mAnimationPlayState, eCSSType_Value, kAnimationPlayStateKTable)
+CSS_PROP_SHORTHAND(animation, animation, Animation)
+CSS_PROP_DISPLAY(transition-property, transition_property, TransitionProperty, Display, mTransitionProperty, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(transition-duration, transition_duration, TransitionDuration, Display, mTransitionDuration, eCSSType_Value, nsnull)
+CSS_PROP_DISPLAY(transition-timing-function, transition_timing_function, TransitionTimingFunction, Display, mTransitionTimingFunction, eCSSType_Value, kTimingFunctionKTable)
+CSS_PROP_DISPLAY(transition-delay, transition_delay, TransitionDelay, Display, mTransitionDelay, eCSSType_Value, nsnull)
+CSS_PROP_SHORTHAND(transition, transition, Transition)
+
 // Callers that want information on the properties that are in
 // the style structs but not in the nsCSS* structs should define
 // |CSS_PROP_INCLUDE_NOT_CSS|.  (Some of these are also in nsRuleData*,

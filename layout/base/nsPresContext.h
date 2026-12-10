@@ -82,6 +82,7 @@ struct nsStyleStruct;
 struct nsStyleBackground;
 struct PLDHashTable;
 class nsVoidArray;
+class nsRZAnimationManager;
 
 #ifdef MOZ_REFLOW_PERF
 class nsIRenderingContext;
@@ -628,6 +629,8 @@ public:
   /* RetroZilla (card 215): O(sticky_frames) registry for position: sticky */
   PRBool HasStickyFrames() const { return mStickyFrames != nsnull; }
   const nsVoidArray* GetStickyFrames() const { return mStickyFrames; }
+
+  nsRZAnimationManager* GetAnimationManager();
   void RegisterStickyFrame(nsIFrame* aFrame);
   void UnregisterStickyFrame(nsIFrame* aFrame);
 
@@ -773,6 +776,7 @@ protected:
   PRUint32              mIntrinsicCacheGeneration;
   /* RetroZilla (card 215): lazily-allocated list of position:sticky frames */
   nsVoidArray*          mStickyFrames;
+  nsRZAnimationManager* mAnimationManager;
 
 
 protected:

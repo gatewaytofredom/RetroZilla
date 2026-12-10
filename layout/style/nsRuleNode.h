@@ -489,6 +489,12 @@ protected:
                        nsStyleContext* aContext,
                        PRBool& aInherited);
 
+  void RZComputeAnimData(const struct nsCSSDisplay& aDisplayData,
+                         nsStyleDisplay* aDisplay,
+                         const nsStyleDisplay* aParentDisplay,
+                         nsStyleContext* aContext,
+                         PRBool& aCanStoreInRuleTree);
+
   void RZComputeWebkitTextFillColor(const struct nsCSSText& aTextData,
                                     nsStyleText* aText,
                                     const nsStyleText* aParentText,

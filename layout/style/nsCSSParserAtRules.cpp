@@ -140,6 +140,13 @@ PRBool CSSParserImpl::ParseAtRule(nsresult& aErrorCode, RuleAppendFunc aAppendFu
       return PR_TRUE;
     }
   }
+  if (mToken.mIdent.LowerCaseEqualsLiteral("keyframes") ||
+      mToken.mIdent.LowerCaseEqualsLiteral("-webkit-keyframes")) {
+    if (ParseKeyframesRule(aErrorCode, aAppendFunc, aData)) {
+      mSection = eCSSSection_General;
+      return PR_TRUE;
+    }
+  }
   REPORT_UNEXPECTED_TOKEN(PEUnknownAtRule);
   OUTPUT_ERROR();
 

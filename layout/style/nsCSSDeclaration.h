@@ -275,6 +275,7 @@ private:
     //  non-important declaration.
     //
     friend class CSSStyleRuleImpl;
+    friend class nsCSSKeyframeRule;
     void AddRef(void) {
       ++mRefCnt;
     }

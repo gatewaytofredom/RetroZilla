@@ -74,6 +74,8 @@ REQUIRES	= xpcom \
 EXPORTS		= \
 		nsCSSAnonBoxList.h \
 		nsCSSAnonBoxes.h \
+		nsCSSAnimationRuntime.h \
+		nsCSSAnimations.h \
 		nsCSSKeywordList.h \
 		nsCSSKeywords.h \
 		nsCSSPropList.h \
@@ -120,6 +122,8 @@ EXPORTS		= \
 
 CPPSRCS		= \
 		nsCSSAnonBoxes.cpp \
+		nsCSSAnimationRuntime.cpp \
+		nsCSSAnimations.cpp \
 		nsCSSDataBlock.cpp \
 		nsCSSDeclaration.cpp \
 		nsCSSKeywords.cpp \
@@ -127,6 +131,7 @@ CPPSRCS		= \
 		nsCSSLoader.cpp \
 		nsCSSOMFactory.cpp \
 		nsCSSParser.cpp \
+		nsCSSParserAnimations.cpp \
 		nsCSSParserAtRules.cpp \
 		nsCSSParserColor.cpp \
 		nsCSSParserGrid.cpp \

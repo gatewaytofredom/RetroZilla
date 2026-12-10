@@ -162,6 +162,8 @@ enum nsDOMClassInfoID {
   eDOMClassInfo_CSSCharsetRule_id,
   eDOMClassInfo_CSSImportRule_id,
   eDOMClassInfo_CSSMediaRule_id,
+  eDOMClassInfo_CSSKeyframesRule_id,
+  eDOMClassInfo_CSSKeyframeRule_id,
   eDOMClassInfo_CSSNameSpaceRule_id,
   eDOMClassInfo_CSSRuleList_id,
   eDOMClassInfo_CSSGroupRuleRuleList_id,

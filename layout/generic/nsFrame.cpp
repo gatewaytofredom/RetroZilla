@@ -46,6 +46,7 @@
 #include "nsString.h"
 #include "nsReadableUtils.h"
 #include "nsStyleContext.h"
+#include "nsCSSAnimationRuntime.h"
 #include "nsReflowPath.h"
 #include "nsIView.h"
 #include "nsIViewManager.h"
@@ -691,6 +692,16 @@ nsFrame::GetOffsets(PRInt32 &aStart, PRInt32 &aEnd) const
 // Subclass hook for style post processing
 NS_IMETHODIMP nsFrame::DidSetStyleContext(nsPresContext* aPresContext)
 {
+  if (aPresContext && mStyleContext && mContent &&
+      !mStyleContext->GetPseudoType()) {
+    const nsStyleDisplay* disp = mStyleContext->GetStyleDisplay();
+    if (disp && disp->mAnimData && disp->mAnimData->mAnimations.Length() > 0) {
+      nsRZAnimationManager* animMgr = aPresContext->GetAnimationManager();
+      if (animMgr) {
+        animMgr->ProcessInitialAnimations(mContent, mStyleContext);
+      }
+    }
+  }
   return NS_OK;
 }
 

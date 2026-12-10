@@ -57,6 +57,7 @@
 
 class nsIFrame;
 class imgIRequest;
+struct nsRZAnimData;
 
 enum nsStyleStructID {
 
@@ -898,7 +899,7 @@ struct nsStyleVisibility : public nsStyleStruct {
 struct nsStyleDisplay : public nsStyleStruct {
   nsStyleDisplay();
   nsStyleDisplay(const nsStyleDisplay& aOther); 
-  ~nsStyleDisplay() {};
+  ~nsStyleDisplay();
 
   NS_DEFINE_STATIC_STYLESTRUCTID_ACCESSOR(eStyleStruct_Display)
 
@@ -948,6 +949,9 @@ struct nsStyleDisplay : public nsStyleStruct {
 
   /* RetroZilla (card 214): CSS filter function list or none */
   nsCSSValue mFilter;           // [reset]
+
+  /* CSS Animations & Transitions (refcounted, null when unused) */
+  nsRZAnimData* mAnimData;      // [reset]
 
   PRBool HasFilter() const {
     return eCSSUnit_Array == mFilter.GetUnit();

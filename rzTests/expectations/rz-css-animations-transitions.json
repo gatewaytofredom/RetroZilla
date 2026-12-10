@@ -1,0 +1,10 @@
+{
+  "file": "rz-css-animations-transitions.htm",
+  "min_pass": 4,
+  "proof": {
+    "prefs": {
+      "layout.css.animations.enabled": false
+    },
+    "expect_fail": ["keyframes-parse", "supports-and-parse", "transitionend"]
+  }
+}

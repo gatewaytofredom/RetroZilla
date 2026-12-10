@@ -529,7 +529,19 @@ nsCSSDisplay::nsCSSDisplay(const nsCSSDisplay& aCopy)
     /* RetroZilla (card 036) */
     mObjectFit(aCopy.mObjectFit),
     /* RetroZilla (card 214) */
-    mFilter(aCopy.mFilter)
+    mFilter(aCopy.mFilter),
+    mAnimationName(aCopy.mAnimationName),
+    mAnimationDuration(aCopy.mAnimationDuration),
+    mAnimationTimingFunction(aCopy.mAnimationTimingFunction),
+    mAnimationDelay(aCopy.mAnimationDelay),
+    mAnimationIterationCount(aCopy.mAnimationIterationCount),
+    mAnimationDirection(aCopy.mAnimationDirection),
+    mAnimationFillMode(aCopy.mAnimationFillMode),
+    mAnimationPlayState(aCopy.mAnimationPlayState),
+    mTransitionProperty(aCopy.mTransitionProperty),
+    mTransitionDuration(aCopy.mTransitionDuration),
+    mTransitionTimingFunction(aCopy.mTransitionTimingFunction),
+    mTransitionDelay(aCopy.mTransitionDelay)
     // end temp
 {
   MOZ_COUNT_CTOR(nsCSSDisplay);

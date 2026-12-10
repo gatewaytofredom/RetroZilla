@@ -240,3 +240,53 @@ PRBool RZInstallDOMMiscShim(nsGlobalWindow* aWin, JSObject* aGlobal)
 {
   return RZRunShimDescriptor(aWin, aGlobal, &gRZDOMMiscShimDescriptor);
 }
+
+static const char* const kCSSShimChunks[] = {
+  "(function(win) {\n",
+  "  if (!win) return;\n",
+  "  if (!win.CSS) win.CSS = {};\n",
+  "  if (typeof win.CSS.supports === 'function') return;\n",
+  "  var scratch = null;\n",
+  "  win.CSS.supports = function(propOrCond, val) {\n",
+  "    var doc = win.document;\n",
+  "    if (!doc) return false;\n",
+  "    if (arguments.length >= 2) {\n",
+  "      var p = String(propOrCond);\n",
+  "      var v = String(val);\n",
+  "      if (/!\\s*important/i.test(v)) return false;\n",
+  "      if (p.indexOf('--') === 0) return v.length > 0;\n",
+  "      if (!scratch) scratch = doc.createElement('div');\n",
+  "      var s = scratch.style;\n",
+  "      s.cssText = '';\n",
+  "      try { s.setProperty(p, v, ''); } catch (e) { return false; }\n",
+  "      return s.length > 0;\n",
+  "    }\n",
+  "    var cond = String(propOrCond);\n",
+  "    var parent = doc.head || doc.documentElement;\n",
+  "    if (!parent) return false;\n",
+  "    var st = doc.createElement('style');\n",
+  "    st.textContent = '@supports ' + cond + ' { #__rz_sup { color: red; } }';\n",
+  "    parent.appendChild(st);\n",
+  "    var ok = !!(st.sheet && st.sheet.cssRules && st.sheet.cssRules.length > 0);\n",
+  "    parent.removeChild(st);\n",
+  "    return ok;\n",
+  "  };\n",
+  "})(this);\n"
+};
+
+static const char* const kCSSShimGlobals[] = { "CSS", nsnull };
+
+const RZShimDescriptor gRZCSSShimDescriptor = {
+  "rz-dom-css-shim",
+  "rz-dom-css-shim",
+  kCSSShimChunks,
+  NS_ARRAY_LENGTH(kCSSShimChunks),
+  kCSSShimGlobals,
+  NS_ARRAY_LENGTH(kCSSShimGlobals) - 1,
+  0
+};
+
+PRBool RZInstallCSSShim(nsGlobalWindow* aWin, JSObject* aGlobal)
+{
+  return RZRunShimDescriptor(aWin, aGlobal, &gRZCSSShimDescriptor);
+}

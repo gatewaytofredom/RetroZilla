@@ -61,7 +61,9 @@ public:
     PAGE_RULE = 5,
     CHARSET_RULE = 6,
     NAMESPACE_RULE = 7,
-    DOCUMENT_RULE = 8
+    DOCUMENT_RULE = 8,
+    KEYFRAMES_RULE = 9,
+    KEYFRAME_RULE = 10
   };
 
   NS_IMETHOD GetType(PRInt32& aType) const = 0;

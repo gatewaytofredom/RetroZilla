@@ -62,6 +62,8 @@ XPIDLSRCS =					\
 	nsIDOMCSSCharsetRule.idl		\
 	nsIDOMCSSFontFaceRule.idl		\
 	nsIDOMCSSImportRule.idl			\
+	nsIDOMCSSKeyframeRule.idl		\
+	nsIDOMCSSKeyframesRule.idl		\
 	nsIDOMCSSMediaRule.idl			\
 	nsIDOMCSSMozDocumentRule.idl		\
 	nsIDOMCSSPageRule.idl			\

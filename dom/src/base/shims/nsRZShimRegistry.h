@@ -139,6 +139,8 @@ PRBool RZInstallObserversShim(nsGlobalWindow* aWin, JSObject* aGlobal);
 /* RetroZilla (card 061): defined in content/base/src/nsDOMFetchTypes.cpp */
 PRBool RZInstallFetchShims(nsGlobalWindow* aWin, JSObject* aGlobal);
 
+PRBool RZInstallCSSShim(nsGlobalWindow* aWin, JSObject* aGlobal);
+
 /* RetroZilla (card 098): defined in content/base/src/nsRZDataset.cpp */
 nsresult RZDefineDatasetFactory(JSContext* aCx, JSObject* aGlobal);
 

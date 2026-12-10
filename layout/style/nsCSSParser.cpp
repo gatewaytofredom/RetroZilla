@@ -3901,6 +3901,24 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
   /* RetroZilla (card 214): CSS filter */
   case eCSSProperty_filter:
     return ParseFilterList(aErrorCode, aPropID);
+  /* CSS Animations & Transitions */
+  case eCSSProperty_animation_name:
+  case eCSSProperty_animation_duration:
+  case eCSSProperty_animation_timing_function:
+  case eCSSProperty_animation_delay:
+  case eCSSProperty_animation_iteration_count:
+  case eCSSProperty_animation_direction:
+  case eCSSProperty_animation_fill_mode:
+  case eCSSProperty_animation_play_state:
+  case eCSSProperty_transition_property:
+  case eCSSProperty_transition_duration:
+  case eCSSProperty_transition_timing_function:
+  case eCSSProperty_transition_delay:
+    return ParseAnimationOrTransitionList(aErrorCode, aPropID);
+  case eCSSProperty_animation:
+    return ParseAnimationShorthand(aErrorCode);
+  case eCSSProperty_transition:
+    return ParseTransitionShorthand(aErrorCode);
   /* RetroZilla (card 036) */
   case eCSSProperty_background_size:
     return ParseBackgroundSize(aErrorCode, aPropID);
@@ -4133,6 +4151,20 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_place_content:
   case eCSSProperty_place_self:
   case eCSSProperty_box_shadow:
+  case eCSSProperty_animation_name:
+  case eCSSProperty_animation_duration:
+  case eCSSProperty_animation_timing_function:
+  case eCSSProperty_animation_delay:
+  case eCSSProperty_animation_iteration_count:
+  case eCSSProperty_animation_direction:
+  case eCSSProperty_animation_fill_mode:
+  case eCSSProperty_animation_play_state:
+  case eCSSProperty_animation:
+  case eCSSProperty_transition_property:
+  case eCSSProperty_transition_duration:
+  case eCSSProperty_transition_timing_function:
+  case eCSSProperty_transition_delay:
+  case eCSSProperty_transition:
   case eCSSProperty_COUNT:
 #ifdef MOZ_SVG
   case eCSSProperty_stroke_dasharray:

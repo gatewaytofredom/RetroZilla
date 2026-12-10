@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS @keyframes, animation-*, transition-*, and transitionend/animationend</title>
+<style id="kf-style">
+@keyframes fadeSlide {
+  from { opacity: 0; }
+  50% { opacity: 0.5; }
+  to { opacity: 1; }
+}
+#trans-box {
+  width: 40px;
+  height: 40px;
+  background: #336699;
+  opacity: 0;
+  transition: opacity 20ms linear;
+}
+#anim-box {
+  width: 40px;
+  height: 40px;
+  background: #339966;
+  animation: fadeSlide 20ms ease-in-out 0ms 1 normal forwards running;
+}
+</style>
+</head>
+<body>
+<div id="trans-box"></div>
+<div id="anim-box"></div>
+<div id="dyn"></div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var results = [];
+  var outEl = document.getElementById("out");
+  var transDone = false;
+  var animDone = false;
+  var finished = false;
+
+  function record(id, cond, msg) {
+    results.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+
+  function flushOut() {
+    outEl.textContent = results.join("\n");
+  }
+
+  try {
+    // 1. @keyframes parsing & CSSOM
+    var sheet = document.getElementById("kf-style").sheet;
+    var kfRule = sheet && sheet.cssRules ? sheet.cssRules[0] : null;
+    var isKfType = kfRule && kfRule.type === CSSRule.KEYFRAMES_RULE;
+    var isKfInstance = typeof CSSKeyframesRule !== "undefined" &&
+                       kfRule instanceof CSSKeyframesRule;
+    var hasName = kfRule && kfRule.name === "fadeSlide";
+    var hasThreeRules = kfRule && kfRule.cssRules && kfRule.cssRules.length === 3;
+    var found50 = kfRule && kfRule.findRule ? kfRule.findRule("50%") : null;
+    var foundOk = found50 && found50.type === CSSRule.KEYFRAME_RULE &&
+                  found50.style && found50.style.opacity === "0.5";
+    var mutateOk = false;
+    if (kfRule && kfRule.appendRule && kfRule.deleteRule) {
+      kfRule.appendRule("75% { opacity: 0.75; }");
+      var has75 = kfRule.findRule("75%") !== null;
+      kfRule.deleteRule("50%");
+      var gone50 = kfRule.findRule("50%") === null;
+      mutateOk = has75 && gone50;
+    }
+    record("keyframes-parse",
+           isKfType && isKfInstance && hasName && hasThreeRules && foundOk && mutateOk,
+           "CSSKeyframesRule parsed (" + (kfRule ? kfRule.name : "null") +
+           ", rules=" + (kfRule && kfRule.cssRules ? kfRule.cssRules.length : -1) + ")");
+
+    // 2. CSS.supports() & animation/transition longhands and shorthands
+    var supAnimName = typeof CSS !== "undefined" && CSS.supports("animation-name", "fadeSlide");
+    var supAnimShort = typeof CSS !== "undefined" &&
+                       CSS.supports("animation", "fadeSlide 0.5s ease-in 0.1s 2 alternate forwards running");
+    var supTransShort = typeof CSS !== "undefined" &&
+                        CSS.supports("transition", "opacity 0.2s cubic-bezier(0.2, 0.4, 0.6, 1) 0ms");
+    var supSteps = typeof CSS !== "undefined" &&
+                   CSS.supports("transition-timing-function", "steps(4, end)");
+    var supCond = typeof CSS !== "undefined" &&
+                  CSS.supports("(animation-duration: 1s) and (transition-delay: 10ms)");
+    var supBad = typeof CSS !== "undefined" &&
+                 !CSS.supports("animation-duration", "-5s");
+
+    var dyn = document.getElementById("dyn");
+    dyn.style.animation = "fadeSlide 100ms ease 10ms 3 reverse both paused";
+    dyn.style.transition = "opacity 50ms linear 5ms, transform 80ms ease-out";
+    var parseOk = dyn.style.animationName === "fadeSlide" &&
+                  dyn.style.animationDirection === "reverse" &&
+                  dyn.style.animationFillMode === "both" &&
+                  dyn.style.animationPlayState === "paused" &&
+                  dyn.style.transitionProperty.indexOf("opacity") !== -1;
+
+    record("supports-and-parse",
+           supAnimName && supAnimShort && supTransShort && supSteps &&
+           supCond && supBad && parseOk,
+           "CSS.supports & longhands/shorthands (" +
+           "name=" + dyn.style.animationName +
+           ", trans=" + dyn.style.transitionProperty + ")");
+
+    // 3. transitionend & animationend runtime completion
+    var transBox = document.getElementById("trans-box");
+    var animBox = document.getElementById("anim-box");
+
+    transBox.addEventListener("transitionend", function(e) {
+      if (!transDone) {
+        transDone = true;
+        record("transitionend",
+               e && e.type === "transitionend",
+               "transitionend dispatched on #trans-box");
+        flushOut();
+      }
+    }, false);
+
+    animBox.addEventListener("animationend", function(e) {
+      if (!animDone) {
+        animDone = true;
+        record("animationend",
+               e && e.type === "animationend",
+               "animationend dispatched on #anim-box");
+        flushOut();
+      }
+    }, false);
+
+    setTimeout(function() {
+      void transBox.offsetWidth;
+      transBox.style.opacity = "1";
+      void transBox.offsetWidth;
+    }, 50);
+
+    setTimeout(function() {
+      if (!finished) {
+        finished = true;
+        if (!transDone) {
+          record("transitionend", false, "transitionend did not fire within timeout");
+        }
+        if (!animDone) {
+          record("animationend", false, "animationend did not fire within timeout");
+        }
+        flushOut();
+      }
+    }, 800);
+  } catch (ex) {
+    record("exception", false, String(ex));
+  }
+  flushOut();
+})();
+</script>
+</body>
+</html>

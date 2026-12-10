@@ -302,6 +302,20 @@ struct nsCSSDisplay : public nsCSSStruct  {
 
   /* RetroZilla (card 214) */
   nsCSSValue mFilter;
+
+  /* CSS Animations & Transitions */
+  nsCSSValue mAnimationName;
+  nsCSSValue mAnimationDuration;
+  nsCSSValue mAnimationTimingFunction;
+  nsCSSValue mAnimationDelay;
+  nsCSSValue mAnimationIterationCount;
+  nsCSSValue mAnimationDirection;
+  nsCSSValue mAnimationFillMode;
+  nsCSSValue mAnimationPlayState;
+  nsCSSValue mTransitionProperty;
+  nsCSSValue mTransitionDuration;
+  nsCSSValue mTransitionTimingFunction;
+  nsCSSValue mTransitionDelay;
 };
 
 struct nsRuleDataDisplay : public nsCSSDisplay {

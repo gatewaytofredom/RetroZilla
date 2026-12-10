@@ -74,6 +74,7 @@ static const char* const kRZFormDataShimGlobals[] = { "FormData", nsnull };
 static const char* const kRZFetchShimGlobals[] = { "fetch", "Headers", "Request", "Response", nsnull };
 static const char* const kRZMutationObserverShimGlobals[] = { "MutationObserver", nsnull };
 static const char* const kRZObserversShimGlobals[] = { "ResizeObserver", "IntersectionObserver", nsnull };
+static const char* const kRZCSSShimGlobals[] = { "CSS", nsnull };
 
 static const RZShimResolveEntry gRZShimResolveTable[] = {
   { "rz-dom-console-shim", kRZConsoleShimGlobals,
@@ -94,6 +95,8 @@ static const RZShimResolveEntry gRZShimResolveTable[] = {
     NS_ARRAY_LENGTH(kRZMutationObserverShimGlobals) - 1, RZInstallMutationObserverShim },
   { "rz-dom-observers-shim", kRZObserversShimGlobals,
     NS_ARRAY_LENGTH(kRZObserversShimGlobals) - 1, RZInstallObserversShim },
+  { "rz-dom-css-shim", kRZCSSShimGlobals,
+    NS_ARRAY_LENGTH(kRZCSSShimGlobals) - 1, RZInstallCSSShim },
   { nsnull, nsnull, 0, nsnull }
 };
 

@@ -50,6 +50,7 @@
 #include "nsStyleSet.h"
 #include "nsCSSFrameConstructor.h"
 #include "nsStyleContext.h"
+#include "nsCSSAnimationRuntime.h"
 #include "nsStyleChangeList.h"
 #include "nsIEventQueueService.h"
 #include "nsIServiceManager.h"
@@ -1145,6 +1146,14 @@ nsFrameManager::ReResolveStyleContext(nsPresContext    *aPresContext,
       }
 
       if (newContext != oldContext) {
+        if (!pseudoTag && content &&
+            (newContext->GetStyleDisplay()->mAnimData ||
+             oldContext->GetStyleDisplay()->mAnimData)) {
+          nsRZAnimationManager* animMgr = aPresContext->GetAnimationManager();
+          if (animMgr) {
+            animMgr->ProcessStyleChange(content, oldContext, newContext);
+          }
+        }
         aMinChange = CaptureChange(oldContext, newContext, aFrame,
                                    content, aChangeList, aMinChange,
                                    assumeDifferenceHint);

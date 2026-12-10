@@ -1809,6 +1809,60 @@ static const nsCSSProperty gColumnsSubpropTable[] = {
   eCSSProperty_UNKNOWN
 };
 
+/* CSS Animations & Transitions keyword tables and shorthand subprop tables */
+const PRInt32 nsCSSProps::kTimingFunctionKTable[] = {
+  eCSSKeyword_ease, NS_STYLE_TIMING_FUNCTION_EASE,
+  eCSSKeyword_linear, NS_STYLE_TIMING_FUNCTION_LINEAR,
+  eCSSKeyword_ease_in, NS_STYLE_TIMING_FUNCTION_EASE_IN,
+  eCSSKeyword_ease_out, NS_STYLE_TIMING_FUNCTION_EASE_OUT,
+  eCSSKeyword_ease_in_out, NS_STYLE_TIMING_FUNCTION_EASE_IN_OUT,
+  eCSSKeyword_step_start, NS_STYLE_TIMING_FUNCTION_STEP_START,
+  eCSSKeyword_step_end, NS_STYLE_TIMING_FUNCTION_STEP_END,
+  eCSSKeyword_UNKNOWN, -1
+};
+
+const PRInt32 nsCSSProps::kAnimationDirectionKTable[] = {
+  eCSSKeyword_normal, NS_STYLE_ANIMATION_DIRECTION_NORMAL,
+  eCSSKeyword_reverse, NS_STYLE_ANIMATION_DIRECTION_REVERSE,
+  eCSSKeyword_alternate, NS_STYLE_ANIMATION_DIRECTION_ALTERNATE,
+  eCSSKeyword_alternate_reverse, NS_STYLE_ANIMATION_DIRECTION_ALTERNATE_REVERSE,
+  eCSSKeyword_UNKNOWN, -1
+};
+
+const PRInt32 nsCSSProps::kAnimationFillModeKTable[] = {
+  eCSSKeyword_none, NS_STYLE_ANIMATION_FILL_MODE_NONE,
+  eCSSKeyword_forwards, NS_STYLE_ANIMATION_FILL_MODE_FORWARDS,
+  eCSSKeyword_backwards, NS_STYLE_ANIMATION_FILL_MODE_BACKWARDS,
+  eCSSKeyword_both, NS_STYLE_ANIMATION_FILL_MODE_BOTH,
+  eCSSKeyword_UNKNOWN, -1
+};
+
+const PRInt32 nsCSSProps::kAnimationPlayStateKTable[] = {
+  eCSSKeyword_running, NS_STYLE_ANIMATION_PLAY_STATE_RUNNING,
+  eCSSKeyword_paused, NS_STYLE_ANIMATION_PLAY_STATE_PAUSED,
+  eCSSKeyword_UNKNOWN, -1
+};
+
+static const nsCSSProperty gAnimationSubpropTable[] = {
+  eCSSProperty_animation_name,
+  eCSSProperty_animation_duration,
+  eCSSProperty_animation_timing_function,
+  eCSSProperty_animation_delay,
+  eCSSProperty_animation_iteration_count,
+  eCSSProperty_animation_direction,
+  eCSSProperty_animation_fill_mode,
+  eCSSProperty_animation_play_state,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gTransitionSubpropTable[] = {
+  eCSSProperty_transition_property,
+  eCSSProperty_transition_duration,
+  eCSSProperty_transition_timing_function,
+  eCSSProperty_transition_delay,
+  eCSSProperty_UNKNOWN
+};
+
 #ifdef MOZ_SVG
 static const nsCSSProperty gMarkerSubpropTable[] = {
   eCSSProperty_marker_start,

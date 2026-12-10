@@ -195,6 +195,10 @@ public:
   static const PRInt32 kWhitespaceKTable[];
   static const PRInt32 kWordBreakKTable[];
   static const PRInt32 kOverflowWrapKTable[];
+  static const PRInt32 kTimingFunctionKTable[];
+  static const PRInt32 kAnimationDirectionKTable[];
+  static const PRInt32 kAnimationFillModeKTable[];
+  static const PRInt32 kAnimationPlayStateKTable[];
 };
 
 #endif /* nsCSSProps_h___ */
