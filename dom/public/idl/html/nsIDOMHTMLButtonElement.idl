@@ -38,6 +38,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsIDOMHTMLElement.idl"
+#include "nsIDOMValidityState.idl"
 
 /**
  * The nsIDOMHTMLButtonElement interface is the interface to a [X]HTML
@@ -62,4 +63,11 @@ interface nsIDOMHTMLButtonElement : nsIDOMHTMLElement
   // interface is frozen and we don't want to break binary compat).
   [noscript] readonly attribute DOMString  type;
            attribute DOMString             value;
+           attribute boolean               formNoValidate;
+  readonly attribute boolean               willValidate;
+  readonly attribute nsIDOMValidityState   validity;
+  readonly attribute DOMString             validationMessage;
+  boolean                   checkValidity();
+  boolean                   reportValidity();
+  void                      setCustomValidity(in DOMString error);
 };

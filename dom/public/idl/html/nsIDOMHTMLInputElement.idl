@@ -38,6 +38,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsIDOMHTMLElement.idl"
+#include "nsIDOMValidityState.idl"
 
 /**
  * The nsIDOMHTMLInputElement interface is the interface to a [X]HTML
@@ -77,4 +78,16 @@ interface nsIDOMHTMLInputElement : nsIDOMHTMLElement
   void                      focus();
   void                      select();
   void                      click();
+           attribute boolean               formNoValidate;
+           attribute DOMString             min;
+           attribute DOMString             max;
+           attribute DOMString             pattern;
+           attribute boolean               required;
+           attribute DOMString             step;
+  readonly attribute boolean               willValidate;
+  readonly attribute nsIDOMValidityState   validity;
+  readonly attribute DOMString             validationMessage;
+  boolean                   checkValidity();
+  boolean                   reportValidity();
+  void                      setCustomValidity(in DOMString error);
 };

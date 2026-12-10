@@ -56,6 +56,7 @@
 #include "nsIDocument.h"
 #include "nsGUIEvent.h"
 #include "nsUnicharUtils.h"
+#include "nsRZFormValidation.h"
 
 
 class nsHTMLButtonElement : public nsGenericHTMLFormElement,
@@ -114,6 +115,7 @@ private:
   // The analogue of defaultValue in the DOM for input and textarea
   nsresult SetDefaultValue(const nsAString& aDefaultValue);
   nsresult GetDefaultValue(nsAString& aDefaultValue);
+  nsRZControlValidation mValidation;
 };
 
 
@@ -168,6 +170,8 @@ NS_IMPL_STRING_ATTR(nsHTMLButtonElement, Name, name)
 NS_IMPL_INT_ATTR_DEFAULT_VALUE(nsHTMLButtonElement, TabIndex, tabindex, 0)
 NS_IMPL_STRING_ATTR(nsHTMLButtonElement, Value, value)
 NS_IMPL_STRING_ATTR_DEFAULT_VALUE(nsHTMLButtonElement, Type, type, "submit")
+NS_IMPL_BOOL_ATTR(nsHTMLButtonElement, FormNoValidate, formnovalidate)
+RZ_IMPL_FORM_VALIDATION_METHODS(nsHTMLButtonElement, mValidation)
 
 NS_IMETHODIMP
 nsHTMLButtonElement::Blur()
@@ -292,11 +296,10 @@ nsHTMLButtonElement::HandleDOMEvent(nsPresContext* aPresContext,
   NS_ENSURE_ARG_POINTER(aEventStatus);
 
   // Do not process any DOM events if the element is disabled
-  PRBool bDisabled;
-  nsresult rv = GetDisabled(&bDisabled);
-  if (NS_FAILED(rv) || bDisabled) {
-    return rv;
+  if (nsRZFormValidation::IsControlDisabled(this)) {
+    return NS_OK;
   }
+  nsresult rv = NS_OK;
 
   nsIFormControlFrame* formControlFrame = GetFormControlFrame(PR_FALSE);
 
@@ -508,9 +511,7 @@ nsHTMLButtonElement::SubmitNamesValues(nsIFormSubmission* aFormSubmission,
   //
   // Disabled elements don't submit
   //
-  PRBool disabled;
-  rv = GetDisabled(&disabled);
-  if (NS_FAILED(rv) || disabled) {
+  if (nsRZFormValidation::IsControlDisabled(this)) {
     return rv;
   }
 

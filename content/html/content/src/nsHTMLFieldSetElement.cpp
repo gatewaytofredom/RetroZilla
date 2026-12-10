@@ -43,6 +43,8 @@
 #include "nsPresContext.h"
 #include "nsIForm.h"
 #include "nsIFormControl.h"
+#include "nsIDocument.h"
+#include "nsRZFormValidation.h"
 
 
 class nsHTMLFieldSetElement : public nsGenericHTMLFormElement,
@@ -72,6 +74,9 @@ public:
   NS_IMETHOD Reset();
   NS_IMETHOD SubmitNamesValues(nsIFormSubmission* aFormSubmission,
                                nsIContent* aSubmitElement);
+
+  virtual void AfterSetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
+                            const nsAString* aValue, PRBool aNotify);
 };
 
 // construction, destruction
@@ -115,6 +120,22 @@ NS_IMETHODIMP
 nsHTMLFieldSetElement::GetForm(nsIDOMHTMLFormElement** aForm)
 {
   return nsGenericHTMLFormElement::GetForm(aForm);
+}
+
+NS_IMPL_BOOL_ATTR(nsHTMLFieldSetElement, Disabled, disabled)
+
+void
+nsHTMLFieldSetElement::AfterSetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
+                                    const nsAString* aValue, PRBool aNotify)
+{
+  nsGenericHTMLFormElement::AfterSetAttr(aNameSpaceID, aName, aValue, aNotify);
+  if (aNotify && aNameSpaceID == kNameSpaceID_None &&
+      aName == nsHTMLAtoms::disabled) {
+    nsIDocument* document = GetCurrentDoc();
+    if (document) {
+      nsRZFormValidation::NotifyFieldSetDisabledChanged(this, document);
+    }
+  }
 }
 
 // nsIFormControl

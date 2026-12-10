@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>HTML5 Form Constraint Validation and Fieldset Disabled</title>
+<style>
+  body { font: 14px/1.3 sans-serif; }
+  input:disabled { color: rgb(255, 0, 0); }
+  input:enabled { color: rgb(0, 128, 0); }
+</style>
+</head>
+<body>
+
+<h1>HTML5 Form Constraint Validation &amp; Fieldset Disabled</h1>
+
+<form id="f1" action="about:blank" method="get">
+  <input id="req-text" type="text" name="reqtext" required>
+  <input id="pat-text" type="text" name="pattext" pattern="[A-Z]{3}">
+  <input id="num-range" type="number" name="numrange" min="10" max="20" step="2">
+  <input id="email-in" type="email" name="email">
+  <input id="url-in" type="url" name="url">
+  <input id="hidden-in" type="hidden" name="hid" value="1">
+  <input id="ro-in" type="text" name="ro" readonly required>
+  <select id="req-sel" name="reqsel" required>
+    <option value="">-- choose --</option>
+    <option value="one">One</option>
+  </select>
+  <textarea id="req-ta" name="reqta" required></textarea>
+  <button id="btn-sub" type="submit">Submit</button>
+  <button id="btn-btn" type="button">Button</button>
+</form>
+
+<form id="f2" action="about:blank" method="get">
+  <input id="f2-req" type="text" name="q" required>
+  <button id="f2-sub" type="submit">Submit</button>
+</form>
+
+<form id="f3" target="subframe" action="data:text/html,ok" method="get">
+  <input type="hidden" name="iframe" value="1">
+  <fieldset id="fs" disabled>
+    <legend><input id="in-legend1" type="text" name="leg" value="ok" required></legend>
+    <legend><input id="in-legend2" type="text" name="leg2" value="no" required></legend>
+    <input id="in-body" type="text" name="body" value="no" required>
+    <select id="sel-body" name="sel" required>
+      <option value="a" selected>a</option>
+    </select>
+    <textarea id="ta-body" name="ta" required>hi</textarea>
+    <button id="btn-body" type="submit">Go</button>
+  </fieldset>
+</form>
+<iframe id="subframe" name="subframe" src="about:blank" style="width:10px;height:10px;"></iframe>
+
+<div id="out"></div>
+
+<script type="text/javascript">
+if (location.search.indexOf("iframe=1") === -1) {
+var passCount = 0;
+var failCount = 0;
+function report(cond, id, msg) {
+  var out = document.getElementById("out");
+  var div = document.createElement("div");
+  var prefix = cond ? "PASS" : "FAIL";
+  if (cond) passCount++; else failCount++;
+  div.appendChild(document.createTextNode(prefix + " [" + id + "]: " + msg));
+  if (!cond) div.style.color = "red";
+  out.appendChild(div);
+}
+
+// 1. Constraint validation tests
+var f1 = document.getElementById("f1");
+var reqText = document.getElementById("req-text");
+var patText = document.getElementById("pat-text");
+var numRange = document.getElementById("num-range");
+var emailIn = document.getElementById("email-in");
+var urlIn = document.getElementById("url-in");
+var hiddenIn = document.getElementById("hidden-in");
+var roIn = document.getElementById("ro-in");
+var reqSel = document.getElementById("req-sel");
+var reqTa = document.getElementById("req-ta");
+var btnSub = document.getElementById("btn-sub");
+var btnBtn = document.getElementById("btn-btn");
+
+report(reqText.willValidate === true, "constraint-validation", "text input willValidate is true");
+report(hiddenIn.willValidate === false, "constraint-validation", "hidden input willValidate is false");
+report(roIn.willValidate === false, "constraint-validation", "readonly input willValidate is false");
+report(btnSub.willValidate === true, "constraint-validation", "submit button willValidate is true");
+report(btnBtn.willValidate === false, "constraint-validation", "type=button willValidate is false");
+
+report(reqText.validity === reqText.validity, "constraint-validation", "validity returns same object");
+report(reqText.validity.valueMissing === true, "constraint-validation", "empty required input has valueMissing");
+report(reqText.validity.valid === false, "constraint-validation", "empty required input is not valid");
+report(reqText.validationMessage.length > 0, "constraint-validation", "invalid input has non-empty validationMessage");
+
+var invalidFired = false;
+reqText.addEventListener("invalid", function(e) {
+  invalidFired = true;
+  report(e.cancelable === true && e.bubbles === false, "constraint-validation",
+         "invalid event is cancelable and non-bubbling");
+}, false);
+report(reqText.checkValidity() === false, "constraint-validation", "reqText.checkValidity() returns false");
+report(invalidFired === true, "constraint-validation", "invalid event fired on checkValidity()");
+
+reqText.value = "hello";
+report(reqText.validity.valueMissing === false && reqText.validity.valid === true,
+       "constraint-validation", "filled required input is valid (val=" + reqText.value + ", vm=" + reqText.validity.valueMissing + ", valid=" + reqText.validity.valid + ")");
+report(reqText.checkValidity() === true, "constraint-validation", "filled reqText.checkValidity() returns true");
+
+patText.value = "ab";
+report(patText.validity.patternMismatch === true, "constraint-validation", "pattern mismatch for 'ab' (val=" + patText.value + ", pat=" + patText.pattern + ", pm=" + patText.validity.patternMismatch + ")");
+patText.value = "ABC";
+report(patText.validity.patternMismatch === false && patText.validity.valid === true,
+       "constraint-validation", "pattern matches 'ABC'");
+
+numRange.value = "8";
+report(numRange.validity.rangeUnderflow === true, "constraint-validation", "number < min sets rangeUnderflow (val=" + numRange.value + ", min=" + numRange.min + ", ru=" + numRange.validity.rangeUnderflow + ")");
+numRange.value = "22";
+report(numRange.validity.rangeOverflow === true, "constraint-validation", "number > max sets rangeOverflow");
+numRange.value = "13";
+report(numRange.validity.stepMismatch === true, "constraint-validation", "number 13 with min=10,step=2 sets stepMismatch");
+numRange.value = "14";
+report(numRange.validity.valid === true, "constraint-validation", "number 14 with min=10,max=20,step=2 is valid");
+
+emailIn.value = "not-an-email";
+report(emailIn.validity.typeMismatch === true, "constraint-validation", "invalid email sets typeMismatch");
+emailIn.value = "user@example.com";
+report(emailIn.validity.typeMismatch === false, "constraint-validation", "valid email clears typeMismatch");
+
+urlIn.value = "not a url";
+report(urlIn.validity.typeMismatch === true, "constraint-validation", "invalid url sets typeMismatch");
+urlIn.value = "https://example.com";
+report(urlIn.validity.typeMismatch === false, "constraint-validation", "valid url clears typeMismatch");
+
+report(reqSel.validity.valueMissing === true, "constraint-validation", "required select with empty option has valueMissing");
+reqSel.selectedIndex = 1;
+report(reqSel.validity.valid === true, "constraint-validation", "required select with selection is valid");
+
+report(reqTa.validity.valueMissing === true, "constraint-validation", "empty required textarea has valueMissing");
+reqTa.value = "text";
+report(reqTa.validity.valid === true, "constraint-validation", "filled required textarea is valid");
+
+reqText.setCustomValidity("bad custom");
+report(reqText.validity.customError === true && reqText.validity.valid === false,
+       "constraint-validation", "setCustomValidity sets customError");
+report(reqText.validationMessage === "bad custom", "constraint-validation",
+       "validationMessage reflects custom validity");
+report(f1.checkValidity() === false, "constraint-validation", "form.checkValidity() is false with customError");
+reqText.setCustomValidity("");
+report(reqText.validity.customError === false && f1.checkValidity() === true,
+       "constraint-validation", "clearing customValidity makes form valid");
+
+// Memory safety: hold ValidityState past element removal
+var tmpIn = document.createElement("input");
+tmpIn.required = true;
+f1.appendChild(tmpIn);
+var danglingValidity = tmpIn.validity;
+f1.removeChild(tmpIn);
+tmpIn = null;
+report(typeof danglingValidity.valid === "boolean", "constraint-validation",
+       "ValidityState remains safe after element removal");
+
+// 2. novalidate / formnovalidate submission tests
+var f2 = document.getElementById("f2");
+var f2Sub = document.getElementById("f2-sub");
+var submitCount = 0;
+f2.addEventListener("submit", function(e) {
+  submitCount++;
+  e.preventDefault();
+}, false);
+
+f2Sub.click();
+report(submitCount === 0, "novalidate-submit", "invalid form blocks interactive submit");
+
+f2.noValidate = true;
+report(f2.hasAttribute("novalidate") === true, "novalidate-submit", "form.noValidate reflects attribute");
+f2Sub.click();
+report(submitCount === 1, "novalidate-submit", "form.noValidate allows interactive submit");
+
+f2.noValidate = false;
+f2Sub.formNoValidate = true;
+report(f2Sub.hasAttribute("formnovalidate") === true, "novalidate-submit", "button.formNoValidate reflects attribute");
+f2Sub.click();
+report(submitCount === 2, "novalidate-submit", "submitter.formNoValidate allows interactive submit");
+
+// 3. <fieldset disabled> tests
+var fs = document.getElementById("fs");
+var inLeg1 = document.getElementById("in-legend1");
+var inLeg2 = document.getElementById("in-legend2");
+var inBody = document.getElementById("in-body");
+var selBody = document.getElementById("sel-body");
+var taBody = document.getElementById("ta-body");
+var btnBody = document.getElementById("btn-body");
+
+report(fs.disabled === true, "fieldset-disabled", "fieldset.disabled reflects attribute");
+report(inLeg1.willValidate === true, "fieldset-disabled", "control in first legend is not disabled");
+report(inLeg2.willValidate === false, "fieldset-disabled", "control in second legend is disabled");
+report(inBody.willValidate === false, "fieldset-disabled", "input in disabled fieldset is disabled");
+report(selBody.willValidate === false, "fieldset-disabled", "select in disabled fieldset is disabled");
+report(taBody.willValidate === false, "fieldset-disabled", "textarea in disabled fieldset is disabled");
+report(btnBody.willValidate === false, "fieldset-disabled", "button in disabled fieldset is disabled");
+
+var csLeg = getComputedStyle(inLeg1, null).color;
+var csBody = getComputedStyle(inBody, null).color;
+report(csLeg === "rgb(0, 128, 0)", "fieldset-disabled", "first legend control matches :enabled (" + csLeg + ")");
+report(csBody === "rgb(255, 0, 0)", "fieldset-disabled", "fieldset body control matches :disabled (" + csBody + ")");
+
+fs.disabled = false;
+report(inBody.willValidate === true, "fieldset-disabled", "removing fieldset.disabled re-enables control");
+fs.disabled = true;
+report(inBody.willValidate === false, "fieldset-disabled", "re-setting fieldset.disabled disables control");
+
+// Verify disabled fieldset controls are excluded from form submission
+var subframe = document.getElementById("subframe");
+subframe.onload = function() {
+  var href = "";
+  try { href = subframe.contentWindow.location.href; } catch (e) {}
+  if (href.indexOf("iframe=1") === -1) return;
+  report(href.indexOf("leg=ok") !== -1, "fieldset-disabled",
+         "first legend control submitted (" + href + ")");
+  report(href.indexOf("body=") === -1 && href.indexOf("sel=") === -1 &&
+         href.indexOf("ta=") === -1 && href.indexOf("leg2=") === -1,
+         "fieldset-disabled", "disabled fieldset controls excluded from submission (" + href + ")");
+};
+document.getElementById("f3").submit();
+}
+</script>
+</body>
+</html>

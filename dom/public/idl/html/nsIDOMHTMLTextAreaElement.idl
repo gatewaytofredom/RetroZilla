@@ -38,6 +38,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include "nsIDOMHTMLElement.idl"
+#include "nsIDOMValidityState.idl"
 
 /**
  * The nsIDOMHTMLTextAreaElement interface is the interface to a
@@ -68,4 +69,11 @@ interface nsIDOMHTMLTextAreaElement : nsIDOMHTMLElement
   void                      blur();
   void                      focus();
   void                      select();
+           attribute boolean               required;
+  readonly attribute boolean               willValidate;
+  readonly attribute nsIDOMValidityState   validity;
+  readonly attribute DOMString             validationMessage;
+  boolean                   checkValidity();
+  boolean                   reportValidity();
+  void                      setCustomValidity(in DOMString error);
 };

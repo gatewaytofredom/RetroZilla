@@ -108,6 +108,7 @@
 // input type=image
 #include "nsImageLoadingContent.h"
 #include "nsIDOMWindowInternal.h"
+#include "nsRZFormValidation.h"
 
 // XXX align=left, hspace, vspace, border? other nav4 attrs
 
@@ -363,6 +364,7 @@ protected:
   nsAutoPtr<nsString>      mFileName;
 
   PRBool                   mHasBeenDisabled;
+  nsRZControlValidation    mValidation;
 };
 
 #ifdef ACCESSIBILITY
@@ -666,6 +668,13 @@ nsHTMLInputElement::SetPlaceholder(const nsAString& aPlaceholder)
 }
 
 NS_IMPL_BOOL_ATTR(nsHTMLInputElement, ReadOnly, readonly)
+NS_IMPL_BOOL_ATTR(nsHTMLInputElement, FormNoValidate, formnovalidate)
+NS_IMPL_STRING_ATTR(nsHTMLInputElement, Min, min)
+NS_IMPL_STRING_ATTR(nsHTMLInputElement, Max, max)
+NS_IMPL_STRING_ATTR(nsHTMLInputElement, Pattern, pattern)
+NS_IMPL_BOOL_ATTR(nsHTMLInputElement, Required, required)
+NS_IMPL_STRING_ATTR(nsHTMLInputElement, Step, step)
+RZ_IMPL_FORM_VALIDATION_METHODS(nsHTMLInputElement, mValidation)
 NS_IMPL_URI_ATTR(nsHTMLInputElement, Src, src)
 NS_IMPL_INT_ATTR_DEFAULT_VALUE(nsHTMLInputElement, TabIndex, tabindex, 0)
 NS_IMPL_STRING_ATTR(nsHTMLInputElement, UseMap, usemap)
@@ -1483,12 +1492,10 @@ nsHTMLInputElement::HandleDOMEvent(nsPresContext* aPresContext,
   NS_ENSURE_ARG_POINTER(aEventStatus);
 
   // Do not process any DOM events if the element is disabled
-  PRBool disabled;
-  nsresult rv = GetDisabled(&disabled);
-  NS_ENSURE_SUCCESS(rv, rv);
-  if (disabled) {
+  if (nsRZFormValidation::IsControlDisabled(this)) {
     return NS_OK;
   }
+  nsresult rv = NS_OK;
   
   // For some reason or another we also need to check if the style shows us
   // as disabled.
@@ -2434,9 +2441,7 @@ nsHTMLInputElement::SubmitNamesValues(nsIFormSubmission* aFormSubmission,
   //
   // Disabled elements don't submit
   //
-  PRBool disabled;
-  rv = GetDisabled(&disabled);
-  if (NS_FAILED(rv) || disabled) {
+  if (nsRZFormValidation::IsControlDisabled(this)) {
     return rv;
   }
 

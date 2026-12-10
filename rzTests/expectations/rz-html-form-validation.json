@@ -1,0 +1,13 @@
+{
+  "file": "rz-html-form-validation.htm",
+  "min_pass": 52,
+  "proof": {
+    "prefs": {
+      "dom.forms.validation.enabled": false
+    },
+    "expect_fail": [
+      "constraint-validation",
+      "novalidate-submit"
+    ]
+  }
+}

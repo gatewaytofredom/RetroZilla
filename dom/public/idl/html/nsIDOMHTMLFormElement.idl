@@ -62,4 +62,7 @@ interface nsIDOMHTMLFormElement : nsIDOMHTMLElement
            attribute DOMString            target;
   void                      submit();
   void                      reset();
+           attribute boolean            noValidate;
+  boolean                   checkValidity();
+  boolean                   reportValidity();
 };

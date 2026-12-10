@@ -88,6 +88,7 @@
 #include "nsIView.h"
 #include "nsIViewManager.h"
 #include "nsINameSpaceManager.h"
+#include "nsRZFormValidation.h"
 #include "nsDOMError.h"
 #include "nsIScriptGlobalObject.h"
 #include "nsIScriptLoader.h"
@@ -3562,8 +3563,7 @@ nsGenericHTMLFormElement::IntrinsicState() const
 
   if (CanBeDisabled()) {
     // :enabled/:disabled
-    PRBool disabled;
-    GetBoolAttr(nsHTMLAtoms::disabled, &disabled);
+    PRBool disabled = nsRZFormValidation::IsControlDisabled(this);
     if (disabled) {
       state |= NS_EVENT_STATE_DISABLED;
       state &= ~NS_EVENT_STATE_ENABLED;

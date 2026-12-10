@@ -81,6 +81,7 @@
 
 #include "nsDOMError.h"
 #include "nsRuleData.h"
+#include "nsRZFormValidation.h"
 
 
 class nsHTMLSelectElement;
@@ -457,6 +458,7 @@ protected:
    * done adding options
    */
   nsRefPtr<nsSelectState> mRestoreState;
+  nsRZControlValidation mValidation;
 };
 
 
@@ -1596,6 +1598,8 @@ NS_IMPL_BOOL_ATTR(nsHTMLSelectElement, Multiple, multiple)
 NS_IMPL_STRING_ATTR(nsHTMLSelectElement, Name, name)
 NS_IMPL_INT_ATTR_DEFAULT_VALUE(nsHTMLSelectElement, Size, size, 0)
 NS_IMPL_INT_ATTR_DEFAULT_VALUE(nsHTMLSelectElement, TabIndex, tabindex, 0)
+NS_IMPL_BOOL_ATTR(nsHTMLSelectElement, Required, required)
+RZ_IMPL_FORM_VALIDATION_METHODS(nsHTMLSelectElement, mValidation)
 
 NS_IMETHODIMP
 nsHTMLSelectElement::Blur()
@@ -1792,11 +1796,10 @@ nsHTMLSelectElement::HandleDOMEvent(nsPresContext* aPresContext,
                                     nsEventStatus* aEventStatus)
 {
   // Do not process any DOM events if the element is disabled
-  PRBool disabled;
-  nsresult rv = GetDisabled(&disabled);
-  if (NS_FAILED(rv) || disabled) {
-    return rv;
+  if (nsRZFormValidation::IsControlDisabled(this)) {
+    return NS_OK;
   }
+  nsresult rv = NS_OK;
 
   nsIFormControlFrame* formControlFrame = GetFormControlFrame(PR_FALSE);
   nsIFrame* formFrame = nsnull;
@@ -1993,9 +1996,7 @@ nsHTMLSelectElement::SubmitNamesValues(nsIFormSubmission* aFormSubmission,
   //
   // Disabled elements don't submit
   //
-  PRBool disabled;
-  rv = GetDisabled(&disabled);
-  if (NS_FAILED(rv) || disabled) {
+  if (nsRZFormValidation::IsControlDisabled(this)) {
     return rv;
   }
 

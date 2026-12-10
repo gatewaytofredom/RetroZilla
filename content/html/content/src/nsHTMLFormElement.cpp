@@ -84,6 +84,11 @@
 #include "nsIRadioGroupContainer.h"
 
 #include "nsLayoutUtils.h"
+#include "nsRZFormValidation.h"
+#include "nsIDOMHTMLSelectElement.h"
+#include "nsIDOMHTMLTextAreaElement.h"
+#include "nsIDOMHTMLButtonElement.h"
+#include "nsIDOMNSHTMLElement.h"
 
 static const int NS_FORM_CONTROL_LIST_HASHTABLE_SIZE = 16;
 
@@ -590,6 +595,110 @@ nsHTMLFormElement::SetTarget(const nsAString& aValue)
   return SetAttr(kNameSpaceID_None, nsHTMLAtoms::target, aValue, PR_TRUE);
 }
 
+NS_IMPL_BOOL_ATTR(nsHTMLFormElement, NoValidate, novalidate)
+
+NS_IMETHODIMP
+nsHTMLFormElement::CheckValidity(PRBool* aValid)
+{
+  NS_ENSURE_ARG_POINTER(aValid);
+  *aValid = PR_TRUE;
+  if (!nsRZFormValidation::IsValidationEnabled()) {
+    return NS_OK;
+  }
+  PRUint32 numElements = 0;
+  GetElementCount(&numElements);
+  PRBool allValid = PR_TRUE;
+  PRUint32 i;
+  for (i = 0; i < numElements; ++i) {
+    nsCOMPtr<nsIFormControl> controlNode;
+    GetElementAt(i, getter_AddRefs(controlNode));
+    if (!controlNode) {
+      continue;
+    }
+    PRBool ctrlValid = PR_TRUE;
+    nsCOMPtr<nsIDOMHTMLInputElement> input = do_QueryInterface(controlNode);
+    if (input) {
+      input->CheckValidity(&ctrlValid);
+    } else {
+      nsCOMPtr<nsIDOMHTMLSelectElement> sel = do_QueryInterface(controlNode);
+      if (sel) {
+        sel->CheckValidity(&ctrlValid);
+      } else {
+        nsCOMPtr<nsIDOMHTMLTextAreaElement> ta = do_QueryInterface(controlNode);
+        if (ta) {
+          ta->CheckValidity(&ctrlValid);
+        } else {
+          nsCOMPtr<nsIDOMHTMLButtonElement> btn = do_QueryInterface(controlNode);
+          if (btn) {
+            btn->CheckValidity(&ctrlValid);
+          }
+        }
+      }
+    }
+    if (!ctrlValid) {
+      allValid = PR_FALSE;
+    }
+  }
+  *aValid = allValid;
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLFormElement::ReportValidity(PRBool* aValid)
+{
+  NS_ENSURE_ARG_POINTER(aValid);
+  *aValid = PR_TRUE;
+  if (!nsRZFormValidation::IsValidationEnabled()) {
+    return NS_OK;
+  }
+  PRUint32 numElements = 0;
+  GetElementCount(&numElements);
+  PRBool allValid = PR_TRUE;
+  nsCOMPtr<nsIFormControl> firstInvalid;
+  PRUint32 i;
+  for (i = 0; i < numElements; ++i) {
+    nsCOMPtr<nsIFormControl> controlNode;
+    GetElementAt(i, getter_AddRefs(controlNode));
+    if (!controlNode) {
+      continue;
+    }
+    PRBool ctrlValid = PR_TRUE;
+    nsCOMPtr<nsIDOMHTMLInputElement> input = do_QueryInterface(controlNode);
+    if (input) {
+      input->CheckValidity(&ctrlValid);
+    } else {
+      nsCOMPtr<nsIDOMHTMLSelectElement> sel = do_QueryInterface(controlNode);
+      if (sel) {
+        sel->CheckValidity(&ctrlValid);
+      } else {
+        nsCOMPtr<nsIDOMHTMLTextAreaElement> ta = do_QueryInterface(controlNode);
+        if (ta) {
+          ta->CheckValidity(&ctrlValid);
+        } else {
+          nsCOMPtr<nsIDOMHTMLButtonElement> btn = do_QueryInterface(controlNode);
+          if (btn) {
+            btn->CheckValidity(&ctrlValid);
+          }
+        }
+      }
+    }
+    if (!ctrlValid) {
+      allValid = PR_FALSE;
+      if (!firstInvalid) {
+        firstInvalid = controlNode;
+      }
+    }
+  }
+  if (!allValid && firstInvalid) {
+    nsCOMPtr<nsIDOMNSHTMLElement> nsElem = do_QueryInterface(firstInvalid);
+    if (nsElem) {
+      nsElem->Focus();
+    }
+  }
+  *aValid = allValid;
+  return NS_OK;
+}
+
 NS_IMETHODIMP
 nsHTMLFormElement::Submit()
 {
@@ -710,6 +819,34 @@ nsHTMLFormElement::HandleDOMEvent(nsPresContext* aPresContext,
       return NS_OK;
     }
     mGeneratingSubmit = PR_TRUE;
+
+    if (!(aFlags & NS_EVENT_FLAG_CAPTURE) &&
+        !(aFlags & NS_EVENT_FLAG_SYSTEM_EVENT) &&
+        nsRZFormValidation::IsValidationEnabled()) {
+      PRBool skipValidation = PR_FALSE;
+      GetNoValidate(&skipValidation);
+      if (!skipValidation && aEvent->eventStructType == NS_FORM_EVENT) {
+        nsFormEvent* formEvent = NS_STATIC_CAST(nsFormEvent*, aEvent);
+        if (formEvent->originator) {
+          nsCOMPtr<nsIContent> origContent =
+            do_QueryInterface(formEvent->originator);
+          if (origContent &&
+              origContent->HasAttr(kNameSpaceID_None,
+                                   nsHTMLAtoms::formnovalidate)) {
+            skipValidation = PR_TRUE;
+          }
+        }
+      }
+      if (!skipValidation) {
+        PRBool valid = PR_TRUE;
+        ReportValidity(&valid);
+        if (!valid) {
+          *aEventStatus = nsEventStatus_eConsumeNoDefault;
+          mGeneratingSubmit = PR_FALSE;
+          return NS_OK;
+        }
+      }
+    }
 
     // let the form know that it needs to defer the submission,
     // that means that if there are scripted submissions, the

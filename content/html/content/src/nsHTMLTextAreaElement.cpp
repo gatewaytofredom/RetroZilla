@@ -71,6 +71,7 @@
 #include "nsIDOMText.h"
 #include "nsReadableUtils.h"
 #include "nsITextContent.h"
+#include "nsRZFormValidation.h"
 
 static NS_DEFINE_CID(kXULControllersCID,  NS_XULCONTROLLERS_CID);
 
@@ -164,10 +165,10 @@ protected:
   nsresult SetValueInternal(const nsAString& aValue,
                             nsITextControlFrame* aFrame);
   nsresult GetSelectionRange(PRInt32* aSelectionStart, PRInt32* aSelectionEnd);
-
   virtual PRInt32 IntrinsicState() const;
   virtual void AfterSetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
                             const nsAString* aValue, PRBool aNotify);
+  nsRZControlValidation mValidation;
 };
 
 
@@ -401,6 +402,8 @@ nsHTMLTextAreaElement::SetPlaceholder(const nsAString& aPlaceholder)
 NS_IMPL_BOOL_ATTR(nsHTMLTextAreaElement, ReadOnly, readonly)
 NS_IMPL_INT_ATTR(nsHTMLTextAreaElement, Rows, rows)
 NS_IMPL_INT_ATTR_DEFAULT_VALUE(nsHTMLTextAreaElement, TabIndex, tabindex, 0)
+NS_IMPL_BOOL_ATTR(nsHTMLTextAreaElement, Required, required)
+RZ_IMPL_FORM_VALIDATION_METHODS(nsHTMLTextAreaElement, mValidation)
   
 
 NS_IMETHODIMP 
@@ -681,11 +684,10 @@ nsHTMLTextAreaElement::HandleDOMEvent(nsPresContext* aPresContext,
                                       nsEventStatus* aEventStatus)
 {
   // Do not process any DOM events if the element is disabled
-  PRBool disabled;
-  nsresult rv = GetDisabled(&disabled);
-  if (NS_FAILED(rv) || disabled) {
-    return rv;
+  if (nsRZFormValidation::IsControlDisabled(this)) {
+    return NS_OK;
   }
+  nsresult rv = NS_OK;
 
   nsIFormControlFrame* formControlFrame = GetFormControlFrame(PR_FALSE);
   nsIFrame* formFrame = nsnull;
@@ -906,9 +908,7 @@ nsHTMLTextAreaElement::SubmitNamesValues(nsIFormSubmission* aFormSubmission,
   //
   // Disabled elements don't submit
   //
-  PRBool disabled;
-  rv = GetDisabled(&disabled);
-  if (NS_FAILED(rv) || disabled) {
+  if (nsRZFormValidation::IsControlDisabled(this)) {
     return rv;
   }
 
