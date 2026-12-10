@@ -123,6 +123,7 @@
 #include "nsIDocumentViewer.h"
 #include "nsIWyciwygChannel.h"
 #include "nsIScriptError.h"
+#include "nsIEventStateManager.h"
 #include "nsArray.h"
 #include "nsIPrompt.h"
 //AHMED 12-2
@@ -393,6 +394,7 @@ nsHTMLDocument::ResetToURI(nsIURI *aURI, nsILoadGroup *aLoadGroup)
                "nsHTMLDocument::Reset() - Wyciwyg Channel  still exists!");
 
   mWyciwygChannel = nsnull;
+  mReadyState = eReadyState_Loading;
 
   // Make the content type default to "text/html", we are a HTML
   // document, after all. Once we start getting data, this may be
@@ -1078,6 +1080,8 @@ nsHTMLDocument::EndLoad()
     }
   }
 
+  mReadyState = eReadyState_Interactive;
+
   nsDocument::EndLoad();
 }
 
@@ -1731,6 +1735,105 @@ nsHTMLDocument::GetBody(nsIDOMHTMLElement** aBody)
   }
 
   return element ? CallQueryInterface(element, aBody) : NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLDocument::GetHead(nsIDOMHTMLElement** aHead)
+{
+  NS_ENSURE_ARG_POINTER(aHead);
+  *aHead = nsnull;
+  if (!nsContentUtils::GetBoolPref("dom.html5.hidden_and_doc_props.enabled", PR_TRUE) ||
+      !mRootContent) {
+    return NS_OK;
+  }
+
+  PRUint32 i, child_count = mRootContent->GetChildCount();
+  for (i = 0; i < child_count; ++i) {
+    nsIContent *child = mRootContent->GetChildAt(i);
+    if (child && child->IsContentOfType(nsIContent::eHTML) &&
+        child->GetNodeInfo()->Equals(nsHTMLAtoms::head, mDefaultNamespaceID)) {
+      return CallQueryInterface(child, aHead);
+    }
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLDocument::GetReadyState(nsAString& aReadyState)
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.hidden_and_doc_props.enabled", PR_TRUE)) {
+    aReadyState.Truncate();
+    return NS_OK;
+  }
+
+  if (mReadyState == eReadyState_Interactive) {
+    PRBool isComplete = PR_TRUE;
+    nsCOMPtr<nsILoadGroup> group = do_QueryReferent(mDocumentLoadGroup);
+    if (group) {
+      PRUint32 count = 0;
+      if (NS_SUCCEEDED(group->GetActiveCount(&count)) && count > 0) {
+        isComplete = PR_FALSE;
+      }
+    }
+    if (isComplete) {
+      mReadyState = eReadyState_Complete;
+    }
+  }
+
+  if (mReadyState == eReadyState_Loading) {
+    aReadyState.AssignLiteral("loading");
+  } else if (mReadyState == eReadyState_Interactive) {
+    aReadyState.AssignLiteral("interactive");
+  } else {
+    aReadyState.AssignLiteral("complete");
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLDocument::GetCurrentScript(nsIDOMElement** aCurrentScript)
+{
+  NS_ENSURE_ARG_POINTER(aCurrentScript);
+  *aCurrentScript = nsnull;
+  if (!nsContentUtils::GetBoolPref("dom.html5.hidden_and_doc_props.enabled", PR_TRUE) ||
+      !mScriptLoader) {
+    return NS_OK;
+  }
+
+  nsCOMPtr<nsIScriptElement> scriptElem;
+  mScriptLoader->GetCurrentScript(getter_AddRefs(scriptElem));
+  return scriptElem ? CallQueryInterface(scriptElem, aCurrentScript) : NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLDocument::GetActiveElement(nsIDOMElement** aActiveElement)
+{
+  NS_ENSURE_ARG_POINTER(aActiveElement);
+  *aActiveElement = nsnull;
+  if (!nsContentUtils::GetBoolPref("dom.html5.hidden_and_doc_props.enabled", PR_TRUE)) {
+    return NS_OK;
+  }
+
+  nsCOMPtr<nsIPresShell> shell = GetShellAt(0);
+  if (shell) {
+    nsCOMPtr<nsPresContext> presContext = shell->GetPresContext();
+    if (presContext) {
+      nsIEventStateManager *esm = presContext->EventStateManager();
+      if (esm) {
+        nsCOMPtr<nsIContent> focusedContent;
+        esm->GetFocusedContent(getter_AddRefs(focusedContent));
+        if (focusedContent && focusedContent->GetCurrentDoc() == this) {
+          return CallQueryInterface(focusedContent, aActiveElement);
+        }
+      }
+    }
+  }
+
+  nsCOMPtr<nsIDOMHTMLElement> body;
+  if (NS_SUCCEEDED(GetBody(getter_AddRefs(body))) && body) {
+    return CallQueryInterface(body, aActiveElement);
+  }
+  return GetDocumentElement(aActiveElement);
 }
 
 NS_IMETHODIMP
@@ -3681,6 +3784,7 @@ nsHTMLDocument::RemoveWyciwygChannel(void)
   }
 
   mWyciwygChannel = nsnull;
+  mReadyState = eReadyState_Loading;
 
   return rv;
 }

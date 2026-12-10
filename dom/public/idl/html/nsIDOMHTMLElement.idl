@@ -62,4 +62,7 @@ interface nsIDOMHTMLElement : nsIDOMElement
   /* RetroZilla (card 052) */
   void               insertAdjacentHTML(in DOMString position,
                                         in DOMString text);
+
+  /* RetroZilla */
+           attribute boolean          hidden;
 };

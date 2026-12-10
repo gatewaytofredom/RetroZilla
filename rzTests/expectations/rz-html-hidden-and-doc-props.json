@@ -1,0 +1,15 @@
+{
+  "file": "rz-html-hidden-and-doc-props.htm",
+  "min_pass": 4,
+  "proof": {
+    "prefs": {
+      "dom.html5.hidden_and_doc_props.enabled": false
+    },
+    "expect_fail": [
+      "hidden-attr",
+      "doc-head-readystate",
+      "doc-currentscript",
+      "doc-activeelement"
+    ]
+  }
+}

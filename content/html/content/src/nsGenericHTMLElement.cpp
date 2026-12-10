@@ -541,6 +541,28 @@ nsGenericHTMLElement::SetClassName(const nsAString& aClassName)
   return NS_OK;
 }
 
+NS_IMETHODIMP
+nsGenericHTMLElement::GetHidden(PRBool* aHidden)
+{
+  NS_ENSURE_ARG_POINTER(aHidden);
+  if (!nsContentUtils::GetBoolPref("dom.html5.hidden_and_doc_props.enabled",
+                                   PR_TRUE)) {
+    *aHidden = PR_FALSE;
+    return NS_OK;
+  }
+  return GetBoolAttr(nsHTMLAtoms::hidden, aHidden);
+}
+
+NS_IMETHODIMP
+nsGenericHTMLElement::SetHidden(PRBool aHidden)
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.hidden_and_doc_props.enabled",
+                                   PR_TRUE)) {
+    return NS_OK;
+  }
+  return SetBoolAttr(nsHTMLAtoms::hidden, aHidden);
+}
+
 nsresult
 nsGenericHTMLElement::GetStyle(nsIDOMCSSStyleDeclaration** aStyle)
 {

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head id="doc-head">
+  <meta charset="utf-8">
+  <title>RetroZilla HTML5 hidden attribute and document properties</title>
+</head>
+<body>
+  <div id="hidden-div" hidden style="display:block;width:100px;height:40px;">Hidden</div>
+  <input id="focus-target" type="text" value="focus me">
+  <pre id="results"></pre>
+  <script id="inline-script">
+    var readyDuringParse = document.readyState;
+    var csDuringScript = document.currentScript;
+    var readyOnDCL = null;
+
+    document.addEventListener("DOMContentLoaded", function() {
+      readyOnDCL = document.readyState;
+    }, false);
+
+    window.addEventListener("load", function() {
+      var lines = [];
+      var failures = 0;
+      function check(id, desc, cond) {
+        lines.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + desc);
+        if (!cond) {
+          failures++;
+        }
+      }
+
+      // 1. hidden attribute & HTMLElement.hidden reflection
+      var hiddenDiv = document.getElementById("hidden-div");
+      var csHidden1 = window.getComputedStyle(hiddenDiv, null);
+      var rect1 = hiddenDiv.getBoundingClientRect();
+      var initiallyHidden = (hiddenDiv.hidden === true &&
+                             csHidden1.display === "none" &&
+                             rect1.width === 0 && rect1.height === 0);
+      hiddenDiv.hidden = false;
+      var csShown = window.getComputedStyle(hiddenDiv, null);
+      var shownAfterUnset = (!hiddenDiv.hasAttribute("hidden") &&
+                             hiddenDiv.hidden === false &&
+                             csShown.display === "block");
+      hiddenDiv.hidden = true;
+      var csHidden2 = window.getComputedStyle(hiddenDiv, null);
+      var hiddenAfterSet = (hiddenDiv.hasAttribute("hidden") &&
+                            hiddenDiv.hidden === true &&
+                            csHidden2.display === "none");
+      check("hidden-attr",
+            "[hidden] hides element and el.hidden reflects boolean",
+            initiallyHidden && shownAfterUnset && hiddenAfterSet);
+
+      // 2. document.head and document.readyState
+      var headEl = document.getElementById("doc-head");
+      var readyOnLoad = document.readyState;
+      check("doc-head-readystate",
+            "document.head and readyState (" + readyDuringParse + " -> " + readyOnDCL + " -> " + readyOnLoad + ")",
+            document.head === headEl &&
+            readyDuringParse === "loading" &&
+            readyOnDCL === "interactive" &&
+            readyOnLoad === "complete");
+
+      // 3. document.currentScript
+      var scriptEl = document.getElementById("inline-script");
+      var csOutside = document.currentScript;
+      check("doc-currentscript",
+            "document.currentScript returns executing script and null outside",
+            csDuringScript === scriptEl && csOutside === null);
+
+      // 4. document.activeElement
+      var initialActive = document.activeElement;
+      var input = document.getElementById("focus-target");
+      input.focus();
+      var focusedActive = document.activeElement;
+      input.blur();
+      var blurredActive = document.activeElement;
+      check("doc-activeelement",
+            "document.activeElement tracks focused element and falls back to body",
+            initialActive === document.body &&
+            focusedActive === input &&
+            blurredActive === document.body);
+
+      lines.push(failures === 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
+      document.getElementById("results").textContent = lines.join("\n");
+    }, false);
+  </script>
+</body>
+</html>

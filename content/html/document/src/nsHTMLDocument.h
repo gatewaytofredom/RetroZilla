@@ -339,6 +339,13 @@ protected:
   // XXXbz should this be reset if someone manually calls
   // SetContentType() on this document?
   PRInt32 mDefaultNamespaceID;
+
+  enum ReadyState {
+    eReadyState_Loading = 0,
+    eReadyState_Interactive = 1,
+    eReadyState_Complete = 2
+  };
+  ReadyState mReadyState;
 };
 
 #endif /* nsHTMLDocument_h___ */

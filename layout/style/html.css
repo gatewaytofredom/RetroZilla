@@ -499,6 +499,10 @@ noembed, param {
    display: none;
 }
 
+[hidden] {
+   display: none !important;
+}
+
 /* emulation of non-standard HTML <marquee> tag */
 marquee {
   display: block;

@@ -114,4 +114,10 @@ interface nsIDOMNSHTMLDocument : nsISupports
 
   // returns the current value of the document or current selection for command
   DOMString                 queryCommandValue(in DOMString commandID);
+
+  /* RetroZilla HTML5 document properties */
+  readonly attribute nsIDOMHTMLElement      head;
+  readonly attribute DOMString              readyState;
+  readonly attribute nsIDOMElement          currentScript;
+  readonly attribute nsIDOMElement          activeElement;
 };
