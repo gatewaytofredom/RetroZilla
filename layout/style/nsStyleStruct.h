@@ -954,6 +954,7 @@ struct nsStyleDisplay : public nsStyleStruct {
   }
 
   PRBool IsBlockLevel() const {return (NS_STYLE_DISPLAY_BLOCK == mDisplay) ||
+                                      (NS_STYLE_DISPLAY_FLOW_ROOT == mDisplay) ||
                                       (NS_STYLE_DISPLAY_LIST_ITEM == mDisplay) ||
                                       (NS_STYLE_DISPLAY_TABLE == mDisplay) ||
                                       (NS_STYLE_DISPLAY_FLEX == mDisplay) ||

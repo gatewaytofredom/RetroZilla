@@ -7455,7 +7455,8 @@ nsBlockFrame::RenumberListsFor(nsPresContext* aPresContext,
       }
     }
   }
-  else if (NS_STYLE_DISPLAY_BLOCK == display->mDisplay) {
+  else if (NS_STYLE_DISPLAY_BLOCK == display->mDisplay ||
+           NS_STYLE_DISPLAY_FLOW_ROOT == display->mDisplay) {
     if (FrameStartsCounterScope(kid)) {
       // Don't bother recursing into a block frame that is a new
       // counter scope. Any list-items in there will be handled by

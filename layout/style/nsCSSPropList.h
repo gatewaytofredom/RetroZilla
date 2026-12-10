@@ -664,6 +664,7 @@ CSS_PROP_POSITION(grid-auto-flow, grid_auto_flow, GridAutoFlow, Position, mGridA
 CSS_PROP_POSITION(grid-auto-rows, grid_auto_rows, GridAutoRows, Position, mGridAutoRows, eCSSType_Value, nsnull)
 CSS_PROP_POSITION(grid-auto-columns, grid_auto_columns, GridAutoColumns, Position, mGridAutoColumns, eCSSType_Value, nsnull)
 CSS_PROP_SHORTHAND(all, all, All)
+CSS_PROP_SHORTHAND(columns, columns, Columns)
 #endif /* !defined (CSS_PROP_LIST_EXCLUDE_INTERNAL) */
 
 // Callers that want information on the properties that are in

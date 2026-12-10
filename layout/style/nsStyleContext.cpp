@@ -405,6 +405,7 @@ nsStyleContext::ApplyStyleFixups(nsPresContext* aPresContext)
   if (!mParent) {
     if (disp->mDisplay != NS_STYLE_DISPLAY_NONE &&
         disp->mDisplay != NS_STYLE_DISPLAY_BLOCK &&
+        disp->mDisplay != NS_STYLE_DISPLAY_FLOW_ROOT &&
         disp->mDisplay != NS_STYLE_DISPLAY_TABLE) {
       nsStyleDisplay *mutable_display = NS_STATIC_CAST(nsStyleDisplay*,
         GetUniqueStyleData(eStyleStruct_Display));

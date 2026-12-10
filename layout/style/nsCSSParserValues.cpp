@@ -2234,6 +2234,62 @@ PRBool CSSParserImpl::ParseFlexFlow(nsresult& aErrorCode)
   return PR_TRUE;
 }
 
+PRBool CSSParserImpl::ParseColumns(nsresult& aErrorCode)
+{
+  if (!nsContentUtils::GetBoolPref("layout.css.unprefixed-modern.enabled", PR_TRUE)) {
+    return PR_FALSE;
+  }
+  nsCSSValue width, count;
+  PRBool haveWidth = PR_FALSE;
+  PRBool haveCount = PR_FALSE;
+  PRInt32 autoCount = 0;
+
+  for (PRInt32 pass = 0; pass < 2; ++pass) {
+    nsCSSValue val;
+    if (ParseVariant(aErrorCode, val, VARIANT_AUTO, nsnull)) {
+      if (autoCount >= 2 || (haveWidth && haveCount)) {
+        UngetToken();
+        return PR_FALSE;
+      }
+      ++autoCount;
+    } else if (!haveCount && ParseVariant(aErrorCode, val, VARIANT_INTEGER, nsnull)) {
+      if (val.GetIntValue() < 1) {
+        UngetToken();
+        return PR_FALSE;
+      }
+      count = val;
+      haveCount = PR_TRUE;
+    } else if (!haveWidth && ParsePositiveVariant(aErrorCode, val, VARIANT_LENGTH, nsnull)) {
+      width = val;
+      haveWidth = PR_TRUE;
+    } else {
+      break;
+    }
+  }
+
+  if (!haveWidth && !haveCount && autoCount == 0) {
+    return PR_FALSE;
+  }
+  if ((haveWidth ? 1 : 0) + (haveCount ? 1 : 0) + autoCount > 2) {
+    return PR_FALSE;
+  }
+  if (!ExpectEndProperty(aErrorCode, PR_TRUE)) {
+    return PR_FALSE;
+  }
+
+  if (!haveWidth) {
+    width.SetAutoValue();
+  }
+  if (!haveCount) {
+    count.SetAutoValue();
+  }
+
+  AppendValue(eCSSProperty__moz_column_width, width);
+  AppendValue(eCSSProperty__moz_column_count, count);
+  aErrorCode = NS_OK;
+  return PR_TRUE;
+}
+
 /* RetroZilla (card 211): parse box-shadow:
    none | <shadow> [ , <shadow> ]*
    where <shadow> = inset? && <length>{2,4} && <color>? */

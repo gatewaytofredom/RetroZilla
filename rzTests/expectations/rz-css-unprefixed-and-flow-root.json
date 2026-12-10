@@ -1,0 +1,14 @@
+{
+  "file": "rz-css-unprefixed-and-flow-root.htm",
+  "min_pass": 10,
+  "proof": {
+    "prefs": {
+      "layout.css.unprefixed-modern.enabled": false
+    },
+    "expect_fail": [
+      "unprefixed-props",
+      "flow-root",
+      "inline-table"
+    ]
+  }
+}

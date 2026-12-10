@@ -491,6 +491,7 @@ nsHTMLReflowState::InitFrameType()
   else {
     switch (disp->mDisplay) {
     case NS_STYLE_DISPLAY_BLOCK:
+    case NS_STYLE_DISPLAY_FLOW_ROOT:
     case NS_STYLE_DISPLAY_LIST_ITEM:
     case NS_STYLE_DISPLAY_TABLE:
     case NS_STYLE_DISPLAY_TABLE_CAPTION:

@@ -326,6 +326,7 @@ protected:
   PRBool ParseAzimuth(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseFlex(nsresult& aErrorCode);
   PRBool ParseFlexFlow(nsresult& aErrorCode);
+  PRBool ParseColumns(nsresult& aErrorCode);
   PRBool ParseBackground(nsresult& aErrorCode);
   PRBool ParseBackgroundPosition(nsresult& aErrorCode);
   PRBool ParseBorderColor(nsresult& aErrorCode);

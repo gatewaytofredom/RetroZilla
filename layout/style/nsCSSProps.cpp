@@ -153,7 +153,19 @@ static const CSSPropertyAlias gAliases[] = {
   { "background-clip", eCSSProperty__moz_background_clip },
   { "-webkit-background-clip", eCSSProperty__moz_background_clip },
   /* RetroZilla (card 214): -webkit-filter alias for filter */
-  { "-webkit-filter", eCSSProperty_filter }
+  { "-webkit-filter", eCSSProperty_filter },
+  /* Unprefixed and -webkit- aliases for existing -moz- properties */
+  { "appearance", eCSSProperty_appearance },
+  { "-webkit-appearance", eCSSProperty_appearance },
+  { "user-select", eCSSProperty_user_select },
+  { "-webkit-user-select", eCSSProperty_user_select },
+  { "background-origin", eCSSProperty__moz_background_origin },
+  { "-webkit-background-origin", eCSSProperty__moz_background_origin },
+  { "column-count", eCSSProperty__moz_column_count },
+  { "-webkit-column-count", eCSSProperty__moz_column_count },
+  { "column-width", eCSSProperty__moz_column_width },
+  { "-webkit-column-width", eCSSProperty__moz_column_width },
+  { "-webkit-columns", eCSSProperty_columns }
   // Don't forget to update the sizeof in CSSPropertyAlias above with the
   // longest string when you add stuff here.
 };
@@ -340,9 +352,12 @@ const PRInt32 nsCSSProps::kBackgroundInlinePolicyKTable[] = {
 };
 
 const PRInt32 nsCSSProps::kBackgroundOriginKTable[] = {
-  eCSSKeyword_border,     NS_STYLE_BG_ORIGIN_BORDER,
-  eCSSKeyword_padding,    NS_STYLE_BG_ORIGIN_PADDING,
-  eCSSKeyword_content,    NS_STYLE_BG_ORIGIN_CONTENT,
+  eCSSKeyword_border_box,  NS_STYLE_BG_ORIGIN_BORDER,
+  eCSSKeyword_padding_box, NS_STYLE_BG_ORIGIN_PADDING,
+  eCSSKeyword_content_box, NS_STYLE_BG_ORIGIN_CONTENT,
+  eCSSKeyword_border,      NS_STYLE_BG_ORIGIN_BORDER,
+  eCSSKeyword_padding,     NS_STYLE_BG_ORIGIN_PADDING,
+  eCSSKeyword_content,     NS_STYLE_BG_ORIGIN_CONTENT,
   eCSSKeyword_UNKNOWN,-1
 };
 
@@ -677,6 +692,7 @@ const PRInt32 nsCSSProps::kDisplayKTable[] = {
   eCSSKeyword__moz_compact,       NS_STYLE_DISPLAY_COMPACT,
   eCSSKeyword__moz_marker,        NS_STYLE_DISPLAY_MARKER,
   eCSSKeyword_table,              NS_STYLE_DISPLAY_TABLE,
+  eCSSKeyword_inline_table,       NS_STYLE_DISPLAY_INLINE_TABLE,
   eCSSKeyword__moz_inline_table,  NS_STYLE_DISPLAY_INLINE_TABLE,
   eCSSKeyword_table_row_group,    NS_STYLE_DISPLAY_TABLE_ROW_GROUP,
   eCSSKeyword_table_header_group, NS_STYLE_DISPLAY_TABLE_HEADER_GROUP,
@@ -702,6 +718,7 @@ const PRInt32 nsCSSProps::kDisplayKTable[] = {
   eCSSKeyword__moz_popup,         NS_STYLE_DISPLAY_POPUP,
   eCSSKeyword__moz_groupbox,      NS_STYLE_DISPLAY_GROUPBOX,
   eCSSKeyword_contents,           NS_STYLE_DISPLAY_CONTENTS,
+  eCSSKeyword_flow_root,          NS_STYLE_DISPLAY_FLOW_ROOT,
   eCSSKeyword_UNKNOWN,-1
 };
 
@@ -1050,6 +1067,8 @@ const PRInt32 nsCSSProps::kUserModifyKTable[] = {
 };
 
 const PRInt32 nsCSSProps::kUserSelectKTable[] = {
+  eCSSKeyword_none,       NS_STYLE_USER_SELECT_NONE,
+  eCSSKeyword_auto,       NS_STYLE_USER_SELECT_AUTO,
   eCSSKeyword_text,       NS_STYLE_USER_SELECT_TEXT,
   eCSSKeyword_element,    NS_STYLE_USER_SELECT_ELEMENT,
   eCSSKeyword_elements,   NS_STYLE_USER_SELECT_ELEMENTS,
@@ -1781,6 +1800,12 @@ static const nsCSSProperty gPlaceContentSubpropTable[] = {
 static const nsCSSProperty gPlaceSelfSubpropTable[] = {
   eCSSProperty_align_self,
   eCSSProperty_justify_self,
+  eCSSProperty_UNKNOWN
+};
+
+static const nsCSSProperty gColumnsSubpropTable[] = {
+  eCSSProperty__moz_column_width,
+  eCSSProperty__moz_column_count,
   eCSSProperty_UNKNOWN
 };
 

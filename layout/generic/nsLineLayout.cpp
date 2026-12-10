@@ -3138,6 +3138,7 @@ nsLineLayout::TreatFrameAsBlock(nsIFrame* aFrame)
   }
   switch (display->mDisplay) {
   case NS_STYLE_DISPLAY_BLOCK:
+  case NS_STYLE_DISPLAY_FLOW_ROOT:
   case NS_STYLE_DISPLAY_LIST_ITEM:
   case NS_STYLE_DISPLAY_RUN_IN:
   case NS_STYLE_DISPLAY_COMPACT:

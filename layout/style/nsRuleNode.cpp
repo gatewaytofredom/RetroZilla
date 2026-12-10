@@ -230,6 +230,7 @@ static void EnsureBlockDisplay(PRUint8& display)
     // never change display:none *ever*
   case NS_STYLE_DISPLAY_TABLE :
   case NS_STYLE_DISPLAY_BLOCK :
+  case NS_STYLE_DISPLAY_FLOW_ROOT :
   case NS_STYLE_DISPLAY_LIST_ITEM :
     // do not muck with these at all - already blocks
     // This is equivalent to nsStyleDisplay::IsBlockLevel.  (XXX Maybe we
@@ -2972,6 +2973,7 @@ nsRuleNode::ComputeDisplayData(nsStyleStruct* aStartStruct,
         // If the value of the 'display' has any other value, the
         // pseudo-element will behave as if the value were 'block'.
         if (displayValue != NS_STYLE_DISPLAY_BLOCK &&
+            displayValue != NS_STYLE_DISPLAY_FLOW_ROOT &&
             displayValue != NS_STYLE_DISPLAY_MARKER)
           display->mDisplay = NS_STYLE_DISPLAY_BLOCK;
       } else {

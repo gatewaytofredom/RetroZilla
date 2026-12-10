@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Unprefixed CSS properties, display: flow-root, and display: inline-table</title>
+<style>
+  body { margin: 0; font: 14px/1.2 sans-serif; }
+
+  #p-app { appearance: none; }
+  #p-wapp { -webkit-appearance: none; }
+  #p-usel { user-select: none; }
+  #p-wusel { -webkit-user-select: none; }
+  #p-bg-border { background-origin: border-box; }
+  #p-bg-content { background-origin: content-box; }
+  #p-wbg { -webkit-background-origin: content-box; }
+  #p-cc { column-count: 3; }
+  #p-wcc { -webkit-column-count: 4; }
+  #p-cw { column-width: 120px; }
+  #p-wcw { -webkit-column-width: 150px; }
+  #p-cols1 { columns: 3 120px; }
+  #p-cols2 { columns: 150px 2; }
+  #p-cols3 { columns: auto; }
+  #p-wcols { -webkit-columns: 200px 4; }
+
+  .fr-box { display: flow-root; width: 120px; background: #eee; }
+  .fr-rel { display: flow-root; position: relative; width: 120px; }
+  .blk-ctrl { display: block; width: 120px; }
+  .flt { float: left; width: 50px; height: 80px; background: #48c; }
+  .ovf-child { width: 220px; height: 20px; margin-left: -20px; background: #c44; }
+
+  .it-wrap { width: 400px; }
+  .it { display: inline-table; border-collapse: collapse; }
+  .it-row { display: table-row; }
+  .it-cell { display: table-cell; width: 40px; height: 30px; }
+</style>
+</head>
+<body>
+
+<div id="p-app"></div>
+<div id="p-wapp"></div>
+<div id="p-usel"></div>
+<div id="p-wusel"></div>
+<div id="p-bg-border"></div>
+<div id="p-bg-content"></div>
+<div id="p-wbg"></div>
+<div id="p-cc"></div>
+<div id="p-wcc"></div>
+<div id="p-cw"></div>
+<div id="p-wcw"></div>
+<div id="p-cols1"></div>
+<div id="p-cols2"></div>
+<div id="p-cols3"></div>
+<div id="p-wcols"></div>
+
+<div id="fr-float" class="fr-box"><div class="flt"></div></div>
+<div id="fr-rel" class="fr-rel"><div class="flt"></div></div>
+<div id="blk-ctrl" class="blk-ctrl"><div class="flt"></div></div>
+<div style="clear: both;"></div>
+
+<div id="fr-ovf" class="fr-box"><div id="ovf-child" class="ovf-child"></div></div>
+
+<div class="it-wrap">
+  <div id="it1" class="it">
+    <div class="it-row">
+      <div id="it1-c1" class="it-cell">A</div>
+      <div id="it1-c2" class="it-cell">B</div>
+    </div>
+  </div>
+  <div id="it2" class="it">
+    <div class="it-row">
+      <div class="it-cell">C</div>
+      <div class="it-cell">D</div>
+    </div>
+  </div>
+</div>
+
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS [" : "FAIL [") + id + "]: " + msg);
+  }
+  function cs(id) {
+    return getComputedStyle(document.getElementById(id), null);
+  }
+  function rect(id) {
+    return document.getElementById(id).getBoundingClientRect();
+  }
+
+  // 1. Unprefixed and -webkit- property aliases
+  assert("unprefixed-props",
+         cs("p-app").getPropertyValue("appearance") === "none" &&
+         cs("p-wapp").getPropertyValue("-webkit-appearance") === "none",
+         "appearance and -webkit-appearance compute to none");
+
+  assert("unprefixed-props",
+         cs("p-usel").getPropertyValue("user-select") === "none" &&
+         cs("p-wusel").getPropertyValue("-webkit-user-select") === "none",
+         "user-select and -webkit-user-select compute to none");
+
+  assert("unprefixed-props",
+         cs("p-bg-border").getPropertyValue("background-origin") === "border-box" &&
+         cs("p-bg-content").getPropertyValue("background-origin") === "content-box" &&
+         cs("p-wbg").getPropertyValue("-webkit-background-origin") === "content-box",
+         "background-origin and -webkit-background-origin compute to border-box / content-box");
+
+  assert("unprefixed-props",
+         cs("p-cc").getPropertyValue("column-count") === "3" &&
+         cs("p-wcc").getPropertyValue("-webkit-column-count") === "4" &&
+         cs("p-cw").getPropertyValue("column-width") === "120px" &&
+         cs("p-wcw").getPropertyValue("-webkit-column-width") === "150px",
+         "column-count and column-width (unprefixed and -webkit-) parse and compute");
+
+  assert("unprefixed-props",
+         cs("p-cols1").getPropertyValue("column-count") === "3" &&
+         cs("p-cols1").getPropertyValue("column-width") === "120px" &&
+         cs("p-cols2").getPropertyValue("column-width") === "150px" &&
+         cs("p-cols2").getPropertyValue("column-count") === "2" &&
+         cs("p-cols3").getPropertyValue("column-width") === "auto" &&
+         cs("p-cols3").getPropertyValue("column-count") === "auto" &&
+         cs("p-wcols").getPropertyValue("column-width") === "200px" &&
+         cs("p-wcols").getPropertyValue("column-count") === "4",
+         "columns and -webkit-columns shorthand expand to column-width and column-count");
+
+  // 2. display: flow-root
+  var frCs = cs("fr-float");
+  assert("flow-root",
+         frCs.display === "flow-root",
+         "display: flow-root parses and computes to flow-root (" + frCs.display + ")");
+
+  var frRect = rect("fr-float");
+  var frRelRect = rect("fr-rel");
+  var blkRect = rect("blk-ctrl");
+  assert("flow-root",
+         frRect.height >= 79 && frRelRect.height >= 79 && blkRect.height < 10,
+         "flow-root contains child float (fr=" + frRect.height + ", rel=" + frRelRect.height + ", blk=" + blkRect.height + ")");
+
+  var ovfBox = rect("fr-ovf");
+  var ovfKid = rect("ovf-child");
+  assert("flow-root",
+         cs("fr-ovf").overflowX === "visible" &&
+         ovfKid.left < ovfBox.left &&
+         ovfKid.right > ovfBox.right,
+         "flow-root does not clip overflow (kid=[" + ovfKid.left + "," + ovfKid.right + "], box=[" + ovfBox.left + "," + ovfBox.right + "])");
+
+  // 3. display: inline-table
+  var it1Cs = cs("it1");
+  assert("inline-table",
+         it1Cs.display === "inline-table",
+         "display: inline-table parses and computes to inline-table (" + it1Cs.display + ")");
+
+  var it1R = rect("it1");
+  var it2R = rect("it2");
+  var c1R = rect("it1-c1");
+  var c2R = rect("it1-c2");
+  assert("inline-table",
+         it2R.left >= it1R.right - 1 &&
+         Math.abs(it1R.top - it2R.top) <= 2 &&
+         c2R.left >= c1R.right - 1 &&
+         Math.abs(c1R.top - c2R.top) <= 2 &&
+         it1R.width >= 78 && it1R.width <= 90,
+         "inline-table lays out inline-level table boxes side by side (it1.right=" + it1R.right + ", it2.left=" + it2R.left + ")");
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

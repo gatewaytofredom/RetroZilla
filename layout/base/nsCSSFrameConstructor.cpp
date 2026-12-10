@@ -4249,6 +4249,7 @@ nsCSSFrameConstructor::TableProcessChild(nsFrameConstructorState& aState,
   
   switch (childDisplay->mDisplay) {
   case NS_STYLE_DISPLAY_TABLE:
+  case NS_STYLE_DISPLAY_INLINE_TABLE:
     {
       PRBool pageBreakAfter = PR_FALSE;
 
@@ -6781,6 +6782,7 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
   // See if the frame is absolute or fixed positioned
   else if (aDisplay->IsAbsolutelyPositioned() &&
            (NS_STYLE_DISPLAY_BLOCK == aDisplay->mDisplay ||
+            NS_STYLE_DISPLAY_FLOW_ROOT == aDisplay->mDisplay ||
             NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay)) {
 
     if (!aHasPseudoParent && !aState.mPseudoFrames.IsEmpty()) {
@@ -6802,6 +6804,7 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
   // See if the frame is floated and it's a block frame
   else if (aDisplay->IsFloating() &&
            (NS_STYLE_DISPLAY_BLOCK == aDisplay->mDisplay ||
+            NS_STYLE_DISPLAY_FLOW_ROOT == aDisplay->mDisplay ||
             NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay)) {
     if (!aHasPseudoParent && !aState.mPseudoFrames.IsEmpty()) {
       ProcessPseudoFrames(aState, aFrameItems); 
@@ -6822,6 +6825,7 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
   // See if it's relatively positioned
   else if ((NS_STYLE_POSITION_RELATIVE == aDisplay->mPosition) &&
            ((NS_STYLE_DISPLAY_BLOCK == aDisplay->mDisplay) ||
+            (NS_STYLE_DISPLAY_FLOW_ROOT == aDisplay->mDisplay) ||
             (NS_STYLE_DISPLAY_INLINE == aDisplay->mDisplay) ||
             (NS_STYLE_DISPLAY_INLINE_BLOCK == aDisplay->mDisplay) ||
             (NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay))) {
@@ -6831,6 +6835,7 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
     // Is it block-level or inline-level?
     // RetroZilla (card 147): CSS Flexbox §4.2 blockifies inline flex items.
     if ((NS_STYLE_DISPLAY_BLOCK == aDisplay->mDisplay) ||
+        (NS_STYLE_DISPLAY_FLOW_ROOT == aDisplay->mDisplay) ||
         (NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay) ||
         (NS_STYLE_DISPLAY_INLINE_BLOCK == aDisplay->mDisplay) ||
         RZIsFlexContainerFrame(aParentFrame)) {
@@ -6838,6 +6843,9 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
         NS_NewAreaFrame(mPresShell, &newFrame,
                         NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT |
                         NS_BLOCK_SHRINK_WRAP);
+      } else if (NS_STYLE_DISPLAY_FLOW_ROOT == aDisplay->mDisplay) {
+        NS_NewAreaFrame(mPresShell, &newFrame,
+                        NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT);
       } else {
         // Create a wrapper frame. No space manager, though
         NS_NewRelativeItemWrapperFrame(mPresShell, &newFrame);
@@ -6887,6 +6895,7 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
   }
   // See if it's a block frame of some sort
   else if ((NS_STYLE_DISPLAY_BLOCK == aDisplay->mDisplay) ||
+           (NS_STYLE_DISPLAY_FLOW_ROOT == aDisplay->mDisplay) ||
            (NS_STYLE_DISPLAY_LIST_ITEM == aDisplay->mDisplay) ||
            (NS_STYLE_DISPLAY_RUN_IN == aDisplay->mDisplay) ||
            (NS_STYLE_DISPLAY_COMPACT == aDisplay->mDisplay) ||
@@ -6897,6 +6906,8 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
     PRUint32 flags = 0;
     if (NS_STYLE_DISPLAY_INLINE_BLOCK == aDisplay->mDisplay) {
       flags = NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT | NS_BLOCK_SHRINK_WRAP;
+    } else if (NS_STYLE_DISPLAY_FLOW_ROOT == aDisplay->mDisplay) {
+      flags = NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT;
     }
     // Create the block frame
     rv = NS_NewBlockFrame(mPresShell, &newFrame, flags);
@@ -6949,6 +6960,7 @@ nsCSSFrameConstructor::ConstructFrameByDisplayType(nsFrameConstructorState& aSta
     // Use the 'display' property to choose a frame type
     switch (aDisplay->mDisplay) {
     case NS_STYLE_DISPLAY_TABLE:
+    case NS_STYLE_DISPLAY_INLINE_TABLE:
     {
       // XXXbz this isn't quite right, but checking for aHasPseudoParent here
       // would just lead us to ProcessPseudoFrames inside ConstructTableFrame.
@@ -7846,6 +7858,7 @@ nsCSSFrameConstructor::PageBreakBefore(nsFrameConstructorState& aState,
   // (these are handled internally by tables) and construct a page break frame if so.
   if (NS_STYLE_DISPLAY_NONE != display->mDisplay &&
       (NS_STYLE_DISPLAY_TABLE == display->mDisplay ||
+       NS_STYLE_DISPLAY_INLINE_TABLE == display->mDisplay ||
        !IsTableRelated(display->mDisplay, PR_TRUE))) { 
     if (display->mBreakBefore) {
       ConstructPageBreakFrame(aState, aContent, aParentFrame, aStyleContext,
@@ -9778,6 +9791,7 @@ nsCSSFrameConstructor::ContentInserted(nsIContent*            aContainer,
   // place. If its a certain kind of container then some special
   // processing is done.
   if ((NS_STYLE_DISPLAY_BLOCK == parentDisplay->mDisplay) ||
+      (NS_STYLE_DISPLAY_FLOW_ROOT == parentDisplay->mDisplay) ||
       (NS_STYLE_DISPLAY_LIST_ITEM == parentDisplay->mDisplay) ||
       (NS_STYLE_DISPLAY_INLINE == parentDisplay->mDisplay) ||
       (NS_STYLE_DISPLAY_INLINE_BLOCK == parentDisplay->mDisplay)) {
@@ -11286,6 +11300,9 @@ nsCSSFrameConstructor::ConstructAlternateFrame(nsIContent*      aContent,
     isOutOfFlow = PR_TRUE;
   } else if (NS_STYLE_DISPLAY_BLOCK == display->mDisplay) {
     NS_NewBlockFrame(mPresShell, &containerFrame);
+  } else if (NS_STYLE_DISPLAY_FLOW_ROOT == display->mDisplay) {
+    NS_NewBlockFrame(mPresShell, &containerFrame,
+                     NS_BLOCK_SPACE_MGR | NS_BLOCK_MARGIN_ROOT);
   } else {
     NS_NewInlineFrame(mPresShell, &containerFrame);
   }

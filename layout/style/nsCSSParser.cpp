@@ -3911,6 +3911,8 @@ PRBool CSSParserImpl::ParseProperty(nsresult& aErrorCode,
     return ParseFlex(aErrorCode);
   case eCSSProperty_flex_flow:
     return ParseFlexFlow(aErrorCode);
+  case eCSSProperty_columns:
+    return ParseColumns(aErrorCode);
   case eCSSProperty_row_gap:
   case eCSSProperty_column_gap:
     {
@@ -4112,6 +4114,7 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   case eCSSProperty_container:
   case eCSSProperty_flex:
   case eCSSProperty_flex_flow:
+  case eCSSProperty_columns:
   /* RetroZilla (card 167): logical/place shorthands are not single-value */
   case eCSSProperty_margin_inline:
   case eCSSProperty_margin_block:
@@ -4404,8 +4407,13 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
 					case NS_STYLE_DISPLAY_MARKER:        // bug 2055
 					case NS_STYLE_DISPLAY_RUN_IN:		 // bug 2056
 					case NS_STYLE_DISPLAY_COMPACT:       // bug 14983
-					case NS_STYLE_DISPLAY_INLINE_TABLE:  // bug 18218
 						return PR_FALSE;
+					case NS_STYLE_DISPLAY_FLOW_ROOT:
+					case NS_STYLE_DISPLAY_INLINE_TABLE:
+						if (!nsContentUtils::GetBoolPref("layout.css.unprefixed-modern.enabled", PR_TRUE)) {
+							return PR_FALSE;
+						}
+						break;
 				}
 			}
       return PR_TRUE;
