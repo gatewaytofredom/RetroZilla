@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Enforces concise, self-contained commit messages (see AGENTS.md section 5).
+# Falls back to the main checkout's copy when a worktree predates the script.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+SCRIPT="${ROOT}/scripts/check_commit_msg.py"
+if [ ! -f "${SCRIPT}" ]; then
+  COMMON="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+  SCRIPT="$(dirname "${COMMON}")/scripts/check_commit_msg.py"
+fi
+[ -f "${SCRIPT}" ] || exit 0
+exec python3 "${SCRIPT}" "$1"

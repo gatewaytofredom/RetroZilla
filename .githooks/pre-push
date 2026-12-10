@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Prevents accidental pushes to master and checks that v* tags match version.txt.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+VERSION_FILE="${ROOT}/xpfe/bootstrap/version.txt"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "${remote_ref}" = "refs/heads/master" ]; then
+    echo "pre-push: refusing to push directly to master (upstream mirror only)." >&2
+    exit 1
+  fi
+  case "${local_ref}" in
+    refs/tags/v*)
+      tag_name="${local_ref#refs/tags/}"
+      expected_ver="${tag_name#v}"
+      if [ -f "${VERSION_FILE}" ] && [ "${local_sha}" != "0000000000000000000000000000000000000000" ]; then
+        tag_ver="$(git show "${local_sha}:xpfe/bootstrap/version.txt" 2>/dev/null | tr -d '\r\n' || true)"
+        if [ -n "${tag_ver}" ] && [ "${tag_ver}" != "${expected_ver}" ]; then
+          echo "pre-push: tag ${tag_name} has xpfe/bootstrap/version.txt='${tag_ver}', expected '${expected_ver}'." >&2
+          echo "pre-push: use 'python3 scripts/release.py bump ${expected_ver}' before tagging." >&2
+          exit 1
+        fi
+      fi
+      ;;
+  esac
+done

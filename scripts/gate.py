@@ -384,17 +384,61 @@ def check_card(card_id, stage_results=None, results_json_path=None):
     return not problems, problems, warnings, manual_boxes, proof_info
 
 
+def check_hooks_path():
+    p = subprocess.run(
+        ["git", "-C", REPO, "config", "--get", "core.hooksPath"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    val = p.stdout.decode("utf-8", "replace").strip() if p.returncode == 0 else ""
+    return val == ".githooks", val
+
+
+def check_clean_tree():
+    p = subprocess.run(
+        ["git", "-C", REPO, "status", "--porcelain"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    out = p.stdout.decode("utf-8", "replace").strip()
+    return (p.returncode == 0 and not out), out
+
+
 def main():
     ap = argparse.ArgumentParser(description="RetroZilla single gate (cards 116 & 187)")
     ap.add_argument("--card", help="card id (e.g. 099) to check for done-readiness")
     ap.add_argument("--stage", help="run only this stage")
     ap.add_argument("--fast", action="store_true",
                     help="incremental subdir build + targeted tests (NOT a merge gate)")
+    ap.add_argument("--release", action="store_true",
+                    help="strict release gate: require clean tree, .githooks, and zero NOT RUN stages")
     args = ap.parse_args()
 
     if args.fast and args.card:
         print("ERROR: --fast is for inner-loop iteration only and cannot be combined with --card")
         return 2
+    if args.release and (args.fast or args.stage):
+        print("ERROR: --release cannot be combined with --fast or --stage")
+        return 2
+
+    hooks_ok, hooks_val = check_hooks_path()
+    if not hooks_ok:
+        msg = "git core.hooksPath is %r (expected '.githooks'); run 'python3 scripts/setup_dev.py'" % (
+            hooks_val or "<unset>",
+        )
+        if args.release:
+            print("FAIL     hooks     %s" % msg)
+            print("GATE: FAIL (release mode requires .githooks configured)")
+            return 1
+        print("WARN     hooks     %s" % msg)
+
+    if args.release:
+        clean_ok, dirty_out = check_clean_tree()
+        if not clean_ok:
+            print("FAIL     git-tree  working tree is not clean (commit or stash changes first)")
+            for line in dirty_out.splitlines()[:10]:
+                print("  %s" % line)
+            print("GATE: FAIL (release mode requires a clean working tree)")
+            return 1
+        print("PASS     git-tree  working tree clean")
 
     with tempfile.TemporaryDirectory(prefix="rz-gate-") as gate_tmp:
         results_json_path = os.path.join(gate_tmp, "results.json") if args.card else None
@@ -428,7 +472,11 @@ def main():
             dt = time.time() - t0
             if ok is None:
                 stage_results[name] = "NOT RUN"
-                print("NOT RUN  %-9s %s (%.1fs)" % (name, detail, dt))
+                if args.release:
+                    print("FAIL     %-9s %s [NOT RUN is a hard fail in --release] (%.1fs)" % (name, detail, dt))
+                    failed = True
+                else:
+                    print("NOT RUN  %-9s %s (%.1fs)" % (name, detail, dt))
             elif ok:
                 stage_results[name] = "PASS"
                 print("PASS     %-9s %s (%.1fs)" % (name, detail, dt))
@@ -466,7 +514,12 @@ def main():
                     print("FAIL     card %-4s %s" % (args.card, p))
                 failed = True
 
-        suffix = "FAST MODE - NOT MERGE GATE" if args.fast else "PASS (NOT RUN stages are not passes)"
+        if args.fast:
+            suffix = "FAST MODE - NOT MERGE GATE"
+        elif args.release:
+            suffix = "PASS (release gate)"
+        else:
+            suffix = "PASS (NOT RUN stages are not passes)"
         print("GATE: %s (total %.1fs)" % ("FAIL" if failed else suffix, time.time() - t_all))
         return 1 if failed else 0
 
