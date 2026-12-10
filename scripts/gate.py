@@ -40,7 +40,33 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RZTESTS = os.environ.get("RZ_RZTESTS_DIR") or os.path.join(REPO, "rzTests")
 EXPECTED_JSON = os.path.join(RZTESTS, "expected-results.json")
-KANBAN = os.environ.get("RZ_KANBAN_DIR") or os.path.join(REPO, "kanban")
+
+
+def resolve_kanban_dir():
+    """Locate the personal kanban board, which lives outside the repository.
+
+    Order: $RZ_KANBAN_DIR, then `git config retrozilla.kanbandir` (stored in the
+    shared .git/config, so every worktree sees it), then a legacy in-repo kanban/
+    directory for old checkouts. Returns None when no board is configured.
+    """
+    env = os.environ.get("RZ_KANBAN_DIR")
+    if env:
+        return env
+    try:
+        proc = subprocess.Popen(
+            ["git", "-C", REPO, "config", "--get", "retrozilla.kanbandir"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        out = proc.communicate()[0].decode("utf-8", "replace").strip()
+        if proc.returncode == 0 and out:
+            return os.path.expanduser(out)
+    except OSError:
+        pass
+    legacy = os.path.join(REPO, "kanban")
+    return legacy if os.path.isdir(legacy) else None
+
+
+KANBAN = resolve_kanban_dir()
 FAILURE_TAIL_LINES = 40
 
 NATIVE_EXTS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".tbl", ".idl")
@@ -306,7 +332,14 @@ def check_card(card_id, stage_results=None, results_json_path=None):
     manual_boxes = []
     proof_info = {"exempt_reason": None, "results": {}}
     card_file = None
+    if KANBAN is None:
+        problems.append(
+            "kanban board not configured: set RZ_KANBAN_DIR or run "
+            "`git config retrozilla.kanbandir <path-to-board>` (the board is not in the repo)"
+        )
     for lane in ("02-in-progress", "03-review"):
+        if KANBAN is None:
+            break
         d = os.path.join(KANBAN, lane)
         if not os.path.isdir(d):
             continue
@@ -314,7 +347,8 @@ def check_card(card_id, stage_results=None, results_json_path=None):
             if f.startswith(card_id + "-"):
                 card_file = os.path.join(d, f)
     if card_file is None:
-        problems.append("card file %s-* not found in 02-in-progress/ or 03-review/" % card_id)
+        if KANBAN is not None:
+            problems.append("card file %s-* not found in 02-in-progress/ or 03-review/ of %s" % (card_id, KANBAN))
     else:
         with open(card_file, encoding="utf-8") as fh:
             text = fh.read()

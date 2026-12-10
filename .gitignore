@@ -41,3 +41,6 @@ crash-reports/
 
 __pycache__/
 *.pyc
+
+# Personal kanban board lives outside the repo (see AGENTS.md section 5)
+/kanban/

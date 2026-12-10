@@ -92,6 +92,6 @@ python3 scripts/gate.py
 Bug reports, vintage hardware screenshots, and pull requests against `nightly` are welcome.
 - **Build guide:** [docs/building.md](docs/building.md)
 - **Portability & engineering rules:** [AGENTS.md](AGENTS.md) and [contributing.md](contributing.md)
-- **Open roadmap:** [kanban/01-backlog/](kanban/01-backlog/)
+- **Open work:** tracked on a personal board kept outside this repository (see the Personal Kanban Board section of [AGENTS.md](AGENTS.md)); file bugs and requests through GitHub Issues
 
 Built on the work of the original Mozilla / SeaMonkey / Gecko 1.8.1 contributors and upstream RetroZilla by [rn10950](https://github.com/rn10950/RetroZilla) ([website](https://rn10950.github.io/RetroZillaWeb/)).

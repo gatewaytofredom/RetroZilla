@@ -159,7 +159,7 @@ to `nightly`:
 
 ```bash
 python3 scripts/gate.py                  # all stages
-python3 scripts/gate.py --card 182       # also check a kanban card's boxes
+python3 scripts/gate.py --card 182       # also check a card's boxes (board found via RZ_KANBAN_DIR or git config retrozilla.kanbandir)
 python3 scripts/gate.py --stage build    # one stage only
 python3 scripts/gate.py --fast           # inner loop only, NOT a merge gate
 ```

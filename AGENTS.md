@@ -87,7 +87,7 @@ When changing code in these areas, always update their companion files in the sa
   git checkout -- .mozconfig.mk && rm -f .mozconfig.out
   ```
   The POSIX-`sh` (`dash`-compatible) cross wrappers in `build/mingw32-cross/i686-w64-mingw32-{gcc,g++}` automatically compile and link `build/mingw32-cross/mingw_crt_compat.c` into `$MOZ_OBJDIR/build/mingw32-cross/mingw_crt_compat.o` (host-side C89 unit test: `build/mingw32-cross/test_mingw_crt_compat.c`).
-- **Worktree builds & env overrides:** Secondary `git worktree` checkouts can hold stale `obj-*` trees or omit `obj-win32-pentium2`. For script or test work without rebuilding, `scripts/run_modern_tests.py` honors `RZ_BIN_DIR` and `RZ_RZTESTS_DIR`, and `scripts/gate.py` honors `RZ_KANBAN_DIR`.
+- **Worktree builds & env overrides:** Secondary `git worktree` checkouts can hold stale `obj-*` trees or omit `obj-win32-pentium2`. For script or test work without rebuilding, `scripts/run_modern_tests.py` honors `RZ_BIN_DIR` and `RZ_RZTESTS_DIR`, and `scripts/gate.py` finds the personal kanban board (outside the repo) via `RZ_KANBAN_DIR` or `git config retrozilla.kanbandir` (see section 5).
 
 ### Verification Gate (Required Before Merging to `nightly`)
 Run the single verification gate:
@@ -119,7 +119,7 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
 - **Fix root causes cleanly:** Prefer general, spec-compliant changes over site-specific or test-specific workarounds.
 - **Verify changes end-to-end with negative controls:** Add or update regression tests for behavioral changes and verify browser/web-facing changes in the browser binary (not only `xpcshell`). Confirm each new behavior test FAILS when the feature or fix is turned off (via pref or temporary revert) and PASSES with it on.
 - **Separate implementation from verification:** For non-trivial changes or tracked cards, have an independent reviewer or verifier re-run evidence, negative controls, and code review before ticking acceptance boxes or merging.
-- **Keep baselines and criteria honest:** Do not lower `min_pass`, delete failing assertions, add regressions to `known_fail`, or edit acceptance criteria to make a run pass. If a requirement or criterion has a wrong premise or is blocked, stop, record the evidence (move tracked cards to `kanban/05-blocked/`), and propose the fix explicitly.
+- **Keep baselines and criteria honest:** Do not lower `min_pass`, delete failing assertions, add regressions to `known_fail`, or edit acceptance criteria to make a run pass. If a requirement or criterion has a wrong premise or is blocked, stop, record the evidence (move the card to the `05-blocked/` lane of the personal board), and propose the fix explicitly.
 - **Isolate test state & bound browser runs:** Run headless browser tests with a temporary `HOME` and keep downloads or scratch outputs outside the repository (e.g., `/tmp`). RetroZilla creates `$HOME/.retrozilla/appreg` and `$HOME/.retrozilla/default/<8-char-salt>.slt/` (via `-CreateProfile default`), reading `user.js` and legacy DBM NSS `cert8.db`/`key3.db`/`secmod.db` (not `cert9.db`). Always wrap `xvfb-run` / `retrozilla` invocations in `timeout` so a stalled page cannot hang indefinitely. When testing Linux Landlock confinement, place the temporary `HOME` under `/var/tmp` rather than `/tmp` because Landlock permits `/tmp`.
 
 ---
@@ -133,11 +133,20 @@ It reports `PASS`, `FAIL`, or `NOT RUN` for every stage:
 - **Commits, PRs, and Comments:**
   - Keep commits focused and self-contained.
   - **No em-dashes:** Do not use em-dashes (U+2014) in commit messages, commit descriptions, pull request titles or bodies, or code comments. Rephrase using commas, colons, parentheses, or separate sentences instead.
-  - Never bypass `.git/hooks/pre-commit` (`--no-verify`), which runs `scripts/check_vc6_compat.py`.
+  - Never bypass `.git/hooks/pre-commit` or `.git/hooks/commit-msg` (`--no-verify`). `pre-commit` runs `scripts/check_vc6_compat.py`; `commit-msg` runs `scripts/check_commit_msg.py`.
   - Never commit build outputs (`obj-*/`, `*.o`, `*.so`, `*.a`, `*.dll`, `*.exe`) or temporary files.
-- **Optional Kanban & Multi-Worktree Development:**
-  - Tracked work items live in `kanban/` (`01-backlog/`, `02-in-progress/`, `04-done/`, `05-blocked/`), with `DEPENDS_ON` and `OWNS` fields to keep parallel work file-disjoint across separate `git worktree` checkouts. Claim a card only when all `DEPENDS_ON` cards are in `04-done/`, and never run overlapping `OWNS` in parallel.
-  - When working on a tracked card, run `python3 scripts/gate.py --card <NNN>` (which checks linked acceptance-box evidence, negative-control proof runs, and `known_fail` entries) before moving the card to `04-done/`. Move blocked or wrong-premise cards to `05-blocked/` with evidence rather than editing their criteria.
+- **Commit Messages (enforced by `scripts/check_commit_msg.py`):**
+  - Subject: `type(scope): summary`, imperative mood, at most 72 characters, no trailing period. Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`.
+  - Body: required for `feat`, `fix`, `perf`, `refactor`, and `build`. One to three short lines (at most 100 characters each) saying **why** the change was made. The diff already shows what changed. Leave a blank line after the subject.
+  - Be self-contained: do not cite card numbers or use a `kanban` scope in commit messages, PR titles, or PR bodies, because the board is not in the repository and a reference would point at nothing for anyone who clones it. Describe the problem and the fix in plain words instead.
+  - Keep one logical change per commit. Do not make separate commits for moving or ticking cards; the board is not tracked.
+  - Check an existing range with `python3 scripts/check_commit_msg.py --range nightly..HEAD`. The hook lives in `.git/hooks/commit-msg` (shared by all worktrees) and is not versioned: reinstall it if it is missing.
+- **Personal Kanban Board (never committed):**
+  - The board that tracks work (`01-backlog/`, `02-in-progress/`, `03-review/`, `04-done/`, `05-blocked/`, plus its README and TEMPLATE) lives **outside the repository** in a separate directory, not in `kanban/`. `/kanban/` is in `.gitignore`. Never `git add`, commit, or push cards, board files, or card moves, and do not mention card numbers in commits or pull requests.
+  - Tools find the board through `RZ_KANBAN_DIR`, or else `git config retrozilla.kanbandir <path>` (stored in the shared `.git/config`, so every `git worktree` sees it). Set it once per clone. When neither is set, `scripts/gate.py --card` reports a clear "board not configured" problem instead of guessing.
+  - Cards use `DEPENDS_ON` and `OWNS` fields to keep parallel work file-disjoint across separate `git worktree` checkouts. Claim a card only when all `DEPENDS_ON` cards are in `04-done/`, and never run overlapping `OWNS` in parallel.
+  - When working on a card, run `python3 scripts/gate.py --card <NNN>` (which checks linked acceptance-box evidence, negative-control proof runs, and `known_fail` entries) before moving the card to `04-done/`. The gate finds the card in the `02-in-progress/` or `03-review/` lane of the board. Move blocked or wrong-premise cards to `05-blocked/` with evidence rather than editing their criteria.
+  - Work products that belong in the repository (documentation, tests, audit write-ups under `docs/`) are committed normally, with a self-contained message. Only the cards themselves stay out.
 
 ---
 
