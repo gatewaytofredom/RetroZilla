@@ -86,9 +86,8 @@ python3 scripts/release.py tag v2.4.0-rc.1
 
 ## 6. Release Notes Format
 
-`scripts/release.py bump` scaffolds each `CHANGELOG.md` entry in a short, user-first format (which `release.yml` also uses as the GitHub Release body):
+`scripts/release.py bump` scaffolds each `CHANGELOG.md` entry (also used by `release.yml` as the GitHub Release body):
 
-1. Plain-language 1-line summary and how to run the portable archive.
-2. Short **Platform / Download / What You Need / Tested On** table.
-3. **What's New** in normal, non-jargon bullets, followed by **Known Limits**.
-4. Collapsible `<details><summary>Technical Details</summary>` block for ABI/audit/checksum details.
+1. Short **Platform / Archive / Requirements / Verified On** table + one-line run instruction.
+2. **Changes** in plain, concise bullets.
+3. Collapsible `<details><summary>Technical Details</summary>` block for audit/ABI/checksum info.

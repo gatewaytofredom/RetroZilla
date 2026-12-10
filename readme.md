@@ -10,12 +10,12 @@ Forked from **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** (Gec
 
 ## Downloads
 
-No installer needed: download the archive from **[GitHub Releases](https://github.com/gatewaytofredom/RetroZilla/releases)**, unzip it anywhere, and run `retrozilla.exe` (Windows) or `./retrozilla` (Linux).
+Pre-built binaries are on **[GitHub Releases](https://github.com/gatewaytofredom/RetroZilla/releases)**. Extract and run `retrozilla.exe` (Windows) or `./retrozilla` (Linux).
 
 | Build | Platform | Requirements |
 | :--- | :--- | :--- |
-| `retrozilla-*-win32-pentium2.zip` | Windows 95 OSR2 - XP (32-bit) | Pentium II or newer (zero SSE/SSE2), 64-128 MB RAM |
-| `retrozilla-*-linux-x86_64.tar.xz` | Linux (64-bit) | x86_64 with GTK2 |
+| `retrozilla-*-win32-pentium2.zip` | Windows 95 OSR2 - XP (32-bit) | Pentium II+ (no SSE), 64-128 MB RAM |
+| `retrozilla-*-linux-x86_64.tar.xz` | Linux (64-bit) | x86_64, GTK2 |
 
 ---
 
