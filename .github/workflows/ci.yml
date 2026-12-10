@@ -110,7 +110,11 @@ jobs:
             build-essential \
             g++-mingw-w64-i686 \
             gcc-mingw-w64-i686 \
+            libglib2.0-dev \
+            libidl-dev \
+            pkg-config \
             python3 \
+            unzip \
             zip
 
       - name: Cross-build Win32 Pentium II (mozconfig-win32-pentium2.txt)

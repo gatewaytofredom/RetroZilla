@@ -45,6 +45,14 @@ fi
 export CROSS_COMPILE=1
 export CONFIG_SHELL=/bin/bash
 export MOZ_TOOLS="${MOZ_TOOLS:-$HOME/.local}"
+mkdir -p "$MOZ_TOOLS/bin"
+if ! command -v nsinstall >/dev/null 2>&1 && [ ! -x "$MOZ_TOOLS/bin/nsinstall" ]; then
+  gcc -O2 -o "$MOZ_TOOLS/bin/nsinstall" "$_RZ_TOPSRCDIR/config/nsinstall.c" "$_RZ_TOPSRCDIR/config/pathsub.c"
+fi
+case ":$PATH:" in
+  *":$MOZ_TOOLS/bin:"*) ;;
+  *) export PATH="$MOZ_TOOLS/bin:$PATH" ;;
+esac
 export HOST_RANLIB=ranlib
 export LIBS="-lws2_32 -lwsock32 -luuid -lole32 -loleaut32 -lshell32 -lshlwapi -lversion -lmpr -lgdi32 -luser32 -lkernel32 -ladvapi32 -lwinmm -lwinspool -lcomdlg32 -lrpcrt4"
 export HOST_AR=ar
