@@ -4,8 +4,18 @@ A modern web browser engine for vintage PCs: **Windows 95 through XP** (down to 
 
 Forked from **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** (Gecko 1.8.1 / SeaMonkey), this continuation keeps the tiny memory footprint and 1990s OS compatibility while bringing **2020s CSS, ES6+ JavaScript, and HTML5** directly to old hardware.
 
-- **Active branch:** `nightly` (`master` tracks upstream `rn10950/RetroZilla`)
+- **Downloads:** Grab ready-to-run builds on **[GitHub Releases](https://github.com/gatewaytofredom/RetroZilla/releases)**
+- **Branches:** `release/2.4` (2.4.x releases), `nightly` (latest dev), `master` (upstream `rn10950/RetroZilla`)
 - **License:** MPL 1.1 / GPL 2.0 / LGPL 2.1
+
+## Downloads
+
+No installer needed: download the archive from **[GitHub Releases](https://github.com/gatewaytofredom/RetroZilla/releases)**, unzip it anywhere, and run `retrozilla.exe` (Windows) or `./retrozilla` (Linux).
+
+| Build | Platform | Requirements |
+| :--- | :--- | :--- |
+| `retrozilla-*-win32-pentium2.zip` | Windows 95 OSR2 - XP (32-bit) | Pentium II or newer (zero SSE/SSE2), 64-128 MB RAM |
+| `retrozilla-*-linux-x86_64.tar.xz` | Linux (64-bit) | x86_64 with GTK2 |
 
 ---
 
@@ -22,7 +32,7 @@ Forked from **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** (Gec
 | **Sizing & Flow** (`min/max/clamp`, `aspect-ratio`, `position: sticky`, `display: contents`) | Yes | Responsive layouts & sticky headers |
 | **Visuals** (`border-radius`, 2D `transform`, `mask-image`) | Yes | Rounded cards, transforms, and SVG mask icons |
 | **Web Fonts** (`@font-face` WOFF / TTF) | Partial | Parsing in place; live font loading in progress |
-| **3D Transforms & CSS Animations / Transitions** | Planned | Not yet implemented |
+| **CSS Animations & Transitions** (`@keyframes`, `CSS.supports()`) | Yes | Plus 2D `transform` (3D transforms planned) |
 
 ### JavaScript & Web APIs
 | Feature | Status | Notes |
@@ -47,7 +57,7 @@ Forked from **[rn10950/RetroZilla](https://github.com/rn10950/RetroZilla)** (Gec
 | Target | Status | Notes |
 | :--- | :---: | :--- |
 | **Linux (x86 / x86_64, GCC 13+)** | Yes | Primary build & CI target |
-| **Windows 95 OSR2 - XP (Pentium II, zero SSE)** | Partial | Cross-builds pass automated Win95 API & zero-SSE checks; final static packaging & real-hardware Win95 boot testing in progress ([audit](docs/win95-cross-audit.md)) |
+| **Windows 95 OSR2 - XP (Pentium II, zero SSE)** | Yes | Passes Win95 API & zero-SSE audits; live-tested on Pentium II XP (Win95/98 VM smoke in progress; [audit](docs/win95-cross-audit.md)) |
 | **Native Windows Build (VC6 SP5)** | Yes | Enforced automatically on every change |
 
 ---
