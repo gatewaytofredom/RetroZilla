@@ -1,8 +1,6 @@
 # RetroZilla
 
-A modern web browser engine for vintage PCs: **Windows 95 OSR2 through XP** (Pentium II+, zero SSE/SSE2, 64-128 MB RAM) and **Linux**.
-
-Forked from [rn10950/RetroZilla](https://github.com/rn10950/RetroZilla) (Gecko 1.8.1 / SeaMonkey) to bring modern CSS, ES6+ JavaScript, HTML5, and HTTP/2 directly to 1990s hardware without dropping Win95/Pentium II support. Tri-licensed MPL 1.1 / GPL 2.0 / LGPL 2.1.
+A fork of [rn10950/RetroZilla](https://github.com/rn10950/RetroZilla) (Gecko 1.8.1 / SeaMonkey) that adds newer CSS, JS, HTML5, and HTTP/2 support while keeping Windows 95 OSR2 through XP (Pentium II, no SSE) and Linux builds working. Tri-licensed MPL 1.1 / GPL 2.0 / LGPL 2.1.
 
 ## Downloads
 
