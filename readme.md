@@ -21,7 +21,7 @@ Pre-built binaries are on **[GitHub Releases](https://github.com/gatewaytofredom
 | **CSS Cascade & Styling** | Yes | Variables (`--*`, `light-dark()`), `@layer`, Nesting, `:is()`/`:where()`, Media Queries L4, `unset`/`revert`, `oklch`/`oklab`/`hwb`, gradients |
 | **CSS Transforms & Animations** | ~ | 2D `transform`, `@keyframes`, transitions, `CSS.supports()`; no 3D transforms |
 | **Web Fonts (`@font-face`)** | ~ | Parsing supported; live WOFF/TTF loading partial |
-| **JavaScript (ES6+)** | ~ | `let`/`const`, classes, arrows, destructuring, spread, `?.`/`??`, `Promise`, generators, `Map`/`Set`/`WeakMap`, `JSON`; no `async`/`await`, `Proxy`, or Wasm |
+| **JavaScript (ES6+)** | ~ | `let`/`const`, classes, arrows, destructuring, spread, `?.`/`??`, `Promise`, `async`/`await`, generators, ES modules, `Map`/`Set`/`WeakMap`, `JSON`; no `TypedArray`, `Proxy`, or Wasm |
 | **DOM & Web APIs** | Yes | `fetch`, `WebSocket`, `URL`, `querySelector`, `classList`, `Mutation`/`Intersection`/`ResizeObserver`, `localStorage`, `crypto.getRandomValues` |
 | **HTML5 & Graphics** | Yes | HTML5 parser & elements (`<dialog>`, `<details>`, `<template>`, `<picture>`), inline SVG, Canvas 2D, JPEG/PNG/GIF (MMX fast paths) |
 | **Networking & TLS** | Yes | HTTP/2 (ALPN, multiplexing, flow control) and modern TLS |
