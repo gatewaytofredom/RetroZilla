@@ -679,6 +679,114 @@ public:
     return aTextStyle.mColor->mColor;
   }
 
+  static void RZDrawStringVariant(nsIRenderingContext& aRC,
+                                  const char* aAscii,
+                                  const PRUnichar* aUnicode,
+                                  PRUint32 aLength,
+                                  nscoord aX,
+                                  nscoord aY,
+                                  const nscoord* aSpacing)
+  {
+    if (aAscii) {
+      aRC.DrawString(aAscii, aLength, aX, aY);
+    } else if (aUnicode) {
+      if (aSpacing) {
+        aRC.DrawString(aUnicode, aLength, aX, aY, -1, aSpacing);
+      } else {
+        aRC.DrawString(aUnicode, aLength, aX, aY);
+      }
+    }
+  }
+
+  /* RetroZilla (card 326): paint text-shadow layers in reverse list order
+     (last shadow underneath, first shadow on top) behind glyphs. */
+  static void RZPaintTextShadow(nsIRenderingContext& aRC,
+                                const TextPaintStyle& aTextStyle,
+                                const char* aAscii,
+                                const PRUnichar* aUnicode,
+                                PRUint32 aLength,
+                                nscoord aX,
+                                nscoord aY,
+                                const nscoord* aSpacing,
+                                PRBool aCanDarkenColor)
+  {
+    if (0 == aLength || !aTextStyle.mText || !aTextStyle.mText->mTextShadow) {
+      return;
+    }
+    if (!nsContentUtils::GetBoolPref("layout.css.text-shadow.enabled", PR_TRUE)) {
+      return;
+    }
+
+    nsVoidArray items;
+    const nsRZBoxShadowItem* cur = aTextStyle.mText->mTextShadow;
+    while (cur) {
+      items.AppendElement(NS_CONST_CAST(nsRZBoxShadowItem*, cur));
+      cur = cur->mNext;
+    }
+
+    nscolor currentColor = aTextStyle.mColor->mColor;
+    PRInt32 idx;
+    for (idx = items.Count() - 1; idx >= 0; --idx) {
+      const nsRZBoxShadowItem* item =
+        NS_STATIC_CAST(const nsRZBoxShadowItem*, items.ElementAt(idx));
+      nscolor shadowColor = item->mHasColor ? item->mColor : currentColor;
+      if (aCanDarkenColor) {
+        shadowColor = nsCSSRendering::TransformColor(shadowColor, PR_TRUE);
+      }
+      PRUint8 baseAlpha = NS_GET_A(shadowColor);
+      if (0 == baseAlpha) {
+        continue;
+      }
+
+      nscoord sx = aX + item->mOffsetX;
+      nscoord sy = aY + item->mOffsetY;
+
+      if (item->mBlurRadius <= 0) {
+        aRC.SetColor(shadowColor);
+        RZDrawStringVariant(aRC, aAscii, aUnicode, aLength, sx, sy, aSpacing);
+      } else {
+        nscoord r = item->mBlurRadius / 2;
+        if (r <= 0) {
+          r = 1;
+        }
+        nscoord d = NSToCoordRound((float)r * 0.7071f);
+        nscoord offsets[8][2];
+        offsets[0][0] =  r; offsets[0][1] =  0;
+        offsets[1][0] = -r; offsets[1][1] =  0;
+        offsets[2][0] =  0; offsets[2][1] =  r;
+        offsets[3][0] =  0; offsets[3][1] = -r;
+        offsets[4][0] =  d; offsets[4][1] =  d;
+        offsets[5][0] = -d; offsets[5][1] =  d;
+        offsets[6][0] =  d; offsets[6][1] = -d;
+        offsets[7][0] = -d; offsets[7][1] = -d;
+
+        PRUint8 ringAlpha = (PRUint8)(baseAlpha / 10);
+        if (0 == ringAlpha) {
+          ringAlpha = 1;
+        }
+        aRC.SetColor(NS_RGBA(NS_GET_R(shadowColor),
+                             NS_GET_G(shadowColor),
+                             NS_GET_B(shadowColor),
+                             ringAlpha));
+        PRInt32 k;
+        for (k = 0; k < 8; ++k) {
+          RZDrawStringVariant(aRC, aAscii, aUnicode, aLength,
+                              sx + offsets[k][0], sy + offsets[k][1], aSpacing);
+        }
+
+        PRUint8 centerAlpha = (PRUint8)(baseAlpha / 3);
+        if (0 == centerAlpha) {
+          centerAlpha = 1;
+        }
+        aRC.SetColor(NS_RGBA(NS_GET_R(shadowColor),
+                             NS_GET_G(shadowColor),
+                             NS_GET_B(shadowColor),
+                             centerAlpha));
+        RZDrawStringVariant(aRC, aAscii, aUnicode, aLength, sx, sy, aSpacing);
+      }
+    }
+  }
+
   struct TextReflowData {
     PRInt32             mX;                   // OUT
     PRInt32             mOffset;              // IN/OUT How far along we are in the content
@@ -1771,6 +1879,10 @@ nsTextFrame::PaintWithEllipsis(nsPresContext* aPresContext,
       nsRect clipRect(0, 0, aMaxWidth, mRect.height);
       aRenderingContext.PushState();
       aRenderingContext.SetClipRect(clipRect, nsClipCombine_kIntersect);
+      RZPaintTextShadow(aRenderingContext, aTextStyle, nsnull,
+                        ellipsis.get(), 3, 0, mAscent, nsnull, canDarkenColor);
+      aRenderingContext.SetColor(
+        nsCSSRendering::TransformColor(fillColor, canDarkenColor));
       aRenderingContext.DrawString(ellipsis.get(), 3, 0, mAscent);
       aRenderingContext.PopState();
     }
@@ -1796,6 +1908,14 @@ nsTextFrame::PaintWithEllipsis(nsPresContext* aPresContext,
     }
   }
 
+  if (fitLen > 0) {
+    RZPaintTextShadow(aRenderingContext, aTextStyle, nsnull,
+                      text, PRUint32(fitLen), 0, mAscent, nsnull, canDarkenColor);
+  }
+  RZPaintTextShadow(aRenderingContext, aTextStyle, nsnull,
+                    ellipsis.get(), 3, fitWidth, mAscent, nsnull, canDarkenColor);
+  aRenderingContext.SetColor(
+    nsCSSRendering::TransformColor(fillColor, canDarkenColor));
   if (fitLen > 0) {
     aRenderingContext.DrawString(text, PRUint32(fitLen), 0, mAscent);
   }
@@ -2774,6 +2894,9 @@ nsTextFrame::PaintUnicodeText(nsPresContext* aPresContext,
       // simplest rendering approach
 
       nscolor fillColor = RZGetTextFillColor(aTextStyle);
+      RZPaintTextShadow(aRenderingContext, aTextStyle, nsnull,
+                        text, PRUint32(textLength), dx, dy + mAscent,
+                        nsnull, canDarkenColor);
       PRBool paintedClip = PR_FALSE;
       if (NS_GET_A(fillColor) < 255) {
         paintedClip = nsCSSRendering::PaintTextWithBackgroundClip(
@@ -3189,6 +3312,9 @@ nsTextFrame::RenderString(nsIRenderingContext& aRenderingContext,
     if (nextFont != lastFont) {
       pendingCount = bp - runStart;
       if (0 != pendingCount) {
+        RZPaintTextShadow(aRenderingContext, aTextStyle, nsnull,
+                          runStart, PRUint32(pendingCount), aX, aY + mAscent,
+                          spacing ? sp0 : nsnull, PR_FALSE);
         // Render the text with the color specified first.
         aRenderingContext.SetColor(textColor);
         // Measure previous run of characters using the previous font
@@ -3271,6 +3397,9 @@ nsTextFrame::RenderString(nsIRenderingContext& aRenderingContext,
   }
   pendingCount = bp - runStart;
   if (0 != pendingCount) {
+    RZPaintTextShadow(aRenderingContext, aTextStyle, nsnull,
+                      runStart, PRUint32(pendingCount), aX, aY + mAscent,
+                      spacing ? sp0 : nsnull, PR_FALSE);
     // Render the text with the color specified first.
     aRenderingContext.SetColor(textColor);
     // Measure previous run of characters using the previous font
@@ -3813,6 +3942,9 @@ nsTextFrame::PaintAsciiText(nsPresContext* aPresContext,
       // When there is no selection showing, use the fastest and
       // simplest rendering approach
       nscolor fillColor = RZGetTextFillColor(aTextStyle);
+      RZPaintTextShadow(aRenderingContext, aTextStyle, text, nsnull,
+                        PRUint32(textLength), dx, dy + mAscent,
+                        nsnull, canDarkenColor);
       PRBool paintedClip = PR_FALSE;
       if (NS_GET_A(fillColor) < 255) {
         paintedClip = nsCSSRendering::PaintTextWithBackgroundClip(

@@ -837,6 +837,7 @@ struct nsStyleText : public nsStyleStruct {
   PRUint8 mOverflowWrap;                // [inherited] NS_STYLE_OVERFLOW_WRAP_*
   PRPackedBool mHasTextFillColor;       // [inherited] -webkit-text-fill-color set?
   nscolor mTextFillColor;               // [inherited] -webkit-text-fill-color
+  nsRZBoxShadowItem* mTextShadow;       // [inherited] text-shadow list (null = none)
 
   nsStyleCoord  mLetterSpacing;         // [inherited] 
   nsStyleCoord  mLineHeight;            // [inherited] 

@@ -1765,6 +1765,7 @@ nsStyleText::nsStyleText(void)
   mOverflowWrap = NS_STYLE_OVERFLOW_WRAP_NORMAL;
   mHasTextFillColor = PR_FALSE;
   mTextFillColor = NS_RGB(0, 0, 0);
+  mTextShadow = nsnull;
 
   mLetterSpacing.SetNormalValue();
   mLineHeight.SetNormalValue();
@@ -1775,9 +1776,17 @@ nsStyleText::nsStyleText(void)
 nsStyleText::nsStyleText(const nsStyleText& aSource) 
 { 
   memcpy((nsStyleText*)this, &aSource, sizeof(nsStyleText));
+  mTextShadow = nsnull;
+  if (aSource.mTextShadow) {
+    mTextShadow = aSource.mTextShadow->CloneList();
+  }
 }
 
-nsStyleText::~nsStyleText(void) { }
+nsStyleText::~nsStyleText(void)
+{
+  nsRZBoxShadowItem::DestroyList(mTextShadow);
+  mTextShadow = nsnull;
+}
 
 nsChangeHint nsStyleText::CalcDifference(const nsStyleText& aOther) const
 {
@@ -1791,7 +1800,8 @@ nsChangeHint nsStyleText::CalcDifference(const nsStyleText& aOther) const
       (mTextIndent == aOther.mTextIndent) &&
       (mWordSpacing == aOther.mWordSpacing)) {
     if (mHasTextFillColor != aOther.mHasTextFillColor ||
-        (mHasTextFillColor && mTextFillColor != aOther.mTextFillColor))
+        (mHasTextFillColor && mTextFillColor != aOther.mTextFillColor) ||
+        !nsRZBoxShadowItem::ListsEqual(mTextShadow, aOther.mTextShadow))
       return NS_STYLE_HINT_VISUAL;
     return NS_STYLE_HINT_NONE;
   }

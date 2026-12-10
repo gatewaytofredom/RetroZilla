@@ -50,6 +50,7 @@
 
 #define RZ_RULE_NODE_MODERN_TU
 #include "nsRuleNode.cpp"
+#include "nsContentUtils.h"
 
 nscoord CalcLength(const nsCSSValue& aValue,
                    const nsFont* aFont, 
@@ -847,5 +848,76 @@ nsRuleNode::RZComputeFilter(const nsCSSDisplay& aDisplayData,
   if (eCSSUnit_Array == unit) {
     aDisplay->mFilter = aDisplayData.mFilter;
   }
+}
+
+/* RetroZilla (card 326): compute text-shadow list into nsStyleText */
+void
+nsRuleNode::RZComputeTextShadow(const nsCSSText& aTextData,
+                                nsStyleText* aText,
+                                const nsStyleText* aParentText,
+                                nsStyleContext* aContext,
+                                PRBool& aInherited)
+{
+  if (!aTextData.mTextShadow) {
+    return;
+  }
+
+  nsRZBoxShadowItem::DestroyList(aText->mTextShadow);
+  aText->mTextShadow = nsnull;
+
+  if (!nsContentUtils::GetBoolPref("layout.css.text-shadow.enabled", PR_TRUE)) {
+    return;
+  }
+
+  nsCSSUnit xUnit = aTextData.mTextShadow->mXOffset.GetUnit();
+  if (eCSSUnit_None == xUnit || eCSSUnit_Initial == xUnit) {
+    return;
+  }
+
+  if (eCSSUnit_Inherit == xUnit) {
+    aInherited = PR_TRUE;
+    if (aParentText->mTextShadow) {
+      aText->mTextShadow = aParentText->mTextShadow->CloneList();
+    }
+    return;
+  }
+
+  nsRZBoxShadowItem* head = nsnull;
+  nsRZBoxShadowItem** tail = &head;
+  const nsCSSShadow* cur = aTextData.mTextShadow;
+  while (cur) {
+    nsRZBoxShadowItem* item = new nsRZBoxShadowItem();
+    if (!item) {
+      nsRZBoxShadowItem::DestroyList(head);
+      return;
+    }
+    if (cur->mXOffset.IsLengthUnit()) {
+      item->mOffsetX = CalcLength(cur->mXOffset, nsnull, aContext,
+                                  mPresContext, aInherited);
+    }
+    if (cur->mYOffset.IsLengthUnit()) {
+      item->mOffsetY = CalcLength(cur->mYOffset, nsnull, aContext,
+                                  mPresContext, aInherited);
+    }
+    if (cur->mRadius.IsLengthUnit()) {
+      item->mBlurRadius = CalcLength(cur->mRadius, nsnull, aContext,
+                                     mPresContext, aInherited);
+      if (item->mBlurRadius < 0) {
+        item->mBlurRadius = 0;
+      }
+    }
+    if (eCSSUnit_Null != cur->mColor.GetUnit()) {
+      nscolor c = NS_RGB(0, 0, 0);
+      if (SetColor(cur->mColor, c, mPresContext, aContext,
+                   c, aInherited)) {
+        item->mHasColor = PR_TRUE;
+        item->mColor = c;
+      }
+    }
+    *tail = item;
+    tail = &item->mNext;
+    cur = cur->mNext;
+  }
+  aText->mTextShadow = head;
 }
 

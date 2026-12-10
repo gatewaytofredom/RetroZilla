@@ -2046,6 +2046,85 @@ nsComputedDOMStyle::GetTextTransform(nsIFrame *aFrame,
 }
 
 nsresult
+nsComputedDOMStyle::GetTextShadow(nsIFrame *aFrame,
+                                  nsIDOMCSSValue** aValue)
+{
+  const nsStyleText *text = nsnull;
+  GetStyleData(eStyleStruct_Text, (const nsStyleStruct*&)text, aFrame);
+
+  if (!text || !text->mTextShadow ||
+      !nsContentUtils::GetBoolPref("layout.css.text-shadow.enabled", PR_TRUE)) {
+    nsROCSSPrimitiveValue *val = GetROCSSPrimitiveValue();
+    NS_ENSURE_TRUE(val, NS_ERROR_OUT_OF_MEMORY);
+    val->SetIdent(nsLayoutAtoms::none);
+    return CallQueryInterface(val, aValue);
+  }
+
+  nsDOMCSSValueList *valueList = GetROCSSValueList(PR_TRUE);
+  NS_ENSURE_TRUE(valueList, NS_ERROR_OUT_OF_MEMORY);
+
+  const nsStyleColor *color = nsnull;
+  GetStyleData(eStyleStruct_Color, (const nsStyleStruct*&)color, aFrame);
+  nscolor currentColor = color ? color->mColor : NS_RGB(0, 0, 0);
+
+  const nsRZBoxShadowItem *item = text->mTextShadow;
+  while (item) {
+    nsDOMCSSValueList *itemList = GetROCSSValueList(PR_FALSE);
+    if (!itemList || !valueList->AppendCSSValue(itemList)) {
+      delete itemList;
+      delete valueList;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+
+    nsROCSSPrimitiveValue *valColor = GetROCSSPrimitiveValue();
+    if (!valColor || !itemList->AppendCSSValue(valColor)) {
+      delete valColor;
+      delete valueList;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    nscolor shadowColor = item->mHasColor ? item->mColor : currentColor;
+    if (NS_GET_A(shadowColor) == 0) {
+      valColor->SetIdent(nsLayoutAtoms::transparent);
+    } else {
+      nsDOMCSSRGBColor *rgb = GetDOMCSSRGBColor(shadowColor);
+      if (!rgb) {
+        delete valueList;
+        return NS_ERROR_OUT_OF_MEMORY;
+      }
+      valColor->SetColor(rgb);
+    }
+
+    nsROCSSPrimitiveValue *valX = GetROCSSPrimitiveValue();
+    if (!valX || !itemList->AppendCSSValue(valX)) {
+      delete valX;
+      delete valueList;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    valX->SetTwips(item->mOffsetX);
+
+    nsROCSSPrimitiveValue *valY = GetROCSSPrimitiveValue();
+    if (!valY || !itemList->AppendCSSValue(valY)) {
+      delete valY;
+      delete valueList;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    valY->SetTwips(item->mOffsetY);
+
+    nsROCSSPrimitiveValue *valBlur = GetROCSSPrimitiveValue();
+    if (!valBlur || !itemList->AppendCSSValue(valBlur)) {
+      delete valBlur;
+      delete valueList;
+      return NS_ERROR_OUT_OF_MEMORY;
+    }
+    valBlur->SetTwips(item->mBlurRadius);
+
+    item = item->mNext;
+  }
+
+  return CallQueryInterface(valueList, aValue);
+}
+
+nsresult
 nsComputedDOMStyle::GetLetterSpacing(nsIFrame *aFrame,
                                      nsIDOMCSSValue** aValue)
 {
@@ -4175,7 +4254,7 @@ nsComputedDOMStyle::GetQueryablePropertyMap(PRUint32* aLength)
     COMPUTED_STYLE_MAP_ENTRY(text_decoration,               TextDecoration),
     COMPUTED_STYLE_MAP_ENTRY(text_indent,                   TextIndent),
     COMPUTED_STYLE_MAP_ENTRY(text_overflow,                 TextOverflow),
-    // COMPUTED_STYLE_MAP_ENTRY(text_shadow,                TextShadow),
+    COMPUTED_STYLE_MAP_ENTRY(text_shadow,                   TextShadow),
     COMPUTED_STYLE_MAP_ENTRY(text_transform,                TextTransform),
     COMPUTED_STYLE_MAP_ENTRY(top,                           Top),
     COMPUTED_STYLE_MAP_ENTRY(transform,                     Transform),

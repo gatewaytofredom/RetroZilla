@@ -998,6 +998,7 @@ pref("layout.frames.force_resizability", false);
 // pref to report CSS errors to the error console
 pref("layout.css.report_errors", true);
 pref("layout.css.pointer-events-html.enabled", true);
+pref("layout.css.text-shadow.enabled", true);
 
 // pref to permit users to make verified SOAP calls by default
 pref("capability.policy.default.SOAPCall.invokeVerifySourceHeader", "allAccess");

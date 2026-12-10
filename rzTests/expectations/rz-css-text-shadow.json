@@ -1,0 +1,13 @@
+{
+  "file": "rz-css-text-shadow.htm",
+  "min_pass": 7,
+  "proof": {
+    "prefs": {
+      "layout.css.text-shadow.enabled": false
+    },
+    "expect_fail": [
+      "computed-style",
+      "paint-shadow"
+    ]
+  }
+}

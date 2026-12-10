@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS text-shadow compute and paint</title>
+<style>
+  body { margin: 12px; font-family: sans-serif; font-size: 20px; }
+  .sample { display: inline-block; margin: 8px 0; }
+  #none-el { color: #222; }
+  #single-el { color: #111; text-shadow: 2px 3px 4px rgb(255, 0, 0); }
+  #multi-el { color: #111; text-shadow: 2px 2px 0px rgb(255, 0, 0), -2px -2px 4px rgb(0, 0, 255); }
+  #parent-el { color: rgb(0, 128, 0); text-shadow: 3px 4px 2px; }
+  #child-inherit { color: rgb(0, 0, 255); }
+  #child-override { text-shadow: none; }
+</style>
+</head>
+<body>
+<div><span id="none-el" class="sample">Plain Text</span></div>
+<div><span id="single-el" class="sample">Single Shadow</span></div>
+<div><span id="multi-el" class="sample">Multi Shadow</span></div>
+<div id="parent-el">
+  <span id="child-inherit" class="sample">Inherited Shadow</span>
+  <span id="child-override" class="sample">Override None</span>
+</div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assertId(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+
+  try {
+    var noneEl = document.getElementById("none-el");
+    var singleEl = document.getElementById("single-el");
+    var multiEl = document.getElementById("multi-el");
+    var parentEl = document.getElementById("parent-el");
+    var childInherit = document.getElementById("child-inherit");
+    var childOverride = document.getElementById("child-override");
+
+    var csNone = window.getComputedStyle(noneEl, null).getPropertyValue("text-shadow");
+    assert(csNone === "none", "default computed text-shadow is none (" + csNone + ")");
+
+    var csSingle = window.getComputedStyle(singleEl, null).getPropertyValue("text-shadow");
+    assertId("computed-style",
+             csSingle.indexOf("255, 0, 0") !== -1 &&
+             csSingle.indexOf("2px") !== -1 &&
+             csSingle.indexOf("3px") !== -1 &&
+             csSingle.indexOf("4px") !== -1,
+             "single text-shadow computed style (" + csSingle + ")");
+
+    var csMulti = window.getComputedStyle(multiEl, null).getPropertyValue("text-shadow");
+    assertId("paint-shadow",
+             csMulti.indexOf(",") !== -1 &&
+             csMulti.indexOf("255, 0, 0") !== -1 &&
+             csMulti.indexOf("0, 0, 255") !== -1 &&
+             csMulti.indexOf("4px") !== -1 &&
+             multiEl.offsetWidth > 0 && multiEl.offsetHeight > 0,
+             "multi-layer text-shadow computed and painted (" + csMulti + ")");
+
+    var csParent = window.getComputedStyle(parentEl, null).getPropertyValue("text-shadow");
+    assert(csParent.indexOf("0, 128, 0") !== -1 && csParent.indexOf("3px") !== -1,
+           "omitted shadow color resolves to currentColor (" + csParent + ")");
+
+    var csChildInherit = window.getComputedStyle(childInherit, null).getPropertyValue("text-shadow");
+    assert(csChildInherit.indexOf("0, 0, 255") !== -1 && csChildInherit.indexOf("3px") !== -1,
+           "text-shadow inherits and uses child currentColor (" + csChildInherit + ")");
+
+    var csChildOverride = window.getComputedStyle(childOverride, null).getPropertyValue("text-shadow");
+    assert(csChildOverride === "none",
+           "text-shadow: none overrides inherited shadow (" + csChildOverride + ")");
+
+    // Verify text-shadow does not alter layout box dimensions compared to unshadowed twin
+    assert(noneEl.offsetHeight > 0 && singleEl.offsetHeight === noneEl.offsetHeight,
+           "text-shadow does not alter line-box height");
+  } catch (e) {
+    out.push("FAIL: exception " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

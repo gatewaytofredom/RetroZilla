@@ -785,6 +785,13 @@ QuotesAtOffset(const nsRuleDataStruct& aRuleDataStruct, size_t aOffset)
                      NS_REINTERPRET_CAST(const char*, &aRuleDataStruct) + aOffset);
 }
 
+inline const nsCSSShadow*
+ShadowAtOffset(const nsRuleDataStruct& aRuleDataStruct, size_t aOffset)
+{
+  return * NS_REINTERPRET_CAST(const nsCSSShadow*const*,
+                     NS_REINTERPRET_CAST(const char*, &aRuleDataStruct) + aOffset);
+}
+
 inline nsRuleNode::RuleDetail
 nsRuleNode::CheckSpecifiedProperties(const nsStyleStructID aSID,
                                      const nsRuleDataStruct& aRuleDataStruct)
@@ -870,7 +877,17 @@ nsRuleNode::CheckSpecifiedProperties(const nsStyleStructID aSID,
         break;
 
       case eCSSType_Shadow:
-        NS_NOTYETIMPLEMENTED("nsCSSShadow not yet transferred to structs");
+        {
+          ++total;
+          const nsCSSShadow* shadow =
+              ShadowAtOffset(aRuleDataStruct, prop->offset);
+          if (shadow) {
+            ++specified;
+            if (eCSSUnit_Inherit == shadow->mXOffset.GetUnit()) {
+              ++inherited;
+            }
+          }
+        }
         break;
 
       default:
@@ -2230,6 +2247,7 @@ nsRuleNode::ComputeTextData(nsStyleStruct* aStartStruct,
 
   RZComputeWordWrap(textData, text, parentText, aContext, inherited);
   RZComputeWebkitTextFillColor(textData, text, parentText, aContext, inherited);
+  RZComputeTextShadow(textData, text, parentText, aContext, inherited);
 
   if (inherited)
     // We inherited, and therefore can't be cached in the rule node.  We have to be put right on the
