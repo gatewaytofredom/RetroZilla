@@ -5,6 +5,7 @@ Strict VC6-safe C++98, 2-space indent. No C++11, no unspaced `>>` templates, no 
 ## Core Files & Entry Symbols
 - `nsCSSParser.cpp` (~9K LOC): `CSSParserImpl` declarations and core property/rule parsing (`ParseColor`, `ParseVariant`, `ParseMediaRule`, `ParseSupportsRule`, `ParseLayerRule`, `ParseGrid*`, `ParseTransform*`, `ParseGradientValue`). Do not append large new features here; split into focused `nsCSSParser*.cpp` TUs (see Cards 145, 193).
 - `nsCSSScanner.cpp`: CSS tokenizer (`nsCSSScanner::Next`, `UngetToken`).
+- `nsCSSSelectorModern.cpp`: Selectors Level 4 `:not()` list and `:has()` relational parsing, matching, and invalidation.
 - `nsCSSStyleSheet.cpp` (~4.6K LOC): Stylesheet rule storage, `@media`/`@layer` cascade ordering, selector matching.
 - `nsRuleNode.cpp` (~5.8K LOC): Style struct computation (`ComputePositionData`, `ComputeDisplayData`, `ComputeBackgroundData`, `var()`/`calc()` resolution).
 - `nsStyleStruct.h` / `nsStyleStruct.cpp`: Computed style structs (`nsStylePosition`, `nsStyleDisplay`, `nsStyleBackground`, etc.). Avoid bloating `nsStylePosition` on 128 MB RAM targets.

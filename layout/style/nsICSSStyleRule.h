@@ -123,6 +123,8 @@ private:
   nsAttrSelector& operator=(const nsAttrSelector& aCopy); 
 };
 
+struct nsCSSSelectorList;
+
 struct nsCSSSelector {
 public:
   nsCSSSelector(void);
@@ -166,6 +168,8 @@ public:
   nsAttrSelector* mAttrList;
   PRUnichar       mOperator;
   nsCSSSelector*  mNegations;
+  nsCSSSelectorList* mNotList;
+  nsCSSSelectorList* mHasList;
 
   nsCSSSelector*  mNext;
 private: 

@@ -274,6 +274,8 @@ nsCSSSelector::nsCSSSelector(void)
     mAttrList(nsnull), 
     mOperator(0),
     mNegations(nsnull),
+    mNotList(nsnull),
+    mHasList(nsnull),
     mNext(nsnull)
 {
   MOZ_COUNT_CTOR(nsCSSSelector);
@@ -288,6 +290,7 @@ nsCSSSelector::Clone(PRBool aDeepNext, PRBool aDeepNegations) const
 
   result->mNameSpace = mNameSpace;
   result->mTag = mTag;
+  result->mOperator = mOperator;
   
   NS_IF_CLONE(mIDList);
   NS_IF_CLONE(mClassList);
@@ -298,6 +301,22 @@ nsCSSSelector::Clone(PRBool aDeepNext, PRBool aDeepNegations) const
   // mNegations can't have an mNext.
   if (aDeepNegations) {
     NS_IF_DEEP_CLONE(nsCSSSelector, mNegations, (PR_TRUE, PR_FALSE));
+  }
+
+  if (mNotList) {
+    result->mNotList = mNotList->Clone();
+    if (!result->mNotList) {
+      delete result;
+      return nsnull;
+    }
+  }
+
+  if (mHasList) {
+    result->mHasList = mHasList->Clone();
+    if (!result->mHasList) {
+      delete result;
+      return nsnull;
+    }
   }
 
   if (aDeepNext) {
@@ -327,6 +346,8 @@ void nsCSSSelector::Reset(void)
   // No need to worry about multiple levels of recursion since an
   // mNegations can't have an mNext.
   NS_IF_DEEP_DELETE(nsCSSSelector, mNegations);
+  NS_IF_DELETE(mNotList);
+  NS_IF_DELETE(mHasList);
   mOperator = PRUnichar(0);
 }
 
@@ -446,6 +467,32 @@ PRInt32 nsCSSSelector::CalcWeight(void) const
   }
   if (nsnull != mNegations) {
     weight += mNegations->CalcWeight();
+  }
+  if (nsnull != mNotList) {
+    PRInt32 maxWeight = 0;
+    for (nsCSSSelectorList* item = mNotList; item; item = item->mNext) {
+      PRInt32 itemWeight = 0;
+      for (nsCSSSelector* sel = item->mSelectors; sel; sel = sel->mNext) {
+        itemWeight += sel->CalcWeight();
+      }
+      if (itemWeight > maxWeight) {
+        maxWeight = itemWeight;
+      }
+    }
+    weight += maxWeight;
+  }
+  if (nsnull != mHasList) {
+    PRInt32 maxWeight = 0;
+    for (nsCSSSelectorList* item = mHasList; item; item = item->mNext) {
+      PRInt32 itemWeight = 0;
+      for (nsCSSSelector* sel = item->mSelectors; sel; sel = sel->mNext) {
+        itemWeight += sel->CalcWeight();
+      }
+      if (itemWeight > maxWeight) {
+        maxWeight = itemWeight;
+      }
+    }
+    weight += maxWeight;
   }
   return weight;
 }
@@ -677,6 +724,22 @@ void nsCSSSelector::ToStringInternal(nsAString& aString,
     mNegations->ToStringInternal(aString, aSheet, PR_FALSE, aNegatedIndex + 1);
   }
 
+  if (mNotList) {
+    aString.AppendLiteral(":not(");
+    nsAutoString inner;
+    mNotList->ToString(inner, aSheet);
+    aString.Append(inner);
+    aString.Append(PRUnichar(')'));
+  }
+
+  if (mHasList) {
+    aString.AppendLiteral(":has(");
+    nsAutoString inner;
+    mHasList->ToString(inner, aSheet);
+    aString.Append(inner);
+    aString.Append(PRUnichar(')'));
+  }
+
   // Append the operator only if the selector is not negated and is not
   // a pseudo-element
   if (!aIsNegated && mOperator && !aIsPseudoElem) {
@@ -731,6 +794,8 @@ nsCSSSelectorList*
 nsCSSSelectorList::Clone(PRBool aDeep) const
 {
   nsCSSSelectorList *result = new nsCSSSelectorList();
+  if (!result)
+    return nsnull;
   result->mWeight = mWeight;
   NS_IF_CLONE(mSelectors);
 

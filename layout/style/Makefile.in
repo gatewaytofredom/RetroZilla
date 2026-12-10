@@ -137,6 +137,7 @@ CPPSRCS		= \
 		nsCSSRule.cpp \
 		nsCSSRules.cpp \
 		nsCSSScanner.cpp \
+		nsCSSSelectorModern.cpp \
 		nsCSSStruct.cpp \
 		nsCSSStyleRule.cpp \
 		nsCSSStyleSheet.cpp \

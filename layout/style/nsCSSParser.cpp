@@ -201,7 +201,8 @@ CSSParserImpl::CSSParserImpl()
     mCurrentLayerIndex(-1),
     mNestingDepth(0),
     mLightDarkDepth(0),
-    mColorFuncDepth(0)
+    mColorFuncDepth(0),
+    mParsingHas(PR_FALSE)
 #ifdef DEBUG
     , mScannerInited(PR_FALSE)
 #endif
@@ -1164,6 +1165,8 @@ static PRBool IsSinglePseudoClass(const nsCSSSelector& aSelector)
                 (aSelector.mClassList == nsnull) &&
                 (aSelector.mAttrList == nsnull) &&
                 (aSelector.mNegations == nsnull) &&
+                (aSelector.mNotList == nsnull) &&
+                (aSelector.mHasList == nsnull) &&
                 (aSelector.mPseudoClassList != nsnull) &&
                 (aSelector.mPseudoClassList->mNext == nsnull));
 }
@@ -1857,6 +1860,7 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
        nsCSSPseudoClasses::nthLastOfType == pseudo ||
        nsCSSPseudoClasses::is == pseudo ||
        nsCSSPseudoClasses::where == pseudo ||
+       nsCSSPseudoClasses::has == pseudo ||
        nsCSSPseudoClasses::hostContext == pseudo ||
        nsCSSPseudoElements::slotted == pseudo)) { // There are no other function pseudos
     REPORT_UNEXPECTED_TOKEN(PEPseudoSelNonFunc);
@@ -1880,8 +1884,9 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
       return eSelectorParsingStatus_Error;
     }
     // CSS 3 Negation pseudo-class takes one simple selector as argument
+    aDataMask |= SEL_MASK_PCLASS;
     nsSelectorParsingStatus parsingStatus =
-      ParseNegatedSimpleSelector(aDataMask, aSelector, aErrorCode);
+      ParseNotSelectorList(aDataMask, aSelector, aErrorCode);
     if (eSelectorParsingStatus_Continue != parsingStatus) {
       return parsingStatus;
     }
@@ -2051,6 +2056,13 @@ CSSParserImpl::ParsePseudoSelector(PRInt32&       aDataMask,
         return eSelectorParsingStatus_Error;
       }
       aSelector.AddPseudoClass(pseudo);
+    }
+    else if (nsCSSPseudoClasses::has == pseudo) {
+      nsSelectorParsingStatus parsingStatus =
+        ParseHasSelectorList(aDataMask, aSelector, aErrorCode);
+      if (eSelectorParsingStatus_Continue != parsingStatus) {
+        return parsingStatus;
+      }
     }
     // XXX are there more pseudo classes which accept arguments ?
     else {

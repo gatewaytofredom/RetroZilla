@@ -1,0 +1,12 @@
+{
+  "file": "rz-css-has-and-not-list.htm",
+  "min_pass": 11,
+  "proof": {
+    "prefs": {
+      "layout.css.has-selector.enabled": false
+    },
+    "expect_fail": [
+      "has-relational"
+    ]
+  }
+}

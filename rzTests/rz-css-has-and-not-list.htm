@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS :not() selector list and :has() relational pseudo-class</title>
+<style>
+  .item { color: rgb(10, 10, 10); }
+  .not-list:not(.a, .b) { color: rgb(0, 128, 0); }
+  .not-compound:not(div.foo) { color: rgb(0, 0, 200); }
+  .not-complex:not(.outer .inner) { color: rgb(128, 0, 128); }
+
+  .box { color: rgb(20, 20, 20); }
+  .has-child:has(> .child-hit) { color: rgb(200, 0, 0); }
+  .has-desc:has(.desc-hit) { color: rgb(0, 150, 150); }
+  .has-next:has(+ .next-hit) { color: rgb(180, 90, 0); }
+  .has-later:has(~ .later-hit) { color: rgb(90, 180, 0); }
+  .has-list:has(> .m1, + .m2) { color: rgb(70, 70, 210); }
+
+  .dyn-parent { color: rgb(30, 30, 30); }
+  .dyn-parent:has(> .dyn-hit) { color: rgb(220, 20, 60); }
+
+  .dyn-form { color: rgb(40, 40, 40); }
+  .dyn-form:has(input:checked) { color: rgb(34, 139, 34); }
+
+  .dyn-sib { color: rgb(50, 50, 50); }
+  .dyn-sib:has(+ .sib-hit) { color: rgb(75, 0, 130); }
+</style>
+</head>
+<body>
+  <div id="nl-none" class="item not-list"></div>
+  <div id="nl-a" class="item not-list a"></div>
+  <div id="nl-b" class="item not-list b"></div>
+
+  <div id="nc-div-foo" class="item not-compound foo"></div>
+  <span id="nc-span-foo" class="item not-compound foo"></span>
+  <div id="nc-div-plain" class="item not-compound"></div>
+
+  <div class="outer"><span id="nx-inside" class="item not-complex inner"></span></div>
+  <div><span id="nx-outside" class="item not-complex inner"></span></div>
+
+  <div id="hc-direct" class="box has-child"><span class="child-hit"></span></div>
+  <div id="hc-grand" class="box has-child"><div><span class="child-hit"></span></div></div>
+
+  <div id="hd-anc" class="box has-desc"><div><span class="desc-hit"></span></div></div>
+  <div id="hd-none" class="box has-desc"><div><span></span></div></div>
+
+  <div>
+    <div id="hn-hit" class="box has-next"></div><div class="next-hit"></div>
+    <div id="hn-miss" class="box has-next"></div><div></div><div class="next-hit"></div>
+  </div>
+
+  <div>
+    <div id="hl-hit" class="box has-later"></div><div></div><div class="later-hit"></div>
+  </div>
+
+  <div>
+    <div id="hm-child" class="box has-list"><span class="m1"></span></div>
+    <div id="hm-sib" class="box has-list"></div><div class="m2"></div>
+  </div>
+
+  <div id="dp" class="dyn-parent"><span id="dc"></span></div>
+  <form id="df" class="dyn-form"><input id="dcb" type="checkbox"></form>
+  <div><div id="ds" class="dyn-sib"></div><div id="ds-next"></div></div>
+
+  <pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assert(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+  function colorOf(id) {
+    return getComputedStyle(document.getElementById(id), null).color;
+  }
+
+  try {
+    assert("not-selector-list",
+           colorOf("nl-none") === "rgb(0, 128, 0)" &&
+           colorOf("nl-a") === "rgb(10, 10, 10)" &&
+           colorOf("nl-b") === "rgb(10, 10, 10)",
+           ":not(.a, .b) matches only when neither .a nor .b is present");
+
+    assert("not-selector-list",
+           colorOf("nc-div-foo") === "rgb(10, 10, 10)" &&
+           colorOf("nc-span-foo") === "rgb(0, 0, 200)" &&
+           colorOf("nc-div-plain") === "rgb(0, 0, 200)",
+           ":not(div.foo) excludes div.foo while matching span.foo and plain div");
+
+    assert("not-selector-list",
+           colorOf("nx-inside") === "rgb(10, 10, 10)" &&
+           colorOf("nx-outside") === "rgb(128, 0, 128)",
+           ":not(.outer .inner) excludes .inner inside .outer");
+
+    assert("has-relational",
+           colorOf("hc-direct") === "rgb(200, 0, 0)" &&
+           colorOf("hc-grand") === "rgb(20, 20, 20)",
+           ":has(> .child-hit) matches direct child only");
+
+    assert("has-relational",
+           colorOf("hd-anc") === "rgb(0, 150, 150)" &&
+           colorOf("hd-none") === "rgb(20, 20, 20)",
+           ":has(.desc-hit) matches ancestor of descendant");
+
+    assert("has-relational",
+           colorOf("hn-hit") === "rgb(180, 90, 0)" &&
+           colorOf("hn-miss") === "rgb(20, 20, 20)",
+           ":has(+ .next-hit) matches immediate next sibling only");
+
+    assert("has-relational",
+           colorOf("hl-hit") === "rgb(90, 180, 0)",
+           ":has(~ .later-hit) matches following sibling");
+
+    assert("has-relational",
+           colorOf("hm-child") === "rgb(70, 70, 210)" &&
+           colorOf("hm-sib") === "rgb(70, 70, 210)",
+           ":has(> .m1, + .m2) matches relative selector list");
+
+    var beforeDp = colorOf("dp");
+    document.getElementById("dc").className = "dyn-hit";
+    var afterDp = colorOf("dp");
+    assert("has-relational",
+           beforeDp === "rgb(30, 30, 30)" && afterDp === "rgb(220, 20, 60)",
+           "dynamic class change invalidates :has(> .dyn-hit)");
+
+    var beforeDf = colorOf("df");
+    document.getElementById("dcb").checked = true;
+    var afterDf = colorOf("df");
+    assert("has-relational",
+           beforeDf === "rgb(40, 40, 40)" && afterDf === "rgb(34, 139, 34)",
+           "dynamic :checked state invalidates :has(input:checked)");
+
+    var beforeDs = colorOf("ds");
+    document.getElementById("ds-next").className = "sib-hit";
+    var afterDs = colorOf("ds");
+    assert("has-relational",
+           beforeDs === "rgb(50, 50, 50)" && afterDs === "rgb(75, 0, 130)",
+           "dynamic sibling class change invalidates :has(+ .sib-hit)");
+  } catch (e) {
+    out.push("FAIL [exception]: " + e);
+  }
+
+  document.getElementById("out").textContent = out.join("\n");
+})();
+</script>
+</body>
+</html>

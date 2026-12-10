@@ -92,6 +92,7 @@ extern nsIContent* RZGetMatchingShadowHost();
 #include "nsICSSLoaderObserver.h"
 #include "nsRuleWalker.h"
 #include "nsCSSPseudoClasses.h"
+#include "nsCSSSelectorModern.h"
 #include "nsINameSpaceManager.h"
 #include "nsXMLNameSpaceMap.h"
 #include "nsITextContent.h"
@@ -406,6 +407,7 @@ struct RuleCascadeData {
   nsVoidArray       mStateSelectors;
   nsVoidArray       mClassSelectors;
   nsVoidArray       mIDSelectors;
+  nsVoidArray       mHasSelectors;
   PLDHashTable      mAttributeSelectors; // nsIAtom* -> nsVoidArray*
   PLDHashTable      mRuleLayerRanks;     // nsICSSStyleRule* -> PRInt32 rank
 
@@ -4245,6 +4247,20 @@ static PRBool SelectorMatches(RuleProcessorData &data,
     result = SelectorMatches(data, aSelector->mNegations, aStateMask,
                              aAttribute, aNegationIndex+1);
   }
+  if (result && (nsnull != aSelector->mNotList)) {
+    for (nsCSSSelectorList* notItem = aSelector->mNotList; notItem;
+         notItem = notItem->mNext) {
+      if (RZSelectorMatchesChain(data, notItem->mSelectors, aStateMask, aAttribute)) {
+        result = PR_FALSE;
+        break;
+      }
+    }
+  }
+  if (result && (nsnull != aSelector->mHasList)) {
+    if (!RZHasSelectorMatches(data.mPresContext, data.mContent, aSelector->mHasList)) {
+      result = PR_FALSE;
+    }
+  }
   return result;
 }
 
@@ -4530,8 +4546,13 @@ nsCSSRuleProcessor::HasStateDependentStyle(StateRuleProcessorData* aData,
   // |IsStateSelector| below determines which selectors are in
   // |cascade->mStateSelectors|.
   StateEnumData data(aData);
-  if (cascade)
+  if (cascade) {
     cascade->mStateSelectors.EnumerateForwards(StateEnumFunc, &data);
+    if (cascade->mHasSelectors.Count() > 0) {
+      RZCheckHasInvalidation(aData->mPresContext, aData->mContent,
+                             aData->mStateMask, nsnull, cascade->mHasSelectors);
+    }
+  }
   *aResult = data.change;
   return NS_OK;
 }
@@ -4605,6 +4626,10 @@ nsCSSRuleProcessor::HasAttributeDependentStyle(AttributeRuleProcessorData* aData
                              PL_DHASH_LOOKUP));
     if (PL_DHASH_ENTRY_IS_BUSY(entry)) {
       entry->mSelectors->EnumerateForwards(AttributeEnumFunc, &data);
+    }
+    if (cascade->mHasSelectors.Count() > 0) {
+      RZCheckHasInvalidation(aData->mPresContext, aData->mContent,
+                             0, aData->mAttribute, cascade->mHasSelectors);
     }
   }
 
@@ -4703,6 +4728,22 @@ AddRule(void* aRuleInfo, void* aCascade)
         if (!array)
           return PR_FALSE;
         array->AppendElement(selector);
+      }
+    }
+    if (selector->mHasList) {
+      cascade->mHasSelectors.AppendElement(selector);
+    }
+    for (nsCSSSelectorList* notItem = selector->mNotList; notItem;
+         notItem = notItem->mNext) {
+      for (nsCSSSelector* ns = notItem->mSelectors; ns; ns = ns->mNext) {
+        if (IsStateSelector(*ns)) stateArray->AppendElement(selector);
+        if (ns->mIDList) idArray->AppendElement(selector);
+        if (ns->mClassList) classArray->AppendElement(selector);
+        for (nsAttrSelector* na = ns->mAttrList; na; na = na->mNext) {
+          nsVoidArray* array = cascade->AttributeListFor(na->mAttr);
+          if (!array) return PR_FALSE;
+          array->AppendElement(selector);
+        }
       }
     }
   }
@@ -4960,6 +5001,30 @@ nsCSSRuleProcessor::GetRuleCascade(nsPresContext* aPresContext)
     }
   }
   return cascade;
+}
+
+PRBool
+RZSelectorMatchesSingle(RuleProcessorData& aData,
+                        nsCSSSelector* aSelector,
+                        PRInt32 aStateMask,
+                        nsIAtom* aAttribute)
+{
+  return aSelector && SelectorMatches(aData, aSelector, aStateMask, aAttribute, 0);
+}
+
+PRBool
+RZSelectorMatchesChain(RuleProcessorData& aData,
+                       nsCSSSelector* aSelector,
+                       PRInt32 aStateMask,
+                       nsIAtom* aAttribute)
+{
+  if (!aSelector) {
+    return PR_FALSE;
+  }
+  if (!SelectorMatches(aData, aSelector, aStateMask, aAttribute, 0)) {
+    return PR_FALSE;
+  }
+  return !aSelector->mNext || SelectorMatchesTree(aData, aSelector->mNext);
 }
 
 // RetroZilla: match an element against a parsed selector list

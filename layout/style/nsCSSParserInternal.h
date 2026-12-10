@@ -267,6 +267,18 @@ protected:
                                                      nsCSSSelector& aSelector,
                                                      nsresult&      aErrorCode);
 
+  nsSelectorParsingStatus ParseInnerSelectorList(nsresult&           aErrorCode,
+                                                 nsCSSSelectorList*& aOutList,
+                                                 PRBool              aAllowRelative);
+
+  nsSelectorParsingStatus ParseNotSelectorList(PRInt32&       aDataMask,
+                                               nsCSSSelector& aSelector,
+                                               nsresult&      aErrorCode);
+
+  nsSelectorParsingStatus ParseHasSelectorList(PRInt32&       aDataMask,
+                                               nsCSSSelector& aSelector,
+                                               nsresult&      aErrorCode);
+
   nsSelectorParsingStatus ParseSelector(nsresult&      aErrorCode,
                                         nsCSSSelector& aSelectorResult);
 
@@ -521,6 +533,7 @@ protected:
   PRPackedBool  mParsingCompoundProperty : 1;
   PRPackedBool  mRecordingDeclTokens : 1;
   PRPackedBool  mSawVarFunction : 1;
+  PRPackedBool  mParsingHas : 1;
 
   nsAutoString  mDeclRawValue;
   nsVoidArray   mLayers;
