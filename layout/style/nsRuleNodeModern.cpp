@@ -51,6 +51,7 @@
 #define RZ_RULE_NODE_MODERN_TU
 #include "nsRuleNode.cpp"
 #include "nsContentUtils.h"
+#include "nsIRenderingContext.h"
 
 nscoord CalcLength(const nsCSSValue& aValue,
                    const nsFont* aFont, 
@@ -76,10 +77,29 @@ nscoord CalcLength(const nsCSSValue& aValue,
     font = aFont;
   }
   switch (unit) {
-    case eCSSUnit_EM:
-    case eCSSUnit_Char: {
+    case eCSSUnit_EM: {
       return NSToCoordRound(aValue.GetFloatValue() * (float)font->size);
-      // XXX scale against font metrics height instead?
+    }
+    case eCSSUnit_Char: {
+      nscoord zeroWidth = 0;
+      nsCOMPtr<nsIFontMetrics> fm = aPresContext ? aPresContext->GetMetricsFor(*font) : nsnull;
+      nsIDeviceContext* dc = aPresContext ? aPresContext->DeviceContext() : nsnull;
+      nsIRenderingContext* rawRC = nsnull;
+      if (fm && dc && NS_SUCCEEDED(dc->CreateRenderingContext(rawRC)) && rawRC) {
+        nsCOMPtr<nsIRenderingContext> rc = dont_AddRef(rawRC);
+        rc->SetFont(fm);
+        PRUnichar zero = PRUnichar('0');
+        if (NS_FAILED(rc->GetWidth(zero, zeroWidth)) || zeroWidth <= 0) {
+          zeroWidth = 0;
+        }
+      }
+      if (zeroWidth <= 0 && fm) {
+        fm->GetAveCharWidth(zeroWidth);
+      }
+      if (zeroWidth <= 0) {
+        zeroWidth = NSToCoordRound((float)font->size * 0.5f);
+      }
+      return NSToCoordRound(aValue.GetFloatValue() * (float)zeroWidth);
     }
     case eCSSUnit_EN: {
       return NSToCoordRound((aValue.GetFloatValue() * (float)font->size) / 2.0f);
@@ -542,6 +562,32 @@ PRBool SetCoord(const nsCSSValue& aValue, nsStyleCoord& aCoord,
     result = PR_FALSE;
   }
   else if (aValue.GetUnit() == eCSSUnit_Array &&
+           aValue.GetArrayValue()->Count() == 2 &&
+           aValue.GetArrayValue()->Item(0).GetUnit() == eCSSUnit_Enumerated &&
+           aValue.GetArrayValue()->Item(0).GetIntValue() == NS_CSS_FUNC_FIT_CONTENT) {
+    const nsCSSValue& arg = aValue.GetArrayValue()->Item(1);
+    if (arg.GetUnit() == eCSSUnit_Percent) {
+      float pct = arg.GetPercentValue();
+      if (aClampNonNeg && pct < 0.0f) pct = 0.0f;
+      aCoord.SetFitContentPercentValue(pct);
+    } else if (arg.GetUnit() == eCSSUnit_Array) {
+      nscoord mathResult;
+      if (RZEvalMathFunction(arg, nsnull, aStyleContext, aPresContext,
+                             aPercentBasis, aInherited, mathResult)) {
+        if (aClampNonNeg && mathResult < 0) mathResult = 0;
+        aCoord.SetFitContentCoordValue(mathResult);
+      } else {
+        result = PR_FALSE;
+      }
+    } else if (arg.IsLengthUnit()) {
+      nscoord len = CalcLength(arg, nsnull, aStyleContext, aPresContext, aInherited);
+      if (aClampNonNeg && len < 0) len = 0;
+      aCoord.SetFitContentCoordValue(len);
+    } else {
+      result = PR_FALSE;
+    }
+  }
+  else if (aValue.GetUnit() == eCSSUnit_Array &&
            ((aMask & SETCOORD_LENGTH) != 0 || (aMask & SETCOORD_PERCENT) != 0)) {
     /* RetroZilla (card 034 / 144): min()/max()/clamp()/calc() evaluate to a length */
     nscoord mathResult;
@@ -555,10 +601,6 @@ PRBool SetCoord(const nsCSSValue& aValue, nsStyleCoord& aCoord,
       result = PR_FALSE;
     }
   }
-  else if (((aMask & SETCOORD_LENGTH) != 0) &&
-           (aValue.GetUnit() == eCSSUnit_Char)) {
-    aCoord.SetIntValue(NSToIntFloor(aValue.GetFloatValue()), eStyleUnit_Chars);
-  } 
   else if (((aMask & SETCOORD_LENGTH) != 0) && 
            aValue.IsLengthUnit()) {
     aCoord.SetCoordValue(CalcLength(aValue, nsnull, aStyleContext, aPresContext, aInherited));

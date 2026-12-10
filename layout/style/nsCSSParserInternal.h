@@ -457,6 +457,8 @@ protected:
   PRBool ParsePositiveVariant(nsresult& aErrorCode, nsCSSValue& aValue, 
                               PRInt32 aVariantMask, 
                               const PRInt32 aKeywordTable[]); 
+  PRBool ParseIntrinsicSize(nsresult& aErrorCode, nsCSSValue& aValue,
+                            PRInt32 aVariantMask);
   PRBool ParseCounter(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseAttr(nsresult& aErrorCode, nsCSSValue& aValue);
   PRBool ParseURL(nsresult& aErrorCode, nsCSSValue& aValue);

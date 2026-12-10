@@ -1889,7 +1889,10 @@ PRBool CSSParserImpl::ParseFlex(nsresult& aErrorCode)
     }
     if (eCSSToken_Symbol == mToken.mType ||
         (eCSSToken_Ident == mToken.mType &&
-         !mToken.mIdent.LowerCaseEqualsLiteral("auto"))) {
+         !mToken.mIdent.LowerCaseEqualsLiteral("auto") &&
+         !mToken.mIdent.LowerCaseEqualsLiteral("min-content") &&
+         !mToken.mIdent.LowerCaseEqualsLiteral("max-content") &&
+         !mToken.mIdent.LowerCaseEqualsLiteral("fit-content"))) {
       UngetToken();
       break;
     }
@@ -1906,7 +1909,7 @@ PRBool CSSParserImpl::ParseFlex(nsresult& aErrorCode)
       }
     } else if (!haveBasis) {
       UngetToken();
-      if (!ParsePositiveVariant(aErrorCode, basis, VARIANT_AUTO | VARIANT_LP, nsnull)) {
+      if (!ParseIntrinsicSize(aErrorCode, basis, VARIANT_AUTO | VARIANT_LP)) {
         return PR_FALSE;
       }
       haveBasis = PR_TRUE;

@@ -167,6 +167,18 @@ void nsStyleCoord::SetFactorValue(float aValue)
   mValue.mFloat = aValue;
 }
 
+void nsStyleCoord::SetFitContentCoordValue(nscoord aValue)
+{
+  mUnit = eStyleUnit_FitContentCoord;
+  mValue.mInt = aValue;
+}
+
+void nsStyleCoord::SetFitContentPercentValue(float aValue)
+{
+  mUnit = eStyleUnit_FitContentPercent;
+  mValue.mFloat = aValue;
+}
+
 void nsStyleCoord::SetNormalValue(void)
 {
   mUnit = eStyleUnit_Normal;
@@ -195,6 +207,7 @@ void nsStyleCoord::AppendToString(nsString& aBuffer) const
     aBuffer.AppendFloat(mValue.mFloat);
   }
   else if ((eStyleUnit_Coord == mUnit) || 
+           (eStyleUnit_FitContentCoord == mUnit) ||
            (eStyleUnit_Proportional == mUnit) ||
            (eStyleUnit_Enumerated == mUnit) ||
            (eStyleUnit_Integer == mUnit)) {
@@ -206,8 +219,10 @@ void nsStyleCoord::AppendToString(nsString& aBuffer) const
 
   switch (mUnit) {
     case eStyleUnit_Null:         aBuffer.AppendLiteral("Null");     break;
-    case eStyleUnit_Coord:        aBuffer.AppendLiteral("tw");       break;
-    case eStyleUnit_Percent:      aBuffer.AppendLiteral("%");        break;
+    case eStyleUnit_Coord:             aBuffer.AppendLiteral("tw");       break;
+    case eStyleUnit_FitContentCoord:   aBuffer.AppendLiteral("fit-tw");   break;
+    case eStyleUnit_Percent:           aBuffer.AppendLiteral("%");        break;
+    case eStyleUnit_FitContentPercent: aBuffer.AppendLiteral("fit-%");    break;
     case eStyleUnit_Factor:       aBuffer.AppendLiteral("f");        break;
     case eStyleUnit_Normal:       aBuffer.AppendLiteral("Normal");   break;
     case eStyleUnit_Auto:         aBuffer.AppendLiteral("Auto");     break;

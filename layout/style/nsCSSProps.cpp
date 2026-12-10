@@ -1140,6 +1140,13 @@ const PRInt32 nsCSSProps::kPointerEventsKTable[] = {
   eCSSKeyword_UNKNOWN, -1
 };
 
+const PRInt32 nsCSSProps::kIntrinsicSizeKTable[] = {
+  eCSSKeyword_min_content, NS_STYLE_SIZE_MIN_CONTENT,
+  eCSSKeyword_max_content, NS_STYLE_SIZE_MAX_CONTENT,
+  eCSSKeyword_fit_content, NS_STYLE_SIZE_FIT_CONTENT,
+  eCSSKeyword_UNKNOWN, -1
+};
+
 const PRInt32 nsCSSProps::kShapeRenderingKTable[] = {
   eCSSKeyword_optimizespeed, NS_STYLE_SHAPE_RENDERING_OPTIMIZESPEED,
   eCSSKeyword_crispedges, NS_STYLE_SHAPE_RENDERING_CRISPEDGES,

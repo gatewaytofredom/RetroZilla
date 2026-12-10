@@ -762,4 +762,9 @@
 
 #endif // MOZ_SVG
 
+// CSS Intrinsic & Extrinsic Sizing keywords (for width/height/min/max/flex-basis)
+#define NS_STYLE_SIZE_MIN_CONTENT 1
+#define NS_STYLE_SIZE_MAX_CONTENT 2
+#define NS_STYLE_SIZE_FIT_CONTENT 3
+
 #endif /* nsStyleConsts_h___ */

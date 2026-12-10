@@ -4068,28 +4068,28 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
     pos->mWidth.SetIntValue((PRInt32)(posData.mWidth.GetFloatValue()), eStyleUnit_Proportional);
   else 
     SetCoord(posData.mWidth, pos->mWidth, parentPos->mWidth,
-             SETCOORD_LPAH, aContext, mPresContext, inherited,
-             eRZPercent_Width, PR_TRUE);
+             SETCOORD_LPAH | SETCOORD_ENUMERATED, aContext, mPresContext,
+             inherited, eRZPercent_Width, PR_TRUE);
   SetCoord(posData.mMinWidth, pos->mMinWidth, parentPos->mMinWidth,
-           SETCOORD_LPAH, aContext, mPresContext, inherited,
-           eRZPercent_Width, PR_TRUE);
+           SETCOORD_LPAH | SETCOORD_ENUMERATED, aContext, mPresContext,
+           inherited, eRZPercent_Width, PR_TRUE);
   if (! SetCoord(posData.mMaxWidth, pos->mMaxWidth, parentPos->mMaxWidth,
-                 SETCOORD_LPH, aContext, mPresContext, inherited,
-                 eRZPercent_Width, PR_TRUE)) {
+                 SETCOORD_LPH | SETCOORD_ENUMERATED, aContext, mPresContext,
+                 inherited, eRZPercent_Width, PR_TRUE)) {
     if (eCSSUnit_None == posData.mMaxWidth.GetUnit()) {
       pos->mMaxWidth.Reset();
     }
   }
 
   SetCoord(posData.mHeight, pos->mHeight, parentPos->mHeight,
-           SETCOORD_LPAH, aContext, mPresContext, inherited,
-           eRZPercent_Height, PR_TRUE);
+           SETCOORD_LPAH | SETCOORD_ENUMERATED, aContext, mPresContext,
+           inherited, eRZPercent_Height, PR_TRUE);
   SetCoord(posData.mMinHeight, pos->mMinHeight, parentPos->mMinHeight,
-           SETCOORD_LPAH, aContext, mPresContext, inherited,
-           eRZPercent_Height, PR_TRUE);
+           SETCOORD_LPAH | SETCOORD_ENUMERATED, aContext, mPresContext,
+           inherited, eRZPercent_Height, PR_TRUE);
   if (! SetCoord(posData.mMaxHeight, pos->mMaxHeight, parentPos->mMaxHeight,
-                 SETCOORD_LPH, aContext, mPresContext, inherited,
-                 eRZPercent_Height, PR_TRUE)) {
+                 SETCOORD_LPH | SETCOORD_ENUMERATED, aContext, mPresContext,
+                 inherited, eRZPercent_Height, PR_TRUE)) {
     if (eCSSUnit_None == posData.mMaxHeight.GetUnit()) {
       pos->mMaxHeight.Reset();
     }
@@ -4152,7 +4152,7 @@ nsRuleNode::ComputePositionData(nsStyleStruct* aStartStruct,
       if (fg) {
         SetCoord(posData.mFlexBasis, fg->mFlexBasis,
                  parentPos->FlexGrid()->mFlexBasis,
-                 SETCOORD_LPAH, aContext, mPresContext, inherited);
+                 SETCOORD_LPAH | SETCOORD_ENUMERATED, aContext, mPresContext, inherited);
       }
     }
   }

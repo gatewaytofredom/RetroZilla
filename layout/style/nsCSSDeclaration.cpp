@@ -393,6 +393,17 @@ PRBool nsCSSDeclaration::AppendCSSValueToString(nsCSSProperty aProperty, const n
         return PR_TRUE;
       }
     }
+    if (eCSSUnit_Array == unit) {
+      nsCSSValue::Array *array = aValue.GetArrayValue();
+      if (array->Count() == 2 &&
+          eCSSUnit_Enumerated == array->Item(0).GetUnit() &&
+          NS_CSS_FUNC_FIT_CONTENT == array->Item(0).GetIntValue()) {
+        aResult.AppendLiteral("fit-content(");
+        AppendCSSValueToString(aProperty, array->Item(1), aResult);
+        aResult.Append(PRUnichar(')'));
+        return PR_TRUE;
+      }
+    }
     switch (unit) {
       case eCSSUnit_Counter:  aResult.AppendLiteral("counter(");  break;
       case eCSSUnit_Counters: aResult.AppendLiteral("counters("); break;

@@ -3204,6 +3204,44 @@ PRBool CSSParserImpl::ParsePositiveVariant(nsresult& aErrorCode,
     return PR_TRUE; 
   } 
   return PR_FALSE; 
+}
+
+PRBool CSSParserImpl::ParseIntrinsicSize(nsresult& aErrorCode,
+                                           nsCSSValue& aValue,
+                                           PRInt32 aVariantMask)
+{
+  if (!nsContentUtils::GetBoolPref("layout.css.intrinsic-sizing.enabled", PR_TRUE)) {
+    return ParsePositiveVariant(aErrorCode, aValue, aVariantMask, nsnull);
+  }
+  if (GetToken(aErrorCode, PR_TRUE)) {
+    if (eCSSToken_Function == mToken.mType &&
+        mToken.mIdent.LowerCaseEqualsLiteral("fit-content")) {
+      if (!ExpectSymbol(aErrorCode, '(', PR_FALSE)) {
+        return PR_FALSE;
+      }
+      nsCSSValue innerVal;
+      if (!ParsePositiveVariant(aErrorCode, innerVal, VARIANT_LP, nsnull)) {
+        SkipUntil(aErrorCode, ')');
+        return PR_FALSE;
+      }
+      if (!ExpectSymbol(aErrorCode, ')', PR_TRUE)) {
+        SkipUntil(aErrorCode, ')');
+        return PR_FALSE;
+      }
+      nsRefPtr<nsCSSValue::Array> arr = nsCSSValue::Array::Create(2);
+      if (!arr) {
+        aErrorCode = NS_ERROR_OUT_OF_MEMORY;
+        return PR_FALSE;
+      }
+      arr->Item(0).SetIntValue(NS_CSS_FUNC_FIT_CONTENT, eCSSUnit_Enumerated);
+      arr->Item(1) = innerVal;
+      aValue.SetArrayValue(arr, eCSSUnit_Array);
+      return PR_TRUE;
+    }
+    UngetToken();
+  }
+  return ParsePositiveVariant(aErrorCode, aValue, aVariantMask | VARIANT_KEYWORD,
+                              nsCSSProps::kIntrinsicSizeKTable);
 } 
 
 // Assigns to aValue iff it returns PR_TRUE.
@@ -4311,7 +4349,7 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
     return ParsePositiveVariant(aErrorCode, aValue,
                                 VARIANT_INHERIT | VARIANT_NUMBER, nsnull);
   case eCSSProperty_flex_basis:
-    return ParsePositiveVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
+    return ParseIntrinsicSize(aErrorCode, aValue, VARIANT_AHLP);
   case eCSSProperty_order:
     return ParseVariant(aErrorCode, aValue,
                         VARIANT_INHERIT | VARIANT_INTEGER, nsnull);
@@ -4320,7 +4358,7 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   /* RetroZilla (card 167): logical sizes (LTR physical mapping) */
   case eCSSProperty_inline_size:
   case eCSSProperty_block_size:
-    return ParsePositiveVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
+    return ParseIntrinsicSize(aErrorCode, aValue, VARIANT_AHLP);
   case eCSSProperty_force_broken_image_icon:
     return ParsePositiveVariant(aErrorCode, aValue, VARIANT_INTEGER, nsnull);
   case eCSSProperty_caption_side:
@@ -4417,13 +4455,13 @@ PRBool CSSParserImpl::ParseSingleValueProperty(nsresult& aErrorCode,
   /* RetroZilla (card 167): logical max sizes (LTR physical mapping) */
   case eCSSProperty_max_inline_size:
   case eCSSProperty_max_block_size:
-    return ParsePositiveVariant(aErrorCode, aValue, VARIANT_HLPO, nsnull);
+    return ParseIntrinsicSize(aErrorCode, aValue, VARIANT_HLPO);
   case eCSSProperty_min_height:
   case eCSSProperty_min_width:
   /* RetroZilla (card 167): logical min sizes (LTR physical mapping) */
   case eCSSProperty_min_inline_size:
   case eCSSProperty_min_block_size:
-    return ParsePositiveVariant(aErrorCode, aValue, VARIANT_AHLP, nsnull);
+    return ParseIntrinsicSize(aErrorCode, aValue, VARIANT_AHLP);
   case eCSSProperty_opacity:
     return ParseVariant(aErrorCode, aValue, VARIANT_HN, nsnull);
   case eCSSProperty_orphans:

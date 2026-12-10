@@ -1,0 +1,12 @@
+{
+  "file": "rz-css-intrinsic-sizing-ch.htm",
+  "min_pass": 10,
+  "proof": {
+    "prefs": {
+      "layout.css.intrinsic-sizing.enabled": false
+    },
+    "expect_fail": [
+      "intrinsic-keywords"
+    ]
+  }
+}

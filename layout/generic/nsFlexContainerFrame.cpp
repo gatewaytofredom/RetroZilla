@@ -330,12 +330,22 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
     it->reflowState = childRS;
     it->metrics = childMetrics;
 
-    if (basis.GetUnit() == eStyleUnit_Coord) {
+    if (RZ_IsIntrinsicSizeCoord(basis)) {
+      it->baseMain = isRow
+        ? RZ_ResolveIntrinsicSize(aPresContext, child, aReflowState, basis,
+                                  mainAvail, it->mainBP, &csz)
+        : measuredMain;
+    } else if (basis.GetUnit() == eStyleUnit_Coord) {
       it->baseMain = basis.GetCoordValue() +
         ((cpos->mBoxSizing == NS_STYLE_BOX_SIZING_BORDER) ? 0 : it->mainBP);
     } else if (basis.GetUnit() == eStyleUnit_Percent && mainDefinite) {
       it->baseMain = (nscoord)((float)mainAvail * basis.GetPercentValue()) +
         ((cpos->mBoxSizing == NS_STYLE_BOX_SIZING_BORDER) ? 0 : it->mainBP);
+    } else if (RZ_IsIntrinsicSizeCoord(mainSizeProp)) {
+      it->baseMain = isRow
+        ? RZ_ResolveIntrinsicSize(aPresContext, child, aReflowState, mainSizeProp,
+                                  mainAvail, it->mainBP, &csz)
+        : measuredMain;
     } else if (mainSizeProp.GetUnit() == eStyleUnit_Coord) {
       it->baseMain = mainSizeProp.GetCoordValue() +
         ((cpos->mBoxSizing == NS_STYLE_BOX_SIZING_BORDER) ? 0 : it->mainBP);
@@ -346,16 +356,24 @@ nsFlexContainerFrame::Reflow(nsPresContext*          aPresContext,
       it->baseMain = measuredMain;
     }
 
-    it->maxMain = RZResolveFlexCoord(maxMainProp, mainAvail, mainDefinite, NS_MAXSIZE);
-    if (maxMainProp.GetUnit() != eStyleUnit_Null &&
-        it->maxMain < NS_MAXSIZE &&
-        cpos->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER) {
-      it->maxMain += it->mainBP;
+    if (isRow && RZ_IsIntrinsicSizeCoord(maxMainProp)) {
+      it->maxMain = RZ_ResolveIntrinsicSize(aPresContext, child, aReflowState,
+                                            maxMainProp, mainAvail, it->mainBP, &csz);
+    } else {
+      it->maxMain = RZResolveFlexCoord(maxMainProp, mainAvail, mainDefinite, NS_MAXSIZE);
+      if (maxMainProp.GetUnit() != eStyleUnit_Null &&
+          it->maxMain < NS_MAXSIZE &&
+          cpos->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER) {
+        it->maxMain += it->mainBP;
+      }
     }
 
-    it->minMain = RZResolveFlexCoord(minMainProp, mainAvail, mainDefinite, 0);
-    if (minMainProp.GetUnit() != eStyleUnit_Null &&
-        minMainProp.GetUnit() != eStyleUnit_Auto) {
+    if (isRow && RZ_IsIntrinsicSizeCoord(minMainProp)) {
+      it->minMain = RZ_ResolveIntrinsicSize(aPresContext, child, aReflowState,
+                                            minMainProp, mainAvail, it->mainBP, &csz);
+    } else if (minMainProp.GetUnit() != eStyleUnit_Null &&
+               minMainProp.GetUnit() != eStyleUnit_Auto) {
+      it->minMain = RZResolveFlexCoord(minMainProp, mainAvail, mainDefinite, 0);
       if (cpos->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER) {
         it->minMain += it->mainBP;
       }

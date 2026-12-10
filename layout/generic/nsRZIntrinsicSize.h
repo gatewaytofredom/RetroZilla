@@ -88,6 +88,18 @@ RZIntrinsicSizes RZ_GetIntrinsicISizes(nsPresContext*           aPresContext,
                                        const nsHTMLReflowState& aParentReflowState,
                                        PRBool                   aForceRefresh = PR_FALSE);
 
+PRBool RZ_IsIntrinsicSizeCoord(const nsStyleCoord& aCoord);
+
+PRBool RZ_IsProbingIntrinsicISizes(nsIFrame* aFrame);
+
+nscoord RZ_ResolveIntrinsicSize(nsPresContext*           aPresContext,
+                                nsIFrame*                aFrame,
+                                const nsHTMLReflowState& aParentReflowState,
+                                const nsStyleCoord&      aCoord,
+                                nscoord                  aAvailBorderBox,
+                                nscoord                  aChildBP,
+                                const RZIntrinsicSizes*  aPrecomputedSizes = nsnull);
+
 void RZ_StoreIntrinsicISizes(nsPresContext*          aPresContext,
                              nsIFrame*               aFrame,
                              const RZIntrinsicSizes& aSizes);

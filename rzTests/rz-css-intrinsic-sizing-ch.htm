@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CSS Intrinsic Sizing Keywords and ch Unit</title>
+<style>
+  body { margin: 16px; font-family: sans-serif; font-size: 20px; }
+  .box { background: #eef; border: 0; padding: 0; margin: 4px 0; }
+  #w-min { width: min-content; }
+  #w-max { width: max-content; }
+  #narrow-cb { width: 120px; }
+  #wide-cb { width: 600px; }
+  #w-fit-narrow { width: fit-content; }
+  #w-fit-wide { width: fit-content; }
+  #w-fit-fn { width: fit-content(140px); }
+  #minw-max { width: 10px; min-width: max-content; }
+  #maxw-min { width: 500px; max-width: min-content; }
+  #h-intrinsic { height: min-content; min-height: min-content; max-height: fit-content; }
+  #flex-wrap { display: flex; width: 500px; }
+  #flex-max { flex: 0 0 max-content; }
+  #flex-fit { flex-basis: fit-content(140px); flex-grow: 0; flex-shrink: 0; }
+  #ch-box { font-family: sans-serif; font-size: 20px; width: 10ch; height: 2ch; }
+  #em-box { font-family: sans-serif; font-size: 20px; width: 10em; height: 2em; }
+  #ch-calc { font-family: sans-serif; font-size: 20px; width: calc(10ch + 10px); }
+</style>
+</head>
+<body>
+<div id="wide-cb">
+  <div id="w-min" class="box">alpha beta gamma delta</div>
+  <div id="w-max" class="box">alpha beta gamma delta</div>
+  <div id="w-fit-wide" class="box">alpha beta gamma delta</div>
+  <div id="w-fit-fn" class="box">alpha beta gamma delta</div>
+  <div id="minw-max" class="box">alpha beta</div>
+  <div id="maxw-min" class="box">alpha beta gamma delta</div>
+  <div id="h-intrinsic" class="box">line1</div>
+</div>
+<div id="narrow-cb">
+  <div id="w-fit-narrow" class="box">alpha beta gamma delta</div>
+</div>
+<div id="flex-wrap">
+  <div id="flex-max" class="box">alpha beta gamma</div>
+  <div id="flex-fit" class="box">alpha beta gamma delta</div>
+</div>
+<div id="ch-box" class="box">0000000000</div>
+<div id="em-box" class="box">0000000000</div>
+<div id="ch-calc" class="box">0000000000</div>
+<pre id="out"></pre>
+<script>
+(function() {
+  var out = [];
+  function assertId(id, cond, msg) {
+    out.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + msg);
+  }
+  function assert(cond, msg) {
+    out.push((cond ? "PASS: " : "FAIL: ") + msg);
+  }
+
+  try {
+    var wMin = document.getElementById("w-min").offsetWidth;
+    var wMax = document.getElementById("w-max").offsetWidth;
+    var wFitWide = document.getElementById("w-fit-wide").offsetWidth;
+    var wFitNarrow = document.getElementById("w-fit-narrow").offsetWidth;
+    var wFitFn = document.getElementById("w-fit-fn").offsetWidth;
+    var minwMax = document.getElementById("minw-max").offsetWidth;
+    var maxwMin = document.getElementById("maxw-min").offsetWidth;
+    var hInt = document.getElementById("h-intrinsic").offsetHeight;
+    var flexMax = document.getElementById("flex-max").offsetWidth;
+    var flexFit = document.getElementById("flex-fit").offsetWidth;
+
+    assertId("intrinsic-keywords",
+             wMin > 0 && wMin < wMax && wMax < 600,
+             "min-content (" + wMin + ") < max-content (" + wMax + ") < cb (600)");
+    assert(wFitWide === wMax,
+           "fit-content in wide cb (" + wFitWide + ") == max-content (" + wMax + ")");
+    assert(wFitNarrow <= 120 && wFitNarrow >= wMin,
+           "fit-content in 120px cb (" + wFitNarrow + ") clamped between min (" + wMin + ") and 120");
+    assert(wFitFn === 140 || (wFitFn >= wMin && wFitFn <= wMax),
+           "fit-content(140px) (" + wFitFn + ") clamped between min and max");
+    assert(minwMax > 10,
+           "min-width: max-content (" + minwMax + ") overrides width: 10px");
+    assert(maxwMin === wMin,
+           "max-width: min-content (" + maxwMin + ") clamps width: 500px to " + wMin);
+    assert(hInt > 0,
+           "height: min-content resolves to positive content height (" + hInt + ")");
+    assert(flexMax > 0 && flexFit <= 140 && flexFit >= wMin,
+           "flex-basis max-content (" + flexMax + ") and fit-content(140px) (" + flexFit + ")");
+
+    var chW = document.getElementById("ch-box").offsetWidth;
+    var emW = document.getElementById("em-box").offsetWidth;
+    var chCalcW = document.getElementById("ch-calc").offsetWidth;
+    var chH = document.getElementById("ch-box").offsetHeight;
+    var emH = document.getElementById("em-box").offsetHeight;
+
+    assertId("ch-unit",
+             chW > 0 && chW < emW && chH > 0 && chH < emH,
+             "10ch (" + chW + "x" + chH + ") is narrower than 10em (" + emW + "x" + emH + ")");
+    assert(Math.abs((chCalcW - chW) - 10) <= 1,
+           "calc(10ch + 10px) (" + chCalcW + ") is 10px wider than 10ch (" + chW + ")");
+  } catch (e) {
+    out.push("FAIL: exception " + e);
+  }
+
+  var text = out.join("\n");
+  document.getElementById("out").textContent = text;
+  if (typeof dump === "function") {
+    dump(text + "\n");
+  }
+})();
+</script>
+</body>
+</html>

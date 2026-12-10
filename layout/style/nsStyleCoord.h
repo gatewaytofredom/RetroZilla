@@ -47,9 +47,11 @@ enum nsStyleUnit {
   eStyleUnit_Null         = 0,      // (no value) value is not specified
   eStyleUnit_Normal       = 1,      // (no value)
   eStyleUnit_Auto         = 2,      // (no value)
-  eStyleUnit_Percent      = 10,     // (float) 1.0 == 100%
-  eStyleUnit_Factor       = 11,     // (float) a multiplier
-  eStyleUnit_Coord        = 20,     // (nscoord) value is twips
+  eStyleUnit_Percent           = 10,     // (float) 1.0 == 100%
+  eStyleUnit_Factor            = 11,     // (float) a multiplier
+  eStyleUnit_FitContentPercent = 12,     // (float) fit-content(<percentage>)
+  eStyleUnit_Coord             = 20,     // (nscoord) value is twips
+  eStyleUnit_FitContentCoord   = 21,     // (nscoord) fit-content(<length>)
   eStyleUnit_Integer      = 30,     // (int) value is simple integer
   eStyleUnit_Proportional = 31,     // (int) value has proportional meaning
   eStyleUnit_Enumerated   = 32,     // (int) value has enumerated meaning
@@ -86,6 +88,8 @@ public:
   PRInt32     GetIntValue(void) const;
   float       GetPercentValue(void) const;
   float       GetFactorValue(void) const;
+  nscoord     GetFitContentCoordValue(void) const;
+  float       GetFitContentPercentValue(void) const;
   void        GetUnionValue(nsStyleUnion& aValue) const;
 
   void  Reset(void);  // sets to null
@@ -93,6 +97,8 @@ public:
   void  SetIntValue(PRInt32 aValue, nsStyleUnit aUnit);
   void  SetPercentValue(float aValue);
   void  SetFactorValue(float aValue);
+  void  SetFitContentCoordValue(nscoord aValue);
+  void  SetFitContentPercentValue(float aValue);
   void  SetNormalValue(void);
   void  SetAutoValue(void);
   void  SetUnionValue(const nsStyleUnion& aValue, nsStyleUnit aUnit);
@@ -194,6 +200,24 @@ inline float nsStyleCoord::GetFactorValue(void) const
 {
   NS_ASSERTION(mUnit == eStyleUnit_Factor, "not a factor value");
   if (mUnit == eStyleUnit_Factor) {
+    return mValue.mFloat;
+  }
+  return 0.0f;
+}
+
+inline nscoord nsStyleCoord::GetFitContentCoordValue(void) const
+{
+  NS_ASSERTION(mUnit == eStyleUnit_FitContentCoord, "not a fit-content coord");
+  if (mUnit == eStyleUnit_FitContentCoord) {
+    return mValue.mInt;
+  }
+  return 0;
+}
+
+inline float nsStyleCoord::GetFitContentPercentValue(void) const
+{
+  NS_ASSERTION(mUnit == eStyleUnit_FitContentPercent, "not a fit-content percent");
+  if (mUnit == eStyleUnit_FitContentPercent) {
     return mValue.mFloat;
   }
   return 0.0f;

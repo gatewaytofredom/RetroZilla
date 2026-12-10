@@ -2805,6 +2805,44 @@ nsComputedDOMStyle::GetFlexShrink(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   return CallQueryInterface(val, aValue);
 }
 
+static PRBool
+RZSetIntrinsicSizeValue(nsROCSSPrimitiveValue* aVal,
+                        const nsStyleCoord& aCoord,
+                        float aT2P)
+{
+  nsStyleUnit unit = aCoord.GetUnit();
+  if (unit == eStyleUnit_Enumerated) {
+    switch (aCoord.GetIntValue()) {
+      case NS_STYLE_SIZE_MIN_CONTENT:
+        aVal->SetIdent(NS_LITERAL_CSTRING("min-content"));
+        return PR_TRUE;
+      case NS_STYLE_SIZE_MAX_CONTENT:
+        aVal->SetIdent(NS_LITERAL_CSTRING("max-content"));
+        return PR_TRUE;
+      case NS_STYLE_SIZE_FIT_CONTENT:
+        aVal->SetIdent(NS_LITERAL_CSTRING("fit-content"));
+        return PR_TRUE;
+      default:
+        break;
+    }
+  } else if (unit == eStyleUnit_FitContentCoord) {
+    nsAutoString str;
+    str.AssignLiteral("fit-content(");
+    str.AppendFloat(NS_STATIC_CAST(float, aCoord.GetFitContentCoordValue()) * aT2P);
+    str.AppendLiteral("px)");
+    aVal->SetString(str);
+    return PR_TRUE;
+  } else if (unit == eStyleUnit_FitContentPercent) {
+    nsAutoString str;
+    str.AssignLiteral("fit-content(");
+    str.AppendFloat(aCoord.GetFitContentPercentValue() * 100.0f);
+    str.AppendLiteral("%)");
+    aVal->SetString(str);
+    return PR_TRUE;
+  }
+  return PR_FALSE;
+}
+
 nsresult
 nsComputedDOMStyle::GetFlexBasis(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
 {
@@ -2815,7 +2853,9 @@ nsComputedDOMStyle::GetFlexBasis(nsIFrame *aFrame, nsIDOMCSSValue** aValue)
   if (positionData) {
     const nsStyleCoord& basis = positionData->FlexGrid()->mFlexBasis;
     nsStyleUnit unit = basis.GetUnit();
-    if (unit == eStyleUnit_Coord) {
+    if (RZSetIntrinsicSizeValue(val, basis, mT2P)) {
+      // handled
+    } else if (unit == eStyleUnit_Coord) {
       val->SetTwips(basis.GetCoordValue());
     } else if (unit == eStyleUnit_Percent) {
       val->SetPercent(basis.GetPercentValue());
@@ -3401,6 +3441,13 @@ nsComputedDOMStyle::GetMaxWidth(nsIFrame *aFrame,
     }
 
     switch (positionData->mMaxWidth.GetUnit()) {
+      case eStyleUnit_Enumerated:
+      case eStyleUnit_FitContentCoord:
+      case eStyleUnit_FitContentPercent:
+        if (!RZSetIntrinsicSizeValue(val, positionData->mMaxWidth, mT2P)) {
+          val->SetIdent(nsLayoutAtoms::none);
+        }
+        break;
       case eStyleUnit_Coord:
         val->SetTwips(PR_MAX(minWidth,
                              positionData->mMaxWidth.GetCoordValue()));
@@ -3490,6 +3537,13 @@ nsComputedDOMStyle::GetMinWidth(nsIFrame *aFrame,
   if (positionData) {
     nsIFrame *container = nsnull;
     switch (positionData->mMinWidth.GetUnit()) {
+      case eStyleUnit_Enumerated:
+      case eStyleUnit_FitContentCoord:
+      case eStyleUnit_FitContentPercent:
+        if (!RZSetIntrinsicSizeValue(val, positionData->mMinWidth, mT2P)) {
+          val->SetTwips(0);
+        }
+        break;
       case eStyleUnit_Coord:
         val->SetTwips(positionData->mMinWidth.GetCoordValue());
         break;

@@ -54,6 +54,7 @@
 #include "nsIPercentHeightObserver.h"
 #include "nsContentUtils.h"
 #include "nsLayoutUtils.h"
+#include "nsRZIntrinsicSize.h"
 #ifdef IBMBIDI
 #include "nsBidiUtils.h"
 #endif
@@ -1300,7 +1301,8 @@ nsHTMLReflowState::InitAbsoluteConstraints(nsPresContext* aPresContext,
   }
 
   // Initialize the 'height' computed value
-  PRBool  heightIsAuto = (eStyleUnit_Auto == heightUnit);
+  PRBool  heightIsAuto = (eStyleUnit_Auto == heightUnit ||
+                          RZ_IsIntrinsicSizeCoord(mStylePosition->mHeight));
   if (!heightIsAuto) {
     // Use the specified value for the computed height
     ComputeVerticalValue(containingBlockHeight, heightUnit,
@@ -1847,7 +1849,8 @@ nsHTMLReflowState::InitConstraints(nsPresContext* aPresContext,
       AdjustComputedWidth(PR_TRUE);
 
       // Now calculate the computed height
-      if (eStyleUnit_Auto == heightUnit) {
+      if (eStyleUnit_Auto == heightUnit ||
+          RZ_IsIntrinsicSizeCoord(mStylePosition->mHeight)) {
         // A specified value of 'auto' uses the element's intrinsic height
         mComputedHeight = NS_INTRINSICSIZE;
       } else {
@@ -1905,7 +1908,8 @@ nsHTMLReflowState::InitConstraints(nsPresContext* aPresContext,
       AdjustComputedWidth(PR_TRUE);
 
       // Now calculate the computed height
-      if (eStyleUnit_Auto == heightUnit) {
+      if (eStyleUnit_Auto == heightUnit ||
+          RZ_IsIntrinsicSizeCoord(mStylePosition->mHeight)) {
         mComputedHeight = NS_AUTOHEIGHT;  // let it choose its height
       } else {
         ComputeVerticalValue(aContainingBlockHeight, heightUnit,
@@ -1947,7 +1951,8 @@ nsHTMLReflowState::InitConstraints(nsPresContext* aPresContext,
         // 'height' property doesn't apply to table columns and column groups
         heightUnit = eStyleUnit_Auto;
       }
-      if (eStyleUnit_Auto == heightUnit) {
+      if (eStyleUnit_Auto == heightUnit ||
+          RZ_IsIntrinsicSizeCoord(mStylePosition->mHeight)) {
         mComputedHeight = NS_AUTOHEIGHT;
       } else {
         ComputeVerticalValue(aContainingBlockHeight, heightUnit,
@@ -2102,7 +2107,8 @@ nsHTMLReflowState::ComputeBlockBoxData(nsPresContext* aPresContext,
   }
 
   // Compute the content height
-  if (eStyleUnit_Auto == aHeightUnit) {
+  if (eStyleUnit_Auto == aHeightUnit ||
+      RZ_IsIntrinsicSizeCoord(mStylePosition->mHeight)) {
     if (NS_FRAME_IS_REPLACED(mFrameType)) {
       // For replaced elements use the intrinsic size for "auto"
       mComputedHeight = NS_INTRINSICSIZE;
@@ -2352,6 +2358,32 @@ nsHTMLReflowState::ComputeHorizontalValue(nscoord aContainingBlockWidth,
       aResult = aCoord.GetIntValue() * fontWidth;
     }
   }
+  else if (RZ_IsIntrinsicSizeCoord(aCoord)) {
+    if (!frame || !parentReflowState || RZ_IsProbingIntrinsicISizes(frame)) {
+      aResult = NS_UNCONSTRAINEDSIZE;
+    } else {
+      nscoord availBorderBox = NS_UNCONSTRAINEDSIZE;
+      if (aContainingBlockWidth != NS_UNCONSTRAINEDSIZE &&
+          aContainingBlockWidth != NS_SHRINKWRAPWIDTH) {
+        nscoord mL = (mComputedMargin.left == NS_AUTOMARGIN) ? 0 : mComputedMargin.left;
+        nscoord mR = (mComputedMargin.right == NS_AUTOMARGIN) ? 0 : mComputedMargin.right;
+        availBorderBox = aContainingBlockWidth - mL - mR;
+        if (availBorderBox < 0) availBorderBox = 0;
+      }
+      nscoord bpLR = mComputedBorderPadding.LeftRight();
+      nscoord borderBox = RZ_ResolveIntrinsicSize(frame->GetPresContext(),
+                                                  frame, *parentReflowState,
+                                                  aCoord, availBorderBox, bpLR);
+      if (mStylePosition->mBoxSizing == NS_STYLE_BOX_SIZING_BORDER) {
+        aResult = borderBox;
+      } else if (mStylePosition->mBoxSizing == NS_STYLE_BOX_SIZING_PADDING) {
+        nscoord borderLR = bpLR - mComputedPadding.LeftRight();
+        aResult = (borderBox > borderLR) ? (borderBox - borderLR) : 0;
+      } else {
+        aResult = (borderBox > bpLR) ? (borderBox - bpLR) : 0;
+      }
+    }
+  }
 }
 
 void
@@ -2518,14 +2550,18 @@ nsHTMLReflowState::ComputeMinMaxValues(nscoord aContainingBlockWidth,
                                        const nsHTMLReflowState* aContainingBlockRS)
 {
   nsStyleUnit minWidthUnit = mStylePosition->mMinWidth.GetUnit();
-  if (eStyleUnit_Auto == minWidthUnit) {
+  if (eStyleUnit_Auto == minWidthUnit ||
+      (RZ_IsIntrinsicSizeCoord(mStylePosition->mMinWidth) &&
+       RZ_IsProbingIntrinsicISizes(frame))) {
     mComputedMinWidth = 0;
   } else {
     ComputeHorizontalValue(aContainingBlockWidth, minWidthUnit,
                            mStylePosition->mMinWidth, mComputedMinWidth);
   }
   nsStyleUnit maxWidthUnit = mStylePosition->mMaxWidth.GetUnit();
-  if (eStyleUnit_Null == maxWidthUnit) {
+  if (eStyleUnit_Null == maxWidthUnit ||
+      (RZ_IsIntrinsicSizeCoord(mStylePosition->mMaxWidth) &&
+       RZ_IsProbingIntrinsicISizes(frame))) {
     // Specified value of 'none'
     mComputedMaxWidth = NS_UNCONSTRAINEDSIZE;  // no limit
   } else {
@@ -2544,6 +2580,7 @@ nsHTMLReflowState::ComputeMinMaxValues(nscoord aContainingBlockWidth,
   // percentage based values and a containing block height that
   // depends on the content height. Treat them like 'auto'
   if ((eStyleUnit_Auto == minHeightUnit) ||
+      RZ_IsIntrinsicSizeCoord(mStylePosition->mMinHeight) ||
       ((NS_AUTOHEIGHT == aContainingBlockHeight) &&
        (eStyleUnit_Percent == minHeightUnit))) {
     mComputedMinHeight = 0;
@@ -2552,7 +2589,8 @@ nsHTMLReflowState::ComputeMinMaxValues(nscoord aContainingBlockWidth,
                          mStylePosition->mMinHeight, mComputedMinHeight);
   }
   nsStyleUnit maxHeightUnit = mStylePosition->mMaxHeight.GetUnit();
-  if (eStyleUnit_Null == maxHeightUnit) {
+  if (eStyleUnit_Null == maxHeightUnit ||
+      RZ_IsIntrinsicSizeCoord(mStylePosition->mMaxHeight)) {
     // Specified value of 'none'
     mComputedMaxHeight = NS_UNCONSTRAINEDSIZE;  // no limit
   } else {

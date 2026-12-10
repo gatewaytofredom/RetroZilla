@@ -59,6 +59,54 @@ struct RZIntrinsicEntry : public PLDHashEntryHdr
   RZIntrinsicSizes sizes;
 };
 
+static nsIFrame* sProbingFrames[16];
+static PRInt32 sProbingDepth = 0;
+
+struct RZAutoProbeGuard
+{
+  PRBool mPushed;
+  RZAutoProbeGuard(nsIFrame* aFrame) : mPushed(PR_FALSE) {
+    if (sProbingDepth < 16) {
+      sProbingFrames[sProbingDepth++] = aFrame;
+      mPushed = PR_TRUE;
+    }
+  }
+  ~RZAutoProbeGuard() {
+    if (mPushed && sProbingDepth > 0) {
+      sProbingFrames[--sProbingDepth] = nsnull;
+    }
+  }
+};
+
+PRBool
+RZ_IsProbingIntrinsicISizes(nsIFrame* aFrame)
+{
+  PRInt32 i;
+  for (i = 0; i < sProbingDepth; ++i) {
+    if (sProbingFrames[i] == aFrame) {
+      return PR_TRUE;
+    }
+  }
+  return PR_FALSE;
+}
+
+PRBool
+RZ_IsIntrinsicSizeCoord(const nsStyleCoord& aCoord)
+{
+  nsStyleUnit unit = aCoord.GetUnit();
+  if (unit == eStyleUnit_FitContentCoord ||
+      unit == eStyleUnit_FitContentPercent) {
+    return PR_TRUE;
+  }
+  if (unit == eStyleUnit_Enumerated) {
+    PRInt32 val = aCoord.GetIntValue();
+    return (val == NS_STYLE_SIZE_MIN_CONTENT ||
+            val == NS_STYLE_SIZE_MAX_CONTENT ||
+            val == NS_STYLE_SIZE_FIT_CONTENT);
+  }
+  return PR_FALSE;
+}
+
 static const void* PR_CALLBACK
 RZIntrinsicGetKey(PLDHashTable* aTable, PLDHashEntryHdr* aEntry)
 {
@@ -387,8 +435,22 @@ RZComputeFlexIntrinsicISizes(nsPresContext*           aPresContext,
 
     const nsStyleCoord& basis = cpos->FlexGrid()->mFlexBasis;
     const nsStyleCoord& wProp = cpos->mWidth;
-    if (isRow && basis.GetUnit() == eStyleUnit_Coord) {
+    if (isRow && RZ_IsIntrinsicSizeCoord(basis)) {
+      cPref = RZ_ResolveIntrinsicSize(aPresContext, child, containerRS, basis,
+                                      NS_UNCONSTRAINEDSIZE, childBP, &csz);
+    } else if (isRow && basis.GetUnit() == eStyleUnit_Coord) {
       cPref = RZResolveFixedCoord(basis, childBP, cpos->mBoxSizing, cPref);
+    } else if (RZ_IsIntrinsicSizeCoord(wProp)) {
+      nscoord specW = RZ_ResolveIntrinsicSize(aPresContext, child, containerRS, wProp,
+                                              NS_UNCONSTRAINEDSIZE, childBP, &csz);
+      cPref = specW;
+      if (isRow && child->GetStyleDisplay()->mOverflowX == NS_STYLE_OVERFLOW_VISIBLE) {
+        if (specW < cMin) {
+          cMin = specW;
+        }
+      } else {
+        cMin = specW;
+      }
     } else if (wProp.GetUnit() == eStyleUnit_Coord) {
       nscoord specW = RZResolveFixedCoord(wProp, childBP, cpos->mBoxSizing, cPref);
       cPref = specW;
@@ -401,12 +463,22 @@ RZComputeFlexIntrinsicISizes(nsPresContext*           aPresContext,
       }
     }
 
-    if (cpos->mMinWidth.GetUnit() == eStyleUnit_Coord) {
+    if (RZ_IsIntrinsicSizeCoord(cpos->mMinWidth)) {
+      nscoord minW = RZ_ResolveIntrinsicSize(aPresContext, child, containerRS, cpos->mMinWidth,
+                                             NS_UNCONSTRAINEDSIZE, childBP, &csz);
+      if (minW > cMin) cMin = minW;
+      if (minW > cPref) cPref = minW;
+    } else if (cpos->mMinWidth.GetUnit() == eStyleUnit_Coord) {
       nscoord minW = RZResolveFixedCoord(cpos->mMinWidth, childBP, cpos->mBoxSizing, 0);
       if (minW > cMin) cMin = minW;
       if (minW > cPref) cPref = minW;
     }
-    if (cpos->mMaxWidth.GetUnit() == eStyleUnit_Coord) {
+    if (RZ_IsIntrinsicSizeCoord(cpos->mMaxWidth)) {
+      nscoord maxW = RZ_ResolveIntrinsicSize(aPresContext, child, containerRS, cpos->mMaxWidth,
+                                             NS_UNCONSTRAINEDSIZE, childBP, &csz);
+      if (cPref > maxW) cPref = maxW;
+      if (cMin > maxW) cMin = maxW;
+    } else if (cpos->mMaxWidth.GetUnit() == eStyleUnit_Coord) {
       nscoord maxW = RZResolveFixedCoord(cpos->mMaxWidth, childBP, cpos->mBoxSizing, NS_MAXSIZE);
       if (cPref > maxW) cPref = maxW;
       if (cMin > maxW) cMin = maxW;
@@ -469,6 +541,7 @@ RZProbeFrameIntrinsicISizes(nsPresContext*           aPresContext,
   RZ_ExtractAspectRatio(aFrame, out.aspectRatioNum, out.aspectRatioDen);
   out.generation = aPresContext->GetIntrinsicCacheGeneration();
 
+  RZAutoProbeGuard probeGuard(aFrame);
   nsHTMLReflowState probeRS(aPresContext, aParentReflowState, aFrame,
                             nsSize(NS_UNCONSTRAINEDSIZE, NS_UNCONSTRAINEDSIZE));
   probeRS.mComputedWidth = NS_UNCONSTRAINEDSIZE;
@@ -569,4 +642,52 @@ RZ_GetIntrinsicISizes(nsPresContext*           aPresContext,
 
   RZ_StoreIntrinsicISizes(aPresContext, aFrame, out);
   return out;
+}
+
+nscoord
+RZ_ResolveIntrinsicSize(nsPresContext*           aPresContext,
+                        nsIFrame*                aFrame,
+                        const nsHTMLReflowState& aParentReflowState,
+                        const nsStyleCoord&      aCoord,
+                        nscoord                  aAvailBorderBox,
+                        nscoord                  aChildBP,
+                        const RZIntrinsicSizes*  aPrecomputedSizes)
+{
+  RZIntrinsicSizes sz = aPrecomputedSizes
+    ? *aPrecomputedSizes
+    : RZ_GetIntrinsicISizes(aPresContext, aFrame, aParentReflowState);
+  nsStyleUnit unit = aCoord.GetUnit();
+  if (unit == eStyleUnit_Enumerated) {
+    switch (aCoord.GetIntValue()) {
+      case NS_STYLE_SIZE_MIN_CONTENT:
+        return sz.minISize;
+      case NS_STYLE_SIZE_MAX_CONTENT:
+        return sz.prefISize;
+      case NS_STYLE_SIZE_FIT_CONTENT:
+        if (aAvailBorderBox == NS_UNCONSTRAINEDSIZE ||
+            aAvailBorderBox == NS_SHRINKWRAPWIDTH) {
+          return sz.prefISize;
+        }
+        return PR_MIN(sz.prefISize, PR_MAX(sz.minISize, aAvailBorderBox));
+      default:
+        break;
+    }
+  } else if (unit == eStyleUnit_FitContentCoord) {
+    nscoord arg = aCoord.GetFitContentCoordValue();
+    if (aFrame && aFrame->GetStylePosition()->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER) {
+      arg += aChildBP;
+    }
+    return PR_MIN(sz.prefISize, PR_MAX(sz.minISize, arg));
+  } else if (unit == eStyleUnit_FitContentPercent) {
+    if (aAvailBorderBox == NS_UNCONSTRAINEDSIZE ||
+        aAvailBorderBox == NS_SHRINKWRAPWIDTH) {
+      return sz.prefISize;
+    }
+    nscoord arg = NSToCoordFloor((float)aAvailBorderBox * aCoord.GetFitContentPercentValue());
+    if (aFrame && aFrame->GetStylePosition()->mBoxSizing != NS_STYLE_BOX_SIZING_BORDER) {
+      arg += aChildBP;
+    }
+    return PR_MIN(sz.prefISize, PR_MAX(sz.minISize, arg));
+  }
+  return sz.prefISize;
 }
