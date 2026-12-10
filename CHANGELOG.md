@@ -6,8 +6,9 @@ All notable changes to RetroZilla are documented in this file.
 
 ## [2.4.0-alpha.2] - 2026-12-09
 
-### Highlights
-- TBD
+### Release Notes
+- Bootstrap `$MOZ_TOOLS/bin/nsinstall` in `mozconfig-win32-pentium2.txt` and add host `xpidl` deps (`libglib2.0-dev`, `libidl-dev`, `pkg-config`, `unzip`) to Win32 GitHub Actions jobs so `release.yml` builds Win32 Pentium II binaries cleanly in fresh containers.
+- Includes all RetroZilla 2.4.0-alpha.1 features and Pentium II hardware fixes.
 
 ## [2.4.0-alpha.1] - 2026-12-09
 
