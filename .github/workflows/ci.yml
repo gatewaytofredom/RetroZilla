@@ -6,9 +6,9 @@ name: RetroZilla CI
 
 on:
   pull_request:
-    branches: [nightly]
+    branches: [nightly, 'release/*']
   push:
-    branches: [nightly]
+    branches: [nightly, 'release/*']
   workflow_dispatch:
 
 concurrency:
@@ -32,6 +32,13 @@ jobs:
 
       - name: VC6 / C89 / C++98 compatibility check
         run: python3 scripts/check_vc6_compat.py --diff-range "$VC6_DIFF_RANGE"
+
+      - name: Commit message check (PRs)
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/check_commit_msg.py --range "$VC6_DIFF_RANGE"
+
+      - name: Release & hook script unit tests
+        run: python3 -m unittest tests/test_release.py tests/test_check_commit_msg.py -v
 
   linux-build-and-test:
     name: linux-build-and-test
@@ -86,8 +93,8 @@ jobs:
         run: python3 scripts/run_reftests.py --self-test
 
   win32-pentium2-check:
-    name: win32-pentium2-check (on demand)
-    if: github.event_name == 'workflow_dispatch'
+    name: win32-pentium2-check (release branches & on demand)
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:

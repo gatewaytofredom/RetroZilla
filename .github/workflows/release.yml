@@ -1,0 +1,210 @@
+name: RetroZilla Release Binaries
+
+# Tag-driven release pipeline for Linux x86_64 and Win32 Pentium II (zero-SSE, Win95 floor).
+# Triggered by annotated v* tags created via `python3 scripts/release.py tag vX.Y.Z[-pre]`,
+# or manually via workflow_dispatch for dry-run binary builds.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Override version string for dry-run packaging (optional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  verify-tag:
+    name: verify-tag-and-vc6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      is_prerelease: ${{ steps.ver.outputs.is_prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate release version
+        id: ver
+        run: |
+          FILE_VER="$(tr -d '\r\n' < xpfe/bootstrap/version.txt)"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            TAG_VER="${TAG_NAME#v}"
+            if [ "$FILE_VER" != "$TAG_VER" ]; then
+              echo "ERROR: tag ${TAG_NAME} does not match xpfe/bootstrap/version.txt (${FILE_VER})" >&2
+              exit 1
+            fi
+            VER="$TAG_VER"
+          else
+            VER="${{ github.event.inputs.version }}"
+            [ -n "$VER" ] || VER="$FILE_VER"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          case "$VER" in
+            *-alpha.*|*-beta.*|*-rc.*|*pre)
+              echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+      - name: Release and commit-msg script unit tests
+        run: python3 -m unittest tests/test_release.py tests/test_check_commit_msg.py -v
+
+      - name: VC6 / C89 / C++98 compatibility check
+        run: python3 scripts/check_vc6_compat.py --diff-range HEAD~1..HEAD
+
+  build-linux:
+    name: build-and-package-linux-x86_64
+    needs: verify-tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux build and headless test packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            autoconf2.13 \
+            build-essential \
+            ccache \
+            imagemagick \
+            libasound2-dev \
+            libdbus-glib-1-dev \
+            libglib2.0-dev \
+            libgtk2.0-dev \
+            libidl-dev \
+            libxft-dev \
+            libxt-dev \
+            pkg-config \
+            python3 \
+            xvfb \
+            zip
+
+      - name: Build Linux x86_64
+        run: MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build
+
+      - name: Run rzTests and fast reftests
+        env:
+          HOME: ${{ runner.temp }}/rz-release-home
+        run: |
+          mkdir -p "$HOME"
+          python3 scripts/run_modern_tests.py
+          python3 scripts/run_reftests.py --fast
+
+      - name: Package Linux release archive
+        run: |
+          python3 scripts/release.py package \
+            --target linux \
+            --version "${{ needs.verify-tag.outputs.version }}" \
+            --out dist/release-linux
+
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/release-linux/
+
+  build-win32:
+    name: build-and-package-win32-pentium2
+    needs: verify-tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install MinGW cross toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            autoconf2.13 \
+            binutils-mingw-w64-i686 \
+            build-essential \
+            ccache \
+            g++-mingw-w64-i686 \
+            gcc-mingw-w64-i686 \
+            python3 \
+            zip
+
+      - name: Cross-build Win32 Pentium II
+        run: MOZCONFIG="$PWD/mozconfig-win32-pentium2.txt" make -f client.mk build
+
+      - name: Audit zero SSE/SSE2 instructions
+        run: python3 scripts/check_no_sse.py obj-win32-pentium2/dist/bin
+
+      - name: Audit Win95 OSR2 import table floor
+        run: python3 scripts/check_win95_imports.py obj-win32-pentium2/dist/bin
+
+      - name: Package Win32 Pentium II release archive
+        run: |
+          python3 scripts/release.py package \
+            --target win32 \
+            --version "${{ needs.verify-tag.outputs.version }}" \
+            --out dist/release-win32
+
+      - name: Upload Win32 release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-win32
+          path: dist/release-win32/
+
+  publish-draft:
+    name: publish-draft-github-release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-tag, build-linux, build-win32]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist/combined
+
+      - name: Assemble archives, checksums, and release notes
+        run: |
+          mkdir -p dist/final
+          cp dist/combined/release-linux/*.tar.xz dist/final/
+          cp dist/combined/release-win32/*.zip dist/final/
+          (cd dist/final && sha256sum *.tar.xz *.zip > SHA256SUMS.txt)
+          python3 - "${{ needs.verify-tag.outputs.version }}" <<'PY' > dist/release-notes.md
+          import sys
+          sys.path.insert(0, "scripts")
+          import release
+          ver = sys.argv[1]
+          notes = release.extract_changelog_section(ver) or ("RetroZilla " + ver)
+          print(notes)
+          PY
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          EXTRA=""
+          if [ "${{ needs.verify-tag.outputs.is_prerelease }}" = "true" ]; then
+            EXTRA="--prerelease"
+          fi
+          gh release create "$TAG" \
+            dist/final/*.tar.xz \
+            dist/final/*.zip \
+            dist/final/SHA256SUMS.txt \
+            --draft \
+            $EXTRA \
+            --title "RetroZilla ${{ needs.verify-tag.outputs.version }}" \
+            --notes-file dist/release-notes.md
