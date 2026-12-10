@@ -11,12 +11,23 @@ Pre-built binaries are on **[GitHub Releases](https://github.com/gatewaytofredom
 | `retrozilla-*-win32-pentium2.zip` | Windows 95 OSR2 - XP (32-bit) | Pentium II+ (no SSE), 64-128 MB RAM |
 | `retrozilla-*-linux-x86_64.tar.xz` | Linux (64-bit) | x86_64, GTK2 |
 
-## What's Supported
+## Feature Support
 
-- **CSS & Layout:** Grid, Flexbox, CSS variables (`--*`, `light-dark()`), `@layer`, CSS Nesting, `:is()`/`:where()`, `calc()`/`min()`/`max()`/`clamp()`, `aspect-ratio`, `position: sticky`, 2D transforms, `@keyframes`/transitions, `CSS.supports()`, Media Queries L4, `oklch`/`oklab`/`hwb`/gradients.
-- **JavaScript & Web APIs:** ES6+ (`let`/`const`, classes, arrows, destructuring, spread, `?.`, `??`, `Promise`, generators, `Map`/`Set`/`WeakMap`, `JSON`), `fetch`, `WebSocket`, `URL`, `querySelector`, `Mutation`/`Intersection`/`ResizeObserver`, `localStorage`, `crypto.getRandomValues`.
-- **HTML5, Networking & Graphics:** HTML5 parser and elements (`<dialog>`, `<details>`, `<template>`, `<picture>`, form/media tags), inline SVG, Canvas 2D, HTTP/2 + modern TLS, hardened JPEG/PNG/GIF decoders with CPUID-gated MMX fast paths.
-- **What works well vs. limits:** Content sites, docs, wikis, and forums (Wikipedia, Hacker News, Python Docs, Lobsters, DuckDuckGo Lite, retro-computing sites) work well. Heavy client-side SPAs (YouTube player, Discord, Google Docs), JS anti-bot walls, WebP, and 3D transforms are not supported yet. Single-process Gecko 1.8.1 has no modern OS sandbox; use it for general browsing, not banking.
+`✅` Supported · `⚠️` Partial · `❌` Not supported
+
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| **CSS Layout** | ✅ | Grid, Flexbox, `position: sticky`, `aspect-ratio`, `min/max/clamp`, `min/max/fit-content`, `ch` |
+| **CSS Cascade & Styling** | ✅ | Variables (`--*`, `light-dark()`), `@layer`, Nesting, `:is()`/`:where()`, Media Queries L4, `unset`/`revert`, `oklch`/`oklab`/`hwb`, gradients |
+| **CSS Transforms & Animations** | ⚠️ | 2D `transform`, `@keyframes`, transitions, `CSS.supports()`; no 3D transforms |
+| **Web Fonts (`@font-face`)** | ⚠️ | Parsing supported; live WOFF/TTF loading partial |
+| **JavaScript (ES6+)** | ⚠️ | `let`/`const`, classes, arrows, destructuring, spread, `?.`/`??`, `Promise`, generators, `Map`/`Set`/`WeakMap`, `JSON`; no `async`/`await`, `Proxy`, or Wasm |
+| **DOM & Web APIs** | ✅ | `fetch`, `WebSocket`, `URL`, `querySelector`, `classList`, `Mutation`/`Intersection`/`ResizeObserver`, `localStorage`, `crypto.getRandomValues` |
+| **HTML5 & Graphics** | ✅ | HTML5 parser & elements (`<dialog>`, `<details>`, `<template>`, `<picture>`), inline SVG, Canvas 2D, JPEG/PNG/GIF (MMX fast paths) |
+| **Networking & TLS** | ✅ | HTTP/2 (ALPN, multiplexing, flow control) and modern TLS |
+| **WebP & Media Playback** | ❌ | No WebP decoder or `<video>`/`<audio>` playback |
+| **Heavy SPAs & Anti-Bot Walls** | ❌ | YouTube player, Discord, Google Docs, and JS anti-bot challenges |
+| **Modern OS Sandbox** | ❌ | Single-process Gecko 1.8.1; use for general browsing, not banking |
 
 ## Building from Source
 
