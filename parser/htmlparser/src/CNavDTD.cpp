@@ -95,6 +95,43 @@ static const  char kInvalidTagStackPos[] = "Error: invalid tag stack position";
 #include "nsIDOMNode.h"
 #include "nsIDOMElement.h"
 #include "nsIDOMComment.h"
+#include "nsIPrefService.h"
+#include "nsIPrefBranch.h"
+
+static PRBool RZIsModernBlockAutoCloseTag(eHTMLTags aTag)
+{
+  switch (aTag) {
+    case eHTMLTag_article:
+    case eHTMLTag_aside:
+    case eHTMLTag_details:
+    case eHTMLTag_dialog:
+    case eHTMLTag_figcaption:
+    case eHTMLTag_figure:
+    case eHTMLTag_footer:
+    case eHTMLTag_header:
+    case eHTMLTag_hgroup:
+    case eHTMLTag_main:
+    case eHTMLTag_nav:
+    case eHTMLTag_section:
+    case eHTMLTag_summary:
+      return PR_TRUE;
+    default:
+      return PR_FALSE;
+  }
+}
+
+static PRBool RZModernBlocksEnabled(void)
+{
+  PRBool enabled = PR_TRUE;
+  nsCOMPtr<nsIPrefBranch> prefs = do_GetService(NS_PREFSERVICE_CONTRACTID);
+  if (prefs) {
+    PRBool val = PR_TRUE;
+    if (NS_SUCCEEDED(prefs->GetBoolPref("html5.parser.modern_blocks.enabled", &val))) {
+      enabled = val;
+    }
+  }
+  return enabled;
+}
 
 /* RetroZilla (card 150): HTML5 foreign content helpers.  <svg> is a known
    HTML tag; <math> parses as a userdefined tag, so match its name
@@ -1231,6 +1268,32 @@ nsresult CNavDTD::HandleDefaultStartToken(CToken* aToken,eHTMLTags aChildTag,nsC
   // may lack required context.  Suspend containment rules if so.
   if (mParserCommand != eViewFragment)
   {
+    if (RZIsModernBlockAutoCloseTag(aChildTag) &&
+        HasOpenContainer(eHTMLTag_p) &&
+        RZModernBlocksEnabled()) {
+      PRInt32 pIndex = kNotFound;
+      PRInt32 scanIndex;
+      for (scanIndex = mBodyContext->GetCount() - 1; scanIndex >= 0; --scanIndex) {
+        eHTMLTags scanTag = mBodyContext->TagAt(scanIndex);
+        if (scanTag == eHTMLTag_p) {
+          pIndex = scanIndex;
+          break;
+        }
+        if (scanTag == eHTMLTag_applet || scanTag == eHTMLTag_button ||
+            scanTag == eHTMLTag_caption || scanTag == eHTMLTag_html ||
+            scanTag == eHTMLTag_table || scanTag == eHTMLTag_td ||
+            scanTag == eHTMLTag_th || scanTag == eHTMLTag_marquee ||
+            scanTag == eHTMLTag_object || scanTag == eHTMLTag_template ||
+            scanTag == eHTMLTag_body) {
+          break;
+        }
+      }
+      if (pIndex != kNotFound &&
+          !(mBodyContext->mContextTopIndex > 0 && pIndex <= mBodyContext->mContextTopIndex)) {
+        result = CloseContainersTo(pIndex, aChildTag, PR_TRUE);
+      }
+    }
+
     PRBool  theChildAgrees=PR_TRUE;
     PRInt32 theIndex=mBodyContext->GetCount();
     PRBool  theParentContains=-1;
@@ -1701,9 +1764,11 @@ nsresult CNavDTD::HandleStartToken(CToken* aToken) {
               }
               break;
             case eHTMLTag_head:
-              if(mFlags & (NS_DTD_FLAG_HAD_BODY | NS_DTD_FLAG_HAD_FRAMESET)) {
-                result=HandleOmittedTag(aToken,theChildTag,theParent,theNode);
-                isTokenHandled=PR_TRUE;
+              if (mFlags & (NS_DTD_FLAG_HAS_OPEN_BODY | NS_DTD_FLAG_HAD_BODY |
+                            NS_DTD_FLAG_HAD_FRAMESET)) {
+                /* Ignore misplaced <head> once body or frameset has started. */
+                isTokenHandled = PR_TRUE;
+                result = NS_OK;
               }
               break;
             default:
@@ -2966,6 +3031,12 @@ PRBool CNavDTD::CanContain(PRInt32 aParent,PRInt32 aChild) const
         result = PR_TRUE;
       }
     }
+  }
+
+  if (aParent == eHTMLTag_p &&
+      RZIsModernBlockAutoCloseTag((eHTMLTags)aChild) &&
+      !RZModernBlocksEnabled()) {
+    return PR_TRUE;
   }
 
   return result;

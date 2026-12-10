@@ -1,0 +1,12 @@
+{
+  "file": "rz-html5-parser-blocks-source.htm",
+  "min_pass": 4,
+  "proof": {
+    "prefs": {
+      "html5.parser.modern_blocks.enabled": false
+    },
+    "expect_fail": [
+      "p-autoclose-blocks"
+    ]
+  }
+}

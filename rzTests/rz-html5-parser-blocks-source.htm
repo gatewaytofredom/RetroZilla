@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTML5 Parser: Void Source, P Auto-Close, Misplaced Head</title>
+  <style type="text/css">
+    .result-pass { color: green; font-weight: bold; }
+    .result-fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>RetroZilla HTML5 Parser: Void Source, P Auto-Close, Misplaced Head</h1>
+
+  <div id="pic-wrap"><picture id="pic"><source srcset="a.png"><source srcset="b.png"><img src="c.png"></picture></div>
+
+  <div id="block-sec"><p id="p-sec">text<section id="sec">s</section></div>
+  <div id="block-main"><p id="p-main">text<main id="main-el">m</main></div>
+  <div id="block-span"><p id="p-span"><span>text<article id="art">a</article></div>
+  <div id="block-all">
+    <p>1<aside>as</aside>
+    <p>2<details>dt</details>
+    <p>3<dialog>dg</dialog>
+    <p>4<figcaption>fc</figcaption>
+    <p>5<figure>fg</figure>
+    <p>6<footer>ft</footer>
+    <p>7<header>hd</header>
+    <p>8<hgroup>hg</hgroup>
+    <p>9<nav>nv</nav>
+    <p>10<summary>sm</summary>
+  </div>
+
+  <div id="main"><head><title>ignored</title></head><p id="after-head">hi</p></div>
+  <table id="tbl"><head></head><tr><td id="cell">ok</td></tr></table>
+
+  <h2>Automated checks</h2>
+  <div id="results">running...</div>
+  <script type="text/javascript">
+    var failures = 0;
+    function check(id, name, cond) {
+      var div = document.getElementById('results');
+      var line = document.createElement('div');
+      line.className = cond ? 'result-pass' : 'result-fail';
+      var prefix = cond ? 'PASS' : 'FAIL';
+      var text = prefix + ' [' + id + ']: ' + name;
+      line.appendChild(document.createTextNode(text));
+      div.appendChild(line);
+      if (!cond) failures++;
+    }
+
+    try {
+      document.getElementById('results').innerHTML = '';
+
+      /* 1. source-void: <picture><source><source><img></picture> */
+      var pic = document.getElementById('pic');
+      var picKids = [];
+      for (var i = 0; i < pic.childNodes.length; i++) {
+        if (pic.childNodes[i].nodeType == 1) picKids.push(pic.childNodes[i]);
+      }
+      var sourceOk = picKids.length == 3 &&
+        picKids[0].tagName.toLowerCase() == 'source' &&
+        picKids[1].tagName.toLowerCase() == 'source' &&
+        picKids[2].tagName.toLowerCase() == 'img' &&
+        picKids[0].childNodes.length == 0 &&
+        picKids[1].childNodes.length == 0;
+      check('source-void', 'source elements are void siblings of img under picture', sourceOk);
+
+      /* 2. p-autoclose-blocks: <p> auto-closes on HTML5 block elements */
+      var bSec = document.getElementById('block-sec');
+      var pSec = document.getElementById('p-sec');
+      var sec = document.getElementById('sec');
+      var bMain = document.getElementById('block-main');
+      var pMain = document.getElementById('p-main');
+      var mainEl = document.getElementById('main-el');
+      var bSpan = document.getElementById('block-span');
+      var pSpan = document.getElementById('p-span');
+      var art = document.getElementById('art');
+
+      var pInAll = document.getElementById('block-all').getElementsByTagName('p');
+      var allClean = pInAll.length == 10;
+      for (var j = 0; j < pInAll.length; j++) {
+        for (var k = 0; k < pInAll[j].childNodes.length; k++) {
+          if (pInAll[j].childNodes[k].nodeType == 1) {
+            allClean = false;
+          }
+        }
+      }
+
+      var blocksOk = (sec.parentNode == bSec) && (pSec.parentNode == bSec) && (sec.parentNode != pSec) &&
+        (mainEl.parentNode == bMain) && (pMain.parentNode == bMain) && (mainEl.parentNode != pMain) &&
+        (art.parentNode == bSpan) && (pSpan.parentNode == bSpan) &&
+        allClean;
+      check('p-autoclose-blocks', 'p auto-closes on all HTML5 block elements', blocksOk);
+
+      /* 3. misplaced-head: <head> inside <body> is ignored */
+      var bodyHeads = document.body.getElementsByTagName('head');
+      var afterHead = document.getElementById('after-head');
+      var cell = document.getElementById('cell');
+      var headOk = (bodyHeads.length == 0) &&
+        !!afterHead && (afterHead.parentNode == document.getElementById('main')) &&
+        !!cell && (cell.firstChild.nodeValue == 'ok');
+      check('misplaced-head', 'misplaced head inside body or table is ignored', headOk);
+
+      var summary = document.createElement('div');
+      summary.className = (failures == 0) ? 'result-pass' : 'result-fail';
+      summary.appendChild(document.createTextNode((failures == 0 ? 'PASS' : 'FAIL') + ': summary (' + failures + ' failures)'));
+      document.getElementById('results').appendChild(summary);
+    } catch (e) {
+      check('runtime-error', 'unexpected exception: ' + e, false);
+    }
+  </script>
+</body>
+</html>
