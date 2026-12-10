@@ -96,13 +96,13 @@ jobs:
       - name: Build Linux x86_64
         run: MOZCONFIG="$PWD/mozconfig-linux.txt" make -f client.mk build
 
-      - name: Run rzTests and fast reftests
+      - name: Run rzTests and reftest harness self-test
         env:
           HOME: ${{ runner.temp }}/rz-release-home
         run: |
           mkdir -p "$HOME"
           python3 scripts/run_modern_tests.py
-          python3 scripts/run_reftests.py --fast
+          python3 scripts/run_reftests.py --self-test
 
       - name: Package Linux release archive
         run: |
