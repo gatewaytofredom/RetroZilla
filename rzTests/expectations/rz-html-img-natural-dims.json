@@ -1,0 +1,14 @@
+{
+  "file": "rz-html-img-natural-dims.htm",
+  "min_pass": 3,
+  "proof": {
+    "prefs": {
+      "dom.html5.img_modern_props.enabled": false
+    },
+    "expect_fail": [
+      "natural-dims",
+      "img-complete",
+      "img-loading-decode"
+    ]
+  }
+}

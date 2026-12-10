@@ -75,6 +75,14 @@
 #include "nsRuleData.h"
 
 #include "nsIJSContextStack.h"
+#include "nsIXPConnect.h"
+#include "nsIEventQueue.h"
+#include "nsIEventQueueService.h"
+#include "nsIDOMEventListener.h"
+#include "nsIDOMEventTarget.h"
+#include "nsIDOMEvent.h"
+#include "nsVoidArray.h"
+#include "jspromise.h"
 #include "nsIView.h"
 #include "nsImageMapUtils.h"
 #include "nsIDOMHTMLMapElement.h"
@@ -288,6 +296,64 @@ RZSelectSrcsetCandidate(const nsAString& aSrcset, PRInt32 aViewportPx,
   aOut = urls[best];
 }
 
+class nsHTMLImageElement;
+
+/* RetroZilla (card 307): rooted pending decode() promise entry */
+struct RZImgDecodeEntry {
+  nsCOMPtr<nsIScriptContext> mScriptContext;
+  JSContext* mCx;
+  JSObject* mResolveFn;
+  JSObject* mRejectFn;
+
+  RZImgDecodeEntry(nsIScriptContext* aScriptCtx, JSContext* aCx,
+                   JSObject* aResolveFn, JSObject* aRejectFn)
+    : mScriptContext(aScriptCtx),
+      mCx(aCx),
+      mResolveFn(aResolveFn),
+      mRejectFn(aRejectFn)
+  {
+    if (mResolveFn) {
+      nsContentUtils::AddJSGCRoot(&mResolveFn, "RZImgDecodeResolve");
+    }
+    if (mRejectFn) {
+      nsContentUtils::AddJSGCRoot(&mRejectFn, "RZImgDecodeReject");
+    }
+  }
+
+  ~RZImgDecodeEntry()
+  {
+    if (mResolveFn) {
+      nsContentUtils::RemoveJSGCRoot(&mResolveFn);
+      mResolveFn = nsnull;
+    }
+    if (mRejectFn) {
+      nsContentUtils::RemoveJSGCRoot(&mRejectFn);
+      mRejectFn = nsnull;
+    }
+  }
+};
+
+/* RetroZilla (card 307): scroll listener for loading="lazy" images */
+class RZLazyScrollListener : public nsIDOMEventListener
+{
+public:
+  RZLazyScrollListener(nsHTMLImageElement* aTarget)
+    : mTarget(aTarget)
+  {
+  }
+  virtual ~RZLazyScrollListener() {}
+
+  NS_DECL_ISUPPORTS
+  NS_DECL_NSIDOMEVENTLISTENER
+
+  void Detach() { mTarget = nsnull; }
+
+private:
+  nsHTMLImageElement* mTarget;
+};
+
+NS_IMPL_ISUPPORTS1(RZLazyScrollListener, nsIDOMEventListener)
+
 class nsHTMLImageElement : public nsGenericHTMLElement,
                            public nsImageLoadingContent,
                            public nsIDOMHTMLImageElement,
@@ -344,13 +410,21 @@ public:
   virtual nsresult SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
                            nsIAtom* aPrefix, const nsAString& aValue,
                            PRBool aNotify);
-
-  // XXXbz What about UnsetAttr?  We don't seem to unload images when
-  // that happens...
+  virtual nsresult UnsetAttr(PRInt32 aNameSpaceID, nsIAtom* aAttribute,
+                             PRBool aNotify);
 
   virtual nsresult BindToTree(nsIDocument* aDocument, nsIContent* aParent,
                               nsIContent* aBindingParent,
                               PRBool aCompileEventHandlers);
+  virtual void UnbindFromTree(PRBool aDeep = PR_TRUE,
+                              PRBool aNullParent = PR_TRUE);
+
+  // imgIDecoderObserver override for decode() promises
+  NS_IMETHOD OnStopDecode(imgIRequest* aRequest, nsresult aStatus,
+                          const PRUnichar* aStatusArg);
+  NS_IMETHOD OnStopRequest(imgIRequest* aRequest, PRBool aLastPart);
+
+  void CheckLazyLoad();
 
 protected:
   void GetImageFrame(nsIImageFrame** aImageFrame);
@@ -360,7 +434,21 @@ protected:
   /* RetroZilla (card 058): responsive image URI selection (picture/source/srcset) */
   nsresult SelectImageURI(nsAString& aOut);
 
+  /* RetroZilla (card 307): lazy loading and decode() promise helpers */
+  PRBool IsLazyLoading() const;
+  void LoadSelectedImage(PRBool aForce);
+  void ScheduleLazyLoadCheck();
+  void AttachLazyScrollListener();
+  void DetachLazyScrollListener();
+  void SettlePendingDecodes(PRBool aSuccess, const char* aErrorMsg);
+  void ClearPendingDecodes();
+
   nsAutoString mCurrentSrc;
+  nsVoidArray mPendingDecodes;
+  nsRefPtr<RZLazyScrollListener> mLazyScrollListener;
+  nsCOMPtr<nsIDOMEventTarget> mLazyScrollTarget;
+  PRPackedBool mDeferredLazyLoad;
+  PRPackedBool mLazyCheckScheduled;
 };
 
 nsGenericHTMLElement*
@@ -388,12 +476,16 @@ NS_NewHTMLImageElement(nsINodeInfo *aNodeInfo, PRBool aFromParser)
 }
 
 nsHTMLImageElement::nsHTMLImageElement(nsINodeInfo *aNodeInfo)
-  : nsGenericHTMLElement(aNodeInfo)
+  : nsGenericHTMLElement(aNodeInfo),
+    mDeferredLazyLoad(PR_FALSE),
+    mLazyCheckScheduled(PR_FALSE)
 {
 }
 
 nsHTMLImageElement::~nsHTMLImageElement()
 {
+  DetachLazyScrollListener();
+  ClearPendingDecodes();
   DestroyImageLoadingContent();
 }
 
@@ -449,6 +541,25 @@ nsHTMLImageElement::GetComplete(PRBool* aComplete)
 {
   NS_PRECONDITION(aComplete, "Null out param!");
   *aComplete = PR_TRUE;
+
+  if (!nsContentUtils::GetBoolPref("dom.html5.img_modern_props.enabled", PR_TRUE)) {
+    *aComplete = PR_FALSE;
+    return NS_OK;
+  }
+
+  if (mDeferredLazyLoad) {
+    *aComplete = PR_FALSE;
+    return NS_OK;
+  }
+
+  if (mPendingRequest) {
+    PRUint32 pendingStatus = 0;
+    mPendingRequest->GetImageStatus(&pendingStatus);
+    *aComplete =
+      (pendingStatus &
+       (imgIRequest::STATUS_LOAD_COMPLETE | imgIRequest::STATUS_ERROR)) != 0;
+    return NS_OK;
+  }
 
   if (!mCurrentRequest) {
     return NS_OK;
@@ -865,31 +976,54 @@ nsHTMLImageElement::SetAttr(PRInt32 aNameSpaceID, nsIAtom* aName,
       return NS_OK;
     }
 
-    nsCOMPtr<imgIRequest> oldCurrentRequest = mCurrentRequest;
+    SettlePendingDecodes(PR_FALSE, "Image source changed");
 
-    /* RetroZilla (card 058): load the selected responsive candidate */
-    nsAutoString uri;
-    SelectImageURI(uri);
-    if (uri.IsEmpty())
-      uri = aValue;
-    mCurrentSrc = uri;
-    ImageURIChanged(uri, PR_TRUE);
+    nsresult rv = nsGenericHTMLElement::SetAttr(aNameSpaceID, aName, aPrefix,
+                                                aValue, aNotify);
+    NS_ENSURE_SUCCESS(rv, rv);
 
-    if (mCurrentRequest && !mPendingRequest &&
-        oldCurrentRequest != mCurrentRequest) {
-      // We have a current request, and it's not the same one as we used
-      // to have, and we have no pending request.  So imglib already had
-      // that image.  Reset the animation on it -- see bug 210001
-      nsCOMPtr<imgIContainer> container;
-      mCurrentRequest->GetImage(getter_AddRefs(container));
-      if (container) {
-        container->ResetAnimation();
-      }
+    if (IsLazyLoading()) {
+      mDeferredLazyLoad = PR_TRUE;
+      ScheduleLazyLoadCheck();
+      return NS_OK;
     }
+
+    mDeferredLazyLoad = PR_FALSE;
+    LoadSelectedImage(PR_TRUE);
+    return NS_OK;
   }
-    
-  return nsGenericHTMLElement::SetAttr(aNameSpaceID, aName, aPrefix, aValue,
-                                       aNotify);
+
+  nsresult rv = nsGenericHTMLElement::SetAttr(aNameSpaceID, aName, aPrefix,
+                                              aValue, aNotify);
+  NS_ENSURE_SUCCESS(rv, rv);
+
+  if (aNotify && aNameSpaceID == kNameSpaceID_None &&
+      aName == nsHTMLAtoms::loading &&
+      mDeferredLazyLoad && !IsLazyLoading()) {
+    mDeferredLazyLoad = PR_FALSE;
+    DetachLazyScrollListener();
+    LoadSelectedImage(PR_FALSE);
+  }
+
+  return rv;
+}
+
+nsresult
+nsHTMLImageElement::UnsetAttr(PRInt32 aNameSpaceID, nsIAtom* aAttribute,
+                              PRBool aNotify)
+{
+  nsresult rv = nsGenericHTMLElement::UnsetAttr(aNameSpaceID, aAttribute, aNotify);
+  NS_ENSURE_SUCCESS(rv, rv);
+
+  if (aNameSpaceID == kNameSpaceID_None &&
+      aAttribute == nsHTMLAtoms::loading &&
+      mDeferredLazyLoad) {
+    mDeferredLazyLoad = PR_FALSE;
+    DetachLazyScrollListener();
+    LoadSelectedImage(PR_FALSE);
+  }
+
+  return rv;
 }
 
 nsresult
@@ -908,17 +1042,30 @@ nsHTMLImageElement::BindToTree(nsIDocument* aDocument, nsIContent* aParent,
     return rv;
   }
 
+  if (IsLazyLoading()) {
+    nsAutoString uri;
+    SelectImageURI(uri);
+    if (!uri.IsEmpty()) {
+      mDeferredLazyLoad = PR_TRUE;
+      ScheduleLazyLoadCheck();
+    }
+    return rv;
+  }
+
   // Our base URI may have changed; claim that our URI changed, and the
   // nsImageLoadingContent will decide whether a new image load is warranted.
   // RetroZilla (card 058): honor srcset / <picture><source> selection.
-  nsAutoString uri;
-  SelectImageURI(uri);
-  if (!uri.IsEmpty()) {
-    mCurrentSrc = uri;
-    ImageURIChanged(uri, PR_FALSE);
-  }
+  mDeferredLazyLoad = PR_FALSE;
+  LoadSelectedImage(PR_FALSE);
 
   return rv;
+}
+
+void
+nsHTMLImageElement::UnbindFromTree(PRBool aDeep, PRBool aNullParent)
+{
+  DetachLazyScrollListener();
+  nsGenericHTMLElement::UnbindFromTree(aDeep, aNullParent);
 }
 
 NS_IMETHODIMP
@@ -957,17 +1104,31 @@ nsHTMLImageElement::GetNaturalHeight(PRInt32* aNaturalHeight)
 
   *aNaturalHeight = 0;
 
+  if (!nsContentUtils::GetBoolPref("dom.html5.img_modern_props.enabled", PR_TRUE)) {
+    return NS_OK;
+  }
+
   if (!mCurrentRequest) {
     return NS_OK;
   }
-  
+
+  PRUint32 status = 0;
+  mCurrentRequest->GetImageStatus(&status);
+  if ((status & imgIRequest::STATUS_ERROR) ||
+      !(status & imgIRequest::STATUS_SIZE_AVAILABLE)) {
+    return NS_OK;
+  }
+
   nsCOMPtr<imgIContainer> image;
   mCurrentRequest->GetImage(getter_AddRefs(image));
   if (!image) {
     return NS_OK;
   }
 
-  image->GetHeight(aNaturalHeight);
+  PRInt32 height = 0;
+  if (NS_SUCCEEDED(image->GetHeight(&height)) && height > 0) {
+    *aNaturalHeight = height;
+  }
   return NS_OK;
 }
 
@@ -978,17 +1139,528 @@ nsHTMLImageElement::GetNaturalWidth(PRInt32* aNaturalWidth)
 
   *aNaturalWidth = 0;
 
+  if (!nsContentUtils::GetBoolPref("dom.html5.img_modern_props.enabled", PR_TRUE)) {
+    return NS_OK;
+  }
+
   if (!mCurrentRequest) {
     return NS_OK;
   }
-  
+
+  PRUint32 status = 0;
+  mCurrentRequest->GetImageStatus(&status);
+  if ((status & imgIRequest::STATUS_ERROR) ||
+      !(status & imgIRequest::STATUS_SIZE_AVAILABLE)) {
+    return NS_OK;
+  }
+
   nsCOMPtr<imgIContainer> image;
   mCurrentRequest->GetImage(getter_AddRefs(image));
   if (!image) {
     return NS_OK;
   }
 
-  image->GetWidth(aNaturalWidth);
+  PRInt32 width = 0;
+  if (NS_SUCCEEDED(image->GetWidth(&width)) && width > 0) {
+    *aNaturalWidth = width;
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::GetDecoding(nsAString& aDecoding)
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.img_modern_props.enabled", PR_TRUE)) {
+    aDecoding.Truncate();
+    return NS_OK;
+  }
+
+  nsAutoString val;
+  GetAttr(kNameSpaceID_None, nsHTMLAtoms::decoding, val);
+  if (val.LowerCaseEqualsLiteral("sync")) {
+    aDecoding.AssignLiteral("sync");
+  } else if (val.LowerCaseEqualsLiteral("async")) {
+    aDecoding.AssignLiteral("async");
+  } else {
+    aDecoding.AssignLiteral("auto");
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::SetDecoding(const nsAString& aDecoding)
+{
+  return SetAttr(kNameSpaceID_None, nsHTMLAtoms::decoding, nsnull,
+                 aDecoding, PR_TRUE);
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::GetLoading(nsAString& aLoading)
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.img_modern_props.enabled", PR_TRUE)) {
+    aLoading.Truncate();
+    return NS_OK;
+  }
+
+  nsAutoString val;
+  GetAttr(kNameSpaceID_None, nsHTMLAtoms::loading, val);
+  if (val.LowerCaseEqualsLiteral("lazy")) {
+    aLoading.AssignLiteral("lazy");
+  } else {
+    aLoading.AssignLiteral("eager");
+  }
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::SetLoading(const nsAString& aLoading)
+{
+  return SetAttr(kNameSpaceID_None, nsHTMLAtoms::loading, nsnull,
+                 aLoading, PR_TRUE);
+}
+
+PRBool
+nsHTMLImageElement::IsLazyLoading() const
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.img_modern_props.enabled", PR_TRUE)) {
+    return PR_FALSE;
+  }
+  nsAutoString val;
+  GetAttr(kNameSpaceID_None, nsHTMLAtoms::loading, val);
+  return val.LowerCaseEqualsLiteral("lazy");
+}
+
+void
+nsHTMLImageElement::LoadSelectedImage(PRBool aForce)
+{
+  nsCOMPtr<imgIRequest> oldCurrentRequest = mCurrentRequest;
+
+  nsAutoString uri;
+  SelectImageURI(uri);
+  if (uri.IsEmpty()) {
+    GetAttr(kNameSpaceID_None, nsHTMLAtoms::src, uri);
+  }
+  if (!aForce && uri.IsEmpty()) {
+    return;
+  }
+  mCurrentSrc = uri;
+  ImageURIChanged(uri, aForce);
+
+  if (aForce && mCurrentRequest && !mPendingRequest &&
+      oldCurrentRequest != mCurrentRequest) {
+    nsCOMPtr<imgIContainer> container;
+    mCurrentRequest->GetImage(getter_AddRefs(container));
+    if (container) {
+      container->ResetAnimation();
+    }
+  }
+}
+
+class RZLazyLoadEvent : public PLEvent
+{
+public:
+  RZLazyLoadEvent(nsHTMLImageElement* aElement)
+    : mElement(aElement)
+  {
+    PL_InitEvent(this, aElement, Handle, Destroy);
+  }
+
+  PR_STATIC_CALLBACK(void*) Handle(PLEvent* aEvent)
+  {
+    RZLazyLoadEvent* evt = NS_STATIC_CAST(RZLazyLoadEvent*, aEvent);
+    if (evt->mElement) {
+      evt->mElement->CheckLazyLoad();
+    }
+    return nsnull;
+  }
+
+  PR_STATIC_CALLBACK(void) Destroy(PLEvent* aEvent)
+  {
+    RZLazyLoadEvent* evt = NS_STATIC_CAST(RZLazyLoadEvent*, aEvent);
+    delete evt;
+  }
+
+  nsRefPtr<nsHTMLImageElement> mElement;
+};
+
+void
+nsHTMLImageElement::ScheduleLazyLoadCheck()
+{
+  if (mLazyCheckScheduled || !mDeferredLazyLoad) {
+    return;
+  }
+
+  nsCOMPtr<nsIEventQueueService> eventQService =
+    do_GetService("@mozilla.org/event-queue-service;1");
+  if (!eventQService) {
+    return;
+  }
+
+  nsCOMPtr<nsIEventQueue> eventQ;
+  eventQService->GetSpecialEventQueue(nsIEventQueueService::UI_THREAD_EVENT_QUEUE,
+                                      getter_AddRefs(eventQ));
+  if (!eventQ) {
+    return;
+  }
+
+  RZLazyLoadEvent* evt = new RZLazyLoadEvent(this);
+  if (!evt) {
+    return;
+  }
+
+  mLazyCheckScheduled = PR_TRUE;
+  if (NS_FAILED(eventQ->PostEvent(evt))) {
+    mLazyCheckScheduled = PR_FALSE;
+    PL_DestroyEvent(evt);
+  }
+}
+
+void
+nsHTMLImageElement::CheckLazyLoad()
+{
+  mLazyCheckScheduled = PR_FALSE;
+
+  if (!mDeferredLazyLoad) {
+    DetachLazyScrollListener();
+    return;
+  }
+
+  if (!IsLazyLoading()) {
+    mDeferredLazyLoad = PR_FALSE;
+    DetachLazyScrollListener();
+    LoadSelectedImage(PR_FALSE);
+    return;
+  }
+
+  nsIDocument* doc = GetCurrentDoc();
+  if (!doc) {
+    return;
+  }
+
+  nsIPresShell* shell = doc->GetShellAt(0);
+  if (!shell) {
+    AttachLazyScrollListener();
+    return;
+  }
+
+  doc->FlushPendingNotifications(Flush_Layout);
+  nsIFrame* frame = nsnull;
+  shell->GetPrimaryFrameFor(this, &frame);
+  if (!frame) {
+    AttachLazyScrollListener();
+    return;
+  }
+
+  nsPoint pt = GetXY();
+  nsSize sz = GetWidthHeight();
+
+  PRInt32 scrollY = 0;
+  PRInt32 innerH = 0;
+  nsCOMPtr<nsIDOMWindowInternal> win =
+    do_QueryInterface(doc->GetScriptGlobalObject());
+  if (win) {
+    win->GetScrollY(&scrollY);
+    win->GetInnerHeight(&innerH);
+  }
+  PRInt32 margin = innerH > 0 ? innerH : 600;
+
+  if (pt.y + sz.height >= scrollY - margin &&
+      pt.y <= scrollY + innerH + margin) {
+    mDeferredLazyLoad = PR_FALSE;
+    DetachLazyScrollListener();
+    LoadSelectedImage(PR_FALSE);
+  } else {
+    AttachLazyScrollListener();
+  }
+}
+
+void
+nsHTMLImageElement::AttachLazyScrollListener()
+{
+  if (mLazyScrollListener) {
+    return;
+  }
+  nsIDocument* doc = GetCurrentDoc();
+  if (!doc) {
+    return;
+  }
+  nsCOMPtr<nsIDOMEventTarget> target =
+    do_QueryInterface(doc->GetScriptGlobalObject());
+  if (!target) {
+    return;
+  }
+  mLazyScrollListener = new RZLazyScrollListener(this);
+  if (!mLazyScrollListener) {
+    return;
+  }
+  if (NS_SUCCEEDED(target->AddEventListener(NS_LITERAL_STRING("scroll"),
+                                            mLazyScrollListener, PR_FALSE))) {
+    mLazyScrollTarget = target;
+  } else {
+    mLazyScrollListener->Detach();
+    mLazyScrollListener = nsnull;
+  }
+}
+
+void
+nsHTMLImageElement::DetachLazyScrollListener()
+{
+  if (mLazyScrollListener) {
+    mLazyScrollListener->Detach();
+    if (mLazyScrollTarget) {
+      mLazyScrollTarget->RemoveEventListener(NS_LITERAL_STRING("scroll"),
+                                             mLazyScrollListener, PR_FALSE);
+      mLazyScrollTarget = nsnull;
+    }
+    mLazyScrollListener = nsnull;
+  }
+}
+
+NS_IMETHODIMP
+RZLazyScrollListener::HandleEvent(nsIDOMEvent* aEvent)
+{
+  if (mTarget) {
+    mTarget->CheckLazyLoad();
+  }
+  return NS_OK;
+}
+
+void
+nsHTMLImageElement::ClearPendingDecodes()
+{
+  PRInt32 count = mPendingDecodes.Count();
+  PRInt32 i;
+  for (i = 0; i < count; i++) {
+    RZImgDecodeEntry* entry =
+      NS_STATIC_CAST(RZImgDecodeEntry*, mPendingDecodes.ElementAt(i));
+    delete entry;
+  }
+  mPendingDecodes.Clear();
+}
+
+void
+nsHTMLImageElement::SettlePendingDecodes(PRBool aSuccess, const char* aErrorMsg)
+{
+  PRInt32 count = mPendingDecodes.Count();
+  if (count == 0) {
+    return;
+  }
+
+  nsVoidArray entries;
+  PRInt32 i;
+  for (i = 0; i < count; i++) {
+    entries.AppendElement(mPendingDecodes.ElementAt(i));
+  }
+  mPendingDecodes.Clear();
+
+  nsCOMPtr<nsIJSContextStack> stack =
+    do_GetService("@mozilla.org/js/xpc/ContextStack;1");
+
+  for (i = 0; i < entries.Count(); i++) {
+    RZImgDecodeEntry* entry =
+      NS_STATIC_CAST(RZImgDecodeEntry*, entries.ElementAt(i));
+    if (!entry) {
+      continue;
+    }
+
+    JSContext* cx = entry->mCx;
+    if (cx && entry->mScriptContext) {
+      JSObject* global = ::JS_GetGlobalObject(cx);
+      PRBool pushed = PR_FALSE;
+      if (stack && NS_SUCCEEDED(stack->Push(cx))) {
+        pushed = PR_TRUE;
+      }
+      jsval rval = JSVAL_VOID;
+      if (aSuccess && entry->mResolveFn) {
+        jsval undef = JSVAL_VOID;
+        ::JS_CallFunctionValue(cx, global, OBJECT_TO_JSVAL(entry->mResolveFn),
+                               1, &undef, &rval);
+      } else if (!aSuccess && entry->mRejectFn) {
+        JSString* msg = ::JS_NewStringCopyZ(cx, aErrorMsg ? aErrorMsg : "Failed to decode image");
+        jsval errVal = msg ? STRING_TO_JSVAL(msg) : JSVAL_VOID;
+        ::JS_CallFunctionValue(cx, global, OBJECT_TO_JSVAL(entry->mRejectFn),
+                               1, &errVal, &rval);
+      }
+      ::JS_DrainMicrotasks(cx);
+      if (pushed) {
+        stack->Pop(nsnull);
+      }
+    }
+
+    delete entry;
+  }
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::OnStopDecode(imgIRequest* aRequest,
+                                 nsresult aStatus,
+                                 const PRUnichar* aStatusArg)
+{
+  nsresult rv = nsImageLoadingContent::OnStopDecode(aRequest, aStatus, aStatusArg);
+  if (aRequest == mCurrentRequest) {
+    if (NS_FAILED(aStatus)) {
+      SettlePendingDecodes(PR_FALSE, "Failed to decode image");
+    } else {
+      PRUint32 status = 0;
+      mCurrentRequest->GetImageStatus(&status);
+      if (status & imgIRequest::STATUS_ERROR) {
+        SettlePendingDecodes(PR_FALSE, "Failed to decode image");
+      } else if (status & imgIRequest::STATUS_LOAD_COMPLETE) {
+        SettlePendingDecodes(PR_TRUE, nsnull);
+      }
+    }
+  }
+  return rv;
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::OnStopRequest(imgIRequest* aRequest, PRBool aLastPart)
+{
+  nsresult rv = nsImageLoadingContent::OnStopRequest(aRequest, aLastPart);
+  if (aLastPart && aRequest == mCurrentRequest && mCurrentRequest) {
+    PRUint32 status = 0;
+    mCurrentRequest->GetImageStatus(&status);
+    if (status & imgIRequest::STATUS_ERROR) {
+      SettlePendingDecodes(PR_FALSE, "Failed to decode image");
+    } else if (status & imgIRequest::STATUS_LOAD_COMPLETE) {
+      SettlePendingDecodes(PR_TRUE, nsnull);
+    }
+  }
+  return rv;
+}
+
+NS_IMETHODIMP
+nsHTMLImageElement::Decode()
+{
+  if (!nsContentUtils::GetBoolPref("dom.html5.img_modern_props.enabled", PR_TRUE)) {
+    return NS_ERROR_NOT_IMPLEMENTED;
+  }
+
+  nsIXPConnect* xpc = nsContentUtils::XPConnect();
+  if (!xpc) {
+    return NS_ERROR_FAILURE;
+  }
+
+  nsCOMPtr<nsIXPCNativeCallContext> ncc;
+  nsresult rv = xpc->GetCurrentNativeCallContext(getter_AddRefs(ncc));
+  NS_ENSURE_SUCCESS(rv, rv);
+  if (!ncc) {
+    return NS_ERROR_FAILURE;
+  }
+
+  JSContext* cx = nsnull;
+  rv = ncc->GetJSContext(&cx);
+  NS_ENSURE_SUCCESS(rv, rv);
+  if (!cx) {
+    return NS_ERROR_FAILURE;
+  }
+
+  nsCOMPtr<nsIDocument> callerDoc =
+    do_QueryInterface(nsContentUtils::GetDocumentFromCaller());
+  nsIDocument* doc = callerDoc ? callerDoc.get() : GetCurrentDoc();
+  nsIScriptGlobalObject* sgo = doc ? doc->GetScriptGlobalObject() : nsnull;
+  nsIScriptContext* sctx = sgo ? sgo->GetContext() : nsnull;
+
+  JSObject* global = sgo ? sgo->GetGlobalJSObject() : ::JS_GetGlobalObject(cx);
+  if (!global) {
+    return NS_ERROR_FAILURE;
+  }
+
+  if (!::JS_EnterLocalRootScope(cx)) {
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
+
+  jsval mkVal = JSVAL_VOID;
+  if (!::JS_GetProperty(cx, global, "__rzMakeImgPromise", &mkVal) ||
+      JSVAL_IS_VOID(mkVal) || JSVAL_IS_NULL(mkVal)) {
+    PRBool mkUndef = PR_FALSE;
+    if (sctx && doc) {
+      sctx->EvaluateString(
+        NS_LITERAL_STRING("function __rzMakeImgPromise(){var r,j;var p=new Promise(function(a,b){r=a;j=b;});return {p:p,res:r,rej:j};}"),
+        global, doc->GetPrincipal(), "img-decode-helper", 1, nsnull,
+        nsnull, &mkUndef);
+    }
+    if (!::JS_GetProperty(cx, global, "__rzMakeImgPromise", &mkVal) ||
+        JSVAL_IS_VOID(mkVal) || JSVAL_IS_NULL(mkVal)) {
+      ::JS_LeaveLocalRootScope(cx);
+      return NS_ERROR_FAILURE;
+    }
+  }
+
+  jsval boxVal = JSVAL_VOID;
+  if (!::JS_CallFunctionName(cx, global, "__rzMakeImgPromise",
+                             0, nsnull, &boxVal) ||
+      !JSVAL_IS_OBJECT(boxVal) || JSVAL_IS_NULL(boxVal)) {
+    ::JS_LeaveLocalRootScope(cx);
+    return NS_ERROR_FAILURE;
+  }
+
+  JSObject* boxObj = JSVAL_TO_OBJECT(boxVal);
+  jsval promiseVal = JSVAL_VOID;
+  jsval resVal = JSVAL_VOID;
+  jsval rejVal = JSVAL_VOID;
+  ::JS_GetProperty(cx, boxObj, "p", &promiseVal);
+  ::JS_GetProperty(cx, boxObj, "res", &resVal);
+  ::JS_GetProperty(cx, boxObj, "rej", &rejVal);
+
+  JSObject* resolveFn = (JSVAL_IS_OBJECT(resVal) && !JSVAL_IS_NULL(resVal))
+                        ? JSVAL_TO_OBJECT(resVal) : nsnull;
+  JSObject* rejectFn = (JSVAL_IS_OBJECT(rejVal) && !JSVAL_IS_NULL(rejVal))
+                       ? JSVAL_TO_OBJECT(rejVal) : nsnull;
+
+  if (mDeferredLazyLoad) {
+    mDeferredLazyLoad = PR_FALSE;
+    DetachLazyScrollListener();
+    LoadSelectedImage(PR_FALSE);
+  }
+
+  PRBool needQueue = PR_FALSE;
+  if (mPendingRequest) {
+    needQueue = PR_TRUE;
+  } else if (!mCurrentRequest) {
+    if (rejectFn) {
+      jsval rval = JSVAL_VOID;
+      JSString* msg = ::JS_NewStringCopyZ(cx, "Invalid image request");
+      jsval errVal = msg ? STRING_TO_JSVAL(msg) : JSVAL_VOID;
+      ::JS_CallFunctionValue(cx, global, OBJECT_TO_JSVAL(rejectFn),
+                             1, &errVal, &rval);
+    }
+  } else {
+    PRUint32 status = 0;
+    mCurrentRequest->GetImageStatus(&status);
+    if (status & imgIRequest::STATUS_ERROR) {
+      if (rejectFn) {
+        jsval rval = JSVAL_VOID;
+        JSString* msg = ::JS_NewStringCopyZ(cx, "Failed to decode image");
+        jsval errVal = msg ? STRING_TO_JSVAL(msg) : JSVAL_VOID;
+        ::JS_CallFunctionValue(cx, global, OBJECT_TO_JSVAL(rejectFn),
+                               1, &errVal, &rval);
+      }
+    } else if (status & imgIRequest::STATUS_LOAD_COMPLETE) {
+      if (resolveFn) {
+        jsval rval = JSVAL_VOID;
+        jsval undef = JSVAL_VOID;
+        ::JS_CallFunctionValue(cx, global, OBJECT_TO_JSVAL(resolveFn),
+                               1, &undef, &rval);
+      }
+    } else {
+      needQueue = PR_TRUE;
+    }
+  }
+
+  if (needQueue) {
+    RZImgDecodeEntry* entry = new RZImgDecodeEntry(sctx, cx, resolveFn, rejectFn);
+    if (entry) {
+      mPendingDecodes.AppendElement(entry);
+    }
+  }
+
+  jsval* retvalPtr = nsnull;
+  if (NS_SUCCEEDED(ncc->GetRetValPtr(&retvalPtr)) && retvalPtr) {
+    *retvalPtr = promiseVal;
+    ncc->SetReturnValueWasSet(PR_TRUE);
+  }
+  ::JS_LeaveLocalRootScope(cx);
   return NS_OK;
 }
 

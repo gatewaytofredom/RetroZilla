@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RetroZilla HTMLImageElement naturalWidth/naturalHeight/complete/loading/decoding/decode</title>
+</head>
+<body>
+  <img id="styled-img"
+       width="120" height="30"
+       style="width: 200px; height: 50px;"
+       src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='16'%3E%3Crect width='24' height='16' fill='green'/%3E%3C/svg%3E">
+  <img id="broken-img"
+       src="data:image/png;base64,notvalidpngdata">
+  <img id="lazy-offscreen"
+       loading="lazy"
+       style="position: absolute; top: 8000px; left: 0;"
+       src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10'%3E%3Crect width='12' height='10' fill='blue'/%3E%3C/svg%3E">
+  <pre id="results"></pre>
+  <script>
+    (function() {
+      var lines = [];
+      var failures = 0;
+
+      function check(id, desc, cond) {
+        lines.push((cond ? "PASS" : "FAIL") + " [" + id + "]: " + desc);
+        if (!cond) {
+          failures++;
+        }
+      }
+
+      function finish() {
+        lines.push(failures === 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
+        document.getElementById("results").textContent = lines.join("\n");
+      }
+
+      window.addEventListener("load", function() {
+        var styledImg = document.getElementById("styled-img");
+        var brokenImg = document.getElementById("broken-img");
+        var lazyImg = document.getElementById("lazy-offscreen");
+        var emptyImg = new Image();
+
+        // 1. naturalWidth / naturalHeight independent of CSS/HTML width/height
+        var dimsOk = (styledImg.naturalWidth === 24 &&
+                      styledImg.naturalHeight === 16 &&
+                      styledImg.width === 200 &&
+                      styledImg.height === 50 &&
+                      emptyImg.naturalWidth === 0 &&
+                      emptyImg.naturalHeight === 0 &&
+                      brokenImg.naturalWidth === 0 &&
+                      brokenImg.naturalHeight === 0);
+        check("natural-dims",
+              "naturalWidth/naturalHeight (" + styledImg.naturalWidth + "x" + styledImg.naturalHeight +
+              ") ignore CSS/HTML size (" + styledImg.width + "x" + styledImg.height + ") and return 0 when unloaded/broken",
+              dimsOk);
+
+        // 2. complete state
+        var lazyPendingComplete = lazyImg.complete;
+        var completeOk = (emptyImg.complete === true &&
+                          styledImg.complete === true &&
+                          brokenImg.complete === true &&
+                          lazyPendingComplete === false);
+        check("img-complete",
+              "complete reflects loaded/empty/broken (true) vs deferred lazy (false)",
+              completeOk);
+
+        // 3. loading, decoding, and decode() Promise
+        var defaultLoading = styledImg.loading;
+        var defaultDecoding = styledImg.decoding;
+
+        styledImg.loading = "LAZY";
+        var lazyReflect = styledImg.loading;
+        styledImg.loading = "invalid-val";
+        var invalidLoadingReflect = styledImg.loading;
+
+        styledImg.decoding = "ASYNC";
+        var asyncReflect = styledImg.decoding;
+        styledImg.decoding = "sync";
+        var syncReflect = styledImg.decoding;
+        styledImg.decoding = "bogus";
+        var invalidDecodingReflect = styledImg.decoding;
+
+        var attrsOk = (defaultLoading === "eager" &&
+                       defaultDecoding === "auto" &&
+                       lazyReflect === "lazy" &&
+                       invalidLoadingReflect === "eager" &&
+                       asyncReflect === "async" &&
+                       syncReflect === "sync" &&
+                       invalidDecodingReflect === "auto");
+
+        var decodeOk = false;
+        var brokenRejected = false;
+        var lazyDecoded = false;
+
+        try {
+          var pValid = styledImg.decode();
+          var pBroken = brokenImg.decode();
+          var pLazy = lazyImg.decode();
+
+          var isPromises = (pValid instanceof Promise) &&
+                           (pBroken instanceof Promise) &&
+                           (pLazy instanceof Promise);
+
+          var settled = 0;
+          function onSettled() {
+            settled++;
+            if (settled === 3) {
+              check("img-loading-decode",
+                    "loading/decoding reflection and decode() Promise resolve/reject (attrs=" +
+                    attrsOk + " isP=" + isPromises + " dec=" + decodeOk +
+                    " brokRej=" + brokenRejected + " lazyDec=" + lazyDecoded +
+                    " lazyDims=" + lazyImg.naturalWidth + "x" + lazyImg.naturalHeight +
+                    " lazyComp=" + lazyImg.complete + ")",
+                    attrsOk && isPromises && decodeOk && brokenRejected && lazyDecoded);
+              finish();
+            }
+          }
+
+          pValid.then(function() {
+            decodeOk = true;
+            onSettled();
+          }, function() {
+            onSettled();
+          });
+
+          pBroken.then(function() {
+            onSettled();
+          }, function() {
+            brokenRejected = true;
+            onSettled();
+          });
+
+          pLazy.then(function() {
+            lazyDecoded = (lazyImg.naturalWidth === 12 && lazyImg.naturalHeight === 10 && lazyImg.complete === true);
+            onSettled();
+          }, function() {
+            onSettled();
+          });
+        } catch (e) {
+          check("img-loading-decode",
+                "loading/decoding/decode threw: " + e,
+                false);
+          finish();
+        }
+      }, false);
+    })();
+  </script>
+</body>
+</html>
